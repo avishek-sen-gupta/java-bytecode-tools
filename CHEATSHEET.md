@@ -215,9 +215,39 @@ jq '.nodes[].stmt' slice.json
 Notes:
 
 - Input: `ddg-inter-cfg` artifact (`--method` and `--local-var` are required)
-- `--local-var` is the Jimple local variable name (use `this` for the receiver, `$r0`-style for temporaries)
+- `--local-var` accepts bare Java variable names (`exportData`) or exact SSA-renamed Jimple names (`exportData#0`). Bare names match any SSA-renamed definition of that variable. Use `this` for the receiver, `$r0`-style for temporaries.
 - Output: `{seed, nodes, edges}` — the slice subgraph reachable backward from the seed
 - Edge kinds in output: `LOCAL`, `HEAP`, `PARAM`, `RETURN`
+
+### `ddg-format` — Render backward slice as ASCII / DOT / SVG
+
+ASCII tree with edge-kind labels:
+
+```bash
+$UV ddg-format --ascii --input slice.json
+```
+
+SVG with method clusters and colored edges:
+
+```bash
+$UV ddg-format --svg --input slice.json -o slice.svg
+```
+
+Raw DOT:
+
+```bash
+$UV ddg-format --dot --input slice.json
+```
+
+Pipe from `bwd-slice`:
+
+```bash
+$B bwd-slice \
+  --input artifact.json \
+  --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
+  --local-var "orderId" \
+  | $UV ddg-format --ascii
+```
 
 ## Python Tools
 

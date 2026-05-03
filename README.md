@@ -39,7 +39,7 @@ Key Python commands:
 - `ftrace-semantic-to-dot`: render semantic graph JSON as DOT/SVG
 - `ftrace-validate`: validate semantic graph output
 - `ddg-format`: render backward-slice DDG output as ASCII tree, DOT, or SVG — with edge-kind labels and method clusters
-- `jspmap`: map JSP EL actions through a call graph; emits flat {nodes, calls, metadata} consumable by calltree-print, frames-print, calltree-to-dot
+- `jspmap`: map JSP EL actions through a call graph; resolves beans from `faces-config.xml` (JSF) and/or Spring XML configs; emits flat {nodes, calls, metadata} consumable by calltree-print, frames-print, calltree-to-dot
 
 ## Tool Combinations
 
@@ -56,7 +56,7 @@ flowchart LR
     classDef view fill:#ecfccb,stroke:#4d7c0f,color:#1f2937
 
     cp[classpath]:::artifact
-    jsp[JSP files<br/>faces-config]:::artifact
+    jsp[JSP files<br/>faces-config<br/>Spring XML]:::artifact
 
     subgraph java["Java entry points"]
         dump[dump]:::entry

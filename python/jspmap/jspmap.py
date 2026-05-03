@@ -11,7 +11,8 @@ from fw_calltree import build_graph as _calltree_build_graph
 from node_types import NodeType
 from jspmap.jsf_bean_map import JsfBeanResolver
 from jspmap.jsp_parser import ELAction, parse_jsps
-from jspmap.protocols import BeanInfo, BeanResolver
+from jspmap.protocols import BeanInfo
+from jspmap.spring_bean_map import SpringBeanResolver
 
 log = logging.getLogger(__name__)
 
@@ -92,10 +93,6 @@ def _collect_jsp_set(jsps_root: Path, start: str) -> frozenset[str]:
                 queue.append(rel)
     return frozenset(visited)
 
-
-_RESOLVERS: dict[str, type[BeanResolver]] = {
-    "jsf": JsfBeanResolver,
-}
 
 _DEFAULT_EXTENSIONS: list[str] = ["jsp", "jspf", "xhtml"]
 
@@ -187,12 +184,26 @@ def _graft_action(
         )
 
 
+def _resolve_beans(
+    faces_config: Path | None,
+    spring_configs: list[Path],
+) -> dict[str, BeanInfo]:
+    """Resolve beans from whichever configs are provided. JSF wins on collision."""
+    if faces_config is None and not spring_configs:
+        raise ValueError("Provide at least one of --faces-config or --spring-configs")
+    jsf_beans = JsfBeanResolver().resolve(faces_config) if faces_config else {}
+    spring_beans = {}
+    for sc in spring_configs:
+        spring_beans.update(SpringBeanResolver().resolve(sc))
+    return {**spring_beans, **jsf_beans}
+
+
 def run(
     jsps: Path,
-    faces_config: Path,
     call_graph_path: Path,
+    faces_config: Path | None = None,
+    spring_configs: list[Path] | None = None,
     dao_pattern: str = ".",
-    resolver_name: str = "jsf",
     pattern: str = ".",
     extensions: list[str] = _DEFAULT_EXTENSIONS,
     jsp_filter: str = "",
@@ -201,12 +212,7 @@ def run(
     """Core pipeline. Returns flat {nodes, calls, metadata} graph."""
     exts = list(extensions)
     pat = re.compile(pattern)
-
-    resolver_cls = _RESOLVERS.get(resolver_name)
-    if resolver_cls is None:
-        raise ValueError(
-            f"Unknown resolver '{resolver_name}'. Known: {list(_RESOLVERS)}"
-        )
+    spring_cfgs = spring_configs or []
 
     log.info("jspmap starting: jsps=%s extensions=%s", jsps, exts)
     el_actions = parse_jsps(jsps, exts)
@@ -226,10 +232,8 @@ def run(
             el_actions = [a for a in el_actions if a.jsp == jsp_filter]
         log.info("After filter: %d EL actions", len(el_actions))
 
-    log.info(
-        "Resolving beans from %s using %s resolver...", faces_config, resolver_name
-    )
-    bean_map = resolver_cls().resolve(faces_config)
+    log.info("Resolving beans...")
+    bean_map = _resolve_beans(faces_config, spring_cfgs)
     log.info("Bean map: %d beans resolved", len(bean_map))
 
     log.info("Loading call graph from %s...", call_graph_path)
@@ -242,10 +246,13 @@ def run(
     metadata: dict = {
         "tool": "jspmap",
         "jsps_root": str(jsps),
-        "faces_config": str(faces_config),
         "call_graph": str(call_graph_path),
         "dao_pattern": dao_pattern,
     }
+    if faces_config:
+        metadata["faces_config"] = str(faces_config)
+    if spring_cfgs:
+        metadata["spring_configs"] = [str(p) for p in spring_cfgs]
     if jsp_filter:
         metadata["jsp_filter"] = jsp_filter
     if recurse and jsp_set:
@@ -291,10 +298,15 @@ def main() -> None:
     )
     parser.add_argument(
         "--faces-config",
-        required=True,
         type=Path,
         dest="faces_config",
-        help="Path to the resolver config file (e.g. faces-config.xml)",
+        help="Path to faces-config.xml (JSF managed beans)",
+    )
+    parser.add_argument(
+        "--spring-configs",
+        default="",
+        dest="spring_configs",
+        help="Comma-separated Spring XML config paths (follows <import> directives)",
     )
     parser.add_argument(
         "--call-graph",
@@ -313,11 +325,6 @@ def main() -> None:
         "--pattern",
         default=".",
         help="Regex matched against FQCN to scope the Java call graph (default: . = all)",
-    )
-    parser.add_argument(
-        "--resolver",
-        default="jsf",
-        help=f"Bean resolver to use (default: jsf; available: {list(_RESOLVERS)})",
     )
     parser.add_argument(
         "--layers", type=Path, help="Accepted for backward compatibility (unused)"
@@ -350,12 +357,17 @@ def main() -> None:
     args = parser.parse_args()
 
     exts = [e.strip() for e in args.extensions.split(",")]
+    spring_cfgs = (
+        [Path(p.strip()) for p in args.spring_configs.split(",") if p.strip()]
+        if args.spring_configs
+        else []
+    )
     result = run(
         jsps=args.jsps,
-        faces_config=args.faces_config,
         call_graph_path=args.call_graph,
+        faces_config=args.faces_config,
+        spring_configs=spring_cfgs,
         dao_pattern=args.dao_pattern,
-        resolver_name=args.resolver,
         pattern=args.pattern,
         extensions=exts,
         jsp_filter=args.jsp_filter,

@@ -646,6 +646,27 @@ $UV jspmap \
   --output admin-orders-recursive.json
 ```
 
+Include Spring XML beans (follows `<import>` directives transitively):
+
+```bash
+$UV jspmap \
+  --jsps path/to/jsps \
+  --spring-configs path/to/applicationContext.xml \
+  --call-graph callgraph.json \
+  --output jspmap.json
+```
+
+Both JSF and Spring beans (JSF takes precedence on name collision):
+
+```bash
+$UV jspmap \
+  --jsps path/to/jsps \
+  --faces-config path/to/faces-config.xml \
+  --spring-configs path/to/applicationContext.xml \
+  --call-graph callgraph.json \
+  --output jspmap.json
+```
+
 Allow `.jspx` too:
 
 ```bash

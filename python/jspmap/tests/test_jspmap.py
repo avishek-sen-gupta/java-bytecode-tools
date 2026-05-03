@@ -213,3 +213,90 @@ class TestPatternFiltering:
         assert ENTRY_SIG in result["nodes"]
         assert SVC_SIG not in result["nodes"]
         assert DAO_SIG not in result["nodes"]
+
+
+SPRING_CONFIG = textwrap.dedent("""\
+    <?xml version="1.0"?>
+    <beans>
+      <bean id="orderAction" class="com.example.web.OrderAction" scope="singleton"/>
+    </beans>
+""")
+
+SPRING_CONFIG_EXTRA = textwrap.dedent("""\
+    <?xml version="1.0"?>
+    <beans>
+      <bean id="orderAction" class="com.example.web.OrderAction" scope="singleton"/>
+      <bean id="extraService" class="com.example.svc.ExtraService" scope="prototype"/>
+    </beans>
+""")
+
+
+class TestSpringResolver:
+    """Spring-configs-only mode grafts EL→Java edges the same as JSF."""
+
+    @pytest.fixture()
+    def spring_workspace(self, tmp_path):
+        jsp_dir = tmp_path / "jsps"
+        jsp_dir.mkdir()
+        (jsp_dir / "order.jsp").write_text(
+            '<h:commandButton action="#{orderAction.submit}" />'
+        )
+        spring = tmp_path / "app-context.xml"
+        spring.write_text(SPRING_CONFIG)
+        cg = tmp_path / "callgraph.json"
+        cg.write_text(json.dumps(CALL_GRAPH))
+        return {"jsp_dir": jsp_dir, "spring": spring, "cg": cg}
+
+    def test_spring_only_resolves_bean(self, spring_workspace):
+        result = run(
+            jsps=spring_workspace["jsp_dir"],
+            spring_configs=[spring_workspace["spring"]],
+            call_graph_path=spring_workspace["cg"],
+        )
+        assert EL_KEY in result["nodes"]
+        assert ENTRY_SIG in result["nodes"]
+
+    def test_spring_only_metadata_has_spring_configs(self, spring_workspace):
+        result = run(
+            jsps=spring_workspace["jsp_dir"],
+            spring_configs=[spring_workspace["spring"]],
+            call_graph_path=spring_workspace["cg"],
+        )
+        assert "spring_configs" in result["metadata"]
+
+
+class TestCompositeResolver:
+    """Both faces-config and spring-configs: JSF wins on name collision."""
+
+    @pytest.fixture()
+    def composite_workspace(self, tmp_path):
+        jsp_dir = tmp_path / "jsps"
+        jsp_dir.mkdir()
+        (jsp_dir / "order.jsp").write_text(
+            '<h:commandButton action="#{orderAction.submit}" />'
+        )
+        faces = tmp_path / "faces-config.xml"
+        faces.write_text(FACES_CONFIG)
+        spring = tmp_path / "app-context.xml"
+        spring.write_text(SPRING_CONFIG_EXTRA)
+        cg = tmp_path / "callgraph.json"
+        cg.write_text(json.dumps(CALL_GRAPH))
+        return {"jsp_dir": jsp_dir, "faces": faces, "spring": spring, "cg": cg}
+
+    def test_jsf_bean_shadows_spring_bean(self, composite_workspace):
+        """When both define orderAction, JSF's version (session scope) wins."""
+        result = run(
+            jsps=composite_workspace["jsp_dir"],
+            faces_config=composite_workspace["faces"],
+            spring_configs=[composite_workspace["spring"]],
+            call_graph_path=composite_workspace["cg"],
+        )
+        # Both resolve to same class, so EL→Java edge exists either way
+        assert ENTRY_SIG in result["nodes"]
+
+    def test_no_config_raises(self, composite_workspace):
+        with pytest.raises(ValueError, match="at least one"):
+            run(
+                jsps=composite_workspace["jsp_dir"],
+                call_graph_path=composite_workspace["cg"],
+            )

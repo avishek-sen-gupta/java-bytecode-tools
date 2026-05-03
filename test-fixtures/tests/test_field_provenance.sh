@@ -5,7 +5,7 @@ setup; load_line_numbers
 READ_METHOD="<com.example.app.FieldProvenanceService: int read()>"
 UPDATE_METHOD="<com.example.app.FieldProvenanceService: void update(int)>"
 
-echo "field provenance: bwd-slice follows heap edges through field read/write"
+echo "field provenance: ddg-slice follows heap edges through field read/write"
 
 $UV fw-calltree \
   --callgraph "$OUT/callgraph.json" \
@@ -16,7 +16,7 @@ $UV fw-calltree \
   | tee "$OUT/field-provenance-ddg.json" > /dev/null
 
 cat "$OUT/field-provenance-ddg.json" \
-  | $B bwd-slice \
+  | $B ddg-slice \
       --method "$READ_METHOD" \
       --local-var "value" 2>/dev/null \
   | tee "$OUT/field-provenance-slice.json" > /dev/null

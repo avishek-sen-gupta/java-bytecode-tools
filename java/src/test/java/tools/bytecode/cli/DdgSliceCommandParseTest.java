@@ -7,26 +7,26 @@ import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
 import picocli.CommandLine.ParseResult;
 
-class BwdSliceCommandParseTest {
+class DdgSliceCommandParseTest {
 
   private static final String FAKE_CLASSPATH = "/tmp/fake";
   private static final String FAKE_METHOD = "<com.example.Foo: void bar()>";
 
-  private static BwdSliceCommand parsedCommand(String... args) {
+  private static DdgSliceCommand parsedCommand(String... args) {
     ParseResult parseResult = new CommandLine(new CLI()).parseArgs(args);
-    return (BwdSliceCommand) parseResult.subcommand().commandSpec().userObject();
+    return (DdgSliceCommand) parseResult.subcommand().commandSpec().userObject();
   }
 
   @Test
-  void cliUsageListsBwdSliceSubcommand() {
+  void cliUsageListsDdgSliceSubcommand() {
     String usage = new CommandLine(new CLI()).getUsageMessage();
-    assertTrue(usage.contains("bwd-slice"), usage);
+    assertTrue(usage.contains("ddg-slice"), usage);
   }
 
   @Test
   void acceptsNoInputFlagForPipeMode() {
-    BwdSliceCommand cmd =
-        parsedCommand(FAKE_CLASSPATH, "bwd-slice", "--method", FAKE_METHOD, "--local-var", "r0");
+    DdgSliceCommand cmd =
+        parsedCommand(FAKE_CLASSPATH, "ddg-slice", "--method", FAKE_METHOD, "--local-var", "r0");
     assertNull(cmd.input);
     assertEquals(FAKE_METHOD, cmd.method);
     assertEquals("r0", cmd.localVar);
@@ -34,10 +34,10 @@ class BwdSliceCommandParseTest {
 
   @Test
   void acceptsExplicitInputFlag() {
-    BwdSliceCommand cmd =
+    DdgSliceCommand cmd =
         parsedCommand(
             FAKE_CLASSPATH,
-            "bwd-slice",
+            "ddg-slice",
             "--input",
             "/tmp/artifact.json",
             "--method",

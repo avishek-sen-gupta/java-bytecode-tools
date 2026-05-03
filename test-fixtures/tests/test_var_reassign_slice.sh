@@ -32,7 +32,7 @@ EOF
 # Build backward slice from the reassigned 'value' variable (unversioned - conditional branch)
 cat "$OUT/var-reassign-calltree.json" \
   | $B ddg-inter-cfg 2>/dev/null \
-  | $B bwd-slice \
+  | $B ddg-slice \
       --method "$METHOD" \
       --local-var "value" 2>/dev/null \
   | tee "$OUT/var-reassign-slice.json" > /dev/null

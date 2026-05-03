@@ -182,12 +182,12 @@ Notes:
 - Without `--unbounded`, only LOCAL, PARAM, and RETURN edges are emitted
 - `--unbounded` adds HEAP edges for field read/write pairs (conservative may-alias)
 
-### `bwd-slice` — Backward interprocedural data dependency slice
+### `ddg-slice` — Backward interprocedural data dependency slice
 
 Slice backward from a seed variable in a given method:
 
 ```bash
-$B bwd-slice \
+$B ddg-slice \
   --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
   --local-var "orderId" \
   < artifact.json
@@ -196,7 +196,7 @@ $B bwd-slice \
 Read from file:
 
 ```bash
-$B bwd-slice \
+$B ddg-slice \
   --input artifact.json \
   --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
   --local-var "orderId" \
@@ -239,10 +239,10 @@ Raw DOT:
 $UV ddg-format --dot --input slice.json
 ```
 
-Pipe from `bwd-slice`:
+Pipe from `ddg-slice`:
 
 ```bash
-$B bwd-slice \
+$B ddg-slice \
   --input artifact.json \
   --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
   --local-var "orderId" \
@@ -740,7 +740,7 @@ $UV fw-calltree \
   --method processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg --unbounded \
-  | $B bwd-slice \
+  | $B ddg-slice \
       --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
       --local-var "orderId" \
   > slice.json
@@ -758,7 +758,7 @@ $UV fw-calltree \
   --method processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg \
-  | $B bwd-slice \
+  | $B ddg-slice \
       --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
       --local-var "orderId" \
   > slice.json

@@ -1,8 +1,8 @@
 """Format a backward-slice DDG as ASCII or Graphviz DOT/SVG.
 
 Pipeline:
-  bwd-slice ... | ddg-format --ascii
-  bwd-slice ... | ddg-format --dot [-o out.svg]
+  ddg-slice ... | ddg-format --ascii
+  ddg-slice ... | ddg-format --dot [-o out.svg]
   ddg-format --ascii --input slice.json
 """
 
@@ -37,7 +37,7 @@ def _short_method(method_sig: str) -> str:
 
 
 def parse_slice(data: dict) -> tuple[dict[NodeId, dict], list[Edge], list[NodeId]]:
-    """Parse bwd-slice JSON into indexed nodes, edges, and root node IDs."""
+    """Parse ddg-slice JSON into indexed nodes, edges, and root node IDs."""
     nodes_by_id = {_node_id(n): n for n in data.get("nodes", [])}
     edges = [
         (_edge_id(e["from"]), _edge_id(e["to"]), e["edge_info"]["kind"])

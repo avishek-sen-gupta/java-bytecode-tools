@@ -5,18 +5,18 @@ import java.nio.file.Path;
 import java.util.Map;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
-import tools.bytecode.BwdSliceBuilder;
+import tools.bytecode.DdgSliceBuilder;
 import tools.bytecode.artifact.Artifact;
 
 @Command(
-    name = "bwd-slice",
+    name = "ddg-slice",
     mixinStandardHelpOptions = true,
     description = {
       "Perform a backward interprocedural data dependency slice on a ddg-inter-cfg artifact.",
       "Input: stdin by default, or --input <file>",
       "Output: stdout by default, or --output <file>"
     })
-class BwdSliceCommand extends BaseCommand {
+class DdgSliceCommand extends BaseCommand {
 
   @Option(names = "--input", description = "Read ddg-inter-cfg JSON from file instead of stdin")
   Path input;
@@ -31,7 +31,7 @@ class BwdSliceCommand extends BaseCommand {
   public void run() {
     try {
       Artifact artifact = readArtifact();
-      Map<String, Object> result = new BwdSliceBuilder().build(artifact, method, localVar);
+      Map<String, Object> result = new DdgSliceBuilder().build(artifact, method, localVar);
       writeOutput(result);
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());

@@ -6,7 +6,7 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 import tools.bytecode.artifact.*;
 
-class BwdSliceBuilderTest {
+class DdgSliceBuilderTest {
 
   private static final String METHOD = "<com.example.Foo: void bar()>";
 
@@ -79,7 +79,7 @@ class BwdSliceBuilderTest {
     Artifact art =
         artifact(List.of(new CalltreeNode(METHOD, "Foo", "bar")), List.of(), nodes, edges);
 
-    Map<String, Object> result = new BwdSliceBuilder().build(art, METHOD, "$i0");
+    Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "$i0");
 
     List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
     List<Map<String, Object>> resultEdges = (List<Map<String, Object>>) result.get("edges");
@@ -102,7 +102,7 @@ class BwdSliceBuilderTest {
     Artifact art =
         artifact(List.of(new CalltreeNode(METHOD, "Foo", "bar")), List.of(), nodes, List.of());
 
-    Map<String, Object> result = new BwdSliceBuilder().build(art, METHOD, "nonexistent");
+    Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "nonexistent");
 
     assertTrue(((List<?>) result.get("nodes")).isEmpty());
     assertTrue(((List<?>) result.get("edges")).isEmpty());
@@ -133,7 +133,7 @@ class BwdSliceBuilderTest {
             List.of(defNode, callSiteNode, identityNode),
             edges);
 
-    Map<String, Object> result = new BwdSliceBuilder().build(art, CALLEE, "r1");
+    Map<String, Object> result = new DdgSliceBuilder().build(art, CALLEE, "r1");
 
     List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
     List<Map<String, Object>> resultEdges = (List<Map<String, Object>>) result.get("edges");
@@ -180,7 +180,7 @@ class BwdSliceBuilderTest {
             List.of(callSiteNode, defNode, returnNode),
             edges);
 
-    Map<String, Object> result = new BwdSliceBuilder().build(art, CALLER, "r2");
+    Map<String, Object> result = new DdgSliceBuilder().build(art, CALLER, "r2");
 
     List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
     List<Map<String, Object>> resultEdges = (List<Map<String, Object>>) result.get("edges");
@@ -217,7 +217,7 @@ class BwdSliceBuilderTest {
             List.of(identityNode, callSiteNode),
             edges);
 
-    Map<String, Object> result = new BwdSliceBuilder().build(art, M, "r1");
+    Map<String, Object> result = new DdgSliceBuilder().build(art, M, "r1");
     assertTrue(result.containsKey("nodes"), "result should contain 'nodes' key");
     assertTrue(result.containsKey("edges"), "result should contain 'edges' key");
   }
@@ -235,7 +235,7 @@ class BwdSliceBuilderTest {
     Artifact art =
         artifact(List.of(new CalltreeNode(METHOD, "Foo", "bar")), List.of(), nodes, edges);
 
-    Map<String, Object> result = new BwdSliceBuilder().build(art, METHOD, "exportData");
+    Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "exportData");
 
     List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
     List<String> stmtIds =
@@ -252,7 +252,7 @@ class BwdSliceBuilderTest {
     Artifact art =
         artifact(List.of(new CalltreeNode(METHOD, "Foo", "bar")), List.of(), nodes, List.of());
 
-    Map<String, Object> result = new BwdSliceBuilder().build(art, METHOD, "exportData#0");
+    Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "exportData#0");
 
     List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
     assertEquals(1, resultNodes.size());
@@ -268,7 +268,7 @@ class BwdSliceBuilderTest {
     Artifact art =
         artifact(List.of(new CalltreeNode(METHOD, "Foo", "bar")), List.of(), nodes, List.of());
 
-    Map<String, Object> result = new BwdSliceBuilder().build(art, METHOD, "export");
+    Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "export");
 
     assertTrue(((List<?>) result.get("nodes")).isEmpty(), "partial name should not match");
   }
@@ -298,7 +298,7 @@ class BwdSliceBuilderTest {
             edges);
 
     // Seed at result = $count in MB
-    Map<String, Object> result = new BwdSliceBuilder().build(art, MB, "result");
+    Map<String, Object> result = new DdgSliceBuilder().build(art, MB, "result");
 
     List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
     List<Map<String, Object>> resultEdges = (List<Map<String, Object>>) result.get("edges");

@@ -29,7 +29,7 @@ assert_json_contains "$OUT/inter-proc-ddg.json" \
 
 # Backward slice should trace across method boundary
 cat "$OUT/inter-proc-ddg.json" \
-  | $B bwd-slice \
+  | $B ddg-slice \
       --method "$CALLER" \
       --local-var "i0" 2>/dev/null \
   | tee "$OUT/inter-proc-slice.json" > /dev/null

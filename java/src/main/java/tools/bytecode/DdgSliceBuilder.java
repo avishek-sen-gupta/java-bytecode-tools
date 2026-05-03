@@ -3,7 +3,7 @@ package tools.bytecode;
 import java.util.*;
 import tools.bytecode.artifact.*;
 
-public class BwdSliceBuilder {
+public class DdgSliceBuilder {
 
   public Map<String, Object> build(Artifact artifact, String methodSig, String localVar) {
     Map<String, DdgNode> nodeIndex = buildNodeIndex(artifact.ddg().nodes());

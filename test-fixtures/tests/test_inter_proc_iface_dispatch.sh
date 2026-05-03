@@ -57,7 +57,7 @@ assert_json_contains "$OUT/iface-dispatch-ddg.json" \
 # Backward slice from findById's parameter
 cat "$OUT/iface-dispatch-calltree.json" \
   | $B ddg-inter-cfg 2>/dev/null \
-  | $B bwd-slice \
+  | $B ddg-slice \
       --method "$CALLEE" \
       --local-var "id" 2>/dev/null \
   | tee "$OUT/iface-dispatch-slice.json" > /dev/null

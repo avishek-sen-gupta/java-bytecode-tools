@@ -23,7 +23,7 @@ Key Java commands:
 - `dump`: list methods in a class with source line ranges
 - `xtrace`: forward interprocedural trace from an entry point
 - `ddg-inter-cfg`: enrich a `fw-calltree` artifact with per-method data dependency graphs (DDGs) and CFG edges
-- `bwd-slice`: backward interprocedural data dependency slice — given a method signature and a local variable name (bare Java name or exact SSA-renamed Jimple name), walk DDG edges and method boundaries to produce the upstream dependency subgraph
+- `ddg-slice`: backward interprocedural data dependency slice — given a method signature and a local variable name (bare Java name or exact SSA-renamed Jimple name), walk DDG edges and method boundaries to produce the upstream dependency subgraph
 
 Key Python commands:
 
@@ -115,15 +115,15 @@ flowchart LR
     flat --> dotview
 
     ddgcfg[ddg-inter-cfg]:::entry
-    bwdslice[bwd-slice]:::entry
+    ddgslice[ddg-slice]:::entry
     ddgartifact[ddg-inter-cfg artifact JSON<br/>ddgs + nodes + calls]:::artifact
     sliceresult[slice JSON<br/>seed + nodes + edges]:::artifact
     ddgfmt[ddg-format]:::view
 
     flat --> ddgcfg
     ddgcfg --> ddgartifact
-    ddgartifact --> bwdslice
-    bwdslice --> sliceresult
+    ddgartifact --> ddgslice
+    ddgslice --> sliceresult
     sliceresult --> ddgfmt
 ```
 
@@ -403,7 +403,7 @@ uv --directory python run fw-calltree \
 
 ## Backward Data Dependency Slice
 
-`ddg-inter-cfg` enriches a `fw-calltree` artifact with per-method data dependency graphs (DDGs) and CFG edges. `bwd-slice` then performs an interprocedural backward slice: given a seed method and a local variable name, it walks DDG edges backward and crosses method boundaries via parameter identity statements and return values, producing a subgraph of all upstream dependencies.
+`ddg-inter-cfg` enriches a `fw-calltree` artifact with per-method data dependency graphs (DDGs) and CFG edges. `ddg-slice` then performs an interprocedural backward slice: given a seed method and a local variable name, it walks DDG edges backward and crosses method boundaries via parameter identity statements and return values, producing a subgraph of all upstream dependencies.
 
 `--local-var` accepts both bare Java variable names (`exportData`) and exact SSA-renamed Jimple names (`exportData#0`). When a bare name is given, it matches any SSA-renamed definition of that variable.
 
@@ -469,7 +469,7 @@ Existing artifacts on disk must be regenerated after upgrading.
 Seed the slice with a method signature and a Jimple local variable name:
 
 ```bash
-scripts/bytecode.sh --prefix com.example. "$CP" bwd-slice \
+scripts/bytecode.sh --prefix com.example. "$CP" ddg-slice \
   --input ddg-artifact.json \
   --method '<com.example.app.OrderController: java.lang.String handleGet(int)>' \
   --local-var '$stack3' \
@@ -485,7 +485,7 @@ uv --directory python run fw-calltree \
   --method handleGet \
   --pattern 'com\.example' \
   | scripts/bytecode.sh --prefix com.example. "$CP" ddg-inter-cfg \
-  | scripts/bytecode.sh --prefix com.example. "$CP" bwd-slice \
+  | scripts/bytecode.sh --prefix com.example. "$CP" ddg-slice \
       --method '<com.example.app.OrderController: java.lang.String handleGet(int)>' \
       --local-var '$stack3'
 ```
@@ -520,7 +520,7 @@ The slice crosses as many method boundaries as the call graph reaches. In the ex
 
 ```bash
 # ASCII tree with edge-kind labels
-scripts/bytecode.sh --prefix com.example. "$CP" bwd-slice \
+scripts/bytecode.sh --prefix com.example. "$CP" ddg-slice \
   --input ddg-artifact.json \
   --method '<com.example.app.OrderController: java.lang.String handleGet(int)>' \
   --local-var '$stack3' \
@@ -823,14 +823,14 @@ uv --directory python run fw-calltree \
   --callgraph callgraph.json --class com.example.app.OrderController --method handleGet \
   --pattern 'com\.example' \
   | scripts/bytecode.sh --prefix com.example. "$CP" ddg-inter-cfg \
-  | scripts/bytecode.sh --prefix com.example. "$CP" bwd-slice \
+  | scripts/bytecode.sh --prefix com.example. "$CP" ddg-slice \
       --method '<com.example.app.OrderController: java.lang.String handleGet(int)>' \
       --local-var '$stack3'
 
 # Backward data dependency slice (file-based)
 scripts/bytecode.sh --prefix com.example. "$CP" ddg-inter-cfg \
   --input calltree.json --output ddg-artifact.json
-scripts/bytecode.sh --prefix com.example. "$CP" bwd-slice \
+scripts/bytecode.sh --prefix com.example. "$CP" ddg-slice \
   --input ddg-artifact.json \
   --method '<com.example.app.OrderService: java.lang.String processOrder(int)>' \
   --local-var 'result' \

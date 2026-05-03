@@ -224,6 +224,57 @@ class BwdSliceBuilderTest {
 
   @Test
   @SuppressWarnings("unchecked")
+  void bareLocalVarMatchesSsaRenamedDefinition() {
+    // Jimple SSA renames locals: "exportData#0 = ..." should be matched by bare name "exportData"
+    List<DdgNode> nodes =
+        List.of(
+            node(METHOD, "s0", "exportData#0 = null", StmtKind.ASSIGN),
+            node(METHOD, "s1", "x = 1", StmtKind.ASSIGN));
+    List<DdgEdge> edges = List.of(localEdge(METHOD, "s1", METHOD, "s0"));
+
+    Artifact art =
+        artifact(List.of(new CalltreeNode(METHOD, "Foo", "bar")), List.of(), nodes, edges);
+
+    Map<String, Object> result = new BwdSliceBuilder().build(art, METHOD, "exportData");
+
+    List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
+    List<String> stmtIds =
+        resultNodes.stream().map(n -> (String) n.get("stmtId")).sorted().toList();
+    assertEquals(List.of("s0", "s1"), stmtIds, "bare name should match SSA-renamed definition");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void exactSsaNameStillMatches() {
+    // Passing the exact SSA name "exportData#0" should still work (backward compat)
+    List<DdgNode> nodes = List.of(node(METHOD, "s0", "exportData#0 = null", StmtKind.ASSIGN));
+
+    Artifact art =
+        artifact(List.of(new CalltreeNode(METHOD, "Foo", "bar")), List.of(), nodes, List.of());
+
+    Map<String, Object> result = new BwdSliceBuilder().build(art, METHOD, "exportData#0");
+
+    List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
+    assertEquals(1, resultNodes.size());
+    assertEquals("s0", resultNodes.get(0).get("stmtId"));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void bareNameDoesNotMatchDifferentVariable() {
+    // "export" should NOT match "exportData#0"
+    List<DdgNode> nodes = List.of(node(METHOD, "s0", "exportData#0 = null", StmtKind.ASSIGN));
+
+    Artifact art =
+        artifact(List.of(new CalltreeNode(METHOD, "Foo", "bar")), List.of(), nodes, List.of());
+
+    Map<String, Object> result = new BwdSliceBuilder().build(art, METHOD, "export");
+
+    assertTrue(((List<?>) result.get("nodes")).isEmpty(), "partial name should not match");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
   void followsHeapEdgeBackwardToFieldWrite() {
     // MethodA writes field; MethodB reads field; bwd-slice seeds at read, must reach write
     String MA = "<com.example.A: void setCount(int)>";

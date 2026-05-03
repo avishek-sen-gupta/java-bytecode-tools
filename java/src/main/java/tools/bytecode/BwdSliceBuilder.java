@@ -68,7 +68,15 @@ public class BwdSliceBuilder {
   }
 
   private boolean isDefinitionOf(String stmt, String localVar) {
-    return stmt.startsWith(localVar + " = ") || stmt.startsWith(localVar + " := ");
+    if (stmt.startsWith(localVar + " = ") || stmt.startsWith(localVar + " := ")) return true;
+    // Match bare name against SSA-renamed LHS: "varName#N = ..." matches "varName"
+    int eq = stmt.indexOf(" = ");
+    int id = stmt.indexOf(" := ");
+    int cut = (id >= 0 && (eq < 0 || id < eq)) ? id : eq;
+    if (cut < 0) return false;
+    String lhs = stmt.substring(0, cut);
+    int hash = lhs.indexOf('#');
+    return hash > 0 && lhs.substring(0, hash).equals(localVar);
   }
 
   private String extractDefinedLocal(String stmt) {

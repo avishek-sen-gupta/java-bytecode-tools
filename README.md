@@ -23,7 +23,7 @@ Key Java commands:
 - `dump`: list methods in a class with source line ranges
 - `xtrace`: forward interprocedural trace from an entry point
 - `ddg-inter-cfg`: enrich a `fw-calltree` artifact with per-method data dependency graphs (DDGs) and CFG edges
-- `bwd-slice`: backward interprocedural data dependency slice — given a method signature and a Jimple local variable, walk DDG edges and method boundaries to produce the upstream dependency subgraph
+- `bwd-slice`: backward interprocedural data dependency slice — given a method signature and a local variable name (bare Java name or exact SSA-renamed Jimple name), walk DDG edges and method boundaries to produce the upstream dependency subgraph
 
 Key Python commands:
 
@@ -403,7 +403,9 @@ uv --directory python run fw-calltree \
 
 ## Backward Data Dependency Slice
 
-`ddg-inter-cfg` enriches a `fw-calltree` artifact with per-method data dependency graphs (DDGs) and CFG edges. `bwd-slice` then performs an interprocedural backward slice: given a seed method and a Jimple local variable, it walks DDG edges backward and crosses method boundaries via parameter identity statements and return values, producing a subgraph of all upstream dependencies.
+`ddg-inter-cfg` enriches a `fw-calltree` artifact with per-method data dependency graphs (DDGs) and CFG edges. `bwd-slice` then performs an interprocedural backward slice: given a seed method and a local variable name, it walks DDG edges backward and crosses method boundaries via parameter identity statements and return values, producing a subgraph of all upstream dependencies.
+
+`--local-var` accepts both bare Java variable names (`exportData`) and exact SSA-renamed Jimple names (`exportData#0`). When a bare name is given, it matches any SSA-renamed definition of that variable.
 
 ### 1. Build The DDG Artifact
 

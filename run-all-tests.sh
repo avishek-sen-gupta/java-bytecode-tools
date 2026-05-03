@@ -7,6 +7,12 @@ FAILED=0
 
 section() { printf '\n━━━ %s ━━━\n' "$1"; }
 
+section "Compile test fixtures"
+mkdir -p "$ROOT/test-fixtures/classes"
+javac -g -d "$ROOT/test-fixtures/classes" \
+  "$ROOT"/test-fixtures/src/com/example/app/*.java
+echo "  ✓ Test fixtures compiled"
+
 section "Java unit tests"
 if (cd "$ROOT/java" && mvn test -q); then
   echo "  ✓ Java unit tests passed"

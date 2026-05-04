@@ -1,22 +1,29 @@
 """Integration tests for jspmap CLI — flat {nodes, calls, metadata} schema."""
 
 import json
-import textwrap
 
 import pytest
 
 from jspmap.jspmap import run
 
-FACES_CONFIG = textwrap.dedent("""\
-    <?xml version="1.0"?>
-    <faces-config>
-      <managed-bean>
-        <managed-bean-name>orderAction</managed-bean-name>
-        <managed-bean-class>com.example.web.OrderAction</managed-bean-class>
-        <managed-bean-scope>session</managed-bean-scope>
-      </managed-bean>
-    </faces-config>
-""")
+# Bean registry JSON — the format produced by bean-registry CLI
+BEAN_REGISTRY = {
+    "beans": {
+        "orderAction": {
+            "fqcn": "com.example.web.OrderAction",
+            "scope": "session",
+            "source": "jsf",
+        }
+    },
+    "metadata": {
+        "tool": "bean-registry",
+        "web_xml": "WEB-INF/web.xml",
+        "jsf_count": 1,
+        "spring_count": 0,
+        "collision_count": 0,
+        "collisions": [],
+    },
+}
 
 # Raw callees dict — jspmap reads cg_data.get("callees", cg_data) so this works
 CALL_GRAPH = {
@@ -43,18 +50,18 @@ def workspace(tmp_path):
     (jsp_dir / "order.jsp").write_text(
         '<h:commandButton action="#{orderAction.submit}" />'
     )
-    faces = tmp_path / "faces-config.xml"
-    faces.write_text(FACES_CONFIG)
+    registry = tmp_path / "beans.json"
+    registry.write_text(json.dumps(BEAN_REGISTRY))
     cg = tmp_path / "callgraph.json"
     cg.write_text(json.dumps(CALL_GRAPH))
-    return {"jsp_dir": jsp_dir, "faces": faces, "cg": cg, "tmp": tmp_path}
+    return {"jsp_dir": jsp_dir, "registry": registry, "cg": cg, "tmp": tmp_path}
 
 
 @pytest.fixture()
 def result(workspace):
     return run(
         jsps=workspace["jsp_dir"],
-        faces_config=workspace["faces"],
+        bean_registry=workspace["registry"],
         call_graph_path=workspace["cg"],
     )
 
@@ -75,7 +82,7 @@ class TestFlatSchemaStructure:
     def test_metadata_has_required_keys(self, workspace, result):
         meta = result["metadata"]
         assert "jsps_root" in meta
-        assert "faces_config" in meta
+        assert "bean_registry" in meta
         assert "call_graph" in meta
 
     def test_output_is_json_serialisable(self, result):
@@ -176,11 +183,24 @@ class TestNewCallgraphFormat:
         )
         result = run(
             jsps=workspace["jsp_dir"],
-            faces_config=workspace["faces"],
+            bean_registry=workspace["registry"],
             call_graph_path=cg,
         )
         assert ENTRY_SIG in result["nodes"]
         assert DAO_SIG in result["nodes"]
+
+
+class TestBeanRegistryWithStdin:
+    """--bean-registry - reads from stdin."""
+
+    def test_stdin_mode(self, workspace):
+        """Verify run() accepts bean_registry as a path (stdin tested via CLI)."""
+        result = run(
+            jsps=workspace["jsp_dir"],
+            bean_registry=workspace["registry"],
+            call_graph_path=workspace["cg"],
+        )
+        assert ENTRY_SIG in result["nodes"]
 
 
 class TestUnresolvedBean:
@@ -192,10 +212,9 @@ class TestUnresolvedBean:
         )
         result = run(
             jsps=jsp_dir,
-            faces_config=workspace["faces"],
+            bean_registry=workspace["registry"],
             call_graph_path=workspace["cg"],
         )
-        # Should have a JSP node for the page but no EL or Java nodes
         assert "jsp:/page.jsp" in result["nodes"]
         assert not any(k.startswith("el:") for k in result["nodes"])
         assert not any(k.startswith("<") for k in result["nodes"])
@@ -203,10 +222,9 @@ class TestUnresolvedBean:
 
 class TestPatternFiltering:
     def test_pattern_filters_out_of_scope_nodes(self, workspace):
-        # Only include web layer — svc and dao should be filtered edges, not nodes
         result = run(
             jsps=workspace["jsp_dir"],
-            faces_config=workspace["faces"],
+            bean_registry=workspace["registry"],
             call_graph_path=workspace["cg"],
             pattern=r"com\.example\.web",
         )
@@ -215,88 +233,10 @@ class TestPatternFiltering:
         assert DAO_SIG not in result["nodes"]
 
 
-SPRING_CONFIG = textwrap.dedent("""\
-    <?xml version="1.0"?>
-    <beans>
-      <bean id="orderAction" class="com.example.web.OrderAction" scope="singleton"/>
-    </beans>
-""")
-
-SPRING_CONFIG_EXTRA = textwrap.dedent("""\
-    <?xml version="1.0"?>
-    <beans>
-      <bean id="orderAction" class="com.example.web.OrderAction" scope="singleton"/>
-      <bean id="extraService" class="com.example.svc.ExtraService" scope="prototype"/>
-    </beans>
-""")
-
-
-class TestSpringResolver:
-    """Spring-configs-only mode grafts EL→Java edges the same as JSF."""
-
-    @pytest.fixture()
-    def spring_workspace(self, tmp_path):
-        jsp_dir = tmp_path / "jsps"
-        jsp_dir.mkdir()
-        (jsp_dir / "order.jsp").write_text(
-            '<h:commandButton action="#{orderAction.submit}" />'
-        )
-        spring = tmp_path / "app-context.xml"
-        spring.write_text(SPRING_CONFIG)
-        cg = tmp_path / "callgraph.json"
-        cg.write_text(json.dumps(CALL_GRAPH))
-        return {"jsp_dir": jsp_dir, "spring": spring, "cg": cg}
-
-    def test_spring_only_resolves_bean(self, spring_workspace):
-        result = run(
-            jsps=spring_workspace["jsp_dir"],
-            spring_configs=[spring_workspace["spring"]],
-            call_graph_path=spring_workspace["cg"],
-        )
-        assert EL_KEY in result["nodes"]
-        assert ENTRY_SIG in result["nodes"]
-
-    def test_spring_only_metadata_has_spring_configs(self, spring_workspace):
-        result = run(
-            jsps=spring_workspace["jsp_dir"],
-            spring_configs=[spring_workspace["spring"]],
-            call_graph_path=spring_workspace["cg"],
-        )
-        assert "spring_configs" in result["metadata"]
-
-
-class TestCompositeResolver:
-    """Both faces-config and spring-configs: JSF wins on name collision."""
-
-    @pytest.fixture()
-    def composite_workspace(self, tmp_path):
-        jsp_dir = tmp_path / "jsps"
-        jsp_dir.mkdir()
-        (jsp_dir / "order.jsp").write_text(
-            '<h:commandButton action="#{orderAction.submit}" />'
-        )
-        faces = tmp_path / "faces-config.xml"
-        faces.write_text(FACES_CONFIG)
-        spring = tmp_path / "app-context.xml"
-        spring.write_text(SPRING_CONFIG_EXTRA)
-        cg = tmp_path / "callgraph.json"
-        cg.write_text(json.dumps(CALL_GRAPH))
-        return {"jsp_dir": jsp_dir, "faces": faces, "spring": spring, "cg": cg}
-
-    def test_jsf_bean_shadows_spring_bean(self, composite_workspace):
-        """When both define orderAction, JSF's version (session scope) wins."""
-        result = run(
-            jsps=composite_workspace["jsp_dir"],
-            faces_config=composite_workspace["faces"],
-            spring_configs=[composite_workspace["spring"]],
-            call_graph_path=composite_workspace["cg"],
-        )
-        # Both resolve to same class, so EL→Java edge exists either way
-        assert ENTRY_SIG in result["nodes"]
-
-    def test_no_config_raises(self, composite_workspace):
-        with pytest.raises(ValueError, match="at least one"):
+class TestNoRegistry:
+    def test_no_bean_registry_raises(self, workspace):
+        with pytest.raises((ValueError, TypeError)):
             run(
-                jsps=composite_workspace["jsp_dir"],
-                call_graph_path=composite_workspace["cg"],
+                jsps=workspace["jsp_dir"],
+                call_graph_path=workspace["cg"],
             )

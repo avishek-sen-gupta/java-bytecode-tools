@@ -9,10 +9,8 @@ from pathlib import Path
 
 from fw_calltree import build_graph as _calltree_build_graph
 from node_types import NodeType
-from jspmap.jsf_bean_map import JsfBeanResolver
 from jspmap.jsp_parser import ELAction, parse_jsps
 from jspmap.protocols import BeanInfo
-from jspmap.spring_bean_map import SpringBeanResolver
 
 log = logging.getLogger(__name__)
 
@@ -184,25 +182,22 @@ def _graft_action(
         )
 
 
-def _resolve_beans(
-    faces_config: Path | None,
-    spring_configs: list[Path],
-) -> dict[str, BeanInfo]:
-    """Resolve beans from whichever configs are provided. JSF wins on collision."""
-    if faces_config is None and not spring_configs:
-        raise ValueError("Provide at least one of --faces-config or --spring-configs")
-    jsf_beans = JsfBeanResolver().resolve(faces_config) if faces_config else {}
-    spring_beans = {}
-    for sc in spring_configs:
-        spring_beans.update(SpringBeanResolver().resolve(sc))
-    return {**spring_beans, **jsf_beans}
+def _load_bean_registry(registry_path: Path) -> dict[str, BeanInfo]:
+    """Load bean registry JSON (from bean-registry CLI or stdin)."""
+    if str(registry_path) == "-":
+        data = json.load(sys.stdin)
+    else:
+        data = json.loads(registry_path.read_text())
+    return {
+        name: BeanInfo(name=name, fqcn=entry["fqcn"], scope=entry["scope"])
+        for name, entry in data["beans"].items()
+    }
 
 
 def run(
     jsps: Path,
     call_graph_path: Path,
-    faces_config: Path | None = None,
-    spring_configs: list[Path] | None = None,
+    bean_registry: Path | None = None,
     dao_pattern: str = ".",
     pattern: str = ".",
     extensions: list[str] = _DEFAULT_EXTENSIONS,
@@ -210,9 +205,11 @@ def run(
     recurse: bool = False,
 ) -> dict:
     """Core pipeline. Returns flat {nodes, calls, metadata} graph."""
+    if bean_registry is None:
+        raise ValueError("--bean-registry is required")
+
     exts = list(extensions)
     pat = re.compile(pattern)
-    spring_cfgs = spring_configs or []
 
     log.info("jspmap starting: jsps=%s extensions=%s", jsps, exts)
     el_actions = parse_jsps(jsps, exts)
@@ -232,8 +229,8 @@ def run(
             el_actions = [a for a in el_actions if a.jsp == jsp_filter]
         log.info("After filter: %d EL actions", len(el_actions))
 
-    log.info("Resolving beans...")
-    bean_map = _resolve_beans(faces_config, spring_cfgs)
+    log.info("Loading bean registry from %s...", bean_registry)
+    bean_map = _load_bean_registry(bean_registry)
     log.info("Bean map: %d beans resolved", len(bean_map))
 
     log.info("Loading call graph from %s...", call_graph_path)
@@ -246,13 +243,10 @@ def run(
     metadata: dict = {
         "tool": "jspmap",
         "jsps_root": str(jsps),
+        "bean_registry": str(bean_registry),
         "call_graph": str(call_graph_path),
         "dao_pattern": dao_pattern,
     }
-    if faces_config:
-        metadata["faces_config"] = str(faces_config)
-    if spring_cfgs:
-        metadata["spring_configs"] = [str(p) for p in spring_cfgs]
     if jsp_filter:
         metadata["jsp_filter"] = jsp_filter
     if recurse and jsp_set:
@@ -297,16 +291,11 @@ def main() -> None:
         "--jsps", required=True, type=Path, help="Root directory of JSP files"
     )
     parser.add_argument(
-        "--faces-config",
+        "--bean-registry",
+        required=True,
         type=Path,
-        dest="faces_config",
-        help="Path to faces-config.xml (JSF managed beans)",
-    )
-    parser.add_argument(
-        "--spring-configs",
-        default="",
-        dest="spring_configs",
-        help="Comma-separated Spring XML config paths (follows <import> directives)",
+        dest="bean_registry",
+        help="Bean registry JSON from bean-registry CLI (or - for stdin)",
     )
     parser.add_argument(
         "--call-graph",
@@ -357,16 +346,10 @@ def main() -> None:
     args = parser.parse_args()
 
     exts = [e.strip() for e in args.extensions.split(",")]
-    spring_cfgs = (
-        [Path(p.strip()) for p in args.spring_configs.split(",") if p.strip()]
-        if args.spring_configs
-        else []
-    )
     result = run(
         jsps=args.jsps,
         call_graph_path=args.call_graph,
-        faces_config=args.faces_config,
-        spring_configs=spring_cfgs,
+        bean_registry=args.bean_registry,
         dao_pattern=args.dao_pattern,
         pattern=args.pattern,
         extensions=exts,

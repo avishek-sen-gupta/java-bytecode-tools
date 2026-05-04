@@ -158,16 +158,23 @@ class TestCollectJspSet:
 # run() integration with recurse=True
 # ---------------------------------------------------------------------------
 
-FACES_CONFIG = textwrap.dedent("""\
-    <?xml version="1.0"?>
-    <faces-config>
-      <managed-bean>
-        <managed-bean-name>orderAction</managed-bean-name>
-        <managed-bean-class>com.example.web.OrderAction</managed-bean-class>
-        <managed-bean-scope>session</managed-bean-scope>
-      </managed-bean>
-    </faces-config>
-""")
+BEAN_REGISTRY = {
+    "beans": {
+        "orderAction": {
+            "fqcn": "com.example.web.OrderAction",
+            "scope": "session",
+            "source": "jsf",
+        }
+    },
+    "metadata": {
+        "tool": "bean-registry",
+        "web_xml": "WEB-INF/web.xml",
+        "jsf_count": 1,
+        "spring_count": 0,
+        "collision_count": 0,
+        "collisions": [],
+    },
+}
 
 CALL_GRAPH = {
     "<com.example.web.OrderAction: void submit()>": [
@@ -181,11 +188,11 @@ CALL_GRAPH = {
 def workspace(tmp_path):
     jsp_dir = tmp_path / "jsps"
     jsp_dir.mkdir()
-    faces = tmp_path / "faces-config.xml"
-    faces.write_text(FACES_CONFIG)
+    registry = tmp_path / "beans.json"
+    registry.write_text(json.dumps(BEAN_REGISTRY))
     cg = tmp_path / "callgraph.json"
     cg.write_text(json.dumps(CALL_GRAPH))
-    return {"jsp_dir": jsp_dir, "faces": faces, "cg": cg}
+    return {"jsp_dir": jsp_dir, "registry": registry, "cg": cg}
 
 
 class TestRunRecurse:
@@ -197,7 +204,7 @@ class TestRunRecurse:
         )
         result = run(
             jsps=jsp_dir,
-            faces_config=workspace["faces"],
+            bean_registry=workspace["registry"],
             call_graph_path=workspace["cg"],
             dao_pattern=r"com\.example\.dao",
             jsp_filter="main.jsp",
@@ -218,7 +225,7 @@ class TestRunRecurse:
         )
         result = run(
             jsps=jsp_dir,
-            faces_config=workspace["faces"],
+            bean_registry=workspace["registry"],
             call_graph_path=workspace["cg"],
             dao_pattern=r"com\.example\.dao",
             jsp_filter="main.jsp",
@@ -237,7 +244,7 @@ class TestRunRecurse:
         (jsp_dir / "child.jsp").write_text("<html/>")
         result = run(
             jsps=jsp_dir,
-            faces_config=workspace["faces"],
+            bean_registry=workspace["registry"],
             call_graph_path=workspace["cg"],
             dao_pattern=r"com\.example\.dao",
             jsp_filter="main.jsp",
@@ -302,7 +309,7 @@ class TestRunRecurseIncludes:
         (jsp_dir / "child.jsp").write_text("<html/>")
         result = run(
             jsps=jsp_dir,
-            faces_config=workspace["faces"],
+            bean_registry=workspace["registry"],
             call_graph_path=workspace["cg"],
             dao_pattern=r"com\.example\.dao",
             jsp_filter="main.jsp",
@@ -317,7 +324,7 @@ class TestRunRecurseIncludes:
         (jsp_dir / "child.jsp").write_text("<html/>")
         result = run(
             jsps=jsp_dir,
-            faces_config=workspace["faces"],
+            bean_registry=workspace["registry"],
             call_graph_path=workspace["cg"],
             dao_pattern=r"com\.example\.dao",
             jsp_filter="main.jsp",

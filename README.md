@@ -39,7 +39,8 @@ Key Python commands:
 - `ftrace-semantic-to-dot`: render semantic graph JSON as DOT/SVG
 - `ftrace-validate`: validate semantic graph output
 - `ddg-format`: render backward-slice DDG output as ASCII tree, DOT, or SVG — with edge-kind labels and method clusters
-- `jspmap`: map JSP EL actions through a call graph; resolves beans from `faces-config.xml` (JSF) and/or Spring XML configs; emits flat {nodes, calls, metadata} consumable by calltree-print, frames-print, calltree-to-dot
+- `bean-registry`: merge JSF + Spring bean definitions from `web.xml` into a single JSON registry
+- `jspmap`: map JSP EL actions through a call graph; consumes bean registry JSON (from `bean-registry` CLI); emits flat {nodes, calls, metadata} consumable by calltree-print, frames-print, calltree-to-dot
 
 ## Tool Combinations
 
@@ -56,7 +57,8 @@ flowchart LR
     classDef view fill:#ecfccb,stroke:#4d7c0f,color:#1f2937
 
     cp[classpath]:::artifact
-    jsp[JSP files<br/>faces-config<br/>Spring XML]:::artifact
+    jsp[JSP files]:::artifact
+    webxml[web.xml]:::artifact
 
     subgraph java["Java entry points"]
         dump[dump]:::entry
@@ -72,7 +74,9 @@ flowchart LR
 
     fw[fw-calltree]:::entry
     rev[rev-calltree]:::entry
+    beanreg[bean-registry]:::entry
     jspmap[jspmap]:::entry
+    beansjson[bean registry JSON]:::artifact
 
     inter[ftrace-inter-slice]:::entry
     intra[ftrace-intra-slice]:::entry
@@ -95,6 +99,9 @@ flowchart LR
     cg --> fw
     cg --> rev
     cg --> jspmap
+    webxml --> beanreg
+    beanreg --> beansjson
+    beansjson --> jspmap
     jsp --> jspmap
 
     xtrace --> trace

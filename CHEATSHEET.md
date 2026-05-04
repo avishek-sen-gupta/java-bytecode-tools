@@ -413,11 +413,12 @@ $UV rev-calltree \
 Use the same renderer for `jspmap` output:
 
 ```bash
-$UV jspmap \
-  --jsps path/to/jsps \
-  --faces-config path/to/faces-config.xml \
-  --call-graph callgraph.json \
-  --dao-pattern 'Repository$' \
+$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
+  | $UV jspmap \
+      --jsps path/to/jsps \
+      --bean-registry - \
+      --call-graph callgraph.json \
+      --dao-pattern 'Repository$' \
   | $UV calltree-to-dot --svg --output jspmap.svg
 ```
 
@@ -596,14 +597,36 @@ $UV ftrace-expand-refs --input sliced-path.json \
   | $UV ftrace-semantic-to-dot --output trace.svg
 ```
 
+### `bean-registry` — unified bean registry from web.xml
+
+```bash
+# Produce registry JSON on stdout
+$UV bean-registry --web-xml path/to/WEB-INF/web.xml
+
+# Save to file
+$UV bean-registry --web-xml path/to/WEB-INF/web.xml --output beans.json
+```
+
 ### `jspmap` — JSP EL to Java call graph mapping
 
-Basic:
+Basic (piped from bean-registry):
+
+```bash
+$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
+  | $UV jspmap \
+      --jsps path/to/jsps \
+      --bean-registry - \
+      --call-graph callgraph.json \
+      --dao-pattern 'Repository$' \
+      --output jspmap.json
+```
+
+From a saved registry file:
 
 ```bash
 $UV jspmap \
   --jsps path/to/jsps \
-  --faces-config path/to/faces-config.xml \
+  --bean-registry beans.json \
   --call-graph callgraph.json \
   --dao-pattern 'Repository$' \
   --output jspmap.json
@@ -612,71 +635,54 @@ $UV jspmap \
 Restrict the Java side of the graph:
 
 ```bash
-$UV jspmap \
-  --jsps path/to/jsps \
-  --faces-config path/to/faces-config.xml \
-  --call-graph callgraph.json \
-  --dao-pattern 'Repository$' \
-  --pattern '^com\.example\.' \
-  --output jspmap.json
+$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
+  | $UV jspmap \
+      --jsps path/to/jsps \
+      --bean-registry - \
+      --call-graph callgraph.json \
+      --dao-pattern 'Repository$' \
+      --pattern '^com\.example\.' \
+      --output jspmap.json
 ```
 
 Analyze one JSP only:
 
 ```bash
-$UV jspmap \
-  --jsps path/to/jsps \
-  --faces-config path/to/faces-config.xml \
-  --call-graph callgraph.json \
-  --dao-pattern 'Repository$' \
-  --jsp admin/orders.jsp \
-  --output admin-orders.json
+$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
+  | $UV jspmap \
+      --jsps path/to/jsps \
+      --bean-registry - \
+      --call-graph callgraph.json \
+      --dao-pattern 'Repository$' \
+      --jsp admin/orders.jsp \
+      --output admin-orders.json
 ```
 
 Analyze one JSP plus its transitive includes:
 
 ```bash
-$UV jspmap \
-  --jsps path/to/jsps \
-  --faces-config path/to/faces-config.xml \
-  --call-graph callgraph.json \
-  --dao-pattern 'Repository$' \
-  --jsp admin/orders.jsp \
-  --recurse \
-  --output admin-orders-recursive.json
-```
-
-Include Spring XML beans (follows `<import>` directives transitively):
-
-```bash
-$UV jspmap \
-  --jsps path/to/jsps \
-  --spring-configs path/to/applicationContext.xml \
-  --call-graph callgraph.json \
-  --output jspmap.json
-```
-
-Both JSF and Spring beans (JSF takes precedence on name collision):
-
-```bash
-$UV jspmap \
-  --jsps path/to/jsps \
-  --faces-config path/to/faces-config.xml \
-  --spring-configs path/to/applicationContext.xml \
-  --call-graph callgraph.json \
-  --output jspmap.json
+$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
+  | $UV jspmap \
+      --jsps path/to/jsps \
+      --bean-registry - \
+      --call-graph callgraph.json \
+      --dao-pattern 'Repository$' \
+      --jsp admin/orders.jsp \
+      --recurse \
+      --output admin-orders-recursive.json
 ```
 
 Allow `.jspx` too:
 
 ```bash
-$UV jspmap \
-  --jsps path/to/jsps \
-  --faces-config path/to/faces-config.xml \
-  --call-graph callgraph.json \
-  --dao-pattern 'Repository$' \
-  --extensions jsp,jspf,xhtml,jspx \
-  --output jspmap.json
+$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
+  | $UV jspmap \
+      --jsps path/to/jsps \
+      --bean-registry - \
+      --call-graph callgraph.json \
+      --dao-pattern 'Repository$' \
+      --extensions jsp,jspf,xhtml,jspx \
+      --output jspmap.json
 ```
 
 Render the result:

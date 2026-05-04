@@ -9,19 +9,24 @@ A Python CLI that merges JSF `faces-config.xml` and Spring XML `<bean>` definiti
 ## CLI
 
 ```bash
-bean-registry \
-  --faces-config faces-config.xml \
-  --spring-configs applicationContext.xml \
-  --output beans.json
+bean-registry --web-xml WEB-INF/web.xml --output beans.json
 ```
 
 | Flag | Required | Description |
 |------|----------|-------------|
-| `--faces-config` | No | Path to `faces-config.xml` (JSF managed beans) |
-| `--spring-configs` | No | Comma-separated Spring XML config paths (follows `<import>` directives transitively) |
+| `--web-xml` | Yes | Path to `web.xml`. The tool reads `contextConfigLocation` (Spring root configs) and `javax.faces.CONFIG_FILES` / default `WEB-INF/faces-config.xml` (JSF config) from it, then resolves all beans transitively. |
 | `--output` | No | Write JSON to file (default: stdout) |
 
-At least one of `--faces-config` or `--spring-configs` must be provided.
+### How `web.xml` is used
+
+The tool extracts two things from `web.xml`:
+
+1. **JSF config path** — from `javax.faces.CONFIG_FILES` context-param, or defaults to `WEB-INF/faces-config.xml` relative to the `web.xml` parent directory. Parsed for `<managed-bean>` elements.
+2. **Spring config path(s)** — from `contextConfigLocation` context-param. May be comma/newline-separated. Each root is resolved relative to the `web.xml` parent directory, then `<import resource="..."/>` directives are followed transitively.
+
+If a config path is declared but the file doesn't exist, the tool warns on stderr and continues. If neither JSF nor Spring configs are found, the tool errors.
+
+This approach means the user doesn't need to know which XML files define beans — `web.xml` is the single source of truth for what the web layer loads. Backend modules (EJB contexts, non-web Spring contexts) are excluded automatically because `web.xml` doesn't reference them.
 
 ### Collision resolution
 
@@ -40,6 +45,7 @@ When a bean name appears in both JSF and Spring configs, JSF wins. This mirrors 
   },
   "metadata": {
     "tool": "bean-registry",
+    "web_xml": "<path>",
     "faces_config": "<path or absent>",
     "spring_configs": ["<path>", "..."],
     "jsf_count": 0,
@@ -58,12 +64,12 @@ The `source` field records the winning source after collision resolution.
 
 ```bash
 # Python path: trace EL through call graph
-bean-registry --faces-config fc.xml --spring-configs app.xml \
+bean-registry --web-xml WEB-INF/web.xml \
   | jspmap --bean-registry - --jsps ./jsps --call-graph cg.json \
   | calltree-to-dot --pattern 'com\.example' > flow.dot
 
 # Java path: resolve EL to declaring class via reflection
-bean-registry --faces-config fc.xml --spring-configs app.xml \
+bean-registry --web-xml WEB-INF/web.xml \
   | java -cp tool.jar:app-jars/* tools.bytecode.el.ElPrecompute \
       --bean-registry - --jsps ./jsps > resolved.json
 ```
@@ -88,14 +94,12 @@ bean-registry --faces-config fc.xml --spring-configs app.xml \
 
 ## Bean sources covered
 
-The tool resolves beans from two XML formats:
+The tool resolves beans from two XML formats, both discovered automatically from `web.xml`:
 
 1. **JSF `faces-config.xml`** — `<managed-bean>` elements with `<managed-bean-name>`, `<managed-bean-class>`, `<managed-bean-scope>`
 2. **Spring XML** — `<bean id="..." class="..." scope="...">` elements, with transitive `<import resource="..."/>` following
 
-These are the two sources that define beans reachable from JSF EL expressions (`#{beanName.method}`). Other infrastructure (EJB MDBs, backend Spring contexts in non-web modules) lives in separate application contexts not reachable from the web layer's EL scope.
-
-In a typical deployment, the web app's `web.xml` declares a `contextConfigLocation` pointing to a root Spring XML file. Passing that root to `--spring-configs` is sufficient — the resolver follows all `<import>` directives transitively.
+These are the two sources that define beans reachable from JSF EL expressions (`#{beanName.method}`). Other infrastructure (EJB MDBs, backend Spring contexts in non-web modules) lives in separate application contexts not reachable from the web layer's EL scope — and is excluded automatically because `web.xml` doesn't reference it.
 
 ## Implementation scope
 
@@ -103,14 +107,16 @@ In a typical deployment, the web app's `web.xml` declares a `contextConfigLocati
 
 | File | Description |
 |------|-------------|
-| `python/bean_registry.py` | CLI + core logic (extracts from existing `_resolve_beans()`) |
-| `python/tests/test_bean_registry.py` | Unit tests |
+| `python/bean_registry.py` | CLI + core logic |
+| `python/web_xml_parser.py` | Parses `web.xml` to extract `contextConfigLocation` and JSF config paths |
+| `python/tests/test_bean_registry.py` | Unit tests for bean-registry CLI and merge logic |
+| `python/tests/test_web_xml_parser.py` | Unit tests for web.xml parsing |
 
 ### Modified files
 
 | File | Change |
 |------|--------|
-| `python/jspmap/jspmap.py` | Replace XML flags with `--bean-registry`, simplify `run()` |
+| `python/jspmap/jspmap.py` | Replace `--faces-config`/`--spring-configs` with `--bean-registry`, simplify `run()` |
 | `python/jspmap/tests/test_jspmap.py` | Fixtures produce registry JSON instead of raw XML |
 | `java/.../ElPrecompute.java` | Replace `--faces-config` with `--bean-registry`, read JSON |
 | `java/.../FacesConfigParser.java` | Delete |

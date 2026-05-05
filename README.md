@@ -39,7 +39,7 @@ Key Python commands:
 - `ftrace-semantic-to-dot`: render semantic graph JSON as DOT/SVG
 - `ftrace-validate`: validate semantic graph output
 - `ddg-format`: render backward-slice DDG output as ASCII tree, DOT, or SVG — with edge-kind labels and method clusters
-- `bean-registry`: merge JSF + Spring bean definitions from `web.xml` into a single JSON registry
+- `bean-registry`: merge JSF + Spring bean definitions into a single JSON registry; auto-discovers configs from `web.xml` and/or accepts explicit `--spring-configs` paths
 - `jspmap`: map JSP EL actions through a call graph; consumes bean registry JSON (from `bean-registry` CLI); emits flat {nodes, calls, metadata} consumable by calltree-print, frames-print, calltree-to-dot
 
 ## Tool Combinations

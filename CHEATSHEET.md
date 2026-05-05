@@ -597,11 +597,18 @@ $UV ftrace-expand-refs --input sliced-path.json \
   | $UV ftrace-semantic-to-dot --output trace.svg
 ```
 
-### `bean-registry` — unified bean registry from web.xml
+### `bean-registry` — unified bean registry
 
 ```bash
-# Produce registry JSON on stdout
+# Auto-discover from web.xml
 $UV bean-registry --web-xml path/to/WEB-INF/web.xml
+
+# Explicit Spring configs (no web.xml needed)
+$UV bean-registry --spring-configs ctx1.xml,ctx2.xml
+
+# Both — unions auto-discovered + explicit, deduplicates
+$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
+  --spring-configs extra-batch.xml,extra-jms.xml
 
 # Save to file
 $UV bean-registry --web-xml path/to/WEB-INF/web.xml --output beans.json

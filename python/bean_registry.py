@@ -67,28 +67,50 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Merge JSF + Spring beans from web.xml into a JSON registry."
     )
-    parser.add_argument("--web-xml", required=True, type=Path, help="Path to web.xml")
+    parser.add_argument("--web-xml", type=Path, help="Path to web.xml")
+    parser.add_argument(
+        "--spring-configs",
+        help="Comma-separated paths to Spring XML configs (in addition to web.xml auto-discovery)",
+    )
     parser.add_argument(
         "--output", type=Path, help="Write JSON to file (default: stdout)"
     )
     args = parser.parse_args()
 
-    config = parse_web_xml(args.web_xml)
+    explicit_spring: list[Path] = (
+        [Path(p.strip()) for p in args.spring_configs.split(",") if p.strip()]
+        if args.spring_configs
+        else []
+    )
 
-    if config.faces_config == "" and not config.spring_configs:
+    if not args.web_xml and not explicit_spring:
+        parser.error("at least one of --web-xml or --spring-configs is required")
+
+    # Auto-discover from web.xml
+    faces_config_path: Path | str = ""
+    discovered_spring: list[Path] = []
+    if args.web_xml:
+        config = parse_web_xml(args.web_xml)
+        faces_config_path = config.faces_config
+        discovered_spring = list(config.spring_configs)
+
+    # Union spring configs (dedup by resolved path)
+    all_spring = _dedup_paths(discovered_spring + explicit_spring)
+
+    if faces_config_path == "" and not all_spring:
         print(
-            "Error: no JSF or Spring configs found in web.xml",
+            "Error: no JSF or Spring configs found",
             file=sys.stderr,
         )
         sys.exit(1)
 
     jsf_beans: dict[str, BeanInfo] = (
-        JsfBeanResolver().resolve(config.faces_config)  # type: ignore[arg-type]
-        if isinstance(config.faces_config, Path)
+        JsfBeanResolver().resolve(faces_config_path)  # type: ignore[arg-type]
+        if isinstance(faces_config_path, Path)
         else {}
     )
     spring_beans: dict[str, BeanInfo] = {}
-    for sc in config.spring_configs:
+    for sc in all_spring:
         spring_beans.update(SpringBeanResolver().resolve(sc))
 
     collisions = sorted(set(jsf_beans) & set(spring_beans))
@@ -99,9 +121,9 @@ def main() -> None:
         jsf_beans=jsf_beans,
         spring_beans=spring_beans,
         collisions=collisions,
-        web_xml_path=str(args.web_xml),
-        faces_config_path=str(config.faces_config) if config.faces_config else "",
-        spring_config_paths=[str(p) for p in config.spring_configs],
+        web_xml_path=str(args.web_xml) if args.web_xml else "",
+        faces_config_path=str(faces_config_path) if faces_config_path else "",
+        spring_config_paths=[str(p) for p in all_spring],
     )
 
     out_json = json.dumps(out, indent=2)
@@ -111,6 +133,18 @@ def main() -> None:
         print(f"Wrote bean registry to {args.output}", file=sys.stderr)
     else:
         print(out_json)
+
+
+def _dedup_paths(paths: list[Path]) -> list[Path]:
+    """Deduplicate paths by resolved absolute path, preserving order."""
+    seen: set[Path] = set()
+    result: list[Path] = []
+    for p in paths:
+        resolved = p.resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            result.append(p)
+    return result
 
 
 if __name__ == "__main__":

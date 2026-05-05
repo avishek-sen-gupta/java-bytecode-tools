@@ -255,3 +255,101 @@ class TestCli:
         with pytest.raises(SystemExit) as exc_info:
             br_main()
         assert exc_info.value.code != 0
+
+    def test_no_flags_exits_nonzero(self, tmp_path, monkeypatch):
+        monkeypatch.setattr("sys.argv", ["bean-registry"])
+        with pytest.raises(SystemExit) as exc_info:
+            br_main()
+        assert exc_info.value.code != 0
+
+
+class TestSpringConfigsFlag:
+    """--spring-configs provides explicit Spring XML paths."""
+
+    def test_spring_configs_only(self, tmp_path, capsys, monkeypatch):
+        ctx = tmp_path / "ctx.xml"
+        ctx.write_text(textwrap.dedent("""\
+            <?xml version="1.0"?>
+            <beans>
+              <bean id="svc" class="com.example.Svc" scope="singleton"/>
+            </beans>
+        """))
+        monkeypatch.setattr(
+            "sys.argv",
+            ["bean-registry", "--spring-configs", str(ctx)],
+        )
+        br_main()
+        out = json.loads(capsys.readouterr().out)
+        assert "svc" in out["beans"]
+        assert out["beans"]["svc"]["fqcn"] == "com.example.Svc"
+        assert out["beans"]["svc"]["source"] == "spring"
+
+    def test_spring_configs_multiple(self, tmp_path, capsys, monkeypatch):
+        ctx1 = tmp_path / "ctx1.xml"
+        ctx1.write_text(textwrap.dedent("""\
+            <?xml version="1.0"?>
+            <beans><bean id="a" class="com.A" scope="singleton"/></beans>
+        """))
+        ctx2 = tmp_path / "ctx2.xml"
+        ctx2.write_text(textwrap.dedent("""\
+            <?xml version="1.0"?>
+            <beans><bean id="b" class="com.B" scope="prototype"/></beans>
+        """))
+        monkeypatch.setattr(
+            "sys.argv",
+            ["bean-registry", "--spring-configs", f"{ctx1},{ctx2}"],
+        )
+        br_main()
+        out = json.loads(capsys.readouterr().out)
+        assert "a" in out["beans"]
+        assert "b" in out["beans"]
+
+    def test_spring_configs_plus_web_xml_merged(self, tmp_path, capsys, monkeypatch):
+        webinf = tmp_path / "WEB-INF"
+        webinf.mkdir()
+        (webinf / "web.xml").write_text(textwrap.dedent("""\
+            <?xml version="1.0"?>
+            <web-app>
+              <context-param>
+                <param-name>contextConfigLocation</param-name>
+                <param-value>/WEB-INF/appCtx.xml</param-value>
+              </context-param>
+            </web-app>
+        """))
+        (webinf / "appCtx.xml").write_text(textwrap.dedent("""\
+            <?xml version="1.0"?>
+            <beans><bean id="fromWebXml" class="com.FromWebXml" scope="singleton"/></beans>
+        """))
+        extra = tmp_path / "extra.xml"
+        extra.write_text(textwrap.dedent("""\
+            <?xml version="1.0"?>
+            <beans><bean id="fromExtra" class="com.FromExtra" scope="singleton"/></beans>
+        """))
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "bean-registry",
+                "--web-xml",
+                str(webinf / "web.xml"),
+                "--spring-configs",
+                str(extra),
+            ],
+        )
+        br_main()
+        out = json.loads(capsys.readouterr().out)
+        assert "fromWebXml" in out["beans"]
+        assert "fromExtra" in out["beans"]
+
+    def test_metadata_includes_all_spring_configs(self, tmp_path, capsys, monkeypatch):
+        ctx = tmp_path / "ctx.xml"
+        ctx.write_text(textwrap.dedent("""\
+            <?xml version="1.0"?>
+            <beans><bean id="x" class="com.X" scope="singleton"/></beans>
+        """))
+        monkeypatch.setattr(
+            "sys.argv",
+            ["bean-registry", "--spring-configs", str(ctx)],
+        )
+        br_main()
+        out = json.loads(capsys.readouterr().out)
+        assert str(ctx) in out["metadata"]["spring_configs"]

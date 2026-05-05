@@ -206,7 +206,6 @@ class TestRunRecurse:
             jsps=jsp_dir,
             bean_registry=workspace["registry"],
             call_graph_path=workspace["cg"],
-            dao_pattern=r"com\.example\.dao",
             jsp_filter="main.jsp",
             recurse=True,
         )
@@ -227,7 +226,6 @@ class TestRunRecurse:
             jsps=jsp_dir,
             bean_registry=workspace["registry"],
             call_graph_path=workspace["cg"],
-            dao_pattern=r"com\.example\.dao",
             jsp_filter="main.jsp",
             recurse=False,
         )
@@ -246,7 +244,6 @@ class TestRunRecurse:
             jsps=jsp_dir,
             bean_registry=workspace["registry"],
             call_graph_path=workspace["cg"],
-            dao_pattern=r"com\.example\.dao",
             jsp_filter="main.jsp",
             recurse=True,
         )
@@ -311,7 +308,6 @@ class TestRunRecurseIncludes:
             jsps=jsp_dir,
             bean_registry=workspace["registry"],
             call_graph_path=workspace["cg"],
-            dao_pattern=r"com\.example\.dao",
             jsp_filter="main.jsp",
             recurse=True,
         )
@@ -326,7 +322,6 @@ class TestRunRecurseIncludes:
             jsps=jsp_dir,
             bean_registry=workspace["registry"],
             call_graph_path=workspace["cg"],
-            dao_pattern=r"com\.example\.dao",
             jsp_filter="main.jsp",
             recurse=False,
         )

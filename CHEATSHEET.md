@@ -415,10 +415,9 @@ Use the same renderer for `jspmap` output:
 ```bash
 $UV bean-registry --web-xml path/to/WEB-INF/web.xml \
   | $UV jspmap \
-      --jsps path/to/jsps \
+      --jsp-dir path/to/jsps \
       --bean-registry - \
       --call-graph callgraph.json \
-      --dao-pattern 'Repository$' \
   | $UV calltree-to-dot --svg --output jspmap.svg
 ```
 
@@ -621,10 +620,9 @@ Basic (piped from bean-registry):
 ```bash
 $UV bean-registry --web-xml path/to/WEB-INF/web.xml \
   | $UV jspmap \
-      --jsps path/to/jsps \
+      --jsp-dir path/to/jsps \
       --bean-registry - \
       --call-graph callgraph.json \
-      --dao-pattern 'Repository$' \
       --output jspmap.json
 ```
 
@@ -632,10 +630,9 @@ From a saved registry file:
 
 ```bash
 $UV jspmap \
-  --jsps path/to/jsps \
+  --jsp-dir path/to/jsps \
   --bean-registry beans.json \
   --call-graph callgraph.json \
-  --dao-pattern 'Repository$' \
   --output jspmap.json
 ```
 
@@ -644,10 +641,9 @@ Restrict the Java side of the graph:
 ```bash
 $UV bean-registry --web-xml path/to/WEB-INF/web.xml \
   | $UV jspmap \
-      --jsps path/to/jsps \
+      --jsp-dir path/to/jsps \
       --bean-registry - \
       --call-graph callgraph.json \
-      --dao-pattern 'Repository$' \
       --pattern '^com\.example\.' \
       --output jspmap.json
 ```
@@ -657,11 +653,10 @@ Analyze one JSP only:
 ```bash
 $UV bean-registry --web-xml path/to/WEB-INF/web.xml \
   | $UV jspmap \
-      --jsps path/to/jsps \
+      --jsp-dir path/to/jsps \
       --bean-registry - \
       --call-graph callgraph.json \
-      --dao-pattern 'Repository$' \
-      --jsp admin/orders.jsp \
+      --jsp-filter admin/orders.jsp \
       --output admin-orders.json
 ```
 
@@ -670,11 +665,10 @@ Analyze one JSP plus its transitive includes:
 ```bash
 $UV bean-registry --web-xml path/to/WEB-INF/web.xml \
   | $UV jspmap \
-      --jsps path/to/jsps \
+      --jsp-dir path/to/jsps \
       --bean-registry - \
       --call-graph callgraph.json \
-      --dao-pattern 'Repository$' \
-      --jsp admin/orders.jsp \
+      --jsp-filter admin/orders.jsp \
       --recurse \
       --output admin-orders-recursive.json
 ```
@@ -684,10 +678,9 @@ Allow `.jspx` too:
 ```bash
 $UV bean-registry --web-xml path/to/WEB-INF/web.xml \
   | $UV jspmap \
-      --jsps path/to/jsps \
+      --jsp-dir path/to/jsps \
       --bean-registry - \
       --call-graph callgraph.json \
-      --dao-pattern 'Repository$' \
       --extensions jsp,jspf,xhtml,jspx \
       --output jspmap.json
 ```

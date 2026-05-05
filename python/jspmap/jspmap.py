@@ -198,7 +198,6 @@ def run(
     jsps: Path,
     call_graph_path: Path,
     bean_registry: Path | None = None,
-    dao_pattern: str = ".",
     pattern: str = ".",
     extensions: list[str] = _DEFAULT_EXTENSIONS,
     jsp_filter: str = "",
@@ -245,7 +244,6 @@ def run(
         "jsps_root": str(jsps),
         "bean_registry": str(bean_registry),
         "call_graph": str(call_graph_path),
-        "dao_pattern": dao_pattern,
     }
     if jsp_filter:
         metadata["jsp_filter"] = jsp_filter
@@ -288,7 +286,11 @@ def main() -> None:
         description="Trace JSP EL actions through a call graph; emits flat {nodes, calls, metadata}."
     )
     parser.add_argument(
-        "--jsps", required=True, type=Path, help="Root directory of JSP files"
+        "--jsp-dir",
+        required=True,
+        type=Path,
+        dest="jsp_dir",
+        help="Root directory of JSP files",
     )
     parser.add_argument(
         "--bean-registry",
@@ -305,25 +307,9 @@ def main() -> None:
         help="Call graph JSON from buildcg",
     )
     parser.add_argument(
-        "--dao-pattern",
-        default=".",
-        dest="dao_pattern",
-        help="Stored in metadata for reference (default: .)",
-    )
-    parser.add_argument(
         "--pattern",
         default=".",
         help="Regex matched against FQCN to scope the Java call graph (default: . = all)",
-    )
-    parser.add_argument(
-        "--layers", type=Path, help="Accepted for backward compatibility (unused)"
-    )
-    parser.add_argument(
-        "--max-depth",
-        type=int,
-        default=50,
-        dest="max_depth",
-        help="Accepted for backward compatibility (unused)",
     )
     parser.add_argument(
         "--extensions",
@@ -331,26 +317,25 @@ def main() -> None:
         help="Comma-separated file extensions (default: jsp,jspf,xhtml)",
     )
     parser.add_argument(
-        "--jsp",
+        "--jsp-filter",
         dest="jsp_filter",
         default="",
-        help="Restrict analysis to a single JSP (relative path from --jsps root)",
+        help="Restrict analysis to a single JSP (relative path from --jsp-dir root)",
     )
     parser.add_argument(
         "--recurse",
         action="store_true",
         default=False,
-        help="Also include JSPs transitively included by --jsp",
+        help="Also include JSPs transitively included by --jsp-filter",
     )
     parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
     args = parser.parse_args()
 
     exts = [e.strip() for e in args.extensions.split(",")]
     result = run(
-        jsps=args.jsps,
+        jsps=args.jsp_dir,
         call_graph_path=args.call_graph,
         bean_registry=args.bean_registry,
-        dao_pattern=args.dao_pattern,
         pattern=args.pattern,
         extensions=exts,
         jsp_filter=args.jsp_filter,

@@ -2,6 +2,7 @@ package tools.bytecode.artifact;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import sootup.core.jimple.basic.Local;
@@ -10,7 +11,13 @@ import sootup.core.jimple.common.expr.JAddExpr;
 import sootup.core.jimple.common.expr.JCastExpr;
 import sootup.core.jimple.common.expr.JLengthExpr;
 import sootup.core.jimple.common.expr.JNegExpr;
+import sootup.core.jimple.common.expr.JVirtualInvokeExpr;
+import sootup.core.jimple.common.ref.JCaughtExceptionRef;
 import sootup.core.jimple.common.ref.JParameterRef;
+import sootup.core.jimple.common.ref.JThisRef;
+import sootup.core.signatures.MethodSignature;
+import sootup.core.signatures.PackageName;
+import sootup.core.types.ClassType;
 import sootup.core.types.PrimitiveType;
 
 class ValueToMapTest {
@@ -152,5 +159,75 @@ class ValueToMapTest {
   @Test
   void nullValueReturnsNull() {
     assertNull(ValueToMap.convert(null));
+  }
+
+  @Test
+  void caughtExceptionRefConvertsToMapWithType() {
+    JCaughtExceptionRef ref = new JCaughtExceptionRef(PrimitiveType.IntType.getInstance());
+    Map<String, Object> result = ValueToMap.convert(ref);
+
+    assertEquals("caught_exception_ref", result.get("kind"));
+    assertEquals("int", result.get("type"));
+  }
+
+  @Test
+  void thisRefConvertsToMapWithType() {
+    ClassType fooType =
+        new ClassType() {
+          @Override
+          public String getFullyQualifiedName() {
+            return "com.example.Foo";
+          }
+
+          @Override
+          public String getClassName() {
+            return "Foo";
+          }
+
+          @Override
+          public PackageName getPackageName() {
+            return new PackageName("com.example");
+          }
+        };
+    JThisRef ref = new JThisRef(fooType);
+    Map<String, Object> result = ValueToMap.convert(ref);
+
+    assertEquals("this_ref", result.get("kind"));
+    assertEquals("com.example.Foo", result.get("type"));
+  }
+
+  @Test
+  void virtualInvokeExprIncludesBaseAndMethod() {
+    ClassType fooType =
+        new ClassType() {
+          @Override
+          public String getFullyQualifiedName() {
+            return "com.example.Foo";
+          }
+
+          @Override
+          public String getClassName() {
+            return "Foo";
+          }
+
+          @Override
+          public PackageName getPackageName() {
+            return new PackageName("com.example");
+          }
+        };
+    Local base = new Local("r0", fooType);
+    MethodSignature sig =
+        new MethodSignature(fooType, "doWork", List.of(), PrimitiveType.IntType.getInstance());
+    JVirtualInvokeExpr expr = new JVirtualInvokeExpr(base, sig, List.of());
+    Map<String, Object> result = ValueToMap.convert(expr);
+
+    assertEquals("virtual_invoke_expr", result.get("kind"));
+    assertEquals("<com.example.Foo: int doWork()>", result.get("method"));
+
+    @SuppressWarnings("unchecked")
+    Map<String, Object> baseMap = (Map<String, Object>) result.get("base");
+    assertNotNull(baseMap, "instance invoke must include base");
+    assertEquals("local", baseMap.get("kind"));
+    assertEquals("r0", baseMap.get("name"));
   }
 }

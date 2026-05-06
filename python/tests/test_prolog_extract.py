@@ -153,6 +153,10 @@ def _minimal_ddg_json():
                     "line": -1,
                     "kind": "IDENTITY",
                     "call": {},
+                    "leftOp": {"kind": "local", "name": "i0", "type": "int"},
+                    "rightOp": {"kind": "parameter_ref", "index": 0, "type": "int"},
+                    "invokeExpr": None,
+                    "returnOp": None,
                 },
                 {
                     "id": f"{SIG_A}#s1",
@@ -162,6 +166,14 @@ def _minimal_ddg_json():
                     "line": 12,
                     "kind": "ASSIGN",
                     "call": {},
+                    "leftOp": {"kind": "local", "name": "x", "type": "int"},
+                    "rightOp": {
+                        "kind": "add_expr",
+                        "op1": {"kind": "local", "name": "i0", "type": "int"},
+                        "op2": {"kind": "int_constant", "value": 1},
+                    },
+                    "invokeExpr": None,
+                    "returnOp": None,
                 },
                 {
                     "id": f"{SIG_A}#s2",
@@ -171,6 +183,18 @@ def _minimal_ddg_json():
                     "line": 15,
                     "kind": "INVOKE",
                     "call": {"target": SIG_B},
+                    "leftOp": None,
+                    "rightOp": None,
+                    "invokeExpr": {
+                        "kind": "virtual_invoke_expr",
+                        "method": "<com.example.app.OrderRepository: java.util.List findAll()>",
+                        "base": {
+                            "kind": "local",
+                            "name": "r0",
+                            "type": "com.example.app.OrderRepository",
+                        },
+                    },
+                    "returnOp": None,
                 },
                 {
                     "id": f"{SIG_A}#s3",
@@ -180,6 +204,10 @@ def _minimal_ddg_json():
                     "line": 20,
                     "kind": "RETURN",
                     "call": {},
+                    "leftOp": None,
+                    "rightOp": None,
+                    "invokeExpr": None,
+                    "returnOp": {"kind": "local", "name": "x", "type": "int"},
                 },
                 {
                     "id": f"{SIG_B}#s0",
@@ -189,6 +217,17 @@ def _minimal_ddg_json():
                     "line": -1,
                     "kind": "IDENTITY",
                     "call": {},
+                    "leftOp": {
+                        "kind": "local",
+                        "name": "r0",
+                        "type": "com.example.app.OrderRepository",
+                    },
+                    "rightOp": {
+                        "kind": "this_ref",
+                        "type": "com.example.app.OrderRepository",
+                    },
+                    "invokeExpr": None,
+                    "returnOp": None,
                 },
             ],
             "edges": [
@@ -236,6 +275,17 @@ def _ddg_with_caughtexception_json():
                     "line": -1,
                     "kind": "IDENTITY",
                     "call": {},
+                    "leftOp": {
+                        "kind": "local",
+                        "name": "$stack57",
+                        "type": "java.lang.Exception",
+                    },
+                    "rightOp": {
+                        "kind": "caught_exception_ref",
+                        "type": "java.lang.Exception",
+                    },
+                    "invokeExpr": None,
+                    "returnOp": None,
                 },
             ],
             "edges": [],
@@ -267,6 +317,14 @@ def _ddg_with_heap_json():
                     "line": 10,
                     "kind": "ASSIGN",
                     "call": {},
+                    "leftOp": {
+                        "kind": "local",
+                        "name": "this",
+                        "type": "com.example.app.OrderService",
+                    },
+                    "rightOp": {"kind": "int_constant", "value": 1},
+                    "invokeExpr": None,
+                    "returnOp": None,
                 },
                 {
                     "id": f"{SIG_A}#s1",
@@ -276,6 +334,14 @@ def _ddg_with_heap_json():
                     "line": 11,
                     "kind": "ASSIGN",
                     "call": {},
+                    "leftOp": {"kind": "local", "name": "x", "type": "int"},
+                    "rightOp": {
+                        "kind": "local",
+                        "name": "this",
+                        "type": "com.example.app.OrderService",
+                    },
+                    "invokeExpr": None,
+                    "returnOp": None,
                 },
             ],
             "edges": [

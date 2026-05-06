@@ -6,6 +6,7 @@ import sootup.core.jimple.basic.Local;
 import sootup.core.jimple.basic.Value;
 import sootup.core.jimple.common.constant.*;
 import sootup.core.jimple.common.expr.*;
+import sootup.core.jimple.common.ref.JCaughtExceptionRef;
 import sootup.core.jimple.common.ref.JParameterRef;
 import sootup.core.jimple.common.ref.JThisRef;
 
@@ -49,6 +50,9 @@ public final class ValueToMap {
     }
     if (value instanceof JThisRef ref) {
       return Map.of("kind", "this_ref", "type", ref.getType().toString());
+    }
+    if (value instanceof JCaughtExceptionRef ref) {
+      return Map.of("kind", "caught_exception_ref", "type", ref.getType().toString());
     }
     if (value instanceof AbstractBinopExpr binop) {
       return serializeBinop(binop);
@@ -116,6 +120,9 @@ public final class ValueToMap {
     String kind = className.substring(1).replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase();
     m.put("kind", kind);
     m.put("method", invoke.getMethodSignature().toString());
+    if (invoke instanceof AbstractInstanceInvokeExpr instance) {
+      m.put("base", convert(instance.getBase()));
+    }
     for (int i = 0; i < invoke.getArgCount(); i++) {
       m.put("arg" + i, convert(invoke.getArg(i)));
     }

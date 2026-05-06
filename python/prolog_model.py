@@ -47,6 +47,14 @@ class InvokeKind(StrEnum):
     DYNAMIC = "dynamic"
 
 
+class IdentityBinding(StrEnum):
+    """Identity statement binding types."""
+
+    PARAMETER = "parameter"
+    THIS = "this"
+    CAUGHT_EXCEPTION = "caught_exception"
+
+
 # === Identity Registry ===
 
 

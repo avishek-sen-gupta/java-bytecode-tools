@@ -54,12 +54,6 @@ class DdgExtractResult:
 
 _SIG_PATTERN = re.compile(r"<([^:]+):\s+(\S+)\s+(\w+)\(([^)]*)\)>")
 _FIELD_SIG_PATTERN = re.compile(r"<([^:]+):\s+(\S+)\s+(\w+)>")
-_IDENTITY_PATTERN = re.compile(
-    r"([\w$]+)\s*:=\s*@(parameter(\d+)|this|caughtexception)(?::\s*(.*))?"
-)
-_RECEIVER_PATTERN = re.compile(r"\w+invoke\s+(\w+)\.<")
-_RETURN_VAR_PATTERN = re.compile(r"return\s+(\S+)")
-_ASSIGN_PATTERN = re.compile(r"(\w+)\s*=\s*(.*)")
 
 
 def parse_method_signature(sig: str) -> dict:
@@ -253,16 +247,16 @@ def extract_cfg(cfg_json: dict) -> CfgExtractResult:
 
 
 def _parse_identity_stmt(
-    ep: str, method_id: str, stmt_id: str, line: int, stmt_text: str
+    ep: str, method_id: str, stmt_id: str, line: int, node: dict
 ) -> IdentityStmt:
-    m = _IDENTITY_PATTERN.match(stmt_text)
-    assert m, f"Invalid identity statement: {stmt_text}"
-    var = m.group(1)
-    binding = m.group(2)
+    left_op = node.get("leftOp", {})
+    right_op = node.get("rightOp", {})
+    var = left_op.get("name", "")
+    right_kind = right_op.get("kind", "")
     param_index = (
-        int(m.group(3))
-        if binding.startswith("parameter")
-        else (-1 if binding == "this" else -2)
+        right_op.get("index", 0)
+        if right_kind == "parameter_ref"
+        else (-1 if right_kind == "this_ref" else -2)
     )
     return IdentityStmt(
         entry_point=ep,
@@ -279,14 +273,15 @@ def _parse_invoke_stmt(
     method_id: str,
     stmt_id: str,
     line: int,
-    stmt_text: str,
+    node: dict,
     call_info: dict,
     builder: _IdBuilder,
 ) -> InvokeStmt:
     target_sig = call_info.get("target", "")
     target_mid = builder.register_method(target_sig) if target_sig else ""
-    m = _RECEIVER_PATTERN.match(stmt_text)
-    receiver = m.group(1) if m else "no_receiver"
+    invoke_expr = node.get("invokeExpr", {})
+    base = invoke_expr.get("base", {})
+    receiver = base.get("name", "no_receiver") if base else "no_receiver"
     return InvokeStmt(
         entry_point=ep,
         method_id=method_id,
@@ -302,11 +297,11 @@ def _parse_return_stmt(
     method_id: str,
     stmt_id: str,
     line: int,
-    stmt_text: str,
+    node: dict,
     builder: _IdBuilder,
 ) -> ReturnExprStmt | ReturnVoidStmt:
-    m = _RETURN_VAR_PATTERN.match(stmt_text)
-    if m:
+    return_op = node.get("returnOp")
+    if return_op:
         return ReturnExprStmt(
             entry_point=ep,
             method_id=method_id,
@@ -324,11 +319,11 @@ def _parse_assign_stmt(
     method_id: str,
     stmt_id: str,
     line: int,
-    stmt_text: str,
+    node: dict,
     builder: _IdBuilder,
 ) -> AssignExprStmt:
-    m = _ASSIGN_PATTERN.match(stmt_text)
-    lhs_var = m.group(1) if m else ""
+    left_op = node.get("leftOp", {})
+    lhs_var = left_op.get("name", "")
     return AssignExprStmt(
         entry_point=ep,
         method_id=method_id,
@@ -345,25 +340,25 @@ def _parse_ddg_stmt(
     stmt_id: str,
     line: int,
     kind: str,
-    stmt_text: str,
+    node: dict,
     call_info: dict,
     builder: _IdBuilder,
 ):
     """Dispatch DDG statement parsing by kind."""
     match kind:
         case "IDENTITY":
-            return _parse_identity_stmt(ep, method_id, stmt_id, line, stmt_text)
+            return _parse_identity_stmt(ep, method_id, stmt_id, line, node)
         case "INVOKE":
             return _parse_invoke_stmt(
-                ep, method_id, stmt_id, line, stmt_text, call_info, builder
+                ep, method_id, stmt_id, line, node, call_info, builder
             )
         case "RETURN":
-            return _parse_return_stmt(ep, method_id, stmt_id, line, stmt_text, builder)
+            return _parse_return_stmt(ep, method_id, stmt_id, line, node, builder)
         case "ASSIGN":
-            return _parse_assign_stmt(ep, method_id, stmt_id, line, stmt_text, builder)
+            return _parse_assign_stmt(ep, method_id, stmt_id, line, node, builder)
         case "ASSIGN_INVOKE":
             return _parse_invoke_stmt(
-                ep, method_id, stmt_id, line, stmt_text, call_info, builder
+                ep, method_id, stmt_id, line, node, call_info, builder
             )
     return None
 
@@ -393,7 +388,7 @@ def extract_ddg(ddg_json: dict) -> DdgExtractResult:
                 node["stmt_id"],
                 node["line"],
                 node["kind"],
-                node["stmt"],
+                node,
                 node.get("call", {}),
                 builder,
             )

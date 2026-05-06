@@ -42,6 +42,7 @@ from prolog_model import (
     FlowKind,
     HeapFlowEdge,
     IdRegistry,
+    IdentityBinding,
     IdentityStmt,
     InvokeArgExpr,
     InvokeKind,
@@ -232,6 +233,11 @@ class TestEnums:
         assert InvokeKind.SPECIAL == "special"
         assert InvokeKind.STATIC == "static"
         assert InvokeKind.DYNAMIC == "dynamic"
+
+    def test_identity_binding_values(self):
+        assert IdentityBinding.PARAMETER == "parameter"
+        assert IdentityBinding.THIS == "this"
+        assert IdentityBinding.CAUGHT_EXCEPTION == "caught_exception"
 
 
 # --- CFG facts ---

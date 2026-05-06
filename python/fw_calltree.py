@@ -125,6 +125,13 @@ def main() -> None:
     parser.add_argument("--method", required=True)
     parser.add_argument("--pattern", required=True)
     parser.add_argument("--callgraph", "-g", type=Path, required=True, metavar="PATH")
+    parser.add_argument(
+        "--output",
+        "-o",
+        type=Path,
+        metavar="PATH",
+        help="Write JSON to file instead of stdout",
+    )
     args = parser.parse_args()
 
     with open(args.callgraph) as f:
@@ -174,8 +181,11 @@ def main() -> None:
             "root": entries[0],
         },
     }
-    json.dump(output, sys.stdout, indent=2)
-    print()
+    if args.output:
+        args.output.write_text(json.dumps(output, indent=2) + "\n")
+    else:
+        json.dump(output, sys.stdout, indent=2)
+        print()
 
 
 if __name__ == "__main__":

@@ -814,11 +814,7 @@ def main():
     else:
         data = json.load(sys.stdin)
 
-    # Unwrap envelope if present (xtrace outputs {trace, refIndex})
-    if isinstance(data, dict) and "trace" in data and "refIndex" in data:
-        tree = cast(MethodCFG, data["trace"])
-    else:
-        tree = cast(MethodCFG, data)
+    tree = cast(MethodCFG, data["trace"])
 
     result, violations = transform(tree)
 

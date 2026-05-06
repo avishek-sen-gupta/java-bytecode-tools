@@ -42,8 +42,11 @@ def _cfg_json():
                     "class": "com.example.app.OrderRepository",
                     "method": "findAll",
                     "methodSignature": SIG_B,
-                    "ref": True,
-                    "blocks": [],
+                    "lineStart": 30,
+                    "lineEnd": 35,
+                    "sourceLineCount": 6,
+                    "sourceTrace": [],
+                    "blocks": [{"id": "B0", "stmts": [{"line": 30}]}],
                     "edges": [],
                     "traps": [],
                     "children": [],
@@ -51,21 +54,7 @@ def _cfg_json():
                 }
             ],
         },
-        "refIndex": {
-            SIG_B: {
-                "class": "com.example.app.OrderRepository",
-                "method": "findAll",
-                "methodSignature": SIG_B,
-                "lineStart": 30,
-                "lineEnd": 35,
-                "sourceLineCount": 6,
-                "sourceTrace": [],
-                "blocks": [{"id": "B0", "stmts": [{"line": 30}]}],
-                "edges": [],
-                "traps": [],
-                "children": [],
-            }
-        },
+        "refIndex": {},
     }
 
 

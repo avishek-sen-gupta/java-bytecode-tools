@@ -80,7 +80,7 @@ def main():
 
     expanded = expand_refs(data["trace"], data["refIndex"])
 
-    output = json.dumps(expanded, indent=2)
+    output = json.dumps({"trace": expanded, "refIndex": {}}, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(output)

@@ -86,7 +86,7 @@ def _minimal_cfg_json():
 
 
 def _cfg_with_children_json():
-    """CFG JSON with a child method call (ref node)."""
+    """CFG JSON with a child method call (already expanded)."""
     return {
         "trace": {
             "class": "com.example.app.OrderService",
@@ -106,8 +106,13 @@ def _cfg_with_children_json():
                     "class": "com.example.app.OrderRepository",
                     "method": "findAll",
                     "methodSignature": SIG_B,
-                    "ref": True,
-                    "blocks": [],
+                    "lineStart": 30,
+                    "lineEnd": 35,
+                    "sourceLineCount": 6,
+                    "sourceTrace": [],
+                    "blocks": [
+                        {"id": "B0", "stmts": [{"line": 30}]},
+                    ],
                     "edges": [],
                     "traps": [],
                     "children": [],
@@ -115,23 +120,7 @@ def _cfg_with_children_json():
                 }
             ],
         },
-        "refIndex": {
-            SIG_B: {
-                "class": "com.example.app.OrderRepository",
-                "method": "findAll",
-                "methodSignature": SIG_B,
-                "lineStart": 30,
-                "lineEnd": 35,
-                "sourceLineCount": 6,
-                "sourceTrace": [],
-                "blocks": [
-                    {"id": "B0", "stmts": [{"line": 30}]},
-                ],
-                "edges": [],
-                "traps": [],
-                "children": [],
-            }
-        },
+        "refIndex": {},
     }
 
 
@@ -219,6 +208,37 @@ def _minimal_ddg_json():
                     "edge_info": {"kind": "PARAM"},
                 },
             ],
+        },
+    }
+
+
+def _ddg_with_caughtexception_json():
+    """DDG JSON with a @caughtexception identity lacking a type annotation."""
+    return {
+        "metadata": {"root": SIG_A, "tool": "ddg-inter-cfg"},
+        "calltree": {
+            "nodes": [
+                {
+                    "id": SIG_A,
+                    "class_name": "com.example.app.OrderService",
+                    "method_name": "processOrder",
+                },
+            ],
+            "edges": [],
+        },
+        "ddg": {
+            "nodes": [
+                {
+                    "id": f"{SIG_A}#s0",
+                    "method": SIG_A,
+                    "stmt_id": "s0",
+                    "stmt": "$stack57 := @caughtexception",
+                    "line": -1,
+                    "kind": "IDENTITY",
+                    "call": {},
+                },
+            ],
+            "edges": [],
         },
     }
 
@@ -396,6 +416,13 @@ class TestExtractDdg:
         result = extract_ddg(_minimal_ddg_json())
         invokes = [s for s in result.ddg.statements if isinstance(s, InvokeStmt)]
         assert len(invokes) >= 1
+
+    def test_caughtexception_without_type(self):
+        result = extract_ddg(_ddg_with_caughtexception_json())
+        identities = [s for s in result.ddg.statements if isinstance(s, IdentityStmt)]
+        assert len(identities) == 1
+        assert identities[0].var == "$stack57"
+        assert identities[0].param_index == -2
 
 
 # --- extract_combined ---

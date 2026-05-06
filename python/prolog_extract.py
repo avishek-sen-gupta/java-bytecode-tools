@@ -55,7 +55,7 @@ class DdgExtractResult:
 _SIG_PATTERN = re.compile(r"<([^:]+):\s+(\S+)\s+(\w+)\(([^)]*)\)>")
 _FIELD_SIG_PATTERN = re.compile(r"<([^:]+):\s+(\S+)\s+(\w+)>")
 _IDENTITY_PATTERN = re.compile(
-    r"(\w+)\s*:=\s*@(parameter(\d+)|this|caughtexception):\s*(.*)"
+    r"([\w$]+)\s*:=\s*@(parameter(\d+)|this|caughtexception)(?::\s*(.*))?"
 )
 _RECEIVER_PATTERN = re.compile(r"\w+invoke\s+(\w+)\.<")
 _RETURN_VAR_PATTERN = re.compile(r"return\s+(\S+)")
@@ -176,9 +176,9 @@ def _label_to_edge_type(label: str) -> EdgeType:
 
 
 def _walk_cfg_trace(
-    trace: dict, ep: str, method_id: str, builder: _IdBuilder, ref_index: dict
+    trace: dict, ep: str, method_id: str, builder: _IdBuilder
 ) -> tuple[list, list, list, list]:
-    """Recursively walk a CFG trace, collecting blocks, edges, traps, calls."""
+    """Recursively walk an expanded CFG trace, collecting blocks, edges, traps, calls."""
     blocks = [
         CfgBlock(entry_point=ep, method_id=method_id, block_id=block["id"])
         for block in trace.get("blocks", [])
@@ -218,10 +218,7 @@ def _walk_cfg_trace(
                 call_site_line=child.get("callSiteLine", -1),
             )
         )
-        child_trace = (
-            ref_index.get(child_sig, child) if child.get("ref", False) else child
-        )
-        cb, ce, ct, cc = _walk_cfg_trace(child_trace, ep, child_mid, builder, ref_index)
+        cb, ce, ct, cc = _walk_cfg_trace(child, ep, child_mid, builder)
         blocks.extend(cb)
         edges.extend(ce)
         traps.extend(ct)
@@ -231,7 +228,7 @@ def _walk_cfg_trace(
 
 
 def extract_cfg(cfg_json: dict) -> CfgExtractResult:
-    """Extract CFG JSON into intermediate model."""
+    """Extract expanded CFG trace into intermediate model."""
     builder = _IdBuilder()
     trace = cfg_json["trace"]
 
@@ -239,9 +236,7 @@ def extract_cfg(cfg_json: dict) -> CfgExtractResult:
     root_mid = builder.register_method(root_sig)
     builder.mark_entry_point(root_mid)
 
-    blocks, edges, traps, calls = _walk_cfg_trace(
-        trace, root_mid, root_mid, builder, cfg_json.get("refIndex", {})
-    )
+    blocks, edges, traps, calls = _walk_cfg_trace(trace, root_mid, root_mid, builder)
 
     return CfgExtractResult(
         cfg=CfgFacts(

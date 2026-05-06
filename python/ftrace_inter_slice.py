@@ -148,11 +148,7 @@ def main():
 
     full_tree = json.loads(raw_json)
 
-    # Unwrap envelope if present (xtrace outputs {trace, refIndex})
-    is_envelope = (
-        isinstance(full_tree, dict) and "trace" in full_tree and "refIndex" in full_tree
-    )
-    trace = cast(MethodCFG, full_tree["trace"] if is_envelope else full_tree)
+    trace = cast(MethodCFG, full_tree["trace"])
 
     # 2. Navigate the trace tree according to mode
     if args.from_class and args.to_class:
@@ -196,14 +192,8 @@ def main():
     target = cast(MethodCFG, target)
     ref_sigs = collect_ref_signatures(target)
 
-    # Extract refIndex from envelope if present, otherwise build it by walking the tree
-    if isinstance(full_tree, dict) and "trace" in full_tree and "refIndex" in full_tree:
-        # Input was an envelope: filter the existing refIndex by collected signatures
-        full_index = full_tree["refIndex"]
-        ref_index = {sig: full_index[sig] for sig in ref_sigs if sig in full_index}
-    else:
-        # Input was a plain trace: walk to build the refIndex
-        ref_index = index_full_tree(cast(MethodCFG, full_tree), ref_sigs)
+    full_index = full_tree["refIndex"]
+    ref_index = {sig: full_index[sig] for sig in ref_sigs if sig in full_index}
 
     # 3. Output SlicedTrace
     sliced_trace = {"trace": target, "refIndex": ref_index}

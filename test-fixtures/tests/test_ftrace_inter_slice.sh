@@ -23,23 +23,23 @@ assert_json_contains "$OUT/sliced.json" \
     '.refIndex | length >= 0' \
     "has refIndex field"
 
-# Expand refs (produces plain trace node)
+# Expand refs (produces {trace, refIndex} envelope)
 $UV ftrace-expand-refs --input "$OUT/sliced.json" \
   --output "$OUT/expanded.json"
 
-assert_json_field "$OUT/expanded.json" '.method' 'handleException' \
+assert_json_field "$OUT/expanded.json" '.trace.method' 'handleException' \
     "expanded root method"
 
 assert_json_contains "$OUT/expanded.json" \
-    '.blocks | length > 0' \
+    '.trace.blocks | length > 0' \
     "has blocks after expansion"
 
 assert_json_contains "$OUT/expanded.json" \
-    '.traps | length == 2' \
+    '.trace.traps | length == 2' \
     "has traps after expansion"
 
 assert_json_contains "$OUT/expanded.json" \
-    '.traps[] | select(.type | contains("RuntimeException")) | .handlerBlocks | length == 4' \
+    '.trace.traps[] | select(.type | contains("RuntimeException")) | .handlerBlocks | length == 4' \
     "RuntimeException handler has 4 blocks (no normal-flow leakage)"
 
 # --to only: prune from trace root to target class

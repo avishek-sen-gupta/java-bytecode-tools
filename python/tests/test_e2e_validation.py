@@ -107,7 +107,7 @@ def test_e2e_pipeline_with_cli():
         semantic_file = tmpdir / "semantic.json"
         validated_file = tmpdir / "validated.json"
 
-        raw_file.write_text(json.dumps(raw_trace, indent=2))
+        raw_file.write_text(json.dumps({"trace": raw_trace, "refIndex": {}}, indent=2))
 
         # Step 1: ftrace-semantic (raw → semantic)
         result = subprocess.run(

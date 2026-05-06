@@ -7,23 +7,48 @@ import re
 from dataclasses import dataclass
 from itertools import count
 
+from jimple_parse import parse_rhs, parse_invoke_expr, parse_branch_condition
 from prolog_model import (
     AssignExprStmt,
+    AssignFieldStmt,
+    AssignInvokeStmt,
+    AssignStaticFieldStmt,
     CallFact,
     CfgBlock,
+    CfgBranch,
     CfgEdge,
     CfgFacts,
+    CfgStmt,
+    CfgStmtAssign,
+    CfgStmtCall,
     CfgTrap,
     ClassEntry,
     DataFlowEdge,
     DdgFacts,
     EdgeType,
+    ExprArrayRead,
+    ExprBinop,
+    ExprCast,
+    ExprCaughtException,
+    ExprConst,
+    ExprConstNull,
+    ExprFieldRead,
+    ExprInstanceof,
+    ExprLength,
+    ExprNeg,
+    ExprNew,
+    ExprNewArray,
+    ExprStaticFieldRead,
+    ExprVar,
     FieldEntry,
     FlowKind,
     HeapFlowEdge,
     IdRegistry,
     IdentityStmt,
+    InvokeArgExpr,
+    InvokeKind,
     InvokeStmt,
+    InvokeType,
     MethodEntry,
     PrologFactBase,
     ReturnExprStmt,
@@ -48,11 +73,12 @@ class DdgExtractResult:
 
     ddg: DdgFacts
     registry: IdRegistry
+    auxiliaries: tuple = ()
 
 
 # === Signature Parsing ===
 
-_SIG_PATTERN = re.compile(r"<([^:]+):\s+(\S+)\s+(\w+)\(([^)]*)\)>")
+_SIG_PATTERN = re.compile(r"<([^:]+):\s+(\S+)\s+([\w<>]+)\(([^)]*)\)>")
 _FIELD_SIG_PATTERN = re.compile(r"<([^:]+):\s+(\S+)\s+(\w+)>")
 
 
@@ -171,8 +197,8 @@ def _label_to_edge_type(label: str) -> EdgeType:
 
 def _walk_cfg_trace(
     trace: dict, ep: str, method_id: str, builder: _IdBuilder
-) -> tuple[list, list, list, list]:
-    """Recursively walk an expanded CFG trace, collecting blocks, edges, traps, calls."""
+) -> tuple[list, list, list, list, list, list, list, list]:
+    """Recursively walk an expanded CFG trace, collecting blocks, edges, traps, calls, stmts."""
     blocks = [
         CfgBlock(entry_point=ep, method_id=method_id, block_id=block["id"])
         for block in trace.get("blocks", [])
@@ -200,6 +226,53 @@ def _walk_cfg_trace(
         for trap in trace.get("traps", [])
     ]
 
+    cfg_stmts: list[CfgStmt] = []
+    cfg_stmt_calls: list[CfgStmtCall] = []
+    cfg_stmt_assigns: list[CfgStmtAssign] = []
+    cfg_branches: list[CfgBranch] = []
+
+    for block in trace.get("blocks", []):
+        bid = block["id"]
+        for idx, s in enumerate(block.get("stmts", [])):
+            cfg_stmts.append(
+                CfgStmt(
+                    entry_point=ep,
+                    method_id=method_id,
+                    block_id=bid,
+                    stmt_index=idx,
+                    line=s.get("line", -1),
+                )
+            )
+            if "call" in s:
+                cfg_stmt_calls.append(
+                    CfgStmtCall(
+                        entry_point=ep,
+                        method_id=method_id,
+                        block_id=bid,
+                        stmt_index=idx,
+                        call_target=s["call"],
+                    )
+                )
+            if "assign" in s:
+                cfg_stmt_assigns.append(
+                    CfgStmtAssign(
+                        entry_point=ep,
+                        method_id=method_id,
+                        block_id=bid,
+                        stmt_index=idx,
+                        assign_text=s["assign"],
+                    )
+                )
+            if "branch" in s:
+                cfg_branches.append(
+                    CfgBranch(
+                        entry_point=ep,
+                        method_id=method_id,
+                        block_id=bid,
+                        condition=s["branch"],
+                    )
+                )
+
     calls = []
     for child in trace.get("children", []):
         child_sig = child["methodSignature"]
@@ -212,13 +285,28 @@ def _walk_cfg_trace(
                 call_site_line=child.get("callSiteLine", -1),
             )
         )
-        cb, ce, ct, cc = _walk_cfg_trace(child, ep, child_mid, builder)
+        cb, ce, ct, cc, cs, csc, csa, cbr = _walk_cfg_trace(
+            child, ep, child_mid, builder
+        )
         blocks.extend(cb)
         edges.extend(ce)
         traps.extend(ct)
         calls.extend(cc)
+        cfg_stmts.extend(cs)
+        cfg_stmt_calls.extend(csc)
+        cfg_stmt_assigns.extend(csa)
+        cfg_branches.extend(cbr)
 
-    return blocks, edges, traps, calls
+    return (
+        blocks,
+        edges,
+        traps,
+        calls,
+        cfg_stmts,
+        cfg_stmt_calls,
+        cfg_stmt_assigns,
+        cfg_branches,
+    )
 
 
 def extract_cfg(cfg_json: dict) -> CfgExtractResult:
@@ -230,13 +318,19 @@ def extract_cfg(cfg_json: dict) -> CfgExtractResult:
     root_mid = builder.register_method(root_sig)
     builder.mark_entry_point(root_mid)
 
-    blocks, edges, traps, calls = _walk_cfg_trace(trace, root_mid, root_mid, builder)
+    blocks, edges, traps, calls, stmts, stmt_calls, stmt_assigns, branches = (
+        _walk_cfg_trace(trace, root_mid, root_mid, builder)
+    )
 
     return CfgExtractResult(
         cfg=CfgFacts(
             blocks=tuple(blocks),
             edges=tuple(edges),
             traps=tuple(traps),
+            stmts=tuple(stmts),
+            stmt_calls=tuple(stmt_calls),
+            stmt_assigns=tuple(stmt_assigns),
+            branches=tuple(branches),
         ),
         registry=builder.build(),
         calls=tuple(calls),
@@ -245,10 +339,180 @@ def extract_cfg(cfg_json: dict) -> CfgExtractResult:
 
 # === DDG Statement Parsing ===
 
+# Identity stmt patterns
+_IDENTITY_THIS = re.compile(r"^(\S+)\s*:=\s*@this:\s*(.+)$")
+_IDENTITY_PARAM = re.compile(r"^(\S+)\s*:=\s*@parameter(\d+):\s*(.+)$")
+_IDENTITY_CAUGHT = re.compile(r"^(\S+)\s*:=\s*@caughtexception$")
+
+
+def _parsed_expr_to_model(
+    ep: str, method_id: str, expr_id: str, parsed, builder: _IdBuilder
+):
+    """Convert a ParsedExpr into the appropriate model expression dataclass."""
+    if parsed is None:
+        return None
+    match parsed.kind:
+        case "const_string":
+            return ExprConst(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                const_type="string",
+                value=parsed.value,
+            )
+        case "const_int":
+            return ExprConst(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                const_type="int",
+                value=parsed.value,
+            )
+        case "const_null":
+            return ExprConstNull(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+            )
+        case "var":
+            return ExprVar(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                var=parsed.var,
+            )
+        case "field_read":
+            field_id = builder.register_field(parsed.field_sig)
+            return ExprFieldRead(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                object_var=parsed.object_var,
+                field_id=field_id,
+            )
+        case "static_field_read":
+            field_id = builder.register_field(parsed.field_sig)
+            return ExprStaticFieldRead(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                field_id=field_id,
+            )
+        case "new":
+            return ExprNew(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                type_name=parsed.type_name,
+            )
+        case "new_array":
+            return ExprNewArray(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                type_name=parsed.type_name,
+                size_var=parsed.size_var,
+            )
+        case "cast":
+            return ExprCast(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                var=parsed.var,
+                target_type=parsed.type_name,
+            )
+        case "instanceof":
+            return ExprInstanceof(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                var=parsed.var,
+                type_name=parsed.type_name,
+            )
+        case "length":
+            return ExprLength(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                array_var=parsed.var,
+            )
+        case "neg":
+            return ExprNeg(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                var=parsed.var,
+            )
+        case "binop":
+            return ExprBinop(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                left=parsed.left,
+                op=parsed.op,
+                right=parsed.right,
+            )
+        case "array_read":
+            return ExprArrayRead(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                array_var=parsed.var,
+                index_var=parsed.index_var,
+            )
+        case "caught_exception":
+            return ExprCaughtException(
+                entry_point=ep,
+                method_id=method_id,
+                expr_id=expr_id,
+                exception_type="java.lang.Throwable",
+            )
+    return None
+
 
 def _parse_identity_stmt(
     ep: str, method_id: str, stmt_id: str, line: int, node: dict
 ) -> IdentityStmt:
+    """Parse IDENTITY stmt from the stmt text field."""
+    stmt_text = node.get("stmt", "")
+
+    # this := @this: ClassName
+    m = _IDENTITY_THIS.match(stmt_text)
+    if m:
+        return IdentityStmt(
+            entry_point=ep,
+            method_id=method_id,
+            stmt_id=stmt_id,
+            line=line,
+            var=m.group(1),
+            param_index=-1,
+        )
+
+    # var := @parameterN: Type
+    m = _IDENTITY_PARAM.match(stmt_text)
+    if m:
+        return IdentityStmt(
+            entry_point=ep,
+            method_id=method_id,
+            stmt_id=stmt_id,
+            line=line,
+            var=m.group(1),
+            param_index=int(m.group(2)),
+        )
+
+    # var := @caughtexception
+    m = _IDENTITY_CAUGHT.match(stmt_text)
+    if m:
+        return IdentityStmt(
+            entry_point=ep,
+            method_id=method_id,
+            stmt_id=stmt_id,
+            line=line,
+            var=m.group(1),
+            param_index=-2,
+        )
+
+    # Fallback to old structured fields
     left_op = node.get("leftOp", {})
     right_op = node.get("rightOp", {})
     var = left_op.get("name", "")
@@ -268,7 +532,7 @@ def _parse_identity_stmt(
     )
 
 
-def _parse_invoke_stmt(
+def _parse_invoke_from_stmt(
     ep: str,
     method_id: str,
     stmt_id: str,
@@ -276,20 +540,89 @@ def _parse_invoke_stmt(
     node: dict,
     call_info: dict,
     builder: _IdBuilder,
-) -> InvokeStmt:
-    target_sig = call_info.get("target", "")
-    target_mid = builder.register_method(target_sig) if target_sig else ""
-    invoke_expr = node.get("invokeExpr", {})
-    base = invoke_expr.get("base", {})
-    receiver = base.get("name", "no_receiver") if base else "no_receiver"
-    return InvokeStmt(
-        entry_point=ep,
-        method_id=method_id,
-        stmt_id=stmt_id,
-        line=line,
-        target_method_id=target_mid,
-        receiver_var=receiver,
+    is_assign: bool,
+) -> tuple:
+    """Parse INVOKE or ASSIGN_INVOKE from stmt text. Returns (stmt_obj, expressions, auxiliaries)."""
+    stmt_text = node.get("stmt", "")
+    target_sig = call_info.get("targetMethodSignature", "") or call_info.get(
+        "target", ""
     )
+    target_mid = builder.register_method(target_sig) if target_sig else ""
+
+    expressions = []
+    auxiliaries = []
+
+    # Parse invoke expression from stmt text
+    # For ASSIGN_INVOKE: "$lhs = <invoke_expr>"
+    invoke_text = stmt_text
+    lhs_var = ""
+    if is_assign and " = " in stmt_text:
+        eq_pos = stmt_text.index(" = ")
+        lhs_var = stmt_text[:eq_pos].strip()
+        invoke_text = stmt_text[eq_pos + 3 :].strip()
+
+    parsed = parse_invoke_expr(invoke_text)
+    if parsed:
+        receiver = parsed.receiver
+        # Emit InvokeType auxiliary
+        try:
+            kind = InvokeKind(parsed.invoke_kind)
+            auxiliaries.append(
+                InvokeType(
+                    entry_point=ep,
+                    method_id=method_id,
+                    stmt_id=stmt_id,
+                    kind=kind,
+                )
+            )
+        except ValueError:
+            pass
+
+        # Emit InvokeArgExpr for each argument
+        for i, arg_str in enumerate(parsed.args):
+            arg_expr_id = builder.next_expr_id()
+            arg_parsed = parse_rhs(arg_str)
+            arg_model = _parsed_expr_to_model(
+                ep, method_id, arg_expr_id, arg_parsed, builder
+            )
+            if arg_model:
+                expressions.append(arg_model)
+                auxiliaries.append(
+                    InvokeArgExpr(
+                        entry_point=ep,
+                        method_id=method_id,
+                        stmt_id=stmt_id,
+                        arg_index=i,
+                        expr_id=arg_expr_id,
+                    )
+                )
+    else:
+        # Fallback
+        invoke_expr = node.get("invokeExpr", {})
+        base = invoke_expr.get("base", {})
+        receiver = base.get("name", "no_receiver") if base else "no_receiver"
+
+    if is_assign:
+        stmt_obj = AssignInvokeStmt(
+            entry_point=ep,
+            method_id=method_id,
+            stmt_id=stmt_id,
+            line=line,
+            lhs_var=lhs_var,
+            target_method_id=target_mid,
+            receiver_var=receiver,
+        )
+    else:
+        stmt_obj = InvokeStmt(
+            entry_point=ep,
+            method_id=method_id,
+            stmt_id=stmt_id,
+            line=line,
+            target_method_id=target_mid,
+            receiver_var=receiver,
+        )
+
+    return stmt_obj, expressions, auxiliaries
 
 
 def _parse_return_stmt(
@@ -299,19 +632,66 @@ def _parse_return_stmt(
     line: int,
     node: dict,
     builder: _IdBuilder,
-) -> ReturnExprStmt | ReturnVoidStmt:
+) -> tuple:
+    """Parse RETURN stmt. Returns (stmt_obj, expressions)."""
+    stmt_text = node.get("stmt", "")
+    expressions = []
+
+    if stmt_text.startswith("return "):
+        rhs_text = stmt_text[7:].strip()
+        expr_id = builder.next_expr_id()
+        parsed = parse_rhs(rhs_text)
+        expr_model = _parsed_expr_to_model(ep, method_id, expr_id, parsed, builder)
+        if expr_model:
+            expressions.append(expr_model)
+        return (
+            ReturnExprStmt(
+                entry_point=ep,
+                method_id=method_id,
+                stmt_id=stmt_id,
+                line=line,
+                expr_id=expr_id,
+            ),
+            expressions,
+        )
+    elif stmt_text == "return":
+        return (
+            ReturnVoidStmt(
+                entry_point=ep,
+                method_id=method_id,
+                stmt_id=stmt_id,
+                line=line,
+            ),
+            expressions,
+        )
+
+    # Fallback to old approach
     return_op = node.get("returnOp")
     if return_op:
-        return ReturnExprStmt(
+        return (
+            ReturnExprStmt(
+                entry_point=ep,
+                method_id=method_id,
+                stmt_id=stmt_id,
+                line=line,
+                expr_id=builder.next_expr_id(),
+            ),
+            expressions,
+        )
+    return (
+        ReturnVoidStmt(
             entry_point=ep,
             method_id=method_id,
             stmt_id=stmt_id,
             line=line,
-            expr_id=builder.next_expr_id(),
-        )
-    return ReturnVoidStmt(
-        entry_point=ep, method_id=method_id, stmt_id=stmt_id, line=line
+        ),
+        expressions,
     )
+
+
+def _is_field_write(lhs: str) -> bool:
+    """Check if LHS of assignment is a field write (contains angle bracket sig)."""
+    return ".<" in lhs and lhs.endswith(">")
 
 
 def _parse_assign_stmt(
@@ -321,17 +701,109 @@ def _parse_assign_stmt(
     line: int,
     node: dict,
     builder: _IdBuilder,
-) -> AssignExprStmt:
-    left_op = node.get("leftOp", {})
-    lhs_var = left_op.get("name", "")
-    return AssignExprStmt(
-        entry_point=ep,
-        method_id=method_id,
-        stmt_id=stmt_id,
-        line=line,
-        lhs_var=lhs_var,
-        expr_id=builder.next_expr_id(),
-    )
+) -> tuple:
+    """Parse ASSIGN stmt from stmt text. Returns (stmt_obj, expressions)."""
+    stmt_text = node.get("stmt", "")
+    expressions = []
+
+    if stmt_text in ("goto", "nop") or not stmt_text:
+        # Non-assignment control flow — emit basic assign with no expression
+        left_op = node.get("leftOp", {})
+        lhs_var = left_op.get("name", "")
+        return (
+            AssignExprStmt(
+                entry_point=ep,
+                method_id=method_id,
+                stmt_id=stmt_id,
+                line=line,
+                lhs_var=lhs_var,
+                expr_id=builder.next_expr_id(),
+            ),
+            expressions,
+        )
+
+    # Split "lhs = rhs" handling nested angle brackets
+    lhs = ""
+    rhs_text = ""
+    depth = 0
+    for i, ch in enumerate(stmt_text):
+        if ch == "<":
+            depth += 1
+        elif ch == ">":
+            depth -= 1
+        elif ch == "=" and depth == 0 and i > 0 and stmt_text[i - 1] == " ":
+            if i + 1 < len(stmt_text) and stmt_text[i + 1] == " ":
+                lhs = stmt_text[: i - 1].strip()
+                rhs_text = stmt_text[i + 2 :].strip()
+                break
+
+    if not rhs_text:
+        # Could be "if ..." branch stmt tagged as ASSIGN
+        left_op = node.get("leftOp", {})
+        lhs_var = left_op.get("name", "")
+        return (
+            AssignExprStmt(
+                entry_point=ep,
+                method_id=method_id,
+                stmt_id=stmt_id,
+                line=line,
+                lhs_var=lhs_var,
+                expr_id=builder.next_expr_id(),
+            ),
+            expressions,
+        )
+
+    expr_id = builder.next_expr_id()
+    parsed = parse_rhs(rhs_text)
+    expr_model = _parsed_expr_to_model(ep, method_id, expr_id, parsed, builder)
+    if expr_model:
+        expressions.append(expr_model)
+
+    # Check if LHS is a field write
+    if _is_field_write(lhs):
+        # instance field write: "obj.<C: T f> = rhs"
+        dot_pos = lhs.index(".<")
+        obj_var = lhs[:dot_pos]
+        field_sig = lhs[dot_pos + 1 :]
+        field_id = builder.register_field(field_sig)
+        return (
+            AssignFieldStmt(
+                entry_point=ep,
+                method_id=method_id,
+                stmt_id=stmt_id,
+                line=line,
+                object_var=obj_var,
+                field_id=field_id,
+                expr_id=expr_id,
+            ),
+            expressions,
+        )
+    elif lhs.startswith("<") and lhs.endswith(">"):
+        # static field write: "<C: T f> = rhs"
+        field_id = builder.register_field(lhs)
+        return (
+            AssignStaticFieldStmt(
+                entry_point=ep,
+                method_id=method_id,
+                stmt_id=stmt_id,
+                line=line,
+                field_id=field_id,
+                expr_id=expr_id,
+            ),
+            expressions,
+        )
+    else:
+        return (
+            AssignExprStmt(
+                entry_point=ep,
+                method_id=method_id,
+                stmt_id=stmt_id,
+                line=line,
+                lhs_var=lhs,
+                expr_id=expr_id,
+            ),
+            expressions,
+        )
 
 
 def _parse_ddg_stmt(
@@ -343,24 +815,47 @@ def _parse_ddg_stmt(
     node: dict,
     call_info: dict,
     builder: _IdBuilder,
-):
-    """Dispatch DDG statement parsing by kind."""
+) -> tuple:
+    """Dispatch DDG statement parsing by kind.
+
+    Returns (statement, expressions_list, auxiliaries_list).
+    """
     match kind:
         case "IDENTITY":
-            return _parse_identity_stmt(ep, method_id, stmt_id, line, node)
+            return _parse_identity_stmt(ep, method_id, stmt_id, line, node), [], []
         case "INVOKE":
-            return _parse_invoke_stmt(
-                ep, method_id, stmt_id, line, node, call_info, builder
+            return _parse_invoke_from_stmt(
+                ep,
+                method_id,
+                stmt_id,
+                line,
+                node,
+                call_info,
+                builder,
+                is_assign=False,
             )
         case "RETURN":
-            return _parse_return_stmt(ep, method_id, stmt_id, line, node, builder)
-        case "ASSIGN":
-            return _parse_assign_stmt(ep, method_id, stmt_id, line, node, builder)
-        case "ASSIGN_INVOKE":
-            return _parse_invoke_stmt(
-                ep, method_id, stmt_id, line, node, call_info, builder
+            stmt_obj, exprs = _parse_return_stmt(
+                ep, method_id, stmt_id, line, node, builder
             )
-    return None
+            return stmt_obj, exprs, []
+        case "ASSIGN":
+            stmt_obj, exprs = _parse_assign_stmt(
+                ep, method_id, stmt_id, line, node, builder
+            )
+            return stmt_obj, exprs, []
+        case "ASSIGN_INVOKE":
+            return _parse_invoke_from_stmt(
+                ep,
+                method_id,
+                stmt_id,
+                line,
+                node,
+                call_info,
+                builder,
+                is_assign=True,
+            )
+    return None, [], []
 
 
 # === DDG Extraction ===
@@ -378,23 +873,25 @@ def extract_ddg(ddg_json: dict) -> DdgExtractResult:
     builder.mark_entry_point(root_mid)
     ep = root_mid
 
-    statements = [
-        stmt
-        for node in ddg_json["ddg"]["nodes"]
-        if (
-            stmt := _parse_ddg_stmt(
-                ep,
-                builder.register_method(node["method"]),
-                node["stmt_id"],
-                node["line"],
-                node["kind"],
-                node,
-                node.get("call", {}),
-                builder,
-            )
+    statements = []
+    all_expressions = []
+    all_auxiliaries = []
+
+    for node in ddg_json["ddg"]["nodes"]:
+        stmt_obj, exprs, auxs = _parse_ddg_stmt(
+            ep,
+            builder.register_method(node["method"]),
+            node["stmt_id"],
+            node["line"],
+            node["kind"],
+            node,
+            node.get("call", {}),
+            builder,
         )
-        is not None
-    ]
+        if stmt_obj is not None:
+            statements.append(stmt_obj)
+        all_expressions.extend(exprs)
+        all_auxiliaries.extend(auxs)
 
     dataflow_edges = []
     heap_flow_edges = []
@@ -434,11 +931,12 @@ def extract_ddg(ddg_json: dict) -> DdgExtractResult:
     return DdgExtractResult(
         ddg=DdgFacts(
             statements=tuple(statements),
-            expressions=(),
+            expressions=tuple(all_expressions),
             dataflow_edges=tuple(dataflow_edges),
             heap_flow_edges=tuple(heap_flow_edges),
         ),
         registry=builder.build(),
+        auxiliaries=tuple(all_auxiliaries),
     )
 
 
@@ -473,5 +971,6 @@ def extract_combined(cfg_json: dict, ddg_json: dict) -> PrologFactBase:
         registry=_merge_registries(cfg_result.registry, ddg_result.registry),
         cfg=cfg_result.cfg,
         ddg=ddg_result.ddg,
-        auxiliary=(),
+        auxiliary=ddg_result.auxiliaries,
+        calls=cfg_result.calls,
     )

@@ -136,12 +136,59 @@ class CfgTrap:
 
 
 @dataclass(frozen=True)
+class CfgStmt:
+    """A statement within a CFG basic block."""
+
+    entry_point: str
+    method_id: str
+    block_id: str
+    stmt_index: int
+    line: int
+
+
+@dataclass(frozen=True)
+class CfgStmtCall:
+    """A call annotation on a CFG statement."""
+
+    entry_point: str
+    method_id: str
+    block_id: str
+    stmt_index: int
+    call_target: str
+
+
+@dataclass(frozen=True)
+class CfgStmtAssign:
+    """An assignment annotation on a CFG statement."""
+
+    entry_point: str
+    method_id: str
+    block_id: str
+    stmt_index: int
+    assign_text: str
+
+
+@dataclass(frozen=True)
+class CfgBranch:
+    """A branch condition on the last stmt of a CFG block."""
+
+    entry_point: str
+    method_id: str
+    block_id: str
+    condition: str
+
+
+@dataclass(frozen=True)
 class CfgFacts:
     """All CFG facts for an entry point."""
 
     blocks: tuple[CfgBlock, ...]
     edges: tuple[CfgEdge, ...]
     traps: tuple[CfgTrap, ...]
+    stmts: tuple[CfgStmt, ...] = ()
+    stmt_calls: tuple[CfgStmtCall, ...] = ()
+    stmt_assigns: tuple[CfgStmtAssign, ...] = ()
+    branches: tuple[CfgBranch, ...] = ()
 
 
 # === Statement Facts ===
@@ -655,3 +702,4 @@ class PrologFactBase:
     cfg: CfgFacts
     ddg: DdgFacts
     auxiliary: tuple
+    calls: tuple[CallFact, ...] = ()

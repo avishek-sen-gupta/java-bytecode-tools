@@ -24,6 +24,7 @@ calltree-print = "calltree_print:main"
 ddg-format = "ddg_format:main"
 ftrace-intra-slice = "ftrace_intra_slice:main"
 bean-registry = "bean_registry:main"
+prolog-emit = "prolog_emit:main"
 
 [build-system]
 requires = ["hatchling"]

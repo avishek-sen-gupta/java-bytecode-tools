@@ -275,7 +275,7 @@ class TestRenderStatements:
             registry=_make_registry(), cfg=EMPTY_CFG, ddg=ddg, auxiliary=()
         )
         text = render_fact_base(fb)
-        assert "identity_stmt(m1, m1, s0, 10, i0, 0)." in text
+        assert "identity_stmt(m1, m1, s0, 10, 'i0', 0)." in text
 
     def test_renders_assigns_expr(self):
         ddg = DdgFacts(
@@ -297,7 +297,7 @@ class TestRenderStatements:
             registry=_make_registry(), cfg=EMPTY_CFG, ddg=ddg, auxiliary=()
         )
         text = render_fact_base(fb)
-        assert "assigns_expr(m1, m1, s1, 12, x, e1)." in text
+        assert "assigns_expr(m1, m1, s1, 12, 'x', e1)." in text
 
     def test_renders_invokes(self):
         ddg = DdgFacts(
@@ -319,7 +319,7 @@ class TestRenderStatements:
             registry=_make_registry(), cfg=EMPTY_CFG, ddg=ddg, auxiliary=()
         )
         text = render_fact_base(fb)
-        assert "invokes(m1, m1, s2, 15, m2, r0)." in text
+        assert "invokes(m1, m1, s2, 15, m2, 'r0')." in text
 
     def test_renders_assign_invokes(self):
         ddg = DdgFacts(
@@ -342,7 +342,7 @@ class TestRenderStatements:
             registry=_make_registry(), cfg=EMPTY_CFG, ddg=ddg, auxiliary=()
         )
         text = render_fact_base(fb)
-        assert "assign_invokes(m1, m1, s2, 15, result, m2, r0)." in text
+        assert "assign_invokes(m1, m1, s2, 15, 'result', m2, 'r0')." in text
 
     def test_renders_returns_expr(self):
         ddg = DdgFacts(
@@ -403,7 +403,7 @@ class TestRenderExpressions:
             registry=_make_registry(), cfg=EMPTY_CFG, ddg=ddg, auxiliary=()
         )
         text = render_fact_base(fb)
-        assert "expr_var(m1, m1, e1, x)." in text
+        assert "expr_var(m1, m1, e1, 'x')." in text
 
     def test_renders_expr_const(self):
         ddg = DdgFacts(
@@ -424,7 +424,7 @@ class TestRenderExpressions:
             registry=_make_registry(), cfg=EMPTY_CFG, ddg=ddg, auxiliary=()
         )
         text = render_fact_base(fb)
-        assert "expr_const_int(m1, m1, e1, 42)." in text
+        assert "expr_const_int(m1, m1, e1, '42')." in text
 
     def test_renders_expr_const_string_quoted(self):
         ddg = DdgFacts(
@@ -467,7 +467,7 @@ class TestRenderExpressions:
             registry=_make_registry(), cfg=EMPTY_CFG, ddg=ddg, auxiliary=()
         )
         text = render_fact_base(fb)
-        assert "expr_binop(m1, m1, e1, x, add, y)." in text
+        assert "expr_binop(m1, m1, e1, 'x', 'add', 'y')." in text
 
     def test_renders_expr_cmp_const(self):
         ddg = DdgFacts(
@@ -489,7 +489,7 @@ class TestRenderExpressions:
             registry=_make_registry(), cfg=EMPTY_CFG, ddg=ddg, auxiliary=()
         )
         text = render_fact_base(fb)
-        assert "expr_cmp_const(m1, m1, e1, x, gt, 0)." in text
+        assert "expr_cmp_const(m1, m1, e1, 'x', 'gt', '0')." in text
 
     def test_renders_expr_field_read(self):
         ddg = DdgFacts(
@@ -510,7 +510,7 @@ class TestRenderExpressions:
             registry=_make_registry(), cfg=EMPTY_CFG, ddg=ddg, auxiliary=()
         )
         text = render_fact_base(fb)
-        assert "expr_field_read(m1, m1, e1, r0, f1)." in text
+        assert "expr_field_read(m1, m1, e1, 'r0', f1)." in text
 
 
 # === Auxiliary Rendering ===

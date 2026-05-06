@@ -10,8 +10,13 @@ from prolog_model import (
     AssignInvokeStmt,
     AssignStaticFieldStmt,
     BranchExpr,
+    CallFact,
     CfgBlock,
+    CfgBranch,
     CfgEdge,
+    CfgStmt,
+    CfgStmtAssign,
+    CfgStmtCall,
     CfgTrap,
     ClassEntry,
     DataFlowEdge,
@@ -66,7 +71,7 @@ def _quote(value: str) -> str:
 
 def _atom(value: str) -> str:
     """Render an unquoted atom (for IDs, enum values)."""
-    return str(value)
+    return str(value) if value else "''"
 
 
 def _fact(name: str, *args: str) -> str:
@@ -164,11 +169,58 @@ def _render_trap(t: CfgTrap) -> list[str]:
     return lines
 
 
+def _render_cfg_stmt(s: CfgStmt) -> str:
+    return _fact(
+        "cfg_stmt",
+        _atom(s.entry_point),
+        _atom(s.method_id),
+        _quote(s.block_id),
+        str(s.stmt_index),
+        str(s.line),
+    )
+
+
+def _render_cfg_stmt_call(s: CfgStmtCall) -> str:
+    return _fact(
+        "cfg_stmt_call",
+        _atom(s.entry_point),
+        _atom(s.method_id),
+        _quote(s.block_id),
+        str(s.stmt_index),
+        _quote(s.call_target),
+    )
+
+
+def _render_cfg_stmt_assign(s: CfgStmtAssign) -> str:
+    return _fact(
+        "cfg_stmt_assign",
+        _atom(s.entry_point),
+        _atom(s.method_id),
+        _quote(s.block_id),
+        str(s.stmt_index),
+        _quote(s.assign_text),
+    )
+
+
+def _render_cfg_branch(b: CfgBranch) -> str:
+    return _fact(
+        "cfg_branch",
+        _atom(b.entry_point),
+        _atom(b.method_id),
+        _quote(b.block_id),
+        _quote(b.condition),
+    )
+
+
 def _render_cfg(fb: PrologFactBase) -> list[str]:
     lines = [_render_block(b) for b in fb.cfg.blocks]
     lines.extend(_render_edge(e) for e in fb.cfg.edges)
     for t in fb.cfg.traps:
         lines.extend(_render_trap(t))
+    lines.extend(_render_cfg_stmt(s) for s in fb.cfg.stmts)
+    lines.extend(_render_cfg_stmt_call(s) for s in fb.cfg.stmt_calls)
+    lines.extend(_render_cfg_stmt_assign(s) for s in fb.cfg.stmt_assigns)
+    lines.extend(_render_cfg_branch(b) for b in fb.cfg.branches)
     return lines
 
 
@@ -195,7 +247,7 @@ def _render_identity_stmt(s: IdentityStmt) -> str:
         _atom(s.method_id),
         _atom(s.stmt_id),
         str(s.line),
-        _atom(s.var),
+        _quote(s.var),
         str(s.param_index),
     )
 
@@ -208,7 +260,7 @@ def _render_assign_expr_stmt(s: AssignExprStmt) -> str:
         _atom(s.method_id),
         _atom(s.stmt_id),
         str(s.line),
-        _atom(s.lhs_var),
+        _quote(s.lhs_var),
         _atom(s.expr_id),
     )
 
@@ -221,7 +273,7 @@ def _render_assign_field_stmt(s: AssignFieldStmt) -> str:
         _atom(s.method_id),
         _atom(s.stmt_id),
         str(s.line),
-        _atom(s.object_var),
+        _quote(s.object_var),
         _atom(s.field_id),
         _atom(s.expr_id),
     )
@@ -248,8 +300,8 @@ def _render_assign_array_stmt(s: AssignArrayStmt) -> str:
         _atom(s.method_id),
         _atom(s.stmt_id),
         str(s.line),
-        _atom(s.array_var),
-        _atom(s.index_var),
+        _quote(s.array_var),
+        _quote(s.index_var),
         _atom(s.expr_id),
     )
 
@@ -263,7 +315,7 @@ def _render_invoke_stmt(s: InvokeStmt) -> str:
         _atom(s.stmt_id),
         str(s.line),
         _atom(s.target_method_id),
-        _atom(s.receiver_var),
+        _quote(s.receiver_var),
     )
 
 
@@ -275,9 +327,9 @@ def _render_assign_invoke_stmt(s: AssignInvokeStmt) -> str:
         _atom(s.method_id),
         _atom(s.stmt_id),
         str(s.line),
-        _atom(s.lhs_var),
+        _quote(s.lhs_var),
         _atom(s.target_method_id),
-        _atom(s.receiver_var),
+        _quote(s.receiver_var),
     )
 
 
@@ -312,7 +364,7 @@ def _render_throw_stmt(s: ThrowStmt) -> str:
         _atom(s.method_id),
         _atom(s.stmt_id),
         str(s.line),
-        _atom(s.var),
+        _quote(s.var),
     )
 
 
@@ -324,7 +376,7 @@ def _render_switch_stmt(s: SwitchStmt) -> str:
         _atom(s.method_id),
         _atom(s.stmt_id),
         str(s.line),
-        _atom(s.key_var),
+        _quote(s.key_var),
     )
 
 
@@ -336,7 +388,7 @@ def _render_monitor_enter_stmt(s: MonitorEnterStmt) -> str:
         _atom(s.method_id),
         _atom(s.stmt_id),
         str(s.line),
-        _atom(s.var),
+        _quote(s.var),
     )
 
 
@@ -348,7 +400,7 @@ def _render_monitor_exit_stmt(s: MonitorExitStmt) -> str:
         _atom(s.method_id),
         _atom(s.stmt_id),
         str(s.line),
-        _atom(s.var),
+        _quote(s.var),
     )
 
 
@@ -390,7 +442,7 @@ def _render_expr_var(e: ExprVar) -> str:
         _atom(e.entry_point),
         _atom(e.method_id),
         _atom(e.expr_id),
-        _atom(e.var),
+        _quote(e.var),
     )
 
 
@@ -410,7 +462,7 @@ def _render_expr_const(e: ExprConst) -> str:
         _atom(e.entry_point),
         _atom(e.method_id),
         _atom(e.expr_id),
-        _atom(e.value),
+        _quote(e.value),
     )
 
 
@@ -431,9 +483,9 @@ def _render_expr_binop(e: ExprBinop) -> str:
         _atom(e.entry_point),
         _atom(e.method_id),
         _atom(e.expr_id),
-        _atom(e.left),
-        _atom(e.op),
-        _atom(e.right),
+        _quote(e.left),
+        _quote(e.op),
+        _quote(e.right),
     )
 
 
@@ -444,9 +496,9 @@ def _render_expr_cmp(e: ExprCmp) -> str:
         _atom(e.entry_point),
         _atom(e.method_id),
         _atom(e.expr_id),
-        _atom(e.lhs_var),
-        _atom(e.op),
-        _atom(e.rhs_var),
+        _quote(e.lhs_var),
+        _quote(e.op),
+        _quote(e.rhs_var),
     )
 
 
@@ -457,9 +509,9 @@ def _render_expr_cmp_const(e: ExprCmpConst) -> str:
         _atom(e.entry_point),
         _atom(e.method_id),
         _atom(e.expr_id),
-        _atom(e.lhs_var),
-        _atom(e.op),
-        _atom(e.value),
+        _quote(e.lhs_var),
+        _quote(e.op),
+        _quote(e.value),
     )
 
 
@@ -470,7 +522,7 @@ def _render_expr_instanceof(e: ExprInstanceof) -> str:
         _atom(e.entry_point),
         _atom(e.method_id),
         _atom(e.expr_id),
-        _atom(e.var),
+        _quote(e.var),
         _quote(e.type_name),
     )
 
@@ -482,7 +534,7 @@ def _render_expr_cast(e: ExprCast) -> str:
         _atom(e.entry_point),
         _atom(e.method_id),
         _atom(e.expr_id),
-        _atom(e.var),
+        _quote(e.var),
         _quote(e.target_type),
     )
 
@@ -494,8 +546,8 @@ def _render_expr_null_check(e: ExprNullCheck) -> str:
         _atom(e.entry_point),
         _atom(e.method_id),
         _atom(e.expr_id),
-        _atom(e.var),
-        _atom(e.op),
+        _quote(e.var),
+        _quote(e.op),
     )
 
 
@@ -506,7 +558,7 @@ def _render_expr_neg(e: ExprNeg) -> str:
         _atom(e.entry_point),
         _atom(e.method_id),
         _atom(e.expr_id),
-        _atom(e.var),
+        _quote(e.var),
     )
 
 
@@ -517,7 +569,7 @@ def _render_expr_length(e: ExprLength) -> str:
         _atom(e.entry_point),
         _atom(e.method_id),
         _atom(e.expr_id),
-        _atom(e.array_var),
+        _quote(e.array_var),
     )
 
 
@@ -528,7 +580,7 @@ def _render_expr_field_read(e: ExprFieldRead) -> str:
         _atom(e.entry_point),
         _atom(e.method_id),
         _atom(e.expr_id),
-        _atom(e.object_var),
+        _quote(e.object_var),
         _atom(e.field_id),
     )
 
@@ -551,8 +603,8 @@ def _render_expr_array_read(e: ExprArrayRead) -> str:
         _atom(e.entry_point),
         _atom(e.method_id),
         _atom(e.expr_id),
-        _atom(e.array_var),
-        _atom(e.index_var),
+        _quote(e.array_var),
+        _quote(e.index_var),
     )
 
 
@@ -575,7 +627,7 @@ def _render_expr_new_array(e: ExprNewArray) -> str:
         _atom(e.method_id),
         _atom(e.expr_id),
         _quote(e.type_name),
-        _atom(e.size_var),
+        _quote(e.size_var),
     )
 
 
@@ -709,7 +761,7 @@ def _render_phi_input(a: PhiInput) -> str:
         _atom(a.method_id),
         _atom(a.expr_id),
         str(a.index),
-        _atom(a.var),
+        _quote(a.var),
     )
 
 
@@ -745,12 +797,95 @@ def _render_heap_flow_edge(e: HeapFlowEdge) -> str:
     )
 
 
+# === Call Fact Rendering ===
+
+
+def _render_call_fact(c: CallFact) -> str:
+    return _fact(
+        "calls",
+        _atom(c.entry_point),
+        _atom(c.caller_method_id),
+        _atom(c.callee_method_id),
+        str(c.call_site_line),
+    )
+
+
 # === Top-Level Rendering ===
+
+
+_DISCONTIGUOUS_PREDICATES = [
+    "method_id/2",
+    "method_class/2",
+    "method_name/2",
+    "method_return_type/2",
+    "method_param/3",
+    "class_id/2",
+    "class_package/2",
+    "class_short_name/2",
+    "field_id/2",
+    "field_class/2",
+    "field_name/2",
+    "field_type/2",
+    "entry_point/1",
+    "cfg_block/3",
+    "cfg_edge/5",
+    "cfg_trap/4",
+    "cfg_trap_covers/4",
+    "cfg_stmt/5",
+    "cfg_stmt_call/5",
+    "cfg_stmt_assign/5",
+    "cfg_branch/3",
+    "identity_stmt/6",
+    "assigns_expr/6",
+    "assigns_field/7",
+    "assigns_static_field/6",
+    "assigns_array/7",
+    "invokes/6",
+    "assign_invokes/7",
+    "returns_expr/5",
+    "return_void/4",
+    "throw_stmt/5",
+    "switch_stmt/5",
+    "monitor_enter/5",
+    "monitor_exit/5",
+    "nop_stmt/4",
+    "expr_var/4",
+    "expr_const_int/4",
+    "expr_const_string/4",
+    "expr_const_null/3",
+    "expr_binop/6",
+    "expr_cmp/6",
+    "expr_cmp_const/6",
+    "expr_instanceof/5",
+    "expr_cast/5",
+    "expr_null_check/5",
+    "expr_neg/4",
+    "expr_length/4",
+    "expr_field_read/5",
+    "expr_static_field_read/4",
+    "expr_array_read/5",
+    "expr_new/4",
+    "expr_new_array/5",
+    "expr_new_multi_array/5",
+    "expr_caught_exception/4",
+    "expr_phi/3",
+    "stmt_in_block/5",
+    "branch_expr/4",
+    "invoke_arg_expr/5",
+    "invoke_type/4",
+    "switch_case/5",
+    "switch_default/4",
+    "phi_input/5",
+    "calls/4",
+    "data_flows/6",
+    "heap_flow/6",
+]
 
 
 def render_fact_base(fb: PrologFactBase) -> str:
     """Render a complete PrologFactBase into Prolog text."""
-    lines = []
+    lines = [f":- discontiguous {p}." for p in _DISCONTIGUOUS_PREDICATES]
+    lines.append("")
 
     lines.extend(_render_registry(fb))
     lines.extend(_render_cfg(fb))
@@ -764,6 +899,8 @@ def render_fact_base(fb: PrologFactBase) -> str:
     )
 
     lines.extend(rendered for a in fb.auxiliary if (rendered := _render_auxiliary(a)))
+
+    lines.extend(_render_call_fact(c) for c in fb.calls)
 
     lines.extend(_render_dataflow_edge(e) for e in fb.ddg.dataflow_edges)
     lines.extend(_render_heap_flow_edge(e) for e in fb.ddg.heap_flow_edges)

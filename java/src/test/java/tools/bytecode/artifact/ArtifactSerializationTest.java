@@ -30,7 +30,11 @@ class ArtifactSerializationTest {
                         "i0 := @parameter0: int",
                         -1,
                         StmtKind.IDENTITY,
-                        Map.of())),
+                        Map.of(),
+                        null,
+                        null,
+                        null,
+                        null)),
                 List.of(
                     new DdgEdge(
                         "<com.example.Foo: void bar()>#s0",

@@ -16,6 +16,7 @@ import tools.bytecode.artifact.DdgEdge;
 import tools.bytecode.artifact.DdgNode;
 import tools.bytecode.artifact.LocalEdge;
 import tools.bytecode.artifact.StmtKind;
+import tools.bytecode.artifact.ValueToMap;
 
 public class DdgInterCfgMethodGraphBuilder {
 
@@ -43,7 +44,23 @@ public class DdgInterCfgMethodGraphBuilder {
       StmtKind kind = classifyStmt(stmt);
       Map<String, String> call = extractCallInfo(stmt);
       int line = stmtAnalyzer.stmtLine(stmt);
-      nodes.add(new DdgNode(compoundId, methodSig, localId, stmtText, line, kind, call));
+      Map<String, Object> leftOp = extractLeftOp(stmt);
+      Map<String, Object> rightOp = extractRightOp(stmt);
+      Map<String, Object> invokeExpr = extractInvokeExpr(stmt);
+      Map<String, Object> returnOp = extractReturnOp(stmt);
+      nodes.add(
+          new DdgNode(
+              compoundId,
+              methodSig,
+              localId,
+              stmtText,
+              line,
+              kind,
+              call,
+              leftOp,
+              rightOp,
+              invokeExpr,
+              returnOp));
     }
 
     List<DdgEdge> edges = buildDdgEdges(method.getBody(), stmtToLocalId, methodSig);
@@ -65,6 +82,31 @@ public class DdgInterCfgMethodGraphBuilder {
         .extractInvoke(stmt)
         .map(invoke -> Map.of("targetMethodSignature", invoke.getMethodSignature().toString()))
         .orElse(Map.of());
+  }
+
+  private Map<String, Object> extractLeftOp(Stmt stmt) {
+    if (stmt instanceof JAssignStmt assign) return ValueToMap.convert(assign.getLeftOp());
+    if (stmt instanceof JIdentityStmt identity) return ValueToMap.convert(identity.getLeftOp());
+    return null;
+  }
+
+  private Map<String, Object> extractRightOp(Stmt stmt) {
+    if (stmt instanceof JAssignStmt assign) return ValueToMap.convert(assign.getRightOp());
+    if (stmt instanceof JIdentityStmt identity) return ValueToMap.convert(identity.getRightOp());
+    return null;
+  }
+
+  private Map<String, Object> extractInvokeExpr(Stmt stmt) {
+    if (stmt instanceof JAssignStmt assign && assign.containsInvokeExpr())
+      return assign.getInvokeExpr().map(ValueToMap::convert).orElse(null);
+    if (stmt instanceof JInvokeStmt invoke)
+      return invoke.getInvokeExpr().map(ValueToMap::convert).orElse(null);
+    return null;
+  }
+
+  private Map<String, Object> extractReturnOp(Stmt stmt) {
+    if (stmt instanceof JReturnStmt ret) return ValueToMap.convert(ret.getOp());
+    return null;
   }
 
   private List<DdgEdge> buildDdgEdges(

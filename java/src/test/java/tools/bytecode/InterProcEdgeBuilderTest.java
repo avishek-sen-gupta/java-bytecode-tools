@@ -18,7 +18,8 @@ class InterProcEdgeBuilderTest {
   private final InterProcEdgeBuilder builder = new InterProcEdgeBuilder();
 
   private static DdgNode node(String method, String localId, String stmt, StmtKind kind) {
-    return new DdgNode(method + "#" + localId, method, localId, stmt, -1, kind, Map.of());
+    return new DdgNode(
+        method + "#" + localId, method, localId, stmt, -1, kind, Map.of(), null, null, null, null);
   }
 
   private static DdgNode callNode(
@@ -30,7 +31,11 @@ class InterProcEdgeBuilderTest {
         stmt,
         -1,
         kind,
-        Map.of("targetMethodSignature", targetSig));
+        Map.of("targetMethodSignature", targetSig),
+        null,
+        null,
+        null,
+        null);
   }
 
   @Test

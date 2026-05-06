@@ -16,7 +16,17 @@ class FieldDepEnricherTest {
 
   private static DdgNode node(String methodSig, String localId, String stmt) {
     return new DdgNode(
-        methodSig + "#" + localId, methodSig, localId, stmt, -1, StmtKind.ASSIGN, Map.of());
+        methodSig + "#" + localId,
+        methodSig,
+        localId,
+        stmt,
+        -1,
+        StmtKind.ASSIGN,
+        Map.of(),
+        null,
+        null,
+        null,
+        null);
   }
 
   @Test

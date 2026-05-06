@@ -9,4 +9,8 @@ public record DdgNode(
     String stmt,
     int line,
     StmtKind kind,
-    Map<String, String> call) {}
+    Map<String, String> call,
+    Map<String, Object> leftOp,
+    Map<String, Object> rightOp,
+    Map<String, Object> invokeExpr,
+    Map<String, Object> returnOp) {}

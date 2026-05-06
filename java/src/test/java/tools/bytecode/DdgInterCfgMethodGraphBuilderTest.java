@@ -37,7 +37,11 @@ class DdgInterCfgMethodGraphBuilderTest {
             "i0 := @parameter0: int",
             -1,
             StmtKind.IDENTITY,
-            java.util.Map.of());
+            java.util.Map.of(),
+            null,
+            null,
+            null,
+            null);
     DdgEdge edge = new DdgEdge(METHOD_SIG + "#s0", METHOD_SIG + "#s1", new LocalEdge());
     DdgInterCfgMethodGraphBuilder.MethodDdgPayload payload =
         new DdgInterCfgMethodGraphBuilder.MethodDdgPayload(List.of(node), List.of(edge));

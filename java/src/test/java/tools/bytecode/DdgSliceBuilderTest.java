@@ -13,7 +13,18 @@ class DdgSliceBuilderTest {
   // --- helpers ---
 
   private static DdgNode node(String methodSig, String localId, String stmt, StmtKind kind) {
-    return new DdgNode(methodSig + "#" + localId, methodSig, localId, stmt, -1, kind, Map.of());
+    return new DdgNode(
+        methodSig + "#" + localId,
+        methodSig,
+        localId,
+        stmt,
+        -1,
+        kind,
+        Map.of(),
+        null,
+        null,
+        null,
+        null);
   }
 
   private static DdgNode callNode(String methodSig, String localId, String stmt, String targetSig) {
@@ -24,7 +35,11 @@ class DdgSliceBuilderTest {
         stmt,
         -1,
         StmtKind.ASSIGN_INVOKE,
-        Map.of("targetMethodSignature", targetSig));
+        Map.of("targetMethodSignature", targetSig),
+        null,
+        null,
+        null,
+        null);
   }
 
   private static DdgNode invokeNode(
@@ -36,7 +51,11 @@ class DdgSliceBuilderTest {
         stmt,
         -1,
         StmtKind.INVOKE,
-        Map.of("targetMethodSignature", targetSig));
+        Map.of("targetMethodSignature", targetSig),
+        null,
+        null,
+        null,
+        null);
   }
 
   private static DdgEdge localEdge(String fromMethod, String fromId, String toMethod, String toId) {

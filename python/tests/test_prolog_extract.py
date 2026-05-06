@@ -1,0 +1,435 @@
+"""Tests for prolog_extract: JSON → intermediate model."""
+
+from prolog_extract import (
+    extract_cfg,
+    extract_ddg,
+    extract_combined,
+    parse_method_signature,
+)
+from prolog_model import (
+    AssignExprStmt,
+    AssignInvokeStmt,
+    BranchExpr,
+    CfgBlock,
+    CfgEdge,
+    CfgFacts,
+    CfgTrap,
+    ClassEntry,
+    DataFlowEdge,
+    EdgeType,
+    ExprBinop,
+    ExprCmpConst,
+    ExprConst,
+    ExprFieldRead,
+    ExprVar,
+    FieldEntry,
+    FlowKind,
+    HeapFlowEdge,
+    IdentityStmt,
+    InvokeStmt,
+    InvokeType,
+    InvokeKind,
+    MethodEntry,
+    ReturnExprStmt,
+    ReturnVoidStmt,
+    StmtInBlock,
+)
+
+# --- Fixtures ---
+
+SIG_A = "<com.example.app.OrderService: java.lang.String processOrder(int)>"
+SIG_B = "<com.example.app.OrderRepository: java.util.List findAll()>"
+
+
+def _minimal_cfg_json():
+    """Minimal CFG JSON with two blocks, one branch edge, one unconditional."""
+    return {
+        "trace": {
+            "class": "com.example.app.OrderService",
+            "method": "processOrder",
+            "methodSignature": SIG_A,
+            "lineStart": 10,
+            "lineEnd": 20,
+            "sourceLineCount": 11,
+            "sourceTrace": [],
+            "blocks": [
+                {
+                    "id": "B0",
+                    "stmts": [{"line": 10}, {"line": 11}],
+                },
+                {
+                    "id": "B1",
+                    "stmts": [{"line": 12, "branch": "x > 0"}],
+                    "branchCondition": "x > 0",
+                },
+                {
+                    "id": "B2",
+                    "stmts": [{"line": 14, "call": "java.io.PrintStream.println"}],
+                },
+            ],
+            "edges": [
+                {"fromBlock": "B0", "toBlock": "B1"},
+                {"fromBlock": "B1", "toBlock": "B2", "label": "T"},
+            ],
+            "traps": [
+                {
+                    "handler": "B2",
+                    "type": "java.lang.Exception",
+                    "coveredBlocks": ["B0", "B1"],
+                    "handlerBlocks": ["B2"],
+                }
+            ],
+            "children": [],
+        },
+        "refIndex": {},
+    }
+
+
+def _cfg_with_children_json():
+    """CFG JSON with a child method call (ref node)."""
+    return {
+        "trace": {
+            "class": "com.example.app.OrderService",
+            "method": "processOrder",
+            "methodSignature": SIG_A,
+            "lineStart": 10,
+            "lineEnd": 20,
+            "sourceLineCount": 11,
+            "sourceTrace": [],
+            "blocks": [
+                {"id": "B0", "stmts": [{"line": 10}]},
+            ],
+            "edges": [],
+            "traps": [],
+            "children": [
+                {
+                    "class": "com.example.app.OrderRepository",
+                    "method": "findAll",
+                    "methodSignature": SIG_B,
+                    "ref": True,
+                    "blocks": [],
+                    "edges": [],
+                    "traps": [],
+                    "children": [],
+                    "callSiteLine": 15,
+                }
+            ],
+        },
+        "refIndex": {
+            SIG_B: {
+                "class": "com.example.app.OrderRepository",
+                "method": "findAll",
+                "methodSignature": SIG_B,
+                "lineStart": 30,
+                "lineEnd": 35,
+                "sourceLineCount": 6,
+                "sourceTrace": [],
+                "blocks": [
+                    {"id": "B0", "stmts": [{"line": 30}]},
+                ],
+                "edges": [],
+                "traps": [],
+                "children": [],
+            }
+        },
+    }
+
+
+def _minimal_ddg_json():
+    """Minimal DDG JSON with two methods, local + param edges."""
+    return {
+        "metadata": {"root": SIG_A, "tool": "ddg-inter-cfg"},
+        "calltree": {
+            "nodes": [
+                {
+                    "id": SIG_A,
+                    "class_name": "com.example.app.OrderService",
+                    "method_name": "processOrder",
+                },
+                {
+                    "id": SIG_B,
+                    "class_name": "com.example.app.OrderRepository",
+                    "method_name": "findAll",
+                },
+            ],
+            "edges": [{"from": SIG_A, "to": SIG_B}],
+        },
+        "ddg": {
+            "nodes": [
+                {
+                    "id": f"{SIG_A}#s0",
+                    "method": SIG_A,
+                    "stmt_id": "s0",
+                    "stmt": "i0 := @parameter0: int",
+                    "line": -1,
+                    "kind": "IDENTITY",
+                    "call": {},
+                },
+                {
+                    "id": f"{SIG_A}#s1",
+                    "method": SIG_A,
+                    "stmt_id": "s1",
+                    "stmt": "x = i0 + 1",
+                    "line": 12,
+                    "kind": "ASSIGN",
+                    "call": {},
+                },
+                {
+                    "id": f"{SIG_A}#s2",
+                    "method": SIG_A,
+                    "stmt_id": "s2",
+                    "stmt": "virtualinvoke r0.<com.example.app.OrderRepository: java.util.List findAll()>()",
+                    "line": 15,
+                    "kind": "INVOKE",
+                    "call": {"target": SIG_B},
+                },
+                {
+                    "id": f"{SIG_A}#s3",
+                    "method": SIG_A,
+                    "stmt_id": "s3",
+                    "stmt": "return x",
+                    "line": 20,
+                    "kind": "RETURN",
+                    "call": {},
+                },
+                {
+                    "id": f"{SIG_B}#s0",
+                    "method": SIG_B,
+                    "stmt_id": "s0",
+                    "stmt": "r0 := @this: com.example.app.OrderRepository",
+                    "line": -1,
+                    "kind": "IDENTITY",
+                    "call": {},
+                },
+            ],
+            "edges": [
+                {
+                    "from": f"{SIG_A}#s0",
+                    "to": f"{SIG_A}#s1",
+                    "edge_info": {"kind": "LOCAL"},
+                },
+                {
+                    "from": f"{SIG_A}#s1",
+                    "to": f"{SIG_A}#s3",
+                    "edge_info": {"kind": "LOCAL"},
+                },
+                {
+                    "from": f"{SIG_A}#s2",
+                    "to": f"{SIG_B}#s0",
+                    "edge_info": {"kind": "PARAM"},
+                },
+            ],
+        },
+    }
+
+
+def _ddg_with_heap_json():
+    """DDG JSON with a HEAP edge."""
+    return {
+        "metadata": {"root": SIG_A, "tool": "ddg-inter-cfg"},
+        "calltree": {
+            "nodes": [
+                {
+                    "id": SIG_A,
+                    "class_name": "com.example.app.OrderService",
+                    "method_name": "processOrder",
+                },
+            ],
+            "edges": [],
+        },
+        "ddg": {
+            "nodes": [
+                {
+                    "id": f"{SIG_A}#s0",
+                    "method": SIG_A,
+                    "stmt_id": "s0",
+                    "stmt": "this.<com.example.app.OrderService: int count> = 1",
+                    "line": 10,
+                    "kind": "ASSIGN",
+                    "call": {},
+                },
+                {
+                    "id": f"{SIG_A}#s1",
+                    "method": SIG_A,
+                    "stmt_id": "s1",
+                    "stmt": "x = this.<com.example.app.OrderService: int count>",
+                    "line": 11,
+                    "kind": "ASSIGN",
+                    "call": {},
+                },
+            ],
+            "edges": [
+                {
+                    "from": f"{SIG_A}#s0",
+                    "to": f"{SIG_A}#s1",
+                    "edge_info": {
+                        "kind": "HEAP",
+                        "field": "<com.example.app.OrderService: int count>",
+                    },
+                },
+            ],
+        },
+    }
+
+
+# --- parse_method_signature ---
+
+
+class TestParseMethodSignature:
+    def test_full_signature(self):
+        result = parse_method_signature(SIG_A)
+        assert result["class"] == "com.example.app.OrderService"
+        assert result["method"] == "processOrder"
+        assert result["return_type"] == "java.lang.String"
+        assert result["param_types"] == ("int",)
+
+    def test_void_no_params(self):
+        sig = "<com.example.Svc: void handle()>"
+        result = parse_method_signature(sig)
+        assert result["return_type"] == "void"
+        assert result["param_types"] == ()
+
+    def test_multiple_params(self):
+        sig = "<com.example.Svc: void process(int, java.lang.String, boolean)>"
+        result = parse_method_signature(sig)
+        assert result["param_types"] == ("int", "java.lang.String", "boolean")
+
+
+# --- extract_cfg ---
+
+
+class TestExtractCfg:
+    def test_extracts_blocks(self):
+        result = extract_cfg(_minimal_cfg_json())
+        block_ids = [b.block_id for b in result.cfg.blocks]
+        assert "B0" in block_ids
+        assert "B1" in block_ids
+        assert "B2" in block_ids
+
+    def test_extracts_edges(self):
+        result = extract_cfg(_minimal_cfg_json())
+        edges = result.cfg.edges
+        unconditional = [e for e in edges if e.edge_type == EdgeType.UNCONDITIONAL]
+        true_edges = [e for e in edges if e.edge_type == EdgeType.TRUE]
+        assert len(unconditional) == 1
+        assert len(true_edges) == 1
+        assert unconditional[0].from_block == "B0"
+        assert unconditional[0].to_block == "B1"
+
+    def test_extracts_traps(self):
+        result = extract_cfg(_minimal_cfg_json())
+        traps = result.cfg.traps
+        assert len(traps) == 1
+        assert traps[0].exception_type == "java.lang.Exception"
+        assert "B0" in traps[0].covered_blocks
+
+    def test_registers_root_method(self):
+        result = extract_cfg(_minimal_cfg_json())
+        method_sigs = {m.signature for m in result.registry.methods}
+        assert SIG_A in method_sigs
+
+    def test_registers_classes(self):
+        result = extract_cfg(_minimal_cfg_json())
+        class_fqcns = {c.fqcn for c in result.registry.classes}
+        assert "com.example.app.OrderService" in class_fqcns
+
+    def test_marks_entry_point(self):
+        result = extract_cfg(_minimal_cfg_json())
+        entry_method_ids = result.registry.entry_points
+        assert len(entry_method_ids) == 1
+
+    def test_children_with_ref_expand(self):
+        result = extract_cfg(_cfg_with_children_json())
+        method_sigs = {m.signature for m in result.registry.methods}
+        assert SIG_A in method_sigs
+        assert SIG_B in method_sigs
+
+    def test_calls_from_children(self):
+        result = extract_cfg(_cfg_with_children_json())
+        call_targets = {c.callee_method_id for c in result.calls}
+        # There should be a calls fact for the child
+        assert len(result.calls) >= 1
+
+
+# --- extract_ddg ---
+
+
+class TestExtractDdg:
+    def test_extracts_identity_stmts(self):
+        result = extract_ddg(_minimal_ddg_json())
+        identities = [s for s in result.ddg.statements if isinstance(s, IdentityStmt)]
+        assert len(identities) >= 1
+        assert identities[0].var == "i0" or identities[0].var == "r0"
+
+    def test_extracts_local_dataflow(self):
+        result = extract_ddg(_minimal_ddg_json())
+        local_flows = [e for e in result.ddg.dataflow_edges if e.kind == FlowKind.LOCAL]
+        assert len(local_flows) == 2
+
+    def test_extracts_param_dataflow(self):
+        result = extract_ddg(_minimal_ddg_json())
+        param_flows = [e for e in result.ddg.dataflow_edges if e.kind == FlowKind.PARAM]
+        assert len(param_flows) == 1
+
+    def test_extracts_heap_flow(self):
+        result = extract_ddg(_ddg_with_heap_json())
+        heap_flows = result.ddg.heap_flow_edges
+        assert len(heap_flows) == 1
+
+    def test_registers_methods_from_calltree(self):
+        result = extract_ddg(_minimal_ddg_json())
+        method_sigs = {m.signature for m in result.registry.methods}
+        assert SIG_A in method_sigs
+        assert SIG_B in method_sigs
+
+    def test_registers_field_from_heap_edge(self):
+        result = extract_ddg(_ddg_with_heap_json())
+        field_sigs = {f.signature for f in result.registry.fields}
+        assert "<com.example.app.OrderService: int count>" in field_sigs
+
+    def test_return_stmt_extracted(self):
+        result = extract_ddg(_minimal_ddg_json())
+        returns = [s for s in result.ddg.statements if isinstance(s, ReturnExprStmt)]
+        assert len(returns) >= 1
+
+    def test_invoke_stmt_extracted(self):
+        result = extract_ddg(_minimal_ddg_json())
+        invokes = [s for s in result.ddg.statements if isinstance(s, InvokeStmt)]
+        assert len(invokes) >= 1
+
+
+# --- extract_combined ---
+
+
+class TestExtractCombined:
+    def test_merges_registries(self):
+        cfg_json = _cfg_with_children_json()
+        ddg_json = _minimal_ddg_json()
+        result = extract_combined(cfg_json, ddg_json)
+        method_sigs = {m.signature for m in result.registry.methods}
+        assert SIG_A in method_sigs
+        assert SIG_B in method_sigs
+
+    def test_has_both_cfg_and_ddg(self):
+        cfg_json = _minimal_cfg_json()
+        ddg_json = _minimal_ddg_json()
+        result = extract_combined(cfg_json, ddg_json)
+        assert len(result.cfg.blocks) > 0
+        assert len(result.ddg.statements) > 0
+
+    def test_entry_point_set(self):
+        cfg_json = _minimal_cfg_json()
+        ddg_json = _minimal_ddg_json()
+        result = extract_combined(cfg_json, ddg_json)
+        assert len(result.registry.entry_points) == 1
+
+    def test_does_not_mutate_input(self):
+        import copy
+
+        cfg_json = _minimal_cfg_json()
+        ddg_json = _minimal_ddg_json()
+        cfg_copy = copy.deepcopy(cfg_json)
+        ddg_copy = copy.deepcopy(ddg_json)
+        extract_combined(cfg_json, ddg_json)
+        assert cfg_json == cfg_copy
+        assert ddg_json == ddg_copy

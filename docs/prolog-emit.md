@@ -2,15 +2,164 @@
 
 Emits a self-contained Prolog/Datalog fact base from interprocedural CFG and dataflow analysis JSON. One `.pl` file per entry point, capturing all code semantics at Layer 0.
 
-## Usage
+## End-to-End Pipeline
 
-```bash
-python python/prolog_emit.py --cfg trace.json --ddg ddg.json --output facts.pl
+The full chain from compiled bytecode to queryable Prolog facts has five stages. All commands assume a compiled classpath and a package prefix.
+
+```
+bytecode (.class)
+  │
+  ├─ buildcg ──────────────────► callgraph.json
+  │                                │
+  ├─ xtrace ───────────────────► trace.json  (CFG envelope)
+  │   └─ ftrace-expand-refs ───► expanded.json
+  │                                │
+  ├─ fw-calltree ──────────────► calltree.json
+  │   └─ ddg-inter-cfg ───────► ddg-artifact.json  (DDG envelope)
+  │                                │
+  └─ prolog_emit.py ───────────► facts.pl
+                                   │
+                    swipl + trace_field.pl ──► dataflow traces
 ```
 
-### Inputs
+### Prerequisites
 
-- `--cfg` — CFG JSON from `xtrace` + `expand-refs` (the `{trace, refIndex}` envelope)
+- Java 21+, Maven (for the Java CLI)
+- Python 3.13+, `uv` (for the Python tools)
+- SWI-Prolog (`swipl`) for querying the emitted facts
+
+```bash
+# Build the Java CLI and Python environment
+./build.sh
+```
+
+### Step 0: Set up variables
+
+```bash
+CP=/path/to/compiled/classes
+PREFIX=com.example.
+
+# Entry point for the trace
+ENTRY_CLASS=com.example.web.OrderController
+ENTRY_METHOD=handleGet
+```
+
+### Step 1: Build the call graph
+
+```bash
+scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
+  buildcg --output callgraph.json
+```
+
+### Step 2: Forward trace from the entry point
+
+`xtrace` produces a CFG-rich trace envelope. `ftrace-expand-refs` inlines `ref` leaves with full method bodies.
+
+```bash
+scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
+  xtrace --call-graph callgraph.json \
+  --from "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
+  --output trace.json
+
+uv --directory python run ftrace-expand-refs \
+  --input trace.json --output expanded.json
+```
+
+### Step 3: Build the DDG artifact
+
+`fw-calltree` extracts a method-level call tree. `ddg-inter-cfg` enriches it with per-method data dependency graphs and CFG edges.
+
+```bash
+uv --directory python run fw-calltree \
+  --callgraph callgraph.json \
+  --class "$ENTRY_CLASS" \
+  --method "$ENTRY_METHOD" \
+  --pattern "${PREFIX%.}" \
+  --output calltree.json
+
+scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
+  ddg-inter-cfg --input calltree.json --output ddg-artifact.json
+```
+
+Or piped:
+
+```bash
+uv --directory python run fw-calltree \
+  --callgraph callgraph.json \
+  --class "$ENTRY_CLASS" --method "$ENTRY_METHOD" \
+  --pattern "${PREFIX%.}" \
+  | scripts/bytecode.sh --prefix "$PREFIX" "$CP" ddg-inter-cfg \
+  --output ddg-artifact.json
+```
+
+### Step 4: Emit Prolog facts
+
+```bash
+python python/prolog_emit.py \
+  --cfg expanded.json \
+  --ddg ddg-artifact.json \
+  --output facts.pl
+```
+
+### Step 5: Query with SWI-Prolog
+
+Ad-hoc queries:
+
+```bash
+# List all methods in the fact base
+swipl -g "consult('facts.pl'), method_id(M, Sig), writeln(M-Sig), fail ; true" -t halt
+
+# List all entry points
+swipl -g "consult('facts.pl'), entry_point(EP), writeln(EP), fail ; true" -t halt
+
+# Find dataflow edges for a method
+swipl -g "consult('facts.pl'), data_flows(EP, m1, FS, m1, TS, Kind), \
+          writeln(FS-TS-Kind), fail ; true" -t halt
+```
+
+Structured dataflow trace using `trace_field.pl`:
+
+```bash
+swipl -g "consult('facts.pl')" \
+      -g "consult('trace_field.pl')" \
+      -g "run('ServiceImpl', 'processOrder', 'orderDao')" \
+      -t halt
+```
+
+`trace_field.pl` accepts three arguments — class short name, method name, and field name — and traces the complete dataflow chain: field read, assignment, invoke, return, cross-method parameter/return flows, and callee internals.
+
+### Full piped example
+
+```bash
+# One-shot: bytecode → Prolog facts
+scripts/bytecode.sh --prefix com.example. "$CP" \
+  buildcg --output callgraph.json
+
+scripts/bytecode.sh --prefix com.example. "$CP" \
+  xtrace --call-graph callgraph.json \
+  --from com.example.web.OrderController --from-method handleGet \
+  | uv --directory python run ftrace-expand-refs \
+  > expanded.json
+
+uv --directory python run fw-calltree \
+  --callgraph callgraph.json \
+  --class com.example.web.OrderController --method handleGet \
+  --pattern 'com\.example' \
+  | scripts/bytecode.sh --prefix com.example. "$CP" ddg-inter-cfg \
+  > ddg-artifact.json
+
+python python/prolog_emit.py \
+  --cfg expanded.json --ddg ddg-artifact.json --output facts.pl
+
+swipl -g "consult('facts.pl')" \
+      -g "consult('trace_field.pl')" \
+      -g "run('OrderController', 'handleGet', 'orderDao')" \
+      -t halt
+```
+
+## Inputs
+
+- `--cfg` — CFG JSON from `xtrace` + `ftrace-expand-refs` (the `{trace, refIndex}` envelope)
 - `--ddg` — DDG JSON from `ddg-inter-cfg` (the `{metadata, calltree, ddg}` envelope)
 - `--output` — Path for the emitted `.pl` file
 

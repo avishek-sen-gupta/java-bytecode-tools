@@ -55,6 +55,37 @@ class IdentityBinding(StrEnum):
     CAUGHT_EXCEPTION = "caught_exception"
 
 
+class TypeKind(StrEnum):
+    """Type tree node kinds."""
+
+    CLASS = "class"
+    PARAMETERIZED = "parameterized"
+    ARRAY = "array"
+    WILDCARD = "wildcard"
+    TYPE_VAR = "type_var"
+
+
+# === Type Registry ===
+
+
+@dataclass(frozen=True)
+class TypeNode:
+    """A node in the type registry."""
+
+    id: str
+    kind: TypeKind
+    raw_name: str
+
+
+@dataclass(frozen=True)
+class TypeArg:
+    """A type argument relationship."""
+
+    parent_type_id: str
+    index: int
+    child_type_id: str
+
+
 # === Identity Registry ===
 
 
@@ -76,8 +107,8 @@ class MethodEntry:
     signature: str
     class_id: str
     name: str
-    return_type: str
-    param_types: tuple[str, ...]
+    return_type_id: str
+    param_type_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -88,7 +119,7 @@ class FieldEntry:
     signature: str
     class_id: str
     name: str
-    field_type: str
+    field_type_id: str
 
 
 @dataclass(frozen=True)
@@ -99,6 +130,8 @@ class IdRegistry:
     classes: frozenset[ClassEntry]
     fields: frozenset[FieldEntry]
     entry_points: frozenset[str]
+    types: frozenset[TypeNode]
+    type_args: frozenset[TypeArg]
 
 
 # === CFG Facts ===

@@ -62,6 +62,9 @@ from prolog_model import (
     SwitchDefault,
     SwitchStmt,
     ThrowStmt,
+    TypeArg,
+    TypeKind,
+    TypeNode,
 )
 
 # --- ClassEntry ---
@@ -98,12 +101,12 @@ class TestMethodEntry:
             signature="<com.example.Svc: void handle()>",
             class_id="c1",
             name="handle",
-            return_type="void",
-            param_types=("int", "java.lang.String"),
+            return_type_id="t1",
+            param_type_ids=("t2", "t3"),
         )
         assert m.id == "m1"
         assert m.name == "handle"
-        assert m.param_types == ("int", "java.lang.String")
+        assert m.param_type_ids == ("t2", "t3")
 
     def test_frozen(self):
         m = MethodEntry(
@@ -111,8 +114,8 @@ class TestMethodEntry:
             signature="<com.example.Svc: void handle()>",
             class_id="c1",
             name="handle",
-            return_type="void",
-            param_types=(),
+            return_type_id="t1",
+            param_type_ids=(),
         )
         with pytest.raises(AttributeError):
             m.name = "other"
@@ -123,10 +126,10 @@ class TestMethodEntry:
             signature="<com.example.Svc: void handle()>",
             class_id="c1",
             name="handle",
-            return_type="void",
-            param_types=(),
+            return_type_id="t1",
+            param_type_ids=(),
         )
-        assert m.param_types == ()
+        assert m.param_type_ids == ()
 
 
 # --- FieldEntry ---
@@ -139,11 +142,11 @@ class TestFieldEntry:
             signature="<com.example.Order: int amount>",
             class_id="c1",
             name="amount",
-            field_type="int",
+            field_type_id="t1",
         )
         assert f.id == "f1"
         assert f.name == "amount"
-        assert f.field_type == "int"
+        assert f.field_type_id == "t1"
 
     def test_frozen(self):
         f = FieldEntry(
@@ -151,7 +154,7 @@ class TestFieldEntry:
             signature="<com.example.Order: int amount>",
             class_id="c1",
             name="amount",
-            field_type="int",
+            field_type_id="t1",
         )
         with pytest.raises(AttributeError):
             f.name = "other"
@@ -167,6 +170,8 @@ class TestIdRegistry:
             classes=frozenset(),
             fields=frozenset(),
             entry_points=frozenset(),
+            types=frozenset(),
+            type_args=frozenset(),
         )
         assert len(reg.methods) == 0
         assert len(reg.classes) == 0
@@ -181,14 +186,16 @@ class TestIdRegistry:
             signature="<com.example.Svc: void handle()>",
             class_id="c1",
             name="handle",
-            return_type="void",
-            param_types=(),
+            return_type_id="t1",
+            param_type_ids=(),
         )
         reg = IdRegistry(
             methods=frozenset([m]),
             classes=frozenset([c]),
             fields=frozenset(),
             entry_points=frozenset(["m1"]),
+            types=frozenset(),
+            type_args=frozenset(),
         )
         assert len(reg.methods) == 1
         assert len(reg.classes) == 1
@@ -200,9 +207,49 @@ class TestIdRegistry:
             classes=frozenset(),
             fields=frozenset(),
             entry_points=frozenset(),
+            types=frozenset(),
+            type_args=frozenset(),
         )
         with pytest.raises(AttributeError):
             reg.methods = frozenset()
+
+
+# --- TypeNode / TypeArg ---
+
+
+class TestTypeNode:
+    def test_construction(self):
+        t = TypeNode(id="t1", kind=TypeKind.PARAMETERIZED, raw_name="java.util.List")
+        assert t.id == "t1"
+        assert t.kind == TypeKind.PARAMETERIZED
+        assert t.raw_name == "java.util.List"
+
+    def test_frozen(self):
+        t = TypeNode(id="t1", kind=TypeKind.CLASS, raw_name="int")
+        with pytest.raises(AttributeError):
+            t.id = "t2"
+
+
+class TestTypeArg:
+    def test_construction(self):
+        a = TypeArg(parent_type_id="t1", index=0, child_type_id="t2")
+        assert a.parent_type_id == "t1"
+        assert a.index == 0
+        assert a.child_type_id == "t2"
+
+    def test_frozen(self):
+        a = TypeArg(parent_type_id="t1", index=0, child_type_id="t2")
+        with pytest.raises(AttributeError):
+            a.index = 1
+
+
+class TestTypeKind:
+    def test_values(self):
+        assert TypeKind.CLASS == "class"
+        assert TypeKind.PARAMETERIZED == "parameterized"
+        assert TypeKind.ARRAY == "array"
+        assert TypeKind.WILDCARD == "wildcard"
+        assert TypeKind.TYPE_VAR == "type_var"
 
 
 # --- StrEnums ---
@@ -644,6 +691,8 @@ class TestPrologFactBase:
             classes=frozenset(),
             fields=frozenset(),
             entry_points=frozenset(),
+            types=frozenset(),
+            type_args=frozenset(),
         )
         cfg = CfgFacts(blocks=(), edges=(), traps=())
         ddg = DdgFacts(
@@ -663,6 +712,8 @@ class TestPrologFactBase:
             classes=frozenset(),
             fields=frozenset(),
             entry_points=frozenset(),
+            types=frozenset(),
+            type_args=frozenset(),
         )
         cfg = CfgFacts(blocks=(), edges=(), traps=())
         ddg = DdgFacts(

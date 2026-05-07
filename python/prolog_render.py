@@ -41,6 +41,8 @@ from prolog_model import (
     ExprVar,
     FieldEntry,
     HeapFlowEdge,
+    TypeArg,
+    TypeNode,
     IdentityStmt,
     InvokeArgExpr,
     InvokeStmt,
@@ -87,11 +89,11 @@ def _render_method(m: MethodEntry) -> list[str]:
         _fact("method_id", _atom(m.id), _quote(m.signature)),
         _fact("method_class", _atom(m.id), _atom(m.class_id)),
         _fact("method_name", _atom(m.id), _quote(m.name)),
-        _fact("method_return_type", _atom(m.id), _quote(m.return_type)),
+        _fact("method_return_type", _atom(m.id), _atom(m.return_type_id)),
     ]
     lines.extend(
-        _fact("method_param", _atom(m.id), str(i), _quote(pt))
-        for i, pt in enumerate(m.param_types)
+        _fact("method_param_type", _atom(m.id), str(i), _atom(pt))
+        for i, pt in enumerate(m.param_type_ids)
     )
     return lines
 
@@ -109,12 +111,26 @@ def _render_field(f: FieldEntry) -> list[str]:
         _fact("field_id", _atom(f.id), _quote(f.signature)),
         _fact("field_class", _atom(f.id), _atom(f.class_id)),
         _fact("field_name", _atom(f.id), _quote(f.name)),
-        _fact("field_type", _atom(f.id), _quote(f.field_type)),
+        _fact("field_type", _atom(f.id), _atom(f.field_type_id)),
     ]
+
+
+def _render_type_node(t: TypeNode) -> str:
+    return _fact("type", _atom(t.id), _atom(t.kind.value), _quote(t.raw_name))
+
+
+def _render_type_arg(a: TypeArg) -> str:
+    return _fact(
+        "type_arg", _atom(a.parent_type_id), str(a.index), _atom(a.child_type_id)
+    )
 
 
 def _render_registry(fb: PrologFactBase) -> list[str]:
     lines = []
+    for t in sorted(fb.registry.types, key=lambda x: x.id):
+        lines.append(_render_type_node(t))
+    for a in sorted(fb.registry.type_args, key=lambda x: (x.parent_type_id, x.index)):
+        lines.append(_render_type_arg(a))
     for m in sorted(fb.registry.methods, key=lambda x: x.id):
         lines.extend(_render_method(m))
     for c in sorted(fb.registry.classes, key=lambda x: x.id):
@@ -814,11 +830,13 @@ def _render_call_fact(c: CallFact) -> str:
 
 
 _DISCONTIGUOUS_PREDICATES = [
+    "type/3",
+    "type_arg/3",
     "method_id/2",
     "method_class/2",
     "method_name/2",
     "method_return_type/2",
-    "method_param/3",
+    "method_param_type/3",
     "class_id/2",
     "class_package/2",
     "class_short_name/2",

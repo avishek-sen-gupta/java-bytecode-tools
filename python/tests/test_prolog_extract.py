@@ -33,6 +33,9 @@ from prolog_model import (
     ReturnExprStmt,
     ReturnVoidStmt,
     StmtInBlock,
+    TypeArg,
+    TypeKind,
+    TypeNode,
 )
 
 # --- Fixtures ---
@@ -526,3 +529,153 @@ class TestExtractCombined:
         extract_combined(cfg_json, ddg_json)
         assert cfg_json == cfg_copy
         assert ddg_json == ddg_copy
+
+
+# --- Type Tree Extraction ---
+
+
+def _ddg_with_type_trees_json():
+    """DDG JSON with structured type trees in calltree nodes."""
+    return {
+        "metadata": {"root": SIG_A, "tool": "ddg-inter-cfg"},
+        "calltree": {
+            "nodes": [
+                {
+                    "id": SIG_A,
+                    "class_name": "com.example.app.OrderService",
+                    "method_name": "processOrder",
+                    "return_type": {
+                        "kind": "parameterized",
+                        "raw_type": "java.util.List",
+                        "args": [{"kind": "class", "fqcn": "java.lang.String"}],
+                    },
+                    "param_types": [{"kind": "class", "fqcn": "int"}],
+                },
+                {
+                    "id": SIG_B,
+                    "class_name": "com.example.app.OrderRepository",
+                    "method_name": "findAll",
+                    "return_type": {
+                        "kind": "parameterized",
+                        "raw_type": "java.util.List",
+                        "args": [{"kind": "class", "fqcn": "java.lang.String"}],
+                    },
+                    "param_types": [],
+                },
+            ],
+            "edges": [{"from": SIG_A, "to": SIG_B}],
+        },
+        "ddg": {
+            "nodes": [
+                {
+                    "id": f"{SIG_A}#s0",
+                    "method": SIG_A,
+                    "stmt_id": "s0",
+                    "stmt": "i0 := @parameter0: int",
+                    "line": -1,
+                    "kind": "IDENTITY",
+                    "call": {},
+                },
+                {
+                    "id": f"{SIG_A}#s1",
+                    "method": SIG_A,
+                    "stmt_id": "s1",
+                    "stmt": "return x",
+                    "line": 20,
+                    "kind": "RETURN",
+                    "call": {},
+                },
+            ],
+            "edges": [
+                {
+                    "from": f"{SIG_A}#s0",
+                    "to": f"{SIG_A}#s1",
+                    "edge_info": {"kind": "LOCAL"},
+                },
+            ],
+        },
+        "field_types": {},
+    }
+
+
+class TestTypeTreeExtraction:
+    def test_extracts_type_nodes_from_calltree(self):
+        result = extract_ddg(_ddg_with_type_trees_json())
+        type_kinds = {t.kind for t in result.registry.types}
+        assert TypeKind.PARAMETERIZED in type_kinds
+        assert TypeKind.CLASS in type_kinds
+
+    def test_extracts_type_args_for_parameterized(self):
+        result = extract_ddg(_ddg_with_type_trees_json())
+        # List<String> should have one type_arg
+        parameterized_types = [
+            t for t in result.registry.types if t.kind == TypeKind.PARAMETERIZED
+        ]
+        assert len(parameterized_types) >= 1
+        list_type = [t for t in parameterized_types if t.raw_name == "java.util.List"]
+        assert len(list_type) == 1
+        # type_arg linking List to String
+        list_args = [
+            a for a in result.registry.type_args if a.parent_type_id == list_type[0].id
+        ]
+        assert len(list_args) == 1
+        assert list_args[0].index == 0
+        # The child should be a class type for String
+        string_types = [
+            t
+            for t in result.registry.types
+            if t.raw_name == "java.lang.String" and t.kind == TypeKind.CLASS
+        ]
+        assert len(string_types) == 1
+        assert list_args[0].child_type_id == string_types[0].id
+
+    def test_deduplicates_identical_type_trees(self):
+        """Both methods return List<String> — should share the same type nodes."""
+        result = extract_ddg(_ddg_with_type_trees_json())
+        list_types = [
+            t
+            for t in result.registry.types
+            if t.raw_name == "java.util.List" and t.kind == TypeKind.PARAMETERIZED
+        ]
+        # Only one List<String> type node despite two methods returning it
+        assert len(list_types) == 1
+
+    def test_method_return_type_id_references_type_node(self):
+        result = extract_ddg(_ddg_with_type_trees_json())
+        type_ids = {t.id for t in result.registry.types}
+        for method in result.registry.methods:
+            assert method.return_type_id in type_ids
+
+    def test_method_param_type_ids_reference_type_nodes(self):
+        result = extract_ddg(_ddg_with_type_trees_json())
+        type_ids = {t.id for t in result.registry.types}
+        for method in result.registry.methods:
+            for pid in method.param_type_ids:
+                assert pid in type_ids
+
+    def test_erased_fallback_when_no_type_trees(self):
+        """Calltree nodes without type trees should produce leaf class type nodes."""
+        result = extract_ddg(_minimal_ddg_json())
+        # Methods should still have return_type_id and param_type_ids
+        type_ids = {t.id for t in result.registry.types}
+        for method in result.registry.methods:
+            assert method.return_type_id in type_ids
+            for pid in method.param_type_ids:
+                assert pid in type_ids
+        # All fallback types should be CLASS kind (erased)
+        assert all(t.kind == TypeKind.CLASS for t in result.registry.types)
+
+    def test_field_type_id_references_type_node(self):
+        """Fields from heap edges should get type IDs from field_types map or erased fallback."""
+        ddg = _ddg_with_heap_json()
+        # Add field_types to the DDG JSON
+        ddg["field_types"] = {
+            "<com.example.app.OrderService: int count>": {
+                "kind": "class",
+                "fqcn": "int",
+            }
+        }
+        result = extract_ddg(ddg)
+        type_ids = {t.id for t in result.registry.types}
+        for field in result.registry.fields:
+            assert field.field_type_id in type_ids

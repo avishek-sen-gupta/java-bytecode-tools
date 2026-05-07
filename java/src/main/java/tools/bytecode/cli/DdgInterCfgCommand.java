@@ -1,12 +1,17 @@
 package tools.bytecode.cli;
 
 import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.Map;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import tools.bytecode.DdgInterCfgArtifactBuilder;
 import tools.bytecode.artifact.Artifact;
+import tools.bytecode.artifact.ReflectiveTypeResolver;
 
 @Command(
     name = "ddg-inter-cfg",
@@ -34,7 +39,9 @@ class DdgInterCfgCommand extends BaseCommand {
       Map<String, Object> inputGraph = readInputGraph();
       tools.bytecode.BytecodeTracer tracer = createTracer();
       tools.bytecode.FieldDepEnricher enricher = buildEnricher(tracer, inputGraph);
-      Artifact artifact = new DdgInterCfgArtifactBuilder(tracer, enricher).build(inputGraph);
+      ReflectiveTypeResolver typeResolver = buildTypeResolver();
+      Artifact artifact =
+          new DdgInterCfgArtifactBuilder(tracer, enricher, typeResolver).build(inputGraph);
       writeOutput(artifact);
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());
@@ -59,6 +66,22 @@ class DdgInterCfgCommand extends BaseCommand {
     // Conservative may-alias: always true (sound over-approximation)
     // Full Qilin integration deferred to future work.
     return new tools.bytecode.FieldDepEnricher((sigA, localA, sigB, localB) -> true);
+  }
+
+  private ReflectiveTypeResolver buildTypeResolver() throws Exception {
+    URL[] urls =
+        Arrays.stream(parent.classpath.split(":"))
+            .filter(p -> !p.isBlank())
+            .map(
+                p -> {
+                  try {
+                    return Paths.get(p).toUri().toURL();
+                  } catch (Exception e) {
+                    throw new RuntimeException(e);
+                  }
+                })
+            .toArray(URL[]::new);
+    return new ReflectiveTypeResolver(new URLClassLoader(urls, getClass().getClassLoader()));
   }
 
   @SuppressWarnings("unchecked")

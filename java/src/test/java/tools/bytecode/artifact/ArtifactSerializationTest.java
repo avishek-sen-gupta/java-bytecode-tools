@@ -17,7 +17,13 @@ class ArtifactSerializationTest {
         new Artifact(
             Map.of("root", "<com.example.Foo: void bar()>"),
             new CalltreeGraph(
-                List.of(new CalltreeNode("<com.example.Foo: void bar()>", "Foo", "bar")),
+                List.of(
+                    new CalltreeNode(
+                        "<com.example.Foo: void bar()>",
+                        "Foo",
+                        "bar",
+                        new TypeTree.ClassType("void"),
+                        List.of(new TypeTree.ClassType("int")))),
                 List.of(
                     new CalltreeEdge(
                         "<com.example.Caller: void main()>", "<com.example.Foo: void bar()>"))),
@@ -45,7 +51,8 @@ class ArtifactSerializationTest {
                         "<com.example.B: void get()>#s3",
                         new HeapEdge("<com.example.A: int count>")),
                     new DdgEdge("sigA#s4", "sigB#s5", new ParamEdge()),
-                    new DdgEdge("sigA#s6", "sigB#s7", new ReturnEdge()))));
+                    new DdgEdge("sigA#s6", "sigB#s7", new ReturnEdge()))),
+            Map.of());
 
     String json = MAPPER.writeValueAsString(original);
     Artifact deserialized = MAPPER.readValue(json, Artifact.class);

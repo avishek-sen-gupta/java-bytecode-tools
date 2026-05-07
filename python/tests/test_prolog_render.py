@@ -31,6 +31,9 @@ from prolog_model import (
     ReturnExprStmt,
     ReturnVoidStmt,
     StmtInBlock,
+    TypeArg,
+    TypeKind,
+    TypeNode,
 )
 from prolog_render import render_fact_base
 
@@ -42,23 +45,33 @@ def _make_registry(
     classes=frozenset(),
     fields=frozenset(),
     entry_points=frozenset(),
+    types=frozenset(),
+    type_args=frozenset(),
 ):
     return IdRegistry(
         methods=methods,
         classes=classes,
         fields=fields,
         entry_points=entry_points,
+        types=types,
+        type_args=type_args,
     )
 
 
-def _make_method(mid="m1", sig="<com.example.Svc: void handle()>", class_id="c1"):
+def _make_method(
+    mid="m1",
+    sig="<com.example.Svc: void handle()>",
+    class_id="c1",
+    return_type_id="t1",
+    param_type_ids=(),
+):
     return MethodEntry(
         id=mid,
         signature=sig,
         class_id=class_id,
         name="handle",
-        return_type="void",
-        param_types=(),
+        return_type_id=return_type_id,
+        param_type_ids=param_type_ids,
     )
 
 
@@ -71,13 +84,15 @@ def _make_class(cid="c1", fqcn="com.example.Svc"):
     )
 
 
-def _make_field(fid="f1", sig="<com.example.Svc: int count>", class_id="c1"):
+def _make_field(
+    fid="f1", sig="<com.example.Svc: int count>", class_id="c1", field_type_id="t2"
+):
     return FieldEntry(
         id=fid,
         signature=sig,
         class_id=class_id,
         name="count",
-        field_type="int",
+        field_type_id=field_type_id,
     )
 
 
@@ -125,7 +140,7 @@ class TestRenderRegistry:
             registry=registry, cfg=EMPTY_CFG, ddg=EMPTY_DDG, auxiliary=()
         )
         text = render_fact_base(fb)
-        assert "method_return_type(m1, 'void')." in text
+        assert "method_return_type(m1, t1)." in text
 
     def test_renders_method_params(self):
         method = MethodEntry(
@@ -133,16 +148,16 @@ class TestRenderRegistry:
             signature="<com.example.Svc: void process(int, java.lang.String)>",
             class_id="c1",
             name="process",
-            return_type="void",
-            param_types=("int", "java.lang.String"),
+            return_type_id="t1",
+            param_type_ids=("t2", "t3"),
         )
         registry = _make_registry(methods=frozenset({method}))
         fb = PrologFactBase(
             registry=registry, cfg=EMPTY_CFG, ddg=EMPTY_DDG, auxiliary=()
         )
         text = render_fact_base(fb)
-        assert "method_param(m1, 0, 'int')." in text
-        assert "method_param(m1, 1, 'java.lang.String')." in text
+        assert "method_param_type(m1, 0, t2)." in text
+        assert "method_param_type(m1, 1, t3)." in text
 
     def test_renders_class_id(self):
         cls = _make_class()
@@ -181,7 +196,7 @@ class TestRenderRegistry:
         assert "field_id(f1, '<com.example.Svc: int count>')." in text
         assert "field_class(f1, c1)." in text
         assert "field_name(f1, 'count')." in text
-        assert "field_type(f1, 'int')." in text
+        assert "field_type(f1, t2)." in text
 
     def test_renders_entry_point(self):
         registry = _make_registry(entry_points=frozenset({"m1"}))
@@ -657,3 +672,63 @@ class TestPrologQuoting:
         )
         text = render_fact_base(fb)
         assert "expr_const_string(m1, m1, e1, 'it''s')." in text
+
+
+# === Type Registry Rendering ===
+
+
+class TestRenderTypeRegistry:
+    def test_renders_type_node(self):
+        tn = TypeNode(id="t1", kind=TypeKind.CLASS, raw_name="void")
+        registry = _make_registry(types=frozenset({tn}))
+        fb = PrologFactBase(
+            registry=registry, cfg=EMPTY_CFG, ddg=EMPTY_DDG, auxiliary=()
+        )
+        text = render_fact_base(fb)
+        assert "type(t1, class, 'void')." in text
+
+    def test_renders_parameterized_type_node(self):
+        tn = TypeNode(id="t1", kind=TypeKind.PARAMETERIZED, raw_name="java.util.List")
+        registry = _make_registry(types=frozenset({tn}))
+        fb = PrologFactBase(
+            registry=registry, cfg=EMPTY_CFG, ddg=EMPTY_DDG, auxiliary=()
+        )
+        text = render_fact_base(fb)
+        assert "type(t1, parameterized, 'java.util.List')." in text
+
+    def test_renders_type_arg(self):
+        ta = TypeArg(parent_type_id="t1", index=0, child_type_id="t2")
+        registry = _make_registry(type_args=frozenset({ta}))
+        fb = PrologFactBase(
+            registry=registry, cfg=EMPTY_CFG, ddg=EMPTY_DDG, auxiliary=()
+        )
+        text = render_fact_base(fb)
+        assert "type_arg(t1, 0, t2)." in text
+
+    def test_renders_method_with_type_ids(self):
+        tn_void = TypeNode(id="t1", kind=TypeKind.CLASS, raw_name="void")
+        tn_int = TypeNode(id="t2", kind=TypeKind.CLASS, raw_name="int")
+        method = _make_method(return_type_id="t1", param_type_ids=("t2",))
+        registry = _make_registry(
+            methods=frozenset({method}),
+            types=frozenset({tn_void, tn_int}),
+        )
+        fb = PrologFactBase(
+            registry=registry, cfg=EMPTY_CFG, ddg=EMPTY_DDG, auxiliary=()
+        )
+        text = render_fact_base(fb)
+        assert "method_return_type(m1, t1)." in text
+        assert "method_param_type(m1, 0, t2)." in text
+
+    def test_renders_field_with_type_id(self):
+        tn = TypeNode(id="t2", kind=TypeKind.CLASS, raw_name="int")
+        field = _make_field(field_type_id="t2")
+        registry = _make_registry(
+            fields=frozenset({field}),
+            types=frozenset({tn}),
+        )
+        fb = PrologFactBase(
+            registry=registry, cfg=EMPTY_CFG, ddg=EMPTY_DDG, auxiliary=()
+        )
+        text = render_fact_base(fb)
+        assert "field_type(f1, t2)." in text

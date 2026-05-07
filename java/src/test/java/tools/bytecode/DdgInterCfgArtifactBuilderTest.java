@@ -224,7 +224,7 @@ class DdgInterCfgArtifactBuilderTest {
 
     // Use a test enricher that records the inScopeMethodSigs
     TestFieldDepEnricher testEnricher = new TestFieldDepEnricher();
-    Artifact artifact = new DdgInterCfgArtifactBuilder(tracer, testEnricher).build(input);
+    Artifact artifact = new DdgInterCfgArtifactBuilder(tracer, testEnricher, null).build(input);
 
     assertNotNull(artifact, "Artifact should not be null");
     assertNotNull(testEnricher.capturedScope, "Enricher should be called with inScopeMethodSigs");
@@ -254,7 +254,7 @@ class DdgInterCfgArtifactBuilderTest {
             "metadata",
             Map.of("root", PROCESS_ORDER_SIG));
 
-    Artifact artifact = new DdgInterCfgArtifactBuilder(tracer, null).build(input);
+    Artifact artifact = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input);
 
     assertNotNull(artifact, "Artifact should not be null");
     assertNotNull(artifact.ddg(), "DDG should not be null");
@@ -280,7 +280,7 @@ class DdgInterCfgArtifactBuilderTest {
             Map.of("root", PROCESS_ORDER_SIG));
 
     // Single method — no inter-proc edges expected, but verify no crash
-    DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null).build(input).ddg();
+    DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input).ddg();
 
     // No calls → no PARAM/RETURN edges (but LOCAL edges should exist)
     long paramCount = ddg.edges().stream().filter(e -> e.edgeInfo() instanceof ParamEdge).count();
@@ -309,7 +309,7 @@ class DdgInterCfgArtifactBuilderTest {
             "metadata",
             Map.of("root", PROCESS_ORDER_SIG));
 
-    DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null).build(input).ddg();
+    DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input).ddg();
 
     var findByIdCallSites =
         ddg.nodes().stream()
@@ -355,7 +355,7 @@ class DdgInterCfgArtifactBuilderTest {
             "metadata",
             Map.of("root", PROCESS_ORDER_SIG));
 
-    DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null).build(input).ddg();
+    DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input).ddg();
 
     long paramCount = ddg.edges().stream().filter(e -> e.edgeInfo() instanceof ParamEdge).count();
     long returnCount = ddg.edges().stream().filter(e -> e.edgeInfo() instanceof ReturnEdge).count();
@@ -398,7 +398,7 @@ class DdgInterCfgArtifactBuilderTest {
             "metadata",
             Map.of("root", SANITIZE_SIG));
 
-    DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null).build(input).ddg();
+    DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input).ddg();
 
     // Find the cast assignment node: "#l0 = (java.lang.CharSequence) ..."
     var castNode =
@@ -460,7 +460,7 @@ class DdgInterCfgArtifactBuilderTest {
             "metadata",
             Map.of("root", SANITIZE_SIG));
 
-    DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null).build(input).ddg();
+    DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input).ddg();
 
     // Find the IDENTITY node: "value := @parameter0: java.lang.String"
     DdgNode identityNode =
@@ -514,7 +514,7 @@ class DdgInterCfgArtifactBuilderTest {
             "metadata",
             Map.of("root", PROCESS_ORDER_SIG));
 
-    DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null).build(input).ddg();
+    DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input).ddg();
 
     var kinds =
         ddg.nodes().stream().map(DdgNode::kind).collect(java.util.stream.Collectors.toSet());

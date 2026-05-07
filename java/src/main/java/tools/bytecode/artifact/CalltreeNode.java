@@ -1,3 +1,10 @@
 package tools.bytecode.artifact;
 
-public record CalltreeNode(String id, String className, String methodName) {}
+import java.util.List;
+
+public record CalltreeNode(
+    String id,
+    String className,
+    String methodName,
+    TypeTree returnType,
+    List<TypeTree> paramTypes) {}

@@ -13,19 +13,24 @@ import tools.bytecode.artifact.CalltreeNode;
 import tools.bytecode.artifact.DdgEdge;
 import tools.bytecode.artifact.DdgGraph;
 import tools.bytecode.artifact.DdgNode;
+import tools.bytecode.artifact.ReflectiveTypeResolver;
+import tools.bytecode.artifact.SootSignatureParser;
 
 public class DdgInterCfgArtifactBuilder {
 
   private final BytecodeTracer tracer;
   private final FieldDepEnricher enricher;
+  private final ReflectiveTypeResolver typeResolver;
 
-  public DdgInterCfgArtifactBuilder(BytecodeTracer tracer, FieldDepEnricher enricher) {
+  public DdgInterCfgArtifactBuilder(
+      BytecodeTracer tracer, FieldDepEnricher enricher, ReflectiveTypeResolver typeResolver) {
     this.tracer = tracer;
     this.enricher = enricher;
+    this.typeResolver = typeResolver;
   }
 
   public DdgInterCfgArtifactBuilder(BytecodeTracer tracer) {
-    this(tracer, null);
+    this(tracer, null, null);
   }
 
   @SuppressWarnings("unchecked")
@@ -55,7 +60,20 @@ public class DdgInterCfgArtifactBuilder {
       Map<String, Object> nodeInfo = (Map<String, Object>) nodes.get(sig);
       String className = (String) nodeInfo.getOrDefault("class", "");
       String methodName = (String) nodeInfo.getOrDefault("method", "");
-      calltreeNodes.add(new CalltreeNode(sig, className, methodName));
+
+      ReflectiveTypeResolver.MethodTypes methodTypes =
+          typeResolver != null
+              ? typeResolver.resolveMethod(
+                  className, methodName, SootSignatureParser.erasedParamTypes(sig))
+              : null;
+
+      calltreeNodes.add(
+          new CalltreeNode(
+              sig,
+              className,
+              methodName,
+              methodTypes != null ? methodTypes.returnType() : null,
+              methodTypes != null ? methodTypes.paramTypes() : List.of()));
     }
     List<CalltreeEdge> calltreeEdges = new ArrayList<>();
     for (Map<String, Object> call : calls) {
@@ -88,6 +106,6 @@ public class DdgInterCfgArtifactBuilder {
     DdgGraph rawDdg = new DdgGraph(ddgNodes, ddgEdges);
     DdgGraph enrichedDdg = enricher != null ? enricher.enrich(rawDdg, inScopeMethodSigs) : rawDdg;
 
-    return new Artifact(metadata, calltree, enrichedDdg);
+    return new Artifact(metadata, calltree, enrichedDdg, Map.of());
   }
 }

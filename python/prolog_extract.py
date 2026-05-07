@@ -53,6 +53,9 @@ from prolog_model import (
     PrologFactBase,
     ReturnExprStmt,
     ReturnVoidStmt,
+    TypeArg,
+    TypeKind,
+    TypeNode,
 )
 
 # === Result Types ===
@@ -76,39 +79,127 @@ class DdgExtractResult:
     auxiliaries: tuple = ()
 
 
-# === Signature Parsing ===
-
-_SIG_PATTERN = re.compile(r"<([^:]+):\s+(\S+)\s+([\w<>]+)\(([^)]*)\)>")
-_FIELD_SIG_PATTERN = re.compile(r"<([^:]+):\s+(\S+)\s+(\w+)>")
+# === Signature Parsing (string ops, no regex) ===
 
 
 def parse_method_signature(sig: str) -> dict:
-    """Parse a Soot method signature into components."""
-    m = _SIG_PATTERN.match(sig)
-    assert m, f"Invalid method signature: {sig}"
-    params_str = m.group(4).strip()
+    """Parse a Soot method signature into components using string ops."""
+    colon = sig.find(": ")
+    if colon < 0:
+        return {"class": "", "method": "", "return_type": "void", "param_types": ()}
+    class_name = sig[1:colon]
+    rest = sig[colon + 2 :]
+    space = rest.index(" ")
+    return_type = rest[:space]
+    paren_open = rest.index("(")
+    method_name = rest[space + 1 : paren_open]
+    paren_close = rest.index(")")
+    params_str = rest[paren_open + 1 : paren_close].strip()
     param_types = (
         tuple(p.strip() for p in params_str.split(",") if p.strip())
         if params_str
         else ()
     )
     return {
-        "class": m.group(1),
-        "method": m.group(3),
-        "return_type": m.group(2),
+        "class": class_name,
+        "method": method_name,
+        "return_type": return_type,
         "param_types": param_types,
     }
 
 
 def _parse_field_signature(sig: str) -> dict:
-    """Parse a Soot field signature into components."""
-    m = _FIELD_SIG_PATTERN.match(sig)
-    assert m, f"Invalid field signature: {sig}"
-    return {
-        "class": m.group(1),
-        "field_type": m.group(2),
-        "name": m.group(3),
-    }
+    """Parse a Soot field signature into components using string ops."""
+    colon = sig.find(": ")
+    if colon < 0:
+        return {"class": "", "field_type": "", "name": ""}
+    class_name = sig[1:colon]
+    rest = sig[colon + 2 :]
+    space = rest.index(" ")
+    field_type = rest[:space]
+    field_name = rest[space + 1 :].rstrip(">")
+    return {"class": class_name, "field_type": field_type, "name": field_name}
+
+
+# === Type Tree Internalization ===
+
+
+class _TypeTreeInternalizer:
+    """Walks JSON type trees, deduplicates structurally, produces TypeNode + TypeArg facts."""
+
+    def __init__(self):
+        self._counter = count(1)
+        self._cache: dict[str, str] = {}
+        self._types: list[TypeNode] = []
+        self._type_args: list[TypeArg] = []
+
+    def internalize(self, tree: dict) -> str:
+        """Convert a JSON type tree to a type ID, deduplicating by canonical key."""
+        key = self._canonical_key(tree)
+        if key in self._cache:
+            return self._cache[key]
+
+        kind = TypeKind(tree["kind"])
+        tid = f"t{next(self._counter)}"
+        self._cache[key] = tid
+
+        match kind:
+            case TypeKind.CLASS:
+                self._types.append(TypeNode(id=tid, kind=kind, raw_name=tree["fqcn"]))
+            case TypeKind.PARAMETERIZED:
+                self._types.append(
+                    TypeNode(id=tid, kind=kind, raw_name=tree["raw_type"])
+                )
+                for i, arg in enumerate(tree["args"]):
+                    child_id = self.internalize(arg)
+                    self._type_args.append(
+                        TypeArg(parent_type_id=tid, index=i, child_type_id=child_id)
+                    )
+            case TypeKind.ARRAY:
+                component_id = self.internalize(tree["component"])
+                self._types.append(TypeNode(id=tid, kind=kind, raw_name=""))
+                self._type_args.append(
+                    TypeArg(parent_type_id=tid, index=0, child_type_id=component_id)
+                )
+            case TypeKind.WILDCARD:
+                self._types.append(TypeNode(id=tid, kind=kind, raw_name="?"))
+                for i, bound in enumerate(tree.get("upper", [])):
+                    child_id = self.internalize(bound)
+                    self._type_args.append(
+                        TypeArg(parent_type_id=tid, index=i, child_type_id=child_id)
+                    )
+                offset = len(tree.get("upper", []))
+                for i, bound in enumerate(tree.get("lower", [])):
+                    child_id = self.internalize(bound)
+                    self._type_args.append(
+                        TypeArg(
+                            parent_type_id=tid,
+                            index=offset + i,
+                            child_type_id=child_id,
+                        )
+                    )
+            case TypeKind.TYPE_VAR:
+                self._types.append(TypeNode(id=tid, kind=kind, raw_name=tree["name"]))
+
+        return tid
+
+    def internalize_erased(self, erased_name: str) -> str:
+        """Create a leaf CLASS type node for an erased type name."""
+        return self.internalize({"kind": "class", "fqcn": erased_name})
+
+    def _canonical_key(self, tree: dict) -> str:
+        """Structural canonical key for deduplication."""
+        import json
+
+        return json.dumps(tree, sort_keys=True)
+
+    @property
+    def types(self) -> frozenset[TypeNode]:
+        return frozenset(self._types)
+
+    @property
+    def type_args(self) -> frozenset[TypeArg]:
+        return frozenset(self._type_args)
 
 
 # === ID Builder ===
@@ -126,20 +217,44 @@ class _IdBuilder:
         self._classes: dict[str, ClassEntry] = {}
         self._fields: dict[str, FieldEntry] = {}
         self._entry_points: set[str] = set()
+        self._type_internalizer = _TypeTreeInternalizer()
+        self._field_type_trees: dict[str, dict] = {}
 
-    def register_method(self, sig: str) -> str:
+    def set_field_type_trees(self, field_types: dict[str, dict]):
+        """Set the field signature → type tree mapping from the artifact."""
+        self._field_type_trees = field_types
+
+    def register_method(self, sig: str, calltree_node: dict = {}) -> str:
         if sig in self._methods:
             return self._methods[sig].id
         parsed = parse_method_signature(sig)
         class_id = self.register_class(parsed["class"])
         mid = f"m{next(self._method_counter)}"
+
+        return_type_tree = calltree_node.get("return_type", {})
+        param_type_trees = calltree_node.get("param_types", [])
+
+        return_type_id = (
+            self._type_internalizer.internalize(return_type_tree)
+            if return_type_tree
+            else self._type_internalizer.internalize_erased(parsed["return_type"])
+        )
+        param_type_ids = (
+            tuple(self._type_internalizer.internalize(pt) for pt in param_type_trees)
+            if param_type_trees
+            else tuple(
+                self._type_internalizer.internalize_erased(pt)
+                for pt in parsed["param_types"]
+            )
+        )
+
         self._methods[sig] = MethodEntry(
             id=mid,
             signature=sig,
             class_id=class_id,
             name=parsed["method"],
-            return_type=parsed["return_type"],
-            param_types=parsed["param_types"],
+            return_type_id=return_type_id,
+            param_type_ids=param_type_ids,
         )
         return mid
 
@@ -160,12 +275,20 @@ class _IdBuilder:
         parsed = _parse_field_signature(sig)
         class_id = self.register_class(parsed["class"])
         fid = f"f{next(self._field_counter)}"
+
+        type_tree = self._field_type_trees.get(sig, {})
+        field_type_id = (
+            self._type_internalizer.internalize(type_tree)
+            if type_tree
+            else self._type_internalizer.internalize_erased(parsed["field_type"])
+        )
+
         self._fields[sig] = FieldEntry(
             id=fid,
             signature=sig,
             class_id=class_id,
             name=parsed["name"],
-            field_type=parsed["field_type"],
+            field_type_id=field_type_id,
         )
         return fid
 
@@ -181,6 +304,8 @@ class _IdBuilder:
             classes=frozenset(self._classes.values()),
             fields=frozenset(self._fields.values()),
             entry_points=frozenset(self._entry_points),
+            types=self._type_internalizer.types,
+            type_args=self._type_internalizer.type_args,
         )
 
 
@@ -865,9 +990,12 @@ def extract_ddg(ddg_json: dict) -> DdgExtractResult:
     """Extract DDG JSON into intermediate model."""
     builder = _IdBuilder()
 
+    # Set field type trees if available
+    builder.set_field_type_trees(ddg_json.get("field_types", {}))
+
     root_sig = ddg_json["metadata"]["root"]
     for node in ddg_json["calltree"]["nodes"]:
-        builder.register_method(node["id"])
+        builder.register_method(node["id"], calltree_node=node)
 
     root_mid = builder.register_method(root_sig)
     builder.mark_entry_point(root_mid)
@@ -954,11 +1082,18 @@ def _merge_registries(a: IdRegistry, b: IdRegistry) -> IdRegistry:
     fields_by_sig = {f.signature: f for f in a.fields}
     fields_by_sig.update({f.signature: f for f in b.fields})
 
+    types_by_id = {t.id: t for t in a.types}
+    types_by_id.update({t.id: t for t in b.types})
+
+    type_args_combined = a.type_args | b.type_args
+
     return IdRegistry(
         methods=frozenset(methods_by_sig.values()),
         classes=frozenset(classes_by_fqcn.values()),
         fields=frozenset(fields_by_sig.values()),
         entry_points=a.entry_points | b.entry_points,
+        types=frozenset(types_by_id.values()),
+        type_args=type_args_combined,
     )
 
 

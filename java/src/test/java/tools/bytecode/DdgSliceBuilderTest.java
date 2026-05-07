@@ -75,7 +75,8 @@ class DdgSliceBuilderTest {
     return new Artifact(
         Map.of("root", ""),
         new CalltreeGraph(calltreeNodes, calltreeEdges),
-        new DdgGraph(ddgNodes, ddgEdges));
+        new DdgGraph(ddgNodes, ddgEdges),
+        Map.of());
   }
 
   // --- tests ---
@@ -96,7 +97,11 @@ class DdgSliceBuilderTest {
         List.of(localEdge(METHOD, "s0", METHOD, "s2"), localEdge(METHOD, "s1", METHOD, "s2"));
 
     Artifact art =
-        artifact(List.of(new CalltreeNode(METHOD, "Foo", "bar")), List.of(), nodes, edges);
+        artifact(
+            List.of(new CalltreeNode(METHOD, "Foo", "bar", null, List.of())),
+            List.of(),
+            nodes,
+            edges);
 
     Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "$i0");
 
@@ -119,7 +124,11 @@ class DdgSliceBuilderTest {
   void seedLocalNotFoundReturnsEmpty() {
     List<DdgNode> nodes = List.of(node(METHOD, "s0", "a = 1", StmtKind.ASSIGN));
     Artifact art =
-        artifact(List.of(new CalltreeNode(METHOD, "Foo", "bar")), List.of(), nodes, List.of());
+        artifact(
+            List.of(new CalltreeNode(METHOD, "Foo", "bar", null, List.of())),
+            List.of(),
+            nodes,
+            List.of());
 
     Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "nonexistent");
 
@@ -147,7 +156,8 @@ class DdgSliceBuilderTest {
     Artifact art =
         artifact(
             List.of(
-                new CalltreeNode(CALLER, "Caller", "main"), new CalltreeNode(CALLEE, "Bar", "bar")),
+                new CalltreeNode(CALLER, "Caller", "main", null, List.of()),
+                new CalltreeNode(CALLEE, "Bar", "bar", null, List.of())),
             List.of(new CalltreeEdge(CALLER, CALLEE)),
             List.of(defNode, callSiteNode, identityNode),
             edges);
@@ -193,8 +203,8 @@ class DdgSliceBuilderTest {
     Artifact art =
         artifact(
             List.of(
-                new CalltreeNode(CALLER, "Caller", "main"),
-                new CalltreeNode(CALLEE, "Foo", "compute")),
+                new CalltreeNode(CALLER, "Caller", "main", null, List.of()),
+                new CalltreeNode(CALLEE, "Foo", "compute", null, List.of())),
             List.of(new CalltreeEdge(CALLER, CALLEE)),
             List.of(callSiteNode, defNode, returnNode),
             edges);
@@ -231,7 +241,7 @@ class DdgSliceBuilderTest {
 
     Artifact art =
         artifact(
-            List.of(new CalltreeNode(M, "Foo", "bar")),
+            List.of(new CalltreeNode(M, "Foo", "bar", null, List.of())),
             List.of(new CalltreeEdge(M, M)),
             List.of(identityNode, callSiteNode),
             edges);
@@ -252,7 +262,11 @@ class DdgSliceBuilderTest {
     List<DdgEdge> edges = List.of(localEdge(METHOD, "s1", METHOD, "s0"));
 
     Artifact art =
-        artifact(List.of(new CalltreeNode(METHOD, "Foo", "bar")), List.of(), nodes, edges);
+        artifact(
+            List.of(new CalltreeNode(METHOD, "Foo", "bar", null, List.of())),
+            List.of(),
+            nodes,
+            edges);
 
     Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "exportData");
 
@@ -269,7 +283,11 @@ class DdgSliceBuilderTest {
     List<DdgNode> nodes = List.of(node(METHOD, "s0", "exportData#0 = null", StmtKind.ASSIGN));
 
     Artifact art =
-        artifact(List.of(new CalltreeNode(METHOD, "Foo", "bar")), List.of(), nodes, List.of());
+        artifact(
+            List.of(new CalltreeNode(METHOD, "Foo", "bar", null, List.of())),
+            List.of(),
+            nodes,
+            List.of());
 
     Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "exportData#0");
 
@@ -285,7 +303,11 @@ class DdgSliceBuilderTest {
     List<DdgNode> nodes = List.of(node(METHOD, "s0", "exportData#0 = null", StmtKind.ASSIGN));
 
     Artifact art =
-        artifact(List.of(new CalltreeNode(METHOD, "Foo", "bar")), List.of(), nodes, List.of());
+        artifact(
+            List.of(new CalltreeNode(METHOD, "Foo", "bar", null, List.of())),
+            List.of(),
+            nodes,
+            List.of());
 
     Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "export");
 
@@ -311,7 +333,9 @@ class DdgSliceBuilderTest {
 
     Artifact art =
         artifact(
-            List.of(new CalltreeNode(MA, "A", "setCount"), new CalltreeNode(MB, "B", "getCount")),
+            List.of(
+                new CalltreeNode(MA, "A", "setCount", null, List.of()),
+                new CalltreeNode(MB, "B", "getCount", null, List.of())),
             List.of(new CalltreeEdge(MA, MB)),
             List.of(writeNode, readNode, defNode),
             edges);

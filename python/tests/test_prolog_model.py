@@ -65,6 +65,20 @@ from prolog_model import (
     TypeArg,
     TypeKind,
     TypeNode,
+    AstNodeFact,
+    AstNodeTextFact,
+    AstChildFact,
+    AstInMethodFact,
+    AstInClassFact,
+    AstClassDeclFact,
+    AstMethodDeclFact,
+    AstFieldDeclFact,
+    AstParamDeclFact,
+    AstLocalVarDeclFact,
+    AstImportFact,
+    AstModifierFact,
+    AstAnnotationFact,
+    AstFacts,
 )
 
 # --- ClassEntry ---
@@ -741,3 +755,110 @@ class TestDoesNotMutateInput:
         )
         with pytest.raises(AttributeError):
             t.covered_blocks.add("B1")
+
+
+# --- AST Facts ---
+
+
+class TestAstNodeFact:
+    def test_construction(self):
+        f = AstNodeFact(
+            node_id="a1",
+            kind="for_loop",
+            parent_id="a0",
+            start_line=10,
+            end_line=20,
+        )
+        assert f.node_id == "a1"
+        assert f.kind == "for_loop"
+
+    def test_frozen(self):
+        f = AstNodeFact(
+            node_id="a1",
+            kind="if",
+            parent_id="a0",
+            start_line=1,
+            end_line=5,
+        )
+        with pytest.raises(AttributeError):
+            f.kind = "while_loop"
+
+
+class TestAstChildFact:
+    def test_construction(self):
+        f = AstChildFact(parent_id="a0", child_id="a1", index=0)
+        assert f.index == 0
+
+    def test_frozen(self):
+        f = AstChildFact(parent_id="a0", child_id="a1", index=0)
+        with pytest.raises(AttributeError):
+            f.index = 1
+
+
+class TestAstClassDeclFact:
+    def test_construction(self):
+        f = AstClassDeclFact(
+            node_id="a0",
+            class_id="c1",
+            kind="class",
+            name="OrderService",
+            start_line=5,
+            end_line=120,
+        )
+        assert f.name == "OrderService"
+
+
+class TestAstMethodDeclFact:
+    def test_construction(self):
+        f = AstMethodDeclFact(
+            node_id="a1",
+            method_id="m1",
+            name="process",
+            return_type="String",
+            start_line=10,
+            end_line=45,
+        )
+        assert f.method_id == "m1"
+
+
+class TestAstFacts:
+    def test_construction(self):
+        facts = AstFacts(
+            nodes=(
+                AstNodeFact(
+                    node_id="a1", kind="class", parent_id="", start_line=1, end_line=10
+                ),
+            ),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+        assert len(facts.nodes) == 1
+
+    def test_frozen(self):
+        facts = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+        with pytest.raises(AttributeError):
+            facts.nodes = ()

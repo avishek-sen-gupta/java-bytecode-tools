@@ -4,7 +4,7 @@ All types are immutable. Collections use tuples and frozensets.
 No Optional, no None — empty collections as defaults.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 # === Enums ===
@@ -724,7 +724,175 @@ class DdgFacts:
     heap_flow_edges: tuple[HeapFlowEdge, ...]
 
 
+# === AST Facts ===
+
+
+@dataclass(frozen=True)
+class AstNodeFact:
+    """ast_node(NodeId, Kind, ParentNodeId, StartLine, EndLine)."""
+
+    node_id: str
+    kind: str
+    parent_id: str  # empty string for root
+    start_line: int
+    end_line: int
+
+
+@dataclass(frozen=True)
+class AstNodeTextFact:
+    """ast_node_text(NodeId, Text)."""
+
+    node_id: str
+    text: str
+
+
+@dataclass(frozen=True)
+class AstChildFact:
+    """ast_child(ParentNodeId, ChildNodeId, Index)."""
+
+    parent_id: str
+    child_id: str
+    index: int
+
+
+@dataclass(frozen=True)
+class AstInMethodFact:
+    """ast_in_method(NodeId, MethodId)."""
+
+    node_id: str
+    method_id: str
+
+
+@dataclass(frozen=True)
+class AstInClassFact:
+    """ast_in_class(NodeId, ClassId)."""
+
+    node_id: str
+    class_id: str
+
+
+@dataclass(frozen=True)
+class AstClassDeclFact:
+    """ast_class_decl(NodeId, ClassId, Kind, Name, StartLine, EndLine)."""
+
+    node_id: str
+    class_id: str
+    kind: str
+    name: str
+    start_line: int
+    end_line: int
+
+
+@dataclass(frozen=True)
+class AstMethodDeclFact:
+    """ast_method_decl(NodeId, MethodId, Name, ReturnType, StartLine, EndLine)."""
+
+    node_id: str
+    method_id: str
+    name: str
+    return_type: str
+    start_line: int
+    end_line: int
+
+
+@dataclass(frozen=True)
+class AstFieldDeclFact:
+    """ast_field_decl(NodeId, ClassId, FieldName, TypeName, Line)."""
+
+    node_id: str
+    class_id: str
+    field_name: str
+    type_name: str
+    line: int
+
+
+@dataclass(frozen=True)
+class AstParamDeclFact:
+    """ast_param_decl(NodeId, MethodId, Index, ParamName, TypeName, Line)."""
+
+    node_id: str
+    method_id: str
+    index: int
+    param_name: str
+    type_name: str
+    line: int
+
+
+@dataclass(frozen=True)
+class AstLocalVarDeclFact:
+    """ast_local_var_decl(NodeId, MethodId, VarName, TypeName, Line)."""
+
+    node_id: str
+    method_id: str
+    var_name: str
+    type_name: str
+    line: int
+
+
+@dataclass(frozen=True)
+class AstImportFact:
+    """ast_import(ClassId, ImportedName, IsStatic)."""
+
+    class_id: str
+    imported_name: str
+    is_static: bool
+
+
+@dataclass(frozen=True)
+class AstModifierFact:
+    """ast_modifier(NodeId, Modifier)."""
+
+    node_id: str
+    modifier: str
+
+
+@dataclass(frozen=True)
+class AstAnnotationFact:
+    """ast_annotation(NodeId, AnnotationName)."""
+
+    node_id: str
+    annotation_name: str
+
+
+@dataclass(frozen=True)
+class AstFacts:
+    """All AST-derived facts for the factbase."""
+
+    nodes: tuple[AstNodeFact, ...]
+    node_texts: tuple[AstNodeTextFact, ...]
+    children: tuple[AstChildFact, ...]
+    in_methods: tuple[AstInMethodFact, ...]
+    in_classes: tuple[AstInClassFact, ...]
+    class_decls: tuple[AstClassDeclFact, ...]
+    method_decls: tuple[AstMethodDeclFact, ...]
+    field_decls: tuple[AstFieldDeclFact, ...]
+    param_decls: tuple[AstParamDeclFact, ...]
+    local_var_decls: tuple[AstLocalVarDeclFact, ...]
+    imports: tuple[AstImportFact, ...]
+    modifiers: tuple[AstModifierFact, ...]
+    annotations: tuple[AstAnnotationFact, ...]
+
+
 # === Top-level Container ===
+
+
+def _default_ast_facts() -> AstFacts:
+    """Default empty AST facts."""
+    return AstFacts(
+        nodes=(),
+        node_texts=(),
+        children=(),
+        in_methods=(),
+        in_classes=(),
+        class_decls=(),
+        method_decls=(),
+        field_decls=(),
+        param_decls=(),
+        local_var_decls=(),
+        imports=(),
+        modifiers=(),
+        annotations=(),
+    )
 
 
 @dataclass(frozen=True)
@@ -736,3 +904,4 @@ class PrologFactBase:
     ddg: DdgFacts
     auxiliary: tuple
     calls: tuple[CallFact, ...] = ()
+    ast: AstFacts = field(default_factory=_default_ast_facts)

@@ -25,3 +25,5 @@ fileignoreconfig:
     checksum: 59c5582fc5f49e585a3bb25209975b92bffa0d2a06ebcb3cba7a594c152d97b4
   - filename: docs/superpowers/plans/2026-05-09-micropass-infrastructure.md
     checksum: 7f57a0981bce256cdcd721abae4cde6126ccd2470427c002c227b359bed6d395
+  - filename: test-fixtures/tests/test_prolog_roundtrip.sh
+    checksum: 1c7002c4336770e067dc8d4da11777299e8d1415879ee61aa0dacafc69ae432f

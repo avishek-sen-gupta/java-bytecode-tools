@@ -58,9 +58,12 @@ flowchart LR
     classDef entry fill:#e0f2fe,stroke:#0369a1,color:#0f172a
     classDef view fill:#ecfccb,stroke:#4d7c0f,color:#1f2937
 
-    cp[(classpath)]:::artifact
-    jsp[(JSP files)]:::artifact
-    webxml[(web.xml)]:::artifact
+    subgraph inputs["Inputs"]
+        cp[(classpath)]:::artifact
+        jsp[(JSP files)]:::artifact
+        webxml[(web.xml)]:::artifact
+        src[(Java source)]:::artifact
+    end
 
     dump[dump]:::entry
     buildcg[buildcg]:::entry
@@ -133,7 +136,6 @@ flowchart LR
     ddgslice --> sliceresult
     sliceresult --> ddgfmt
 
-    src[(Java source)]:::artifact
     astemit[ast-emit]:::entry
     astjson[(AST JSON)]:::artifact
     prologemit[prolog-emit]:::entry

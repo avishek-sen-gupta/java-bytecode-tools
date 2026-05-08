@@ -29,3 +29,5 @@ fileignoreconfig:
     checksum: 1c7002c4336770e067dc8d4da11777299e8d1415879ee61aa0dacafc69ae432f
   - filename: prolog/lib/dump_facts.pl
     checksum: dfae25eb120f3a28b1bb9ad60bb745cd1056a20358fdc6d2f839e0ba10b43715
+  - filename: python/prolog_runner.py
+    checksum: 3c5a240d74e4b263810ba773c374f0ad81459735fe4b3c4f955f2a0b44a225bf

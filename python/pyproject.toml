@@ -26,6 +26,7 @@ ftrace-intra-slice = "ftrace_intra_slice:main"
 bean-registry = "bean_registry:main"
 prolog-emit = "prolog_emit:main"
 ast-emit = "ast_emit:main"
+prolog-runner = "prolog_runner:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -41,6 +41,8 @@ Key Python commands:
 - `ddg-format`: render backward-slice DDG output as ASCII tree, DOT, or SVG — with edge-kind labels and method clusters
 - `bean-registry`: merge JSF + Spring bean definitions into a single JSON registry; auto-discovers configs from `web.xml` and/or accepts explicit `--spring-configs` paths
 - `jspmap`: map JSP EL actions through a call graph; consumes bean registry JSON (from `bean-registry` CLI); emits flat {nodes, calls, metadata} consumable by calltree-print, frames-print, calltree-to-dot
+- `ast-emit`: extract source-level AST facts from Java source files using tree-sitter, scoped to the classes discovered in CFG/DDG inputs
+- `prolog-emit`: emit a self-contained Prolog/Datalog fact base from CFG, DDG, and AST JSON — one `.pl` file per entry point, queryable with SWI-Prolog
 
 ## Tool Combinations
 
@@ -132,6 +134,22 @@ flowchart LR
     ddgartifact --> ddgslice
     ddgslice --> sliceresult
     sliceresult --> ddgfmt
+
+    src[Java source]:::artifact
+    astemit[ast-emit]:::entry
+    astjson[AST JSON]:::artifact
+    prologemit[prolog-emit]:::entry
+    plfacts[facts.pl]:::artifact
+    swipl[swipl]:::view
+
+    src --> astemit
+    trace --> astemit
+    astemit --> astjson
+    trace --> prologemit
+    ddgartifact --> prologemit
+    astjson --> prologemit
+    prologemit --> plfacts
+    plfacts --> swipl
 ```
 
 ## Setup
@@ -551,6 +569,50 @@ ASCII output shows the dependency chain as a tree rooted at origin nodes, with e
 
 DOT/SVG output groups nodes into per-method subgraph clusters, with node shapes reflecting statement kind (invhouse for IDENTITY, house for RETURN, box3d for INVOKE/ASSIGN_INVOKE).
 
+## Prolog Fact Emission
+
+The `prolog-emit` pipeline converts CFG, DDG, and AST analysis into a self-contained Prolog/Datalog fact base queryable with SWI-Prolog. The full chain is: bytecode → call graph → CFG trace → DDG artifact → AST extraction → Prolog facts.
+
+### 1. Extract AST Facts
+
+`ast-emit` uses tree-sitter to parse Java source files for the classes discovered in the CFG/DDG inputs:
+
+```bash
+uv --directory python run ast-emit \
+  --source-root /path/to/source \
+  --classes expanded.json \
+  --output ast.json
+```
+
+`--source-root` auto-discovers `src/main/java` directories. For multi-module projects, use `--source-dir` (repeatable) to specify source directories explicitly.
+
+### 2. Emit Prolog Facts
+
+```bash
+python python/prolog_emit.py \
+  --cfg expanded.json \
+  --ddg ddg-artifact.json \
+  --ast ast.json \
+  --output facts.pl
+```
+
+All three inputs are required. Progress is logged to stderr; output contains only Prolog facts. The emitter uses short IDs (`m1`, `c1`, `f1`, `e1`, `s1`) from a decomposed identity registry, scoped to the entry point.
+
+### 3. Query With SWI-Prolog
+
+```bash
+# List all methods
+swipl -g "consult('facts.pl'), method_id(M, Sig), writeln(M-Sig), fail ; true" -t halt
+
+# Structured dataflow trace
+swipl -g "consult('facts.pl')" \
+      -g "consult('trace_field.pl')" \
+      -g "run('OrderService', 'processOrder', 'orderDao')" \
+      -t halt
+```
+
+Full fact vocabulary and design rationale: `docs/prolog-emit.md`.
+
 ## Post-Processing Pipeline
 
 The Python tools operate on `xtrace` output or on derivatives of that output.
@@ -847,6 +909,13 @@ scripts/bytecode.sh --prefix com.example. "$CP" ddg-slice \
 uv --directory python run ddg-format --ascii --input slice.json
 uv --directory python run ddg-format --svg --input slice.json -o slice.svg
 uv --directory python run ddg-format --dot --input slice.json
+
+# AST extraction and Prolog fact emission
+uv --directory python run ast-emit \
+  --source-root /path/to/source --classes expanded.json --output ast.json
+python python/prolog_emit.py \
+  --cfg expanded.json --ddg ddg-artifact.json --ast ast.json --output facts.pl
+swipl -g "consult('facts.pl'), method_id(M, Sig), writeln(M-Sig), fail ; true" -t halt
 ```
 
 ## Practical Notes

@@ -691,6 +691,77 @@ Render the result:
 $UV calltree-to-dot --input jspmap.json --svg --output jspmap.svg
 ```
 
+### `ast-emit` — Extract AST facts from Java source
+
+Basic (auto-discover source dirs from a root):
+
+```bash
+$UV ast-emit \
+  --source-root /path/to/project \
+  --classes expanded.json \
+  --output ast.json
+```
+
+Explicit source directories:
+
+```bash
+$UV ast-emit \
+  --source-dir src/main/java \
+  --source-dir module-b/src/main/java \
+  --classes expanded.json \
+  --output ast.json
+```
+
+Pipe to stdout:
+
+```bash
+$UV ast-emit \
+  --source-root /path/to/project \
+  --classes expanded.json
+```
+
+Notes:
+
+- `--classes` accepts any JSON containing class signatures (CFG or DDG envelope)
+- `--source-root` auto-discovers `src/main/java` directories recursively
+- `--source-dir` can be repeated for multi-module projects
+- Output is a `{classes}` envelope with tree-sitter AST nodes and declarations
+
+### `prolog-emit` — Emit Prolog/Datalog facts from CFG + DDG + AST
+
+Basic:
+
+```bash
+python python/prolog_emit.py \
+  --cfg expanded.json \
+  --ddg ddg-artifact.json \
+  --ast ast.json \
+  --output facts.pl
+```
+
+Progress is logged to stderr at each stage (file loading, extraction, rendering). Stdout and the output file contain only Prolog facts.
+
+Query the emitted facts:
+
+```bash
+swipl -g "consult('facts.pl'), method_id(M, Sig), writeln(M-Sig), fail ; true" -t halt
+```
+
+Structured dataflow trace:
+
+```bash
+swipl -g "consult('facts.pl')" \
+      -g "consult('trace_field.pl')" \
+      -g "run('OrderService', 'processOrder', 'orderDao')" \
+      -t halt
+```
+
+Notes:
+
+- All three inputs (`--cfg`, `--ddg`, `--ast`) are required
+- Uses short IDs (`m1`, `c1`, `f1`) from a decomposed identity registry
+- Full vocabulary documented in `docs/prolog-emit.md`
+
 ## End-to-End Recipes
 
 ### Build everything from scratch
@@ -774,6 +845,35 @@ $UV fw-calltree \
 
 jq '[.edges[].edge_info.kind] | unique' slice.json   # see which edge types appear
 jq '.nodes[].stmt' slice.json                        # statements in the slice
+```
+
+### Bytecode to Prolog facts
+
+```bash
+$B buildcg --output callgraph.json
+
+$B xtrace --call-graph callgraph.json \
+  --from com.example.app.OrderController --from-method handleGet \
+  | $UV ftrace-expand-refs > expanded.json
+
+$UV fw-calltree \
+  --callgraph callgraph.json \
+  --class com.example.app.OrderController --method handleGet \
+  --pattern 'com\.example' \
+  | $B ddg-inter-cfg > ddg-artifact.json
+
+$UV ast-emit \
+  --source-root /path/to/source \
+  --classes expanded.json \
+  --output ast.json
+
+python python/prolog_emit.py \
+  --cfg expanded.json --ddg ddg-artifact.json --ast ast.json --output facts.pl
+
+swipl -g "consult('facts.pl')" \
+      -g "consult('trace_field.pl')" \
+      -g "run('OrderController', 'handleGet', 'orderDao')" \
+      -t halt
 ```
 
 Without heap edges (LOCAL/PARAM/RETURN only):

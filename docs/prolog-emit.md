@@ -92,14 +92,28 @@ uv --directory python run fw-calltree \
   --output ddg-artifact.json
 ```
 
+### Step 3b: Extract AST JSON
+
+`ast-emit` extracts source-level AST facts from Java source files, using the class names discovered in the CFG/DDG inputs.
+
+```bash
+uv --directory python run ast-emit \
+  --source-root /path/to/source \
+  --classes expanded.json \
+  --output ast.json
+```
+
 ### Step 4: Emit Prolog facts
 
 ```bash
 python python/prolog_emit.py \
   --cfg expanded.json \
   --ddg ddg-artifact.json \
+  --ast ast.json \
   --output facts.pl
 ```
+
+Progress is logged to stderr at each pipeline stage (file loading, CFG/DDG/AST extraction, registry merge, rendering). Stdout and the output file contain only Prolog facts.
 
 ### Step 5: Query with SWI-Prolog
 
@@ -149,7 +163,7 @@ uv --directory python run fw-calltree \
   > ddg-artifact.json
 
 python python/prolog_emit.py \
-  --cfg expanded.json --ddg ddg-artifact.json --output facts.pl
+  --cfg expanded.json --ddg ddg-artifact.json --ast ast.json --output facts.pl
 
 swipl -g "consult('facts.pl')" \
       -g "consult('trace_field.pl')" \
@@ -161,7 +175,36 @@ swipl -g "consult('facts.pl')" \
 
 - `--cfg` — CFG JSON from `xtrace` + `ftrace-expand-refs` (the `{trace, refIndex}` envelope)
 - `--ddg` — DDG JSON from `ddg-inter-cfg` (the `{metadata, calltree, ddg}` envelope)
+- `--ast` — AST JSON from `ast-emit` (the `{classes}` envelope with tree-sitter nodes and declarations)
 - `--output` — Path for the emitted `.pl` file
+
+## Progress Output
+
+`prolog-emit` logs progress to **stderr** at each pipeline stage, preserving Unix stdout/pipe semantics. Example output:
+
+```
+Loading input files...
+Loaded CFG (284710 bytes), DDG (159332 bytes), AST (41208 bytes)
+Extracting facts...
+  CFG root: <com.example.web.OrderController: void handleGet()>
+  CFG extracted: 42 blocks, 58 edges, 3 traps, 127 stmts, 12 calls
+  DDG root: <com.example.web.OrderController: void handleGet()>
+  DDG extracted: 89 stmts, 214 exprs, 156 dataflow edges, 8 heap edges
+  Merged registry: 15 methods, 9 classes, 6 fields, 23 types
+  AST extracted: 9 classes, 1847 nodes, 42 methods, 18 fields, 31 imports
+Extraction complete: 15 methods, 9 classes, 6 fields, 23 types in registry
+Rendering Prolog facts...
+  Rendered registry: 127 lines
+  Rendered CFG: 230 lines
+  Rendered DDG statements: 89 lines
+  Rendered DDG expressions: 214 lines
+  Rendered auxiliaries: 156 lines
+  Rendered calls: 12 lines
+  Rendered dataflow/heap edges: 164 lines
+  Rendered AST facts: 1952 lines
+  Total: 2945 lines
+Wrote 2945 lines to facts.pl
+```
 
 ## Architecture
 

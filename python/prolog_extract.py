@@ -3,9 +3,12 @@
 Extracts CFG and DDG JSON into frozen dataclasses for the Prolog fact emitter.
 """
 
+import logging
 import re
 from dataclasses import dataclass
 from itertools import count
+
+_log = logging.getLogger(__name__)
 
 from jimple_parse import parse_rhs, parse_invoke_expr, parse_branch_condition
 from prolog_model import (
@@ -454,11 +457,21 @@ def extract_cfg(cfg_json: dict) -> CfgExtractResult:
     trace = cfg_json["trace"]
 
     root_sig = trace["methodSignature"]
+    _log.info("  CFG root: %s", root_sig)
     root_mid = builder.register_method(root_sig)
     builder.mark_entry_point(root_mid)
 
     blocks, edges, traps, calls, stmts, stmt_calls, stmt_assigns, branches = (
         _walk_cfg_trace(trace, root_mid, root_mid, builder)
+    )
+
+    _log.info(
+        "  CFG extracted: %d blocks, %d edges, %d traps, %d stmts, %d calls",
+        len(blocks),
+        len(edges),
+        len(traps),
+        len(stmts),
+        len(calls),
     )
 
     return CfgExtractResult(
@@ -1008,6 +1021,7 @@ def extract_ddg(ddg_json: dict) -> DdgExtractResult:
     builder.set_field_type_trees(ddg_json.get("field_types", {}))
 
     root_sig = ddg_json["metadata"]["root"]
+    _log.info("  DDG root: %s", root_sig)
     for node in ddg_json["calltree"]["nodes"]:
         builder.register_method(node["id"], calltree_node=node)
 
@@ -1070,6 +1084,14 @@ def extract_ddg(ddg_json: dict) -> DdgExtractResult:
                 )
             )
 
+    _log.info(
+        "  DDG extracted: %d stmts, %d exprs, %d dataflow edges, %d heap edges",
+        len(statements),
+        len(all_expressions),
+        len(dataflow_edges),
+        len(heap_flow_edges),
+    )
+
     return DdgExtractResult(
         ddg=DdgFacts(
             statements=tuple(statements),
@@ -1101,6 +1123,14 @@ def _merge_registries(a: IdRegistry, b: IdRegistry) -> IdRegistry:
 
     type_args_combined = a.type_args | b.type_args
 
+    _log.info(
+        "  Merged registry: %d methods, %d classes, %d fields, %d types",
+        len(methods_by_sig),
+        len(classes_by_fqcn),
+        len(fields_by_sig),
+        len(types_by_id),
+    )
+
     return IdRegistry(
         methods=frozenset(methods_by_sig.values()),
         classes=frozenset(classes_by_fqcn.values()),
@@ -1114,6 +1144,7 @@ def _merge_registries(a: IdRegistry, b: IdRegistry) -> IdRegistry:
 def extract_ast_facts(ast_json: dict) -> AstFacts:
     """Extract AST JSON into AstFacts with a-prefixed IDs."""
     if not ast_json or "classes" not in ast_json:
+        _log.info("  AST: no classes found, skipping")
         return AstFacts(
             nodes=(),
             node_texts=(),
@@ -1329,6 +1360,16 @@ def extract_ast_facts(ast_json: dict) -> AstFacts:
                     is_static=is_static,
                 )
             )
+
+    num_classes = len(ast_json.get("classes", []))
+    _log.info(
+        "  AST extracted: %d classes, %d nodes, %d methods, %d fields, %d imports",
+        num_classes,
+        len(node_facts),
+        len(method_decl_facts),
+        len(field_decl_facts),
+        len(import_facts),
+    )
 
     return AstFacts(
         nodes=tuple(node_facts),

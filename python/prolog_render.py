@@ -3,6 +3,8 @@
 Renders a PrologFactBase into a string of Prolog/Datalog facts.
 """
 
+import logging
+
 from prolog_model import (
     AssignArrayStmt,
     AssignExprStmt,
@@ -74,6 +76,8 @@ from prolog_model import (
     SwitchStmt,
     ThrowStmt,
 )
+
+_log = logging.getLogger(__name__)
 
 # === Prolog Atom Quoting ===
 
@@ -1062,24 +1066,40 @@ def render_fact_base(fb: PrologFactBase) -> str:
     lines = [f":- discontiguous {p}." for p in _DISCONTIGUOUS_PREDICATES]
     lines.append("")
 
+    before = len(lines)
     lines.extend(_render_registry(fb))
-    lines.extend(_render_cfg(fb))
+    _log.info("  Rendered registry: %d lines", len(lines) - before)
 
+    before = len(lines)
+    lines.extend(_render_cfg(fb))
+    _log.info("  Rendered CFG: %d lines", len(lines) - before)
+
+    before = len(lines)
     lines.extend(
         rendered for s in fb.ddg.statements if (rendered := _render_statement(s))
     )
+    _log.info("  Rendered DDG statements: %d lines", len(lines) - before)
 
+    before = len(lines)
     lines.extend(
         rendered for e in fb.ddg.expressions if (rendered := _render_expression(e))
     )
+    _log.info("  Rendered DDG expressions: %d lines", len(lines) - before)
 
+    before = len(lines)
     lines.extend(rendered for a in fb.auxiliary if (rendered := _render_auxiliary(a)))
+    _log.info("  Rendered auxiliaries: %d lines", len(lines) - before)
 
+    before = len(lines)
     lines.extend(_render_call_fact(c) for c in fb.calls)
+    _log.info("  Rendered calls: %d lines", len(lines) - before)
 
+    before = len(lines)
     lines.extend(_render_dataflow_edge(e) for e in fb.ddg.dataflow_edges)
     lines.extend(_render_heap_flow_edge(e) for e in fb.ddg.heap_flow_edges)
+    _log.info("  Rendered dataflow/heap edges: %d lines", len(lines) - before)
 
+    before = len(lines)
     lines.extend(_render_ast_node(n) for n in fb.ast.nodes)
     lines.extend(_render_ast_node_text(nt) for nt in fb.ast.node_texts)
     lines.extend(_render_ast_child(c) for c in fb.ast.children)
@@ -1093,5 +1113,7 @@ def render_fact_base(fb: PrologFactBase) -> str:
     lines.extend(_render_ast_import(imp) for imp in fb.ast.imports)
     lines.extend(_render_ast_modifier(mod) for mod in fb.ast.modifiers)
     lines.extend(_render_ast_annotation(ann) for ann in fb.ast.annotations)
+    _log.info("  Rendered AST facts: %d lines", len(lines) - before)
 
+    _log.info("  Total: %d lines", len(lines))
     return "\n".join(lines) + "\n"

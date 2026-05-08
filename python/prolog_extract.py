@@ -1192,10 +1192,10 @@ def extract_ast_facts(ast_json: dict) -> AstFacts:
         # Extract class declaration
         class_node = next(
             (n for n in cls.get("nodes", []) if n.get("kind") == "class"),
-            None,
+            {},
         )
+        class_a_id = id_map.get(class_node.get("id", ""), "")
         if class_node:
-            class_a_id = id_map[class_node.get("id", "")]
             class_decl_facts.append(
                 AstClassDeclFact(
                     node_id=class_a_id,
@@ -1348,14 +1348,11 @@ def extract_ast_facts(ast_json: dict) -> AstFacts:
 
 
 def extract_combined(
-    cfg_json: dict, ddg_json: dict, ast_json: dict | None = None
+    cfg_json: dict, ddg_json: dict, ast_json: dict = {}
 ) -> PrologFactBase:
     """Extract both CFG and DDG JSON, merge into a single fact base."""
     cfg_result = extract_cfg(cfg_json)
     ddg_result = extract_ddg(ddg_json)
-
-    if ast_json is None:
-        ast_json = {}
 
     ast_facts = (
         extract_ast_facts(ast_json)

@@ -2,7 +2,8 @@
 
 from pathlib import Path
 
-from ast_extract import extract_seed_classes, locate_source_file
+from ast_extract import extract_seed_classes, locate_source_file, parse_java_file
+from ast_model import AstClass
 
 
 class TestExtractSeedClasses:
@@ -98,3 +99,115 @@ class TestLocateSourceFile:
         java_file.write_text("public class Foo {}")
         result = locate_source_file("Foo", tmp_path)
         assert result == java_file
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+class TestParseJavaFile:
+    def test_simple_class_structure(self):
+        result = parse_java_file(
+            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+        )
+        assert isinstance(result, AstClass)
+        assert result.class_name == "com.example.SimpleClass"
+        assert result.scoped_by_calltree is True
+
+    def test_simple_class_has_nodes(self):
+        result = parse_java_file(
+            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+        )
+        kinds = [n.kind for n in result.nodes]
+        assert "class" in kinds
+
+    def test_simple_class_fields(self):
+        result = parse_java_file(
+            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+        )
+        field_names = [f.name for f in result.declarations.fields]
+        assert "items" in field_names
+
+    def test_simple_class_methods(self):
+        result = parse_java_file(
+            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+        )
+        method_names = [m.name for m in result.declarations.methods]
+        assert "process" in method_names
+
+    def test_simple_class_params(self):
+        result = parse_java_file(
+            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+        )
+        process = [m for m in result.declarations.methods if m.name == "process"][0]
+        assert len(process.params) == 1
+        assert process.params[0].name == "count"
+        assert process.params[0].type_name == "int"
+
+    def test_simple_class_local_vars(self):
+        result = parse_java_file(
+            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+        )
+        var_names = [lv.name for lv in result.declarations.local_vars]
+        assert "result" in var_names
+
+    def test_simple_class_imports(self):
+        result = parse_java_file(
+            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+        )
+        import_names = [i.name for i in result.imports]
+        assert "java.util.List" in import_names
+
+    def test_simple_class_line_numbers(self):
+        result = parse_java_file(
+            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+        )
+        class_node = [n for n in result.nodes if n.kind == "class"][0]
+        assert class_node.start_line >= 1
+        assert class_node.end_line > class_node.start_line
+
+    def test_control_flow_constructs(self):
+        result = parse_java_file(
+            FIXTURES / "ControlFlow.java", "com.example.ControlFlow", True
+        )
+        kinds = {n.kind for n in result.nodes}
+        assert "for_loop" in kinds
+        assert "enhanced_for" in kinds
+        assert "while_loop" in kinds
+        assert "do_while_loop" in kinds
+        assert "if" in kinds
+        assert "switch_stmt" in kinds
+        assert "try" in kinds
+        assert "catch" in kinds
+        assert "finally" in kinds
+        assert "synchronized" in kinds
+
+    def test_parent_child_consistency(self):
+        """Every node's parent references an existing node or is empty (root)."""
+        result = parse_java_file(
+            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+        )
+        node_ids = {n.id for n in result.nodes}
+        for node in result.nodes:
+            if node.parent:
+                assert (
+                    node.parent in node_ids
+                ), f"Node {node.id} references nonexistent parent {node.parent}"
+
+    def test_children_reference_existing_nodes(self):
+        """Every child ID in a node's children list exists in the node set."""
+        result = parse_java_file(
+            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+        )
+        node_ids = {n.id for n in result.nodes}
+        for node in result.nodes:
+            for child_id in node.children:
+                assert (
+                    child_id in node_ids
+                ), f"Node {node.id} lists nonexistent child {child_id}"
+
+    def test_does_not_mutate_source(self):
+        """parse_java_file is a pure function operating on file contents."""
+        path = FIXTURES / "SimpleClass.java"
+        content_before = path.read_text()
+        parse_java_file(path, "com.example.SimpleClass", True)
+        assert path.read_text() == content_before

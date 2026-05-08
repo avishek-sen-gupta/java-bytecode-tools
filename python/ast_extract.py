@@ -3,12 +3,200 @@
 Parses Java source files using Tree-sitter and produces AstOutput models.
 """
 
+from itertools import count as counter
 from pathlib import Path
 
 import tree_sitter_java as tsjava
 from tree_sitter import Language, Parser
 
+from ast_model import (
+    AstClass,
+    AstNode,
+    ClassDeclarations,
+    FieldDecl,
+    ImportDecl,
+    LocalVarDecl,
+    MethodDecl,
+    ParamDecl,
+)
+
 JAVA_LANGUAGE = Language(tsjava.language())
+
+# Map Tree-sitter node types to spec Kind values
+_KIND_MAP = {
+    "class_declaration": "class",
+    "interface_declaration": "interface",
+    "enum_declaration": "enum",
+    "record_declaration": "record",
+    "annotation_type_declaration": "annotation_type",
+    "method_declaration": "method_declaration",
+    "constructor_declaration": "constructor_declaration",
+    "for_statement": "for_loop",
+    "enhanced_for_statement": "enhanced_for",
+    "while_statement": "while_loop",
+    "do_statement": "do_while_loop",
+    "if_statement": "if",
+    "switch_expression": "switch_stmt",
+    "switch_statement": "switch_stmt",
+    "switch_block_statement_group": "switch_case",
+    "switch_rule": "switch_case",
+    "try_statement": "try",
+    "try_with_resources_statement": "try_with_resources",
+    "catch_clause": "catch",
+    "finally_clause": "finally",
+    "synchronized_statement": "synchronized",
+    "labeled_statement": "labeled",
+    "block": "block",
+    "return_statement": "return",
+    "throw_statement": "throw",
+    "break_statement": "break",
+    "continue_statement": "continue",
+    "yield_statement": "yield",
+    "assert_statement": "assert",
+    "method_invocation": "method_invocation",
+    "object_creation_expression": "object_creation",
+    "array_creation_expression": "array_creation",
+    "assignment_expression": "assignment",
+    "update_expression": "unary_op",
+    "lambda_expression": "lambda",
+    "method_reference": "method_reference",
+    "ternary_expression": "ternary",
+    "instanceof_expression": "instanceof",
+    "cast_expression": "cast",
+    "field_access": "field_access",
+    "array_access": "array_access",
+    "binary_expression": "binary_op",
+    "unary_expression": "unary_op",
+    "static_initializer": "static_initializer",
+    "class_body": "block",
+    "enum_constant": "enum_constant",
+    "explicit_constructor_invocation": "constructor_invocation",
+}
+
+# Structural noise nodes to skip (but still recurse children)
+_SKIP_TYPES = frozenset(
+    {
+        "program",
+        "package_declaration",
+        "import_declaration",
+        "modifiers",
+        "marker_annotation",
+        "annotation",
+        "line_comment",
+        "block_comment",
+        "formal_parameters",
+        "formal_parameter",
+        "type_identifier",
+        "identifier",
+        "scoped_identifier",
+        "generic_type",
+        "array_type",
+        "integral_type",
+        "floating_point_type",
+        "boolean_type",
+        "void_type",
+        "string_literal",
+        "string_fragment",
+        "decimal_integer_literal",
+        "parenthesized_expression",
+        "catch_formal_parameter",
+        "catch_type",
+        "switch_block",
+        "switch_label",
+        ",",
+        ";",
+        "(",
+        ")",
+        "{",
+        "}",
+        "[",
+        "]",
+        ".",
+        "=",
+        ":",
+        "++",
+        "--",
+        "+",
+        "-",
+        "*",
+        "/",
+        "%",
+        "&",
+        "|",
+        "^",
+        "!",
+        "?",
+        "<",
+        ">",
+        "==",
+        "!=",
+        "<=",
+        ">=",
+        "&&",
+        "||",
+        "<<",
+        ">>",
+        ">>>",
+        "+=",
+        "-=",
+        "*=",
+        "/=",
+        "%=",
+        "&=",
+        "|=",
+        "^=",
+        "<<=",
+        ">>=",
+        ">>>=",
+        "->",
+        "=>",
+        '"',
+        "'",
+        "public",
+        "private",
+        "protected",
+        "static",
+        "final",
+        "abstract",
+        "synchronized",
+        "volatile",
+        "transient",
+        "native",
+        "strictfp",
+        "class",
+        "interface",
+        "enum",
+        "extends",
+        "implements",
+        "throws",
+        "new",
+        "this",
+        "super",
+        "void",
+        "int",
+        "default",
+        "case",
+        "do",
+        "else",
+        "for",
+        "if",
+        "switch",
+        "while",
+        "break",
+        "case",
+        "continue",
+        "return",
+        "throw",
+        "try",
+        "catch",
+        "finally",
+        "local_variable_declaration",
+        "expression_statement",
+        "variable_declarator",
+        "argument_list",
+        "type_arguments",
+    }
+)
 
 
 def extract_seed_classes(calltree: dict) -> frozenset[str]:
@@ -30,3 +218,253 @@ def locate_source_file(fqcn: str, source_dir: Path) -> Path | str:
     relative = Path(outer_class.replace(".", "/") + ".java")
     candidate = source_dir / relative
     return candidate if candidate.is_file() else ""
+
+
+def _extract_import(ts_node, imports: list[ImportDecl], source: bytes):
+    """Extract import name and static flag from an import_declaration node."""
+    text = source[ts_node.start_byte : ts_node.end_byte].decode("utf-8")
+    is_static = "static" in text
+    name_parts = []
+    for child in ts_node.children:
+        if child.type in ("scoped_identifier", "identifier"):
+            name_parts.append(source[child.start_byte : child.end_byte].decode("utf-8"))
+    if name_parts:
+        imports.append(ImportDecl(name=name_parts[0], is_static=is_static))
+
+
+def _extract_field(ts_node, fields: list[FieldDecl], source: bytes):
+    """Extract field declarations from a field_declaration node."""
+    line = ts_node.start_point[0] + 1
+    type_name = ""
+    for child in ts_node.children:
+        if child.type in (
+            "type_identifier",
+            "generic_type",
+            "integral_type",
+            "floating_point_type",
+            "boolean_type",
+            "array_type",
+            "scoped_type_identifier",
+        ):
+            type_name = source[child.start_byte : child.end_byte].decode("utf-8")
+        if child.type == "variable_declarator":
+            name_node = child.child_by_field_name("name")
+            if name_node:
+                name = source[name_node.start_byte : name_node.end_byte].decode("utf-8")
+                fields.append(FieldDecl(name=name, type_name=type_name, line=line))
+
+
+def _extract_local_var(
+    ts_node, local_vars: list[LocalVarDecl], method_name: str, source: bytes
+):
+    """Extract local variable declarations."""
+    line = ts_node.start_point[0] + 1
+    type_name = ""
+    for child in ts_node.children:
+        if child.type in (
+            "type_identifier",
+            "generic_type",
+            "integral_type",
+            "floating_point_type",
+            "boolean_type",
+            "array_type",
+            "scoped_type_identifier",
+        ):
+            type_name = source[child.start_byte : child.end_byte].decode("utf-8")
+        if child.type == "variable_declarator":
+            name_node = child.child_by_field_name("name")
+            if name_node:
+                name = source[name_node.start_byte : name_node.end_byte].decode("utf-8")
+                local_vars.append(
+                    LocalVarDecl(
+                        method=method_name, name=name, type_name=type_name, line=line
+                    )
+                )
+
+
+def _extract_method_name(ts_node, source: bytes) -> str:
+    """Extract method name from method_declaration or constructor_declaration."""
+    name_node = ts_node.child_by_field_name("name")
+    if name_node:
+        return source[name_node.start_byte : name_node.end_byte].decode("utf-8")
+    return ""
+
+
+def _extract_method_decl(ts_node, methods: list[MethodDecl], source: bytes):
+    """Extract a method declaration with parameters."""
+    name = _extract_method_name(ts_node, source)
+    start_line = ts_node.start_point[0] + 1
+    end_line = ts_node.end_point[0] + 1
+
+    return_type = "void"
+    type_node = ts_node.child_by_field_name("type")
+    if type_node:
+        return_type = source[type_node.start_byte : type_node.end_byte].decode("utf-8")
+
+    params: list[ParamDecl] = []
+    params_node = ts_node.child_by_field_name("parameters")
+    if params_node:
+        idx = 0
+        for child in params_node.children:
+            if child.type in ("formal_parameter", "spread_parameter"):
+                p_type = ""
+                p_name = ""
+                for pc in child.children:
+                    if pc.type in (
+                        "type_identifier",
+                        "generic_type",
+                        "integral_type",
+                        "floating_point_type",
+                        "boolean_type",
+                        "array_type",
+                        "scoped_type_identifier",
+                    ):
+                        p_type = source[pc.start_byte : pc.end_byte].decode("utf-8")
+                    if pc.type == "identifier":
+                        p_name = source[pc.start_byte : pc.end_byte].decode("utf-8")
+                if p_name:
+                    params.append(
+                        ParamDecl(
+                            index=idx,
+                            name=p_name,
+                            type_name=p_type,
+                            line=child.start_point[0] + 1,
+                        )
+                    )
+                    idx += 1
+
+    methods.append(
+        MethodDecl(
+            name=name,
+            return_type=return_type,
+            start_line=start_line,
+            end_line=end_line,
+            params=tuple(params),
+        )
+    )
+
+
+def _extract_meaningful_text(ts_node, kind: str, source: bytes) -> str:
+    """Extract meaningful text for nodes that benefit from it."""
+    text_kinds = frozenset(
+        {
+            "for_loop",
+            "enhanced_for",
+            "while_loop",
+            "do_while_loop",
+            "if",
+            "switch_stmt",
+            "switch_expr",
+            "switch_case",
+            "return",
+            "throw",
+            "break",
+            "continue",
+            "assert",
+            "method_invocation",
+            "assignment",
+            "binary_op",
+            "unary_op",
+            "ternary",
+            "instanceof",
+            "cast",
+            "labeled",
+        }
+    )
+    if kind not in text_kinds:
+        return ""
+    condition = ts_node.child_by_field_name("condition")
+    if condition:
+        return source[condition.start_byte : condition.end_byte].decode("utf-8")
+    value = ts_node.child_by_field_name("value")
+    if value:
+        return source[value.start_byte : value.end_byte].decode("utf-8")
+    text = source[ts_node.start_byte : ts_node.end_byte].decode("utf-8")
+    first_line = text.split("\n")[0].strip()
+    return first_line if len(first_line) <= 200 else first_line[:200]
+
+
+def parse_java_file(path: Path, class_name: str, scoped_by_calltree: bool) -> AstClass:
+    """Parse a Java source file and produce an AstClass model."""
+    source = path.read_bytes()
+    parser = Parser(JAVA_LANGUAGE)
+    tree = parser.parse(source)
+
+    id_gen = counter(0)
+    nodes: list[AstNode] = []
+    fields: list[FieldDecl] = []
+    methods: list[MethodDecl] = []
+    local_vars: list[LocalVarDecl] = []
+    imports: list[ImportDecl] = []
+    current_method: list[str] = []  # stack for nested methods
+
+    def _walk(ts_node, parent_id: str) -> str:
+        """Walk a Tree-sitter node, emit AstNodes, return the node's ID."""
+        node_type = ts_node.type
+        start_line = ts_node.start_point[0] + 1
+        end_line = ts_node.end_point[0] + 1
+
+        # Extract imports at top level
+        if node_type == "import_declaration":
+            _extract_import(ts_node, imports, source)
+            return ""
+
+        # Extract field declarations
+        if node_type == "field_declaration":
+            _extract_field(ts_node, fields, source)
+
+        # Extract local variable declarations
+        if node_type == "local_variable_declaration" and current_method:
+            _extract_local_var(ts_node, local_vars, current_method[-1], source)
+
+        # Skip structural noise
+        if node_type in _SKIP_TYPES:
+            for child in ts_node.children:
+                _walk(child, parent_id)
+            return ""
+
+        kind = _KIND_MAP.get(node_type, node_type)
+        node_id = f"n{next(id_gen)}"
+
+        text = _extract_meaningful_text(ts_node, kind, source)
+
+        is_method = kind in ("method_declaration", "constructor_declaration")
+        if is_method:
+            method_name = _extract_method_name(ts_node, source)
+            current_method.append(method_name)
+            _extract_method_decl(ts_node, methods, source)
+
+        child_ids = [
+            cid for child in ts_node.children if (cid := _walk(child, node_id))
+        ]
+
+        if is_method:
+            current_method.pop()
+
+        node = AstNode(
+            id=node_id,
+            kind=kind,
+            parent=parent_id,
+            start_line=start_line,
+            end_line=end_line,
+            text=text,
+            children=tuple(child_ids),
+        )
+        nodes.append(node)
+        return node_id
+
+    for top_child in tree.root_node.children:
+        _walk(top_child, "")
+
+    return AstClass(
+        class_name=class_name,
+        source_file=str(path),
+        scoped_by_calltree=scoped_by_calltree,
+        nodes=tuple(nodes),
+        declarations=ClassDeclarations(
+            fields=tuple(fields),
+            methods=tuple(methods),
+            local_vars=tuple(local_vars),
+        ),
+        imports=tuple(imports),
+    )

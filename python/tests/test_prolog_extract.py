@@ -4,11 +4,13 @@ from prolog_extract import (
     extract_cfg,
     extract_ddg,
     extract_combined,
+    extract_ast_facts,
     parse_method_signature,
 )
 from prolog_model import (
     AssignExprStmt,
     AssignInvokeStmt,
+    AstFacts,
     BranchExpr,
     CfgBlock,
     CfgEdge,
@@ -679,3 +681,144 @@ class TestTypeTreeExtraction:
         type_ids = {t.id for t in result.registry.types}
         for field in result.registry.fields:
             assert field.field_type_id in type_ids
+
+
+# --- AST Tests ---
+
+
+def _minimal_ast_json():
+    """Minimal AST JSON with one class, one method, one for_loop."""
+    return {
+        "classes": [
+            {
+                "class_name": "com.example.Foo",
+                "source_file": "Foo.java",
+                "scoped_by_calltree": True,
+                "nodes": [
+                    {
+                        "id": "n0",
+                        "kind": "class",
+                        "parent": "",
+                        "start_line": 1,
+                        "end_line": 20,
+                        "text": "",
+                        "children": ["n1"],
+                    },
+                    {
+                        "id": "n1",
+                        "kind": "method_declaration",
+                        "parent": "n0",
+                        "start_line": 3,
+                        "end_line": 18,
+                        "text": "",
+                        "children": ["n2"],
+                    },
+                    {
+                        "id": "n2",
+                        "kind": "for_loop",
+                        "parent": "n1",
+                        "start_line": 5,
+                        "end_line": 10,
+                        "text": "int i = 0; i < 10; i++",
+                        "children": [],
+                    },
+                ],
+                "declarations": {
+                    "fields": [{"name": "count", "type": "int", "line": 2}],
+                    "methods": [
+                        {
+                            "name": "process",
+                            "return_type": "void",
+                            "start_line": 3,
+                            "end_line": 18,
+                            "params": [
+                                {"index": 0, "name": "x", "type": "int", "line": 3}
+                            ],
+                        },
+                    ],
+                    "local_vars": [
+                        {"method": "process", "name": "i", "type": "int", "line": 5}
+                    ],
+                },
+                "imports": [{"name": "java.util.List", "static": False}],
+            },
+        ],
+        "metadata": {
+            "source_dir": "/src",
+            "calltree_classes": 1,
+            "transitive_classes": 0,
+            "total_classes": 1,
+            "tool": "ast-emit",
+            "version": "0.1.0",
+        },
+    }
+
+
+class TestExtractAstFacts:
+    def test_produces_ast_facts(self):
+        result = extract_ast_facts(_minimal_ast_json())
+        assert isinstance(result, AstFacts)
+
+    def test_node_facts_assigned_a_prefix_ids(self):
+        result = extract_ast_facts(_minimal_ast_json())
+        node_ids = [n.node_id for n in result.nodes]
+        assert all(nid.startswith("a") for nid in node_ids)
+
+    def test_three_nodes(self):
+        result = extract_ast_facts(_minimal_ast_json())
+        assert len(result.nodes) == 3
+
+    def test_node_kinds(self):
+        result = extract_ast_facts(_minimal_ast_json())
+        kinds = [n.kind for n in result.nodes]
+        assert "class" in kinds
+        assert "method_declaration" in kinds
+        assert "for_loop" in kinds
+
+    def test_node_text_for_loop(self):
+        result = extract_ast_facts(_minimal_ast_json())
+        texts = {t.text for t in result.node_texts}
+        assert "int i = 0; i < 10; i++" in texts
+
+    def test_child_facts(self):
+        result = extract_ast_facts(_minimal_ast_json())
+        assert len(result.children) == 2  # class→method, method→for
+
+    def test_field_decl(self):
+        result = extract_ast_facts(_minimal_ast_json())
+        assert len(result.field_decls) == 1
+        assert result.field_decls[0].field_name == "count"
+
+    def test_method_decl(self):
+        result = extract_ast_facts(_minimal_ast_json())
+        assert len(result.method_decls) == 1
+        assert result.method_decls[0].name == "process"
+
+    def test_param_decl(self):
+        result = extract_ast_facts(_minimal_ast_json())
+        assert len(result.param_decls) == 1
+        assert result.param_decls[0].param_name == "x"
+
+    def test_local_var_decl(self):
+        result = extract_ast_facts(_minimal_ast_json())
+        assert len(result.local_var_decls) == 1
+        assert result.local_var_decls[0].var_name == "i"
+
+    def test_import_fact(self):
+        result = extract_ast_facts(_minimal_ast_json())
+        assert len(result.imports) == 1
+        assert result.imports[0].imported_name == "java.util.List"
+        assert result.imports[0].is_static is False
+
+    def test_parent_remapped_to_a_ids(self):
+        result = extract_ast_facts(_minimal_ast_json())
+        method_node = [n for n in result.nodes if n.kind == "method_declaration"][0]
+        class_node = [n for n in result.nodes if n.kind == "class"][0]
+        assert method_node.parent_id == class_node.node_id
+
+
+class TestExtractCombinedWithAst:
+    def test_backward_compatible_without_ast(self):
+        """extract_combined still works when ast_json is not provided."""
+        result = extract_combined(_minimal_cfg_json(), _minimal_ddg_json())
+        assert len(result.ast.nodes) == 0  # empty AST facts

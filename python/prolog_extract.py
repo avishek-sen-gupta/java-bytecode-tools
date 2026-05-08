@@ -13,6 +13,20 @@ from prolog_model import (
     AssignFieldStmt,
     AssignInvokeStmt,
     AssignStaticFieldStmt,
+    AstAnnotationFact,
+    AstChildFact,
+    AstClassDeclFact,
+    AstFacts,
+    AstFieldDeclFact,
+    AstImportFact,
+    AstInClassFact,
+    AstInMethodFact,
+    AstLocalVarDeclFact,
+    AstMethodDeclFact,
+    AstModifierFact,
+    AstNodeFact,
+    AstNodeTextFact,
+    AstParamDeclFact,
     CallFact,
     CfgBlock,
     CfgBranch,
@@ -1097,10 +1111,271 @@ def _merge_registries(a: IdRegistry, b: IdRegistry) -> IdRegistry:
     )
 
 
-def extract_combined(cfg_json: dict, ddg_json: dict) -> PrologFactBase:
+def extract_ast_facts(ast_json: dict) -> AstFacts:
+    """Extract AST JSON into AstFacts with a-prefixed IDs."""
+    if not ast_json or "classes" not in ast_json:
+        return AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+
+    ast_counter = count(1)
+
+    node_facts = []
+    node_text_facts = []
+    child_facts = []
+    class_decl_facts = []
+    method_decl_facts = []
+    field_decl_facts = []
+    param_decl_facts = []
+    local_var_decl_facts = []
+    import_facts = []
+
+    for cls in ast_json.get("classes", []):
+        class_name = cls.get("class_name", "")
+
+        # Map AST JSON node IDs to a-prefixed IDs per class
+        id_map = {}
+
+        # First: create all node facts and build id_map
+        for node in cls.get("nodes", []):
+            node_json_id = node.get("id", "")
+            node_kind = node.get("kind", "")
+            parent_json_id = node.get("parent", "")
+            start_line = node.get("start_line", 0)
+            end_line = node.get("end_line", 0)
+            text = node.get("text", "")
+
+            # Assign a-prefixed ID
+            a_id = f"a{next(ast_counter)}"
+            id_map[node_json_id] = a_id
+
+            # Parent remapped
+            parent_a_id = id_map.get(parent_json_id, "")
+
+            node_fact = AstNodeFact(
+                node_id=a_id,
+                kind=node_kind,
+                parent_id=parent_a_id,
+                start_line=start_line,
+                end_line=end_line,
+            )
+            node_facts.append(node_fact)
+
+            if text:
+                node_text_facts.append(AstNodeTextFact(node_id=a_id, text=text))
+
+        # Second: create child facts (need id_map complete)
+        for node in cls.get("nodes", []):
+            node_json_id = node.get("id", "")
+            parent_a_id = id_map[node_json_id]
+            for idx, child_json_id in enumerate(node.get("children", [])):
+                child_a_id = id_map.get(child_json_id, "")
+                if child_a_id:
+                    child_facts.append(
+                        AstChildFact(
+                            parent_id=parent_a_id, child_id=child_a_id, index=idx
+                        )
+                    )
+
+        # Extract class declaration
+        class_node = next(
+            (n for n in cls.get("nodes", []) if n.get("kind") == "class"),
+            None,
+        )
+        if class_node:
+            class_a_id = id_map[class_node.get("id", "")]
+            class_decl_facts.append(
+                AstClassDeclFact(
+                    node_id=class_a_id,
+                    class_id=class_a_id,
+                    kind="class",
+                    name=class_name.split(".")[-1],
+                    start_line=class_node.get("start_line", 0),
+                    end_line=class_node.get("end_line", 0),
+                )
+            )
+
+        # Extract method declarations
+        for method_decl in cls.get("declarations", {}).get("methods", []):
+            method_name = method_decl.get("name", "")
+            return_type = method_decl.get("return_type", "")
+            start_line = method_decl.get("start_line", 0)
+            end_line = method_decl.get("end_line", 0)
+
+            # Find matching node by start_line
+            method_node = next(
+                (
+                    n
+                    for n in cls.get("nodes", [])
+                    if n.get("start_line") == start_line
+                    and n.get("kind") == "method_declaration"
+                ),
+                None,
+            )
+            if method_node:
+                method_a_id = id_map[method_node.get("id", "")]
+                method_decl_facts.append(
+                    AstMethodDeclFact(
+                        node_id=method_a_id,
+                        method_id=method_a_id,
+                        name=method_name,
+                        return_type=return_type,
+                        start_line=start_line,
+                        end_line=end_line,
+                    )
+                )
+
+                # Extract parameter declarations
+                for param in method_decl.get("params", []):
+                    param_idx = param.get("index", 0)
+                    param_name = param.get("name", "")
+                    param_type = param.get("type", "")
+                    param_line = param.get("line", 0)
+
+                    param_a_id = f"a{next(ast_counter)}"
+                    param_decl_facts.append(
+                        AstParamDeclFact(
+                            node_id=param_a_id,
+                            method_id=method_a_id,
+                            index=param_idx,
+                            param_name=param_name,
+                            type_name=param_type,
+                            line=param_line,
+                        )
+                    )
+
+        # Extract field declarations
+        class_a_id: str = ""
+        if class_node:
+            class_node_id = class_node.get("id", "")
+            class_a_id = id_map.get(class_node_id, "")
+        for field_decl in cls.get("declarations", {}).get("fields", []):
+            field_name = field_decl.get("name", "")
+            field_type = field_decl.get("type", "")
+            field_line = field_decl.get("line", 0)
+
+            field_a_id = f"a{next(ast_counter)}"
+            field_decl_facts.append(
+                AstFieldDeclFact(
+                    node_id=field_a_id,
+                    class_id=class_a_id,
+                    field_name=field_name,
+                    type_name=field_type,
+                    line=field_line,
+                )
+            )
+
+        # Extract local variable declarations
+        for local_var in cls.get("declarations", {}).get("local_vars", []):
+            method_name = local_var.get("method", "")
+            var_name = local_var.get("name", "")
+            var_type = local_var.get("type", "")
+            var_line = local_var.get("line", 0)
+
+            # Find matching method by name
+            method_decl = next(
+                (
+                    m
+                    for m in cls.get("declarations", {}).get("methods", [])
+                    if m.get("name") == method_name
+                ),
+                None,
+            )
+            if method_decl:
+                method_start_line = method_decl.get("start_line", 0)
+                method_node = next(
+                    (
+                        n
+                        for n in cls.get("nodes", [])
+                        if n.get("start_line") == method_start_line
+                        and n.get("kind") == "method_declaration"
+                    ),
+                    None,
+                )
+                if method_node:
+                    method_a_id = id_map[method_node.get("id", "")]
+                    local_var_a_id = f"a{next(ast_counter)}"
+                    local_var_decl_facts.append(
+                        AstLocalVarDeclFact(
+                            node_id=local_var_a_id,
+                            method_id=method_a_id,
+                            var_name=var_name,
+                            type_name=var_type,
+                            line=var_line,
+                        )
+                    )
+
+        # Extract imports
+        for import_decl in cls.get("imports", []):
+            import_name = import_decl.get("name", "")
+            is_static = import_decl.get("static", False)
+
+            import_facts.append(
+                AstImportFact(
+                    class_id=class_a_id,
+                    imported_name=import_name,
+                    is_static=is_static,
+                )
+            )
+
+    return AstFacts(
+        nodes=tuple(node_facts),
+        node_texts=tuple(node_text_facts),
+        children=tuple(child_facts),
+        in_methods=(),
+        in_classes=(),
+        class_decls=tuple(class_decl_facts),
+        method_decls=tuple(method_decl_facts),
+        field_decls=tuple(field_decl_facts),
+        param_decls=tuple(param_decl_facts),
+        local_var_decls=tuple(local_var_decl_facts),
+        imports=tuple(import_facts),
+        modifiers=(),
+        annotations=(),
+    )
+
+
+def extract_combined(
+    cfg_json: dict, ddg_json: dict, ast_json: dict | None = None
+) -> PrologFactBase:
     """Extract both CFG and DDG JSON, merge into a single fact base."""
     cfg_result = extract_cfg(cfg_json)
     ddg_result = extract_ddg(ddg_json)
+
+    if ast_json is None:
+        ast_json = {}
+
+    ast_facts = (
+        extract_ast_facts(ast_json)
+        if ast_json
+        else AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+    )
 
     return PrologFactBase(
         registry=_merge_registries(cfg_result.registry, ddg_result.registry),
@@ -1108,4 +1383,5 @@ def extract_combined(cfg_json: dict, ddg_json: dict) -> PrologFactBase:
         ddg=ddg_result.ddg,
         auxiliary=ddg_result.auxiliaries,
         calls=cfg_result.calls,
+        ast=ast_facts,
     )

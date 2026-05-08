@@ -62,11 +62,9 @@ flowchart LR
     jsp[(JSP files)]:::artifact
     webxml[(web.xml)]:::artifact
 
-    subgraph java["Java entry points"]
-        dump[dump]:::entry
-        buildcg[buildcg]:::entry
-        xtrace[xtrace]:::entry
-    end
+    dump[dump]:::entry
+    buildcg[buildcg]:::entry
+    xtrace[xtrace]:::entry
 
     ranges[(method ranges JSON)]:::artifact
     cg[(call graph JSON)]:::artifact

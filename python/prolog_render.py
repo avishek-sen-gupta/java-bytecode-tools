@@ -9,6 +9,19 @@ from prolog_model import (
     AssignFieldStmt,
     AssignInvokeStmt,
     AssignStaticFieldStmt,
+    AstAnnotationFact,
+    AstChildFact,
+    AstClassDeclFact,
+    AstFieldDeclFact,
+    AstImportFact,
+    AstInClassFact,
+    AstInMethodFact,
+    AstLocalVarDeclFact,
+    AstMethodDeclFact,
+    AstModifierFact,
+    AstNodeFact,
+    AstNodeTextFact,
+    AstParamDeclFact,
     BranchExpr,
     CallFact,
     CfgBlock,
@@ -826,6 +839,137 @@ def _render_call_fact(c: CallFact) -> str:
     )
 
 
+# === AST Rendering ===
+
+
+def _render_ast_node(n: AstNodeFact) -> str:
+    return _fact(
+        "ast_node",
+        _atom(n.node_id),
+        _atom(n.kind),
+        _atom(n.parent_id),
+        str(n.start_line),
+        str(n.end_line),
+    )
+
+
+def _render_ast_node_text(nt: AstNodeTextFact) -> str:
+    return _fact(
+        "ast_node_text",
+        _atom(nt.node_id),
+        _quote(nt.text),
+    )
+
+
+def _render_ast_child(c: AstChildFact) -> str:
+    return _fact(
+        "ast_child",
+        _atom(c.parent_id),
+        _atom(c.child_id),
+        str(c.index),
+    )
+
+
+def _render_ast_in_method(im: AstInMethodFact) -> str:
+    return _fact(
+        "ast_in_method",
+        _atom(im.node_id),
+        _atom(im.method_id),
+    )
+
+
+def _render_ast_in_class(ic: AstInClassFact) -> str:
+    return _fact(
+        "ast_in_class",
+        _atom(ic.node_id),
+        _atom(ic.class_id),
+    )
+
+
+def _render_ast_class_decl(cd: AstClassDeclFact) -> str:
+    return _fact(
+        "ast_class_decl",
+        _atom(cd.node_id),
+        _atom(cd.class_id),
+        _atom(cd.kind),
+        _quote(cd.name),
+        str(cd.start_line),
+        str(cd.end_line),
+    )
+
+
+def _render_ast_method_decl(md: AstMethodDeclFact) -> str:
+    return _fact(
+        "ast_method_decl",
+        _atom(md.node_id),
+        _atom(md.method_id),
+        _quote(md.name),
+        _quote(md.return_type),
+        str(md.start_line),
+        str(md.end_line),
+    )
+
+
+def _render_ast_field_decl(fd: AstFieldDeclFact) -> str:
+    return _fact(
+        "ast_field_decl",
+        _atom(fd.node_id),
+        _atom(fd.class_id),
+        _quote(fd.field_name),
+        _quote(fd.type_name),
+        str(fd.line),
+    )
+
+
+def _render_ast_param_decl(pd: AstParamDeclFact) -> str:
+    return _fact(
+        "ast_param_decl",
+        _atom(pd.node_id),
+        _atom(pd.method_id),
+        str(pd.index),
+        _quote(pd.param_name),
+        _quote(pd.type_name),
+        str(pd.line),
+    )
+
+
+def _render_ast_local_var_decl(lvd: AstLocalVarDeclFact) -> str:
+    return _fact(
+        "ast_local_var_decl",
+        _atom(lvd.node_id),
+        _atom(lvd.method_id),
+        _quote(lvd.var_name),
+        _quote(lvd.type_name),
+        str(lvd.line),
+    )
+
+
+def _render_ast_import(imp: AstImportFact) -> str:
+    is_static_str = "true" if imp.is_static else "false"
+    return _fact(
+        "ast_import",
+        _atom(imp.class_id),
+        _quote(imp.imported_name),
+        is_static_str,
+    )
+
+
+def _render_ast_modifier(mod: AstModifierFact) -> str:
+    return _fact(
+        "ast_modifier",
+        _atom(mod.node_id),
+        _quote(mod.modifier),
+    )
+
+
+def _render_ast_annotation(ann: AstAnnotationFact) -> str:
+    return _fact(
+        "ast_annotation",
+        _atom(ann.node_id),
+        _quote(ann.annotation_name),
+    )
+
+
 # === Top-Level Rendering ===
 
 
@@ -897,6 +1041,19 @@ _DISCONTIGUOUS_PREDICATES = [
     "calls/4",
     "data_flows/6",
     "heap_flow/6",
+    "ast_node/5",
+    "ast_node_text/2",
+    "ast_child/3",
+    "ast_in_method/2",
+    "ast_in_class/2",
+    "ast_class_decl/6",
+    "ast_method_decl/6",
+    "ast_field_decl/5",
+    "ast_param_decl/6",
+    "ast_local_var_decl/5",
+    "ast_import/3",
+    "ast_modifier/2",
+    "ast_annotation/2",
 ]
 
 
@@ -922,5 +1079,19 @@ def render_fact_base(fb: PrologFactBase) -> str:
 
     lines.extend(_render_dataflow_edge(e) for e in fb.ddg.dataflow_edges)
     lines.extend(_render_heap_flow_edge(e) for e in fb.ddg.heap_flow_edges)
+
+    lines.extend(_render_ast_node(n) for n in fb.ast.nodes)
+    lines.extend(_render_ast_node_text(nt) for nt in fb.ast.node_texts)
+    lines.extend(_render_ast_child(c) for c in fb.ast.children)
+    lines.extend(_render_ast_in_method(im) for im in fb.ast.in_methods)
+    lines.extend(_render_ast_in_class(ic) for ic in fb.ast.in_classes)
+    lines.extend(_render_ast_class_decl(cd) for cd in fb.ast.class_decls)
+    lines.extend(_render_ast_method_decl(md) for md in fb.ast.method_decls)
+    lines.extend(_render_ast_field_decl(fd) for fd in fb.ast.field_decls)
+    lines.extend(_render_ast_param_decl(pd) for pd in fb.ast.param_decls)
+    lines.extend(_render_ast_local_var_decl(lvd) for lvd in fb.ast.local_var_decls)
+    lines.extend(_render_ast_import(imp) for imp in fb.ast.imports)
+    lines.extend(_render_ast_modifier(mod) for mod in fb.ast.modifiers)
+    lines.extend(_render_ast_annotation(ann) for ann in fb.ast.annotations)
 
     return "\n".join(lines) + "\n"

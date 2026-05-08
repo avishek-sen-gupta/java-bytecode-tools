@@ -3,6 +3,20 @@
 from prolog_model import (
     AssignExprStmt,
     AssignInvokeStmt,
+    AstAnnotationFact,
+    AstChildFact,
+    AstClassDeclFact,
+    AstFacts,
+    AstFieldDeclFact,
+    AstImportFact,
+    AstInClassFact,
+    AstInMethodFact,
+    AstLocalVarDeclFact,
+    AstMethodDeclFact,
+    AstModifierFact,
+    AstNodeFact,
+    AstNodeTextFact,
+    AstParamDeclFact,
     BranchExpr,
     CallFact,
     CfgBlock,
@@ -732,3 +746,525 @@ class TestRenderTypeRegistry:
         )
         text = render_fact_base(fb)
         assert "field_type(f1, t2)." in text
+
+
+# === AST Rendering ===
+
+
+class TestRenderAstFacts:
+    def test_renders_ast_node(self):
+        node = AstNodeFact(
+            node_id="a1", kind="class", parent_id="", start_line=1, end_line=10
+        )
+        ast = AstFacts(
+            nodes=(node,),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_node(a1, class, '', 1, 10)." in text
+
+    def test_renders_ast_node_text(self):
+        node_text = AstNodeTextFact(node_id="a1", text="MyClass")
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(node_text,),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_node_text(a1, 'MyClass')." in text
+
+    def test_renders_ast_child(self):
+        child = AstChildFact(parent_id="a1", child_id="a2", index=0)
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(child,),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_child(a1, a2, 0)." in text
+
+    def test_renders_ast_in_method(self):
+        in_method = AstInMethodFact(node_id="a1", method_id="m1")
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(in_method,),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_in_method(a1, m1)." in text
+
+    def test_renders_ast_in_class(self):
+        in_class = AstInClassFact(node_id="a1", class_id="c1")
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(in_class,),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_in_class(a1, c1)." in text
+
+    def test_renders_ast_class_decl(self):
+        class_decl = AstClassDeclFact(
+            node_id="a1",
+            class_id="c1",
+            kind="class",
+            name="MyClass",
+            start_line=1,
+            end_line=10,
+        )
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(class_decl,),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_class_decl(a1, c1, class, 'MyClass', 1, 10)." in text
+
+    def test_renders_ast_method_decl(self):
+        method_decl = AstMethodDeclFact(
+            node_id="a1",
+            method_id="m1",
+            name="handle",
+            return_type="void",
+            start_line=5,
+            end_line=8,
+        )
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(method_decl,),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_method_decl(a1, m1, 'handle', 'void', 5, 8)." in text
+
+    def test_renders_ast_field_decl(self):
+        field_decl = AstFieldDeclFact(
+            node_id="a1", class_id="c1", field_name="count", type_name="int", line=3
+        )
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(field_decl,),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_field_decl(a1, c1, 'count', 'int', 3)." in text
+
+    def test_renders_ast_param_decl(self):
+        param_decl = AstParamDeclFact(
+            node_id="a1",
+            method_id="m1",
+            index=0,
+            param_name="arg",
+            type_name="int",
+            line=5,
+        )
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(param_decl,),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_param_decl(a1, m1, 0, 'arg', 'int', 5)." in text
+
+    def test_renders_ast_local_var_decl(self):
+        local_var_decl = AstLocalVarDeclFact(
+            node_id="a1", method_id="m1", var_name="i", type_name="int", line=6
+        )
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(local_var_decl,),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_local_var_decl(a1, m1, 'i', 'int', 6)." in text
+
+    def test_renders_ast_import_non_static(self):
+        import_fact = AstImportFact(
+            class_id="c1", imported_name="java.util.List", is_static=False
+        )
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(import_fact,),
+            modifiers=(),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_import(c1, 'java.util.List', false)." in text
+
+    def test_renders_ast_import_static(self):
+        import_fact = AstImportFact(
+            class_id="c1",
+            imported_name="java.util.Objects.requireNonNull",
+            is_static=True,
+        )
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(import_fact,),
+            modifiers=(),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_import(c1, 'java.util.Objects.requireNonNull', true)." in text
+
+    def test_renders_ast_modifier(self):
+        modifier = AstModifierFact(node_id="a1", modifier="public")
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(modifier,),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_modifier(a1, 'public')." in text
+
+    def test_renders_ast_annotation(self):
+        annotation = AstAnnotationFact(node_id="a1", annotation_name="Override")
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(annotation,),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_annotation(a1, 'Override')." in text
+
+    def test_renders_all_ast_facts_together(self):
+        node = AstNodeFact(
+            node_id="a1", kind="class", parent_id="", start_line=1, end_line=10
+        )
+        node_text = AstNodeTextFact(node_id="a1", text="MyClass")
+        child = AstChildFact(parent_id="a1", child_id="a2", index=0)
+        in_method = AstInMethodFact(node_id="a1", method_id="m1")
+        in_class = AstInClassFact(node_id="a1", class_id="c1")
+        class_decl = AstClassDeclFact(
+            node_id="a1",
+            class_id="c1",
+            kind="class",
+            name="MyClass",
+            start_line=1,
+            end_line=10,
+        )
+        method_decl = AstMethodDeclFact(
+            node_id="a2",
+            method_id="m1",
+            name="handle",
+            return_type="void",
+            start_line=5,
+            end_line=8,
+        )
+        field_decl = AstFieldDeclFact(
+            node_id="a3", class_id="c1", field_name="count", type_name="int", line=3
+        )
+        param_decl = AstParamDeclFact(
+            node_id="a4",
+            method_id="m1",
+            index=0,
+            param_name="arg",
+            type_name="int",
+            line=5,
+        )
+        local_var_decl = AstLocalVarDeclFact(
+            node_id="a5", method_id="m1", var_name="i", type_name="int", line=6
+        )
+        import_fact = AstImportFact(
+            class_id="c1", imported_name="java.util.List", is_static=False
+        )
+        modifier = AstModifierFact(node_id="a1", modifier="public")
+        annotation = AstAnnotationFact(node_id="a1", annotation_name="Override")
+        ast = AstFacts(
+            nodes=(node,),
+            node_texts=(node_text,),
+            children=(child,),
+            in_methods=(in_method,),
+            in_classes=(in_class,),
+            class_decls=(class_decl,),
+            method_decls=(method_decl,),
+            field_decls=(field_decl,),
+            param_decls=(param_decl,),
+            local_var_decls=(local_var_decl,),
+            imports=(import_fact,),
+            modifiers=(modifier,),
+            annotations=(annotation,),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert "ast_node(a1, class, '', 1, 10)." in text
+        assert "ast_node_text(a1, 'MyClass')." in text
+        assert "ast_child(a1, a2, 0)." in text
+        assert "ast_in_method(a1, m1)." in text
+        assert "ast_in_class(a1, c1)." in text
+        assert "ast_class_decl(a1, c1, class, 'MyClass', 1, 10)." in text
+        assert "ast_method_decl(a2, m1, 'handle', 'void', 5, 8)." in text
+        assert "ast_field_decl(a3, c1, 'count', 'int', 3)." in text
+        assert "ast_param_decl(a4, m1, 0, 'arg', 'int', 5)." in text
+        assert "ast_local_var_decl(a5, m1, 'i', 'int', 6)." in text
+        assert "ast_import(c1, 'java.util.List', false)." in text
+        assert "ast_modifier(a1, 'public')." in text
+        assert "ast_annotation(a1, 'Override')." in text
+
+    def test_renders_empty_ast(self):
+        ast = AstFacts(
+            nodes=(),
+            node_texts=(),
+            children=(),
+            in_methods=(),
+            in_classes=(),
+            class_decls=(),
+            method_decls=(),
+            field_decls=(),
+            param_decls=(),
+            local_var_decls=(),
+            imports=(),
+            modifiers=(),
+            annotations=(),
+        )
+        fb = PrologFactBase(
+            registry=_make_registry(),
+            cfg=EMPTY_CFG,
+            ddg=EMPTY_DDG,
+            auxiliary=(),
+            ast=ast,
+        )
+        text = render_fact_base(fb)
+        assert ":- discontiguous" in text

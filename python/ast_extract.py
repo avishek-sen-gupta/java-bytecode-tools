@@ -3,6 +3,7 @@
 Parses Java source files using Tree-sitter and produces AstOutput models.
 """
 
+import logging
 import re as _re
 from itertools import count as counter
 from pathlib import Path
@@ -12,7 +13,9 @@ from tree_sitter import Language, Parser
 
 from ast_model import (
     AstClass,
+    AstMetadata,
     AstNode,
+    AstOutput,
     ClassDeclarations,
     FieldDecl,
     ImportDecl,
@@ -20,6 +23,8 @@ from ast_model import (
     MethodDecl,
     ParamDecl,
 )
+
+_log = logging.getLogger(__name__)
 
 JAVA_LANGUAGE = Language(tsjava.language())
 
@@ -509,4 +514,68 @@ def parse_java_file(path: Path, class_name: str, scoped_by_calltree: bool) -> As
             local_vars=tuple(local_vars),
         ),
         imports=tuple(imports),
+    )
+
+
+def _resolve_short_name(
+    short_name: str, imports: tuple[ImportDecl, ...], package: str
+) -> list[str]:
+    """Resolve a short class name to possible FQCNs using imports and package."""
+    candidates = []
+    for imp in imports:
+        if not imp.is_static and imp.name.endswith(f".{short_name}"):
+            candidates.append(imp.name)
+    if not candidates and package:
+        candidates.append(f"{package}.{short_name}")
+    if not candidates:
+        candidates.append(short_name)
+    return candidates
+
+
+def extract_ast(calltree: dict, source_dir: Path) -> AstOutput:
+    """Full AST extraction pipeline: seed → parse → transitive closure → AstOutput."""
+    source_dir = Path(source_dir)
+    seed_classes = extract_seed_classes(calltree)
+
+    parsed: dict[str, AstClass] = {}
+    to_parse: set[str] = set(seed_classes)
+    attempted: set[str] = set()
+
+    while to_parse:
+        fqcn = to_parse.pop()
+        attempted.add(fqcn)
+
+        path = locate_source_file(fqcn, source_dir)
+        if not path:
+            _log.debug("Source not found for %s, skipping", fqcn)
+            continue
+
+        is_seed = fqcn in seed_classes
+        ast_class = parse_java_file(Path(path), fqcn, is_seed)
+        parsed[fqcn] = ast_class
+
+        type_refs = extract_type_references(ast_class.declarations)
+        package = fqcn.rsplit(".", 1)[0] if "." in fqcn else ""
+
+        for short_name in type_refs:
+            candidates = _resolve_short_name(short_name, ast_class.imports, package)
+            for candidate in candidates:
+                if candidate not in attempted and candidate not in to_parse:
+                    if locate_source_file(candidate, source_dir):
+                        to_parse.add(candidate)
+                        break
+
+    calltree_count = len(seed_classes)
+    transitive_count = len(parsed) - sum(
+        1 for c in parsed.values() if c.scoped_by_calltree
+    )
+
+    return AstOutput(
+        classes=tuple(parsed.values()),
+        metadata=AstMetadata(
+            source_dir=str(source_dir),
+            calltree_classes=calltree_count,
+            transitive_classes=transitive_count,
+            total_classes=len(parsed),
+        ),
     )

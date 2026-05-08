@@ -7,6 +7,7 @@ from ast_extract import (
     locate_source_file,
     parse_java_file,
     extract_type_references,
+    extract_ast,
 )
 from ast_model import (
     AstClass,
@@ -15,6 +16,7 @@ from ast_model import (
     MethodDecl,
     ParamDecl,
     LocalVarDecl,
+    AstOutput,
 )
 
 
@@ -119,7 +121,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 class TestParseJavaFile:
     def test_simple_class_structure(self):
         result = parse_java_file(
-            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+            FIXTURES / "com/example/SimpleClass.java", "com.example.SimpleClass", True
         )
         assert isinstance(result, AstClass)
         assert result.class_name == "com.example.SimpleClass"
@@ -127,28 +129,28 @@ class TestParseJavaFile:
 
     def test_simple_class_has_nodes(self):
         result = parse_java_file(
-            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+            FIXTURES / "com/example/SimpleClass.java", "com.example.SimpleClass", True
         )
         kinds = [n.kind for n in result.nodes]
         assert "class" in kinds
 
     def test_simple_class_fields(self):
         result = parse_java_file(
-            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+            FIXTURES / "com/example/SimpleClass.java", "com.example.SimpleClass", True
         )
         field_names = [f.name for f in result.declarations.fields]
         assert "items" in field_names
 
     def test_simple_class_methods(self):
         result = parse_java_file(
-            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+            FIXTURES / "com/example/SimpleClass.java", "com.example.SimpleClass", True
         )
         method_names = [m.name for m in result.declarations.methods]
         assert "process" in method_names
 
     def test_simple_class_params(self):
         result = parse_java_file(
-            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+            FIXTURES / "com/example/SimpleClass.java", "com.example.SimpleClass", True
         )
         process = [m for m in result.declarations.methods if m.name == "process"][0]
         assert len(process.params) == 1
@@ -157,21 +159,21 @@ class TestParseJavaFile:
 
     def test_simple_class_local_vars(self):
         result = parse_java_file(
-            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+            FIXTURES / "com/example/SimpleClass.java", "com.example.SimpleClass", True
         )
         var_names = [lv.name for lv in result.declarations.local_vars]
         assert "result" in var_names
 
     def test_simple_class_imports(self):
         result = parse_java_file(
-            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+            FIXTURES / "com/example/SimpleClass.java", "com.example.SimpleClass", True
         )
         import_names = [i.name for i in result.imports]
         assert "java.util.List" in import_names
 
     def test_simple_class_line_numbers(self):
         result = parse_java_file(
-            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+            FIXTURES / "com/example/SimpleClass.java", "com.example.SimpleClass", True
         )
         class_node = [n for n in result.nodes if n.kind == "class"][0]
         assert class_node.start_line >= 1
@@ -179,7 +181,7 @@ class TestParseJavaFile:
 
     def test_control_flow_constructs(self):
         result = parse_java_file(
-            FIXTURES / "ControlFlow.java", "com.example.ControlFlow", True
+            FIXTURES / "com/example/ControlFlow.java", "com.example.ControlFlow", True
         )
         kinds = {n.kind for n in result.nodes}
         assert "for_loop" in kinds
@@ -196,7 +198,7 @@ class TestParseJavaFile:
     def test_parent_child_consistency(self):
         """Every node's parent references an existing node or is empty (root)."""
         result = parse_java_file(
-            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+            FIXTURES / "com/example/SimpleClass.java", "com.example.SimpleClass", True
         )
         node_ids = {n.id for n in result.nodes}
         for node in result.nodes:
@@ -208,7 +210,7 @@ class TestParseJavaFile:
     def test_children_reference_existing_nodes(self):
         """Every child ID in a node's children list exists in the node set."""
         result = parse_java_file(
-            FIXTURES / "SimpleClass.java", "com.example.SimpleClass", True
+            FIXTURES / "com/example/SimpleClass.java", "com.example.SimpleClass", True
         )
         node_ids = {n.id for n in result.nodes}
         for node in result.nodes:
@@ -219,7 +221,7 @@ class TestParseJavaFile:
 
     def test_does_not_mutate_source(self):
         """parse_java_file is a pure function operating on file contents."""
-        path = FIXTURES / "SimpleClass.java"
+        path = FIXTURES / "com/example/SimpleClass.java"
         content_before = path.read_text()
         parse_java_file(path, "com.example.SimpleClass", True)
         assert path.read_text() == content_before
@@ -321,3 +323,72 @@ class TestExtractTypeReferences:
         )
         result = extract_type_references(decls)
         assert isinstance(result, frozenset)
+
+
+class TestExtractAst:
+    def _calltree_for(self, *classes: str) -> dict:
+        """Build a minimal calltree with the given class names."""
+        nodes = {}
+        for cls in classes:
+            sig = f"<{cls}: void main()>"
+            nodes[sig] = {
+                "class": cls,
+                "method": "main",
+                "methodSignature": sig,
+            }
+        first_sig = next(iter(nodes))
+        return {"nodes": nodes, "calls": [], "metadata": {"root": first_sig}}
+
+    def test_seed_class_included(self):
+        calltree = self._calltree_for("com.example.SimpleClass")
+        result = extract_ast(calltree, FIXTURES)
+        assert isinstance(result, AstOutput)
+        class_names = [c.class_name for c in result.classes]
+        assert "com.example.SimpleClass" in class_names
+
+    def test_transitive_class_included(self):
+        calltree = self._calltree_for("com.example.TypeRefs")
+        result = extract_ast(calltree, FIXTURES)
+        class_names = [c.class_name for c in result.classes]
+        assert "com.example.TypeRefs" in class_names
+        assert "com.example.DataClass" in class_names
+
+    def test_seed_class_marked_as_calltree_scoped(self):
+        calltree = self._calltree_for("com.example.TypeRefs")
+        result = extract_ast(calltree, FIXTURES)
+        type_refs_cls = [
+            c for c in result.classes if c.class_name == "com.example.TypeRefs"
+        ][0]
+        assert type_refs_cls.scoped_by_calltree is True
+
+    def test_transitive_class_not_calltree_scoped(self):
+        calltree = self._calltree_for("com.example.TypeRefs")
+        result = extract_ast(calltree, FIXTURES)
+        data_cls = [
+            c for c in result.classes if c.class_name == "com.example.DataClass"
+        ][0]
+        assert data_cls.scoped_by_calltree is False
+
+    def test_metadata_counts(self):
+        calltree = self._calltree_for("com.example.TypeRefs")
+        result = extract_ast(calltree, FIXTURES)
+        assert result.metadata.calltree_classes == 1
+        assert result.metadata.total_classes >= 2
+
+    def test_missing_class_skipped(self):
+        calltree = self._calltree_for("com.example.Nonexistent")
+        result = extract_ast(calltree, FIXTURES)
+        assert len(result.classes) == 0
+
+    def test_no_infinite_loop_on_circular_refs(self):
+        """If A references B and B references A, closure terminates."""
+        calltree = self._calltree_for("com.example.TypeRefs")
+        result = extract_ast(calltree, FIXTURES)
+        assert isinstance(result, AstOutput)
+
+    def test_import_based_resolution(self):
+        """Type names are resolved using import declarations for FQCN mapping."""
+        calltree = self._calltree_for("com.example.TypeRefs")
+        result = extract_ast(calltree, FIXTURES)
+        class_names = {c.class_name for c in result.classes}
+        assert "com.example.DataClass" in class_names

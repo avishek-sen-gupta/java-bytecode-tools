@@ -231,12 +231,18 @@ def locate_source_file(fqcn: str, source_dirs: Path | tuple[Path, ...]) -> Path 
 
 def _extract_import(ts_node, imports: list[ImportDecl], source: bytes):
     """Extract import name and static flag from an import_declaration node."""
-    text = source[ts_node.start_byte : ts_node.end_byte].decode("utf-8")
+    text = source[ts_node.start_byte : ts_node.end_byte].decode(
+        "utf-8", errors="replace"
+    )
     is_static = "static" in text
     name_parts = []
     for child in ts_node.children:
         if child.type in ("scoped_identifier", "identifier"):
-            name_parts.append(source[child.start_byte : child.end_byte].decode("utf-8"))
+            name_parts.append(
+                source[child.start_byte : child.end_byte].decode(
+                    "utf-8", errors="replace"
+                )
+            )
     if name_parts:
         imports.append(ImportDecl(name=name_parts[0], is_static=is_static))
 
@@ -255,11 +261,15 @@ def _extract_field(ts_node, fields: list[FieldDecl], source: bytes):
             "array_type",
             "scoped_type_identifier",
         ):
-            type_name = source[child.start_byte : child.end_byte].decode("utf-8")
+            type_name = source[child.start_byte : child.end_byte].decode(
+                "utf-8", errors="replace"
+            )
         if child.type == "variable_declarator":
             name_node = child.child_by_field_name("name")
             if name_node:
-                name = source[name_node.start_byte : name_node.end_byte].decode("utf-8")
+                name = source[name_node.start_byte : name_node.end_byte].decode(
+                    "utf-8", errors="replace"
+                )
                 fields.append(FieldDecl(name=name, type_name=type_name, line=line))
 
 
@@ -279,11 +289,15 @@ def _extract_local_var(
             "array_type",
             "scoped_type_identifier",
         ):
-            type_name = source[child.start_byte : child.end_byte].decode("utf-8")
+            type_name = source[child.start_byte : child.end_byte].decode(
+                "utf-8", errors="replace"
+            )
         if child.type == "variable_declarator":
             name_node = child.child_by_field_name("name")
             if name_node:
-                name = source[name_node.start_byte : name_node.end_byte].decode("utf-8")
+                name = source[name_node.start_byte : name_node.end_byte].decode(
+                    "utf-8", errors="replace"
+                )
                 local_vars.append(
                     LocalVarDecl(
                         method=method_name, name=name, type_name=type_name, line=line
@@ -295,7 +309,9 @@ def _extract_method_name(ts_node, source: bytes) -> str:
     """Extract method name from method_declaration or constructor_declaration."""
     name_node = ts_node.child_by_field_name("name")
     if name_node:
-        return source[name_node.start_byte : name_node.end_byte].decode("utf-8")
+        return source[name_node.start_byte : name_node.end_byte].decode(
+            "utf-8", errors="replace"
+        )
     return ""
 
 
@@ -308,7 +324,9 @@ def _extract_method_decl(ts_node, methods: list[MethodDecl], source: bytes):
     return_type = "void"
     type_node = ts_node.child_by_field_name("type")
     if type_node:
-        return_type = source[type_node.start_byte : type_node.end_byte].decode("utf-8")
+        return_type = source[type_node.start_byte : type_node.end_byte].decode(
+            "utf-8", errors="replace"
+        )
 
     params: list[ParamDecl] = []
     params_node = ts_node.child_by_field_name("parameters")
@@ -328,9 +346,13 @@ def _extract_method_decl(ts_node, methods: list[MethodDecl], source: bytes):
                         "array_type",
                         "scoped_type_identifier",
                     ):
-                        p_type = source[pc.start_byte : pc.end_byte].decode("utf-8")
+                        p_type = source[pc.start_byte : pc.end_byte].decode(
+                            "utf-8", errors="replace"
+                        )
                     if pc.type == "identifier":
-                        p_name = source[pc.start_byte : pc.end_byte].decode("utf-8")
+                        p_name = source[pc.start_byte : pc.end_byte].decode(
+                            "utf-8", errors="replace"
+                        )
                 if p_name:
                     params.append(
                         ParamDecl(
@@ -384,11 +406,17 @@ def _extract_meaningful_text(ts_node, kind: str, source: bytes) -> str:
         return ""
     condition = ts_node.child_by_field_name("condition")
     if condition:
-        return source[condition.start_byte : condition.end_byte].decode("utf-8")
+        return source[condition.start_byte : condition.end_byte].decode(
+            "utf-8", errors="replace"
+        )
     value = ts_node.child_by_field_name("value")
     if value:
-        return source[value.start_byte : value.end_byte].decode("utf-8")
-    text = source[ts_node.start_byte : ts_node.end_byte].decode("utf-8")
+        return source[value.start_byte : value.end_byte].decode(
+            "utf-8", errors="replace"
+        )
+    text = source[ts_node.start_byte : ts_node.end_byte].decode(
+        "utf-8", errors="replace"
+    )
     first_line = text.split("\n")[0].strip()
     return first_line if len(first_line) <= 200 else first_line[:200]
 

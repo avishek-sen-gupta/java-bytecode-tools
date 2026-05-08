@@ -99,7 +99,7 @@ uv --directory python run fw-calltree \
 ```bash
 uv --directory python run ast-emit \
   --source-root /path/to/source \
-  --classes expanded.json \
+  --calltree expanded.json \
   --output ast.json
 ```
 

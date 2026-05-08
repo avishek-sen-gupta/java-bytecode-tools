@@ -698,7 +698,7 @@ Basic (auto-discover source dirs from a root):
 ```bash
 $UV ast-emit \
   --source-root /path/to/project \
-  --classes expanded.json \
+  --calltree expanded.json \
   --output ast.json
 ```
 
@@ -708,7 +708,7 @@ Explicit source directories:
 $UV ast-emit \
   --source-dir src/main/java \
   --source-dir module-b/src/main/java \
-  --classes expanded.json \
+  --calltree expanded.json \
   --output ast.json
 ```
 
@@ -717,12 +717,12 @@ Pipe to stdout:
 ```bash
 $UV ast-emit \
   --source-root /path/to/project \
-  --classes expanded.json
+  --calltree expanded.json
 ```
 
 Notes:
 
-- `--classes` accepts any JSON containing class signatures (CFG or DDG envelope)
+- `--calltree` accepts fw-calltree JSON (flat graph with nodes + calls)
 - `--source-root` auto-discovers `src/main/java` directories recursively
 - `--source-dir` can be repeated for multi-module projects
 - Output is a `{classes}` envelope with tree-sitter AST nodes and declarations
@@ -864,7 +864,7 @@ $UV fw-calltree \
 
 $UV ast-emit \
   --source-root /path/to/source \
-  --classes expanded.json \
+  --calltree expanded.json \
   --output ast.json
 
 python python/prolog_emit.py \

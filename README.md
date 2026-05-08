@@ -112,7 +112,8 @@ flowchart LR
     trace --> intra
     inter --> expand
     intra --> expand
-    expand --> sem
+    expand --> expanded[(expanded trace JSON)]:::artifact
+    expanded --> sem
     sem --> semantic
     semantic --> semdot
     semantic --> validate
@@ -130,6 +131,8 @@ flowchart LR
     sliceresult[(slice JSON<br/>seed + nodes + edges)]:::artifact
     ddgfmt[ddg-format]:::view
 
+    cp --> ddgcfg
+    cp --> ddgslice
     flat --> ddgcfg
     ddgcfg --> ddgartifact
     ddgartifact --> ddgslice
@@ -143,9 +146,9 @@ flowchart LR
     swipl[swipl]:::view
 
     src --> astemit
-    trace --> astemit
+    flat --> astemit
     astemit --> astjson
-    trace --> prologemit
+    expanded --> prologemit
     ddgartifact --> prologemit
     astjson --> prologemit
     prologemit --> plfacts
@@ -580,7 +583,7 @@ The `prolog-emit` pipeline converts CFG, DDG, and AST analysis into a self-conta
 ```bash
 uv --directory python run ast-emit \
   --source-root /path/to/source \
-  --classes expanded.json \
+  --calltree expanded.json \
   --output ast.json
 ```
 
@@ -914,7 +917,7 @@ uv --directory python run ddg-format --dot --input slice.json
 
 # AST extraction and Prolog fact emission
 uv --directory python run ast-emit \
-  --source-root /path/to/source --classes expanded.json --output ast.json
+  --source-root /path/to/source --calltree expanded.json --output ast.json
 python python/prolog_emit.py \
   --cfg expanded.json --ddg ddg-artifact.json --ast ast.json --output facts.pl
 swipl -g "consult('facts.pl'), method_id(M, Sig), writeln(M-Sig), fail ; true" -t halt

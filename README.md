@@ -143,6 +143,8 @@ flowchart LR
     astjson[(AST JSON)]:::artifact
     prologemit[prolog-emit]:::entry
     plfacts[(facts.pl)]:::artifact
+    prologrunner[prolog-runner]:::entry
+    transformedpl[(transformed facts.pl)]:::artifact
     swipl[swipl]:::view
 
     src --> astemit
@@ -152,7 +154,9 @@ flowchart LR
     ddgartifact --> prologemit
     astjson --> prologemit
     prologemit --> plfacts
-    plfacts --> swipl
+    plfacts --> prologrunner
+    prologrunner --> transformedpl
+    transformedpl --> swipl
 ```
 
 ## Setup
@@ -615,6 +619,45 @@ swipl -g "consult('facts.pl')" \
 ```
 
 Full fact vocabulary and design rationale: `docs/prolog-emit.md`.
+
+### 4. Run Micro-Pass Pipeline
+
+`prolog-runner` executes a sequence of Prolog micro-passes that transform and lift the fact base:
+
+```bash
+# Run all passes
+uv --directory python run prolog-runner \
+  --input facts.pl \
+  --output transformed.pl
+
+# Run specific passes (validates that all dependencies are included)
+uv --directory python run prolog-runner \
+  --input facts.pl \
+  --output transformed.pl \
+  --passes type-simplify,boxing-eliminate
+
+# Keep intermediate files for debugging
+uv --directory python run prolog-runner \
+  --input facts.pl \
+  --output transformed.pl \
+  --keep-intermediates
+```
+
+Each pass is a `.pl` module in `prolog/passes/` exporting `run_pass/0`. Currently registered passes:
+
+- `type-simplify`: Normalize type representations
+- `boxing-eliminate`: Remove object-wrapping abstractions
+- `string-builder-collapse`: Flatten StringBuilder chains to string literals
+- `null-check-extract`: Identify and extract null-safety guards
+- `iterator-canonicalize`: Rewrite loop constructs as canonical iterators
+- `accessor-detect`: Find getter/setter method pairs
+- `accessor-inline`: Inline accessor bodies (requires `accessor-detect`)
+- `guard-group`: Group related null checks (requires `null-check-extract`)
+- `entity-shape-extract`: Extract object initialization and field patterns (requires `type-simplify`)
+- `data-flow-direction`: Identify data-flow polarity (requires `accessor-inline`, `entity-shape-extract`)
+- `delegation-detect`: Detect delegation patterns (requires `type-simplify`, `accessor-inline`)
+
+The `--passes` flag accepts a comma-separated list. The runner validates that all transitive dependencies are included in the selection.
 
 ## Post-Processing Pipeline
 

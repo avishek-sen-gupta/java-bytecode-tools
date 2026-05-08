@@ -762,6 +762,33 @@ Notes:
 - Uses short IDs (`m1`, `c1`, `f1`) from a decomposed identity registry
 - Full vocabulary documented in `docs/prolog-emit.md`
 
+### `prolog-runner` — Run Prolog micro-pass pipeline
+
+Run all passes:
+
+```bash
+$UV prolog-runner --input facts.pl --output transformed.pl
+```
+
+Run specific passes:
+
+```bash
+$UV prolog-runner --input facts.pl --output transformed.pl \
+  --passes type-simplify,boxing-eliminate
+```
+
+Keep intermediate files for debugging:
+
+```bash
+$UV prolog-runner --input facts.pl --output transformed.pl --keep-intermediates
+```
+
+Notes:
+
+- Each pass is a `.pl` module in `prolog/passes/` exporting `run_pass/0`
+- `--passes` validates that all transitive dependencies are included
+- Available passes: type-simplify, boxing-eliminate, string-builder-collapse, null-check-extract, iterator-canonicalize, accessor-detect, accessor-inline, guard-group, entity-shape-extract, data-flow-direction, delegation-detect
+
 ## End-to-End Recipes
 
 ### Build everything from scratch

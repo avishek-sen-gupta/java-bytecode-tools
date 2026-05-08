@@ -27,3 +27,5 @@ fileignoreconfig:
     checksum: 7f57a0981bce256cdcd721abae4cde6126ccd2470427c002c227b359bed6d395
   - filename: test-fixtures/tests/test_prolog_roundtrip.sh
     checksum: 1c7002c4336770e067dc8d4da11777299e8d1415879ee61aa0dacafc69ae432f
+  - filename: prolog/lib/dump_facts.pl
+    checksum: dfae25eb120f3a28b1bb9ad60bb745cd1056a20358fdc6d2f839e0ba10b43715

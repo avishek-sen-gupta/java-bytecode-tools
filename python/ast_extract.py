@@ -213,8 +213,8 @@ def extract_seed_classes(calltree: dict) -> frozenset[str]:
     )
 
 
-def locate_source_file(fqcn: str, source_dir: Path) -> Path | str:
-    """Locate .java file for a FQCN under source_dir.
+def locate_source_file(fqcn: str, source_dirs: Path | tuple[Path, ...]) -> Path | str:
+    """Locate .java file for a FQCN under one or more source directories.
 
     Returns the Path if found, empty string if not found.
     Handles inner classes by looking for the outer class file.
@@ -222,8 +222,11 @@ def locate_source_file(fqcn: str, source_dir: Path) -> Path | str:
     # Strip inner class suffix (Outer$Inner → Outer)
     outer_class = fqcn.split("$")[0] if "$" in fqcn else fqcn
     relative = Path(outer_class.replace(".", "/") + ".java")
-    candidate = source_dir / relative
-    return candidate if candidate.is_file() else ""
+    dirs = (source_dirs,) if isinstance(source_dirs, Path) else source_dirs
+    return next(
+        (candidate for d in dirs if (candidate := d / relative).is_file()),
+        "",
+    )
 
 
 def _extract_import(ts_node, imports: list[ImportDecl], source: bytes):
@@ -532,9 +535,13 @@ def _resolve_short_name(
     return candidates
 
 
-def extract_ast(calltree: dict, source_dir: Path) -> AstOutput:
+def extract_ast(calltree: dict, source_dir: Path | tuple[Path, ...]) -> AstOutput:
     """Full AST extraction pipeline: seed → parse → transitive closure → AstOutput."""
-    source_dir = Path(source_dir)
+    source_dirs = (
+        (Path(source_dir),)
+        if isinstance(source_dir, Path)
+        else tuple(Path(d) for d in source_dir)
+    )
     seed_classes = extract_seed_classes(calltree)
 
     parsed: dict[str, AstClass] = {}
@@ -545,7 +552,7 @@ def extract_ast(calltree: dict, source_dir: Path) -> AstOutput:
         fqcn = to_parse.pop()
         attempted.add(fqcn)
 
-        path = locate_source_file(fqcn, source_dir)
+        path = locate_source_file(fqcn, source_dirs)
         if not path:
             _log.debug("Source not found for %s, skipping", fqcn)
             continue
@@ -561,7 +568,7 @@ def extract_ast(calltree: dict, source_dir: Path) -> AstOutput:
             candidates = _resolve_short_name(short_name, ast_class.imports, package)
             for candidate in candidates:
                 if candidate not in attempted and candidate not in to_parse:
-                    if locate_source_file(candidate, source_dir):
+                    if locate_source_file(candidate, source_dirs):
                         to_parse.add(candidate)
                         break
 
@@ -573,7 +580,11 @@ def extract_ast(calltree: dict, source_dir: Path) -> AstOutput:
     return AstOutput(
         classes=tuple(parsed.values()),
         metadata=AstMetadata(
-            source_dir=str(source_dir),
+            source_dir=(
+                str(source_dirs[0])
+                if len(source_dirs) == 1
+                else str([str(d) for d in source_dirs])
+            ),
             calltree_classes=calltree_count,
             transitive_classes=transitive_count,
             total_classes=len(parsed),

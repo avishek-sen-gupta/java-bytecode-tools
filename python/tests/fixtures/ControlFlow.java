@@ -1,81 +1,55 @@
 package com.example;
 
-import java.util.List;
-import java.util.Iterator;
-
 public class ControlFlow {
-    private int threshold;
-
-    public void allConstructs(List<String> items) {
+    public void testControlFlow() {
         // for loop
-        for (int i = 0; i < items.size(); i++) {
-            System.out.println(items.get(i));
+        for (int i = 0; i < 10; i++) {
+            System.out.println(i);
         }
 
         // enhanced for
-        for (String item : items) {
-            System.out.println(item);
+        int[] arr = {1, 2, 3};
+        for (int val : arr) {
+            System.out.println(val);
         }
 
         // while loop
-        int j = 0;
-        while (j < 10) {
-            j++;
+        int x = 0;
+        while (x < 5) {
+            x++;
         }
 
         // do-while loop
         do {
-            j--;
-        } while (j > 0);
+            x--;
+        } while (x > 0);
 
-        // if/else
-        if (j == 0) {
+        // if statement
+        if (x == 0) {
             System.out.println("zero");
-        } else if (j < 0) {
-            System.out.println("negative");
-        } else {
-            System.out.println("positive");
         }
 
         // switch statement
-        switch (j) {
+        switch (x) {
             case 0:
-                break;
-            case 1:
-                System.out.println("one");
+                System.out.println("case 0");
                 break;
             default:
-                System.out.println("other");
+                System.out.println("default");
         }
 
-        // try/catch/finally
+        // try-catch-finally
         try {
-            items.get(100);
-        } catch (IndexOutOfBoundsException e) {
-            System.out.println("oob");
+            int div = 10 / x;
+        } catch (Exception e) {
+            System.out.println("error");
         } finally {
             System.out.println("done");
         }
 
         // synchronized
         synchronized (this) {
-            threshold = 42;
+            System.out.println("sync");
         }
-
-        // labeled + break
-        outer:
-        for (int k = 0; k < 5; k++) {
-            if (k == 3) {
-                break outer;
-            }
-        }
-
-        // throw
-        if (threshold < 0) {
-            throw new IllegalStateException("bad");
-        }
-
-        // return
-        return;
     }
 }

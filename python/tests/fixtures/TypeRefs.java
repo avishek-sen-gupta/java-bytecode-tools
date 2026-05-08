@@ -1,18 +1,21 @@
 package com.example;
 
-import java.util.List;
-import java.util.Map;
+import java.util.ArrayList;
 
 public class TypeRefs {
     private DataClass data;
-    private List<String> names;
+    private ArrayList<DataClass> items;
 
-    public void update(DataClass newData) {
-        DataClass local = newData;
-        this.data = local;
+    public void update(DataClass d) {
+        this.data = d;
     }
 
     public DataClass getData() {
         return data;
+    }
+
+    public void processItems(ArrayList<DataClass> list) {
+        DataClass local = new DataClass("test", 25);
+        items = list;
     }
 }

@@ -3,6 +3,7 @@
 Parses Java source files using Tree-sitter and produces AstOutput models.
 """
 
+import re as _re
 from itertools import count as counter
 from pathlib import Path
 
@@ -382,6 +383,47 @@ def _extract_meaningful_text(ts_node, kind: str, source: bytes) -> str:
     text = source[ts_node.start_byte : ts_node.end_byte].decode("utf-8")
     first_line = text.split("\n")[0].strip()
     return first_line if len(first_line) <= 200 else first_line[:200]
+
+
+_PRIMITIVES = frozenset(
+    {
+        "int",
+        "long",
+        "short",
+        "byte",
+        "char",
+        "float",
+        "double",
+        "boolean",
+        "void",
+        "String",
+    }
+)
+
+_GENERIC_PATTERN = _re.compile(r"[A-Za-z_][\w.]*")
+
+
+def extract_type_references(decls: ClassDeclarations) -> frozenset[str]:
+    """Extract unique type names referenced in declarations.
+
+    Strips generic wrappers (List<Foo> → {List, Foo}).
+    Excludes primitives and void.
+    """
+    raw_types: list[str] = []
+
+    raw_types.extend(f.type_name for f in decls.fields)
+    for m in decls.methods:
+        raw_types.append(m.return_type)
+        raw_types.extend(p.type_name for p in m.params)
+    raw_types.extend(lv.type_name for lv in decls.local_vars)
+
+    extracted = frozenset(
+        token
+        for raw in raw_types
+        for token in _GENERIC_PATTERN.findall(raw)
+        if token not in _PRIMITIVES
+    )
+    return extracted
 
 
 def parse_java_file(path: Path, class_name: str, scoped_by_calltree: bool) -> AstClass:

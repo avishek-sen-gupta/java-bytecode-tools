@@ -2,8 +2,20 @@
 
 from pathlib import Path
 
-from ast_extract import extract_seed_classes, locate_source_file, parse_java_file
-from ast_model import AstClass
+from ast_extract import (
+    extract_seed_classes,
+    locate_source_file,
+    parse_java_file,
+    extract_type_references,
+)
+from ast_model import (
+    AstClass,
+    ClassDeclarations,
+    FieldDecl,
+    MethodDecl,
+    ParamDecl,
+    LocalVarDecl,
+)
 
 
 class TestExtractSeedClasses:
@@ -211,3 +223,101 @@ class TestParseJavaFile:
         content_before = path.read_text()
         parse_java_file(path, "com.example.SimpleClass", True)
         assert path.read_text() == content_before
+
+
+class TestExtractTypeReferences:
+    def test_field_types(self):
+        decls = ClassDeclarations(
+            fields=(FieldDecl(name="data", type_name="DataClass", line=5),),
+            methods=(),
+            local_vars=(),
+        )
+        result = extract_type_references(decls)
+        assert "DataClass" in result
+
+    def test_param_types(self):
+        decls = ClassDeclarations(
+            fields=(),
+            methods=(
+                MethodDecl(
+                    name="update",
+                    return_type="void",
+                    start_line=10,
+                    end_line=15,
+                    params=(
+                        ParamDecl(index=0, name="d", type_name="DataClass", line=10),
+                    ),
+                ),
+            ),
+            local_vars=(),
+        )
+        result = extract_type_references(decls)
+        assert "DataClass" in result
+
+    def test_return_types(self):
+        decls = ClassDeclarations(
+            fields=(),
+            methods=(
+                MethodDecl(
+                    name="get",
+                    return_type="DataClass",
+                    start_line=10,
+                    end_line=12,
+                    params=(),
+                ),
+            ),
+            local_vars=(),
+        )
+        result = extract_type_references(decls)
+        assert "DataClass" in result
+
+    def test_local_var_types(self):
+        decls = ClassDeclarations(
+            fields=(),
+            methods=(),
+            local_vars=(
+                LocalVarDecl(method="foo", name="d", type_name="DataClass", line=7),
+            ),
+        )
+        result = extract_type_references(decls)
+        assert "DataClass" in result
+
+    def test_strips_generic_wrapper(self):
+        decls = ClassDeclarations(
+            fields=(FieldDecl(name="items", type_name="List<DataClass>", line=5),),
+            methods=(),
+            local_vars=(),
+        )
+        result = extract_type_references(decls)
+        assert "DataClass" in result
+        assert "List" in result
+
+    def test_excludes_primitives(self):
+        decls = ClassDeclarations(
+            fields=(FieldDecl(name="x", type_name="int", line=1),),
+            methods=(
+                MethodDecl(
+                    name="f",
+                    return_type="void",
+                    start_line=2,
+                    end_line=3,
+                    params=(),
+                ),
+            ),
+            local_vars=(),
+        )
+        result = extract_type_references(decls)
+        assert "int" not in result
+        assert "void" not in result
+
+    def test_deduplicates(self):
+        decls = ClassDeclarations(
+            fields=(
+                FieldDecl(name="a", type_name="DataClass", line=1),
+                FieldDecl(name="b", type_name="DataClass", line=2),
+            ),
+            methods=(),
+            local_vars=(),
+        )
+        result = extract_type_references(decls)
+        assert isinstance(result, frozenset)

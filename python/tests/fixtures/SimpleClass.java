@@ -5,8 +5,8 @@ import java.util.List;
 public class SimpleClass {
     private List<String> items;
 
-    public String process(int count) {
-        String result = "hello";
-        return result;
+    public void process(int count) {
+        int result = count * 2;
+        System.out.println(result);
     }
 }

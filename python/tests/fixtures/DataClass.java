@@ -1,19 +1,27 @@
 package com.example;
 
 public class DataClass {
-    private int value;
-    private String label;
+    private String name;
+    private int age;
 
-    public DataClass(int value, String label) {
-        this.value = value;
-        this.label = label;
+    public DataClass(String name, int age) {
+        this.name = name;
+        this.age = age;
     }
 
-    public int getValue() {
-        return value;
+    public String getName() {
+        return name;
     }
 
-    public String getLabel() {
-        return label;
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public int getAge() {
+        return age;
+    }
+
+    public void setAge(int age) {
+        this.age = age;
     }
 }

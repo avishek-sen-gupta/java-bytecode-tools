@@ -167,3 +167,107 @@ class TestCliEntryPoint:
             content = out_path.read_text()
             assert "method_id(" in content
             assert "entry_point(" in content
+
+
+class TestPrologEmitWithAst:
+    def test_ast_flag_produces_ast_facts(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg_path = Path(tmpdir) / "cfg.json"
+            ddg_path = Path(tmpdir) / "ddg.json"
+            ast_path = Path(tmpdir) / "ast.json"
+            out_path = Path(tmpdir) / "facts.pl"
+
+            cfg_path.write_text(json.dumps(_cfg_json()))
+            ddg_path.write_text(json.dumps(_ddg_json()))
+            ast_path.write_text(
+                json.dumps(
+                    {
+                        "classes": [
+                            {
+                                "class_name": "com.example.Foo",
+                                "source_file": "Foo.java",
+                                "scoped_by_calltree": True,
+                                "nodes": [
+                                    {
+                                        "id": "n0",
+                                        "kind": "class",
+                                        "parent": "",
+                                        "start_line": 1,
+                                        "end_line": 10,
+                                        "text": "",
+                                        "children": [],
+                                    }
+                                ],
+                                "declarations": {
+                                    "fields": [],
+                                    "methods": [],
+                                    "local_vars": [],
+                                },
+                                "imports": [],
+                            }
+                        ],
+                        "metadata": {
+                            "source_dir": "/src",
+                            "calltree_classes": 1,
+                            "transitive_classes": 0,
+                            "total_classes": 1,
+                            "tool": "ast-emit",
+                            "version": "0.1.0",
+                        },
+                    }
+                )
+            )
+
+            script = str(Path(__file__).resolve().parent.parent / "prolog_emit.py")
+            result = subprocess.run(
+                [
+                    "uv",
+                    "run",
+                    "python",
+                    script,
+                    "--cfg",
+                    str(cfg_path),
+                    "--ddg",
+                    str(ddg_path),
+                    "--ast",
+                    str(ast_path),
+                    "--output",
+                    str(out_path),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            assert result.returncode == 0, f"stderr: {result.stderr}"
+            content = out_path.read_text()
+            assert "ast_node(" in content
+            assert "ast_class_decl(" in content
+
+    def test_without_ast_flag_backward_compatible(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg_path = Path(tmpdir) / "cfg.json"
+            ddg_path = Path(tmpdir) / "ddg.json"
+            out_path = Path(tmpdir) / "facts.pl"
+
+            cfg_path.write_text(json.dumps(_cfg_json()))
+            ddg_path.write_text(json.dumps(_ddg_json()))
+
+            script = str(Path(__file__).resolve().parent.parent / "prolog_emit.py")
+            result = subprocess.run(
+                [
+                    "uv",
+                    "run",
+                    "python",
+                    script,
+                    "--cfg",
+                    str(cfg_path),
+                    "--ddg",
+                    str(ddg_path),
+                    "--output",
+                    str(out_path),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            assert result.returncode == 0, f"stderr: {result.stderr}"
+            content = out_path.read_text()
+            assert "ast_node(" not in content

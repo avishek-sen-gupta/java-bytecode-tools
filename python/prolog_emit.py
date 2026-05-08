@@ -2,6 +2,7 @@
 
 Usage:
     python prolog_emit.py --cfg trace.json --ddg ddg.json --output facts.pl
+    python prolog_emit.py --cfg trace.json --ddg ddg.json --ast ast.json --output facts.pl
 """
 
 import argparse
@@ -18,13 +19,15 @@ def main():
     )
     parser.add_argument("--cfg", required=True, help="Path to CFG JSON file")
     parser.add_argument("--ddg", required=True, help="Path to DDG JSON file")
+    parser.add_argument("--ast", help="Path to AST JSON file (optional)")
     parser.add_argument("--output", required=True, help="Path for output .pl file")
     args = parser.parse_args()
 
     cfg_json = json.loads(Path(args.cfg).read_text())
     ddg_json = json.loads(Path(args.ddg).read_text())
+    ast_json = json.loads(Path(args.ast).read_text()) if args.ast else {}
 
-    fact_base = extract_combined(cfg_json, ddg_json)
+    fact_base = extract_combined(cfg_json, ddg_json, ast_json)
     prolog_text = render_fact_base(fact_base)
 
     Path(args.output).write_text(prolog_text)

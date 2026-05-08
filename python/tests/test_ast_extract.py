@@ -1,6 +1,8 @@
 """Tests for ast_extract: Tree-sitter parsing and class scoping."""
 
-from ast_extract import extract_seed_classes
+from pathlib import Path
+
+from ast_extract import extract_seed_classes, locate_source_file
 
 
 class TestExtractSeedClasses:
@@ -68,3 +70,31 @@ class TestExtractSeedClasses:
         calltree = {"nodes": {}, "calls": [], "metadata": {}}
         result = extract_seed_classes(calltree)
         assert result == frozenset()
+
+
+class TestLocateSourceFile:
+    def test_finds_file_by_package_path(self, tmp_path):
+        java_file = tmp_path / "com" / "example" / "Foo.java"
+        java_file.parent.mkdir(parents=True)
+        java_file.write_text("package com.example; public class Foo {}")
+        result = locate_source_file("com.example.Foo", tmp_path)
+        assert result == java_file
+
+    def test_returns_empty_string_when_not_found(self, tmp_path):
+        result = locate_source_file("com.example.Missing", tmp_path)
+        assert result == ""
+
+    def test_handles_nested_class_uses_outer(self, tmp_path):
+        java_file = tmp_path / "com" / "example" / "Outer.java"
+        java_file.parent.mkdir(parents=True)
+        java_file.write_text(
+            "package com.example; public class Outer { class Inner {} }"
+        )
+        result = locate_source_file("com.example.Outer$Inner", tmp_path)
+        assert result == java_file
+
+    def test_handles_default_package(self, tmp_path):
+        java_file = tmp_path / "Foo.java"
+        java_file.write_text("public class Foo {}")
+        result = locate_source_file("Foo", tmp_path)
+        assert result == java_file

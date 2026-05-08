@@ -17,3 +17,16 @@ def extract_seed_classes(calltree: dict) -> frozenset[str]:
     return frozenset(
         node_data["class"] for node_data in nodes.values() if "class" in node_data
     )
+
+
+def locate_source_file(fqcn: str, source_dir: Path) -> Path | str:
+    """Locate .java file for a FQCN under source_dir.
+
+    Returns the Path if found, empty string if not found.
+    Handles inner classes by looking for the outer class file.
+    """
+    # Strip inner class suffix (Outer$Inner → Outer)
+    outer_class = fqcn.split("$")[0] if "$" in fqcn else fqcn
+    relative = Path(outer_class.replace(".", "/") + ".java")
+    candidate = source_dir / relative
+    return candidate if candidate.is_file() else ""

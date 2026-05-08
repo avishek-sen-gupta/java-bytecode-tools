@@ -834,6 +834,8 @@ The end-to-end suite:
 - checks the slice, expand, semantic, and render pipeline (both file-based and fully piped via stdin/stdout)
 - validates outputs with `jq`
 
+The [full-pipeline test](test-fixtures/tests/test_full_pipeline.sh) chains every major tool in one flow — from bytecode through call graphs, CFG traces, data-dependency slicing, and AST extraction to Prolog fact emission — and is the best place to see how all the pieces fit together.
+
 ## Quick Reference
 
 ```bash

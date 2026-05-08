@@ -135,15 +135,30 @@ class TestEndToEnd:
         assert "None" not in text
 
 
+_EMPTY_AST_JSON = {
+    "classes": [],
+    "metadata": {
+        "source_dir": "/src",
+        "calltree_classes": 0,
+        "transitive_classes": 0,
+        "total_classes": 0,
+        "tool": "ast-emit",
+        "version": "0.1.0",
+    },
+}
+
+
 class TestCliEntryPoint:
     def test_cli_produces_output_file(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             cfg_path = Path(tmpdir) / "cfg.json"
             ddg_path = Path(tmpdir) / "ddg.json"
+            ast_path = Path(tmpdir) / "ast.json"
             out_path = Path(tmpdir) / "facts.pl"
 
             cfg_path.write_text(json.dumps(_cfg_json()))
             ddg_path.write_text(json.dumps(_ddg_json()))
+            ast_path.write_text(json.dumps(_EMPTY_AST_JSON))
 
             script = str(Path(__file__).resolve().parent.parent / "prolog_emit.py")
             result = subprocess.run(
@@ -156,6 +171,8 @@ class TestCliEntryPoint:
                     str(cfg_path),
                     "--ddg",
                     str(ddg_path),
+                    "--ast",
+                    str(ast_path),
                     "--output",
                     str(out_path),
                 ],
@@ -241,33 +258,3 @@ class TestPrologEmitWithAst:
             content = out_path.read_text()
             assert "ast_node(" in content
             assert "ast_class_decl(" in content
-
-    def test_without_ast_flag_backward_compatible(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            cfg_path = Path(tmpdir) / "cfg.json"
-            ddg_path = Path(tmpdir) / "ddg.json"
-            out_path = Path(tmpdir) / "facts.pl"
-
-            cfg_path.write_text(json.dumps(_cfg_json()))
-            ddg_path.write_text(json.dumps(_ddg_json()))
-
-            script = str(Path(__file__).resolve().parent.parent / "prolog_emit.py")
-            result = subprocess.run(
-                [
-                    "uv",
-                    "run",
-                    "python",
-                    script,
-                    "--cfg",
-                    str(cfg_path),
-                    "--ddg",
-                    str(ddg_path),
-                    "--output",
-                    str(out_path),
-                ],
-                capture_output=True,
-                text=True,
-            )
-            assert result.returncode == 0, f"stderr: {result.stderr}"
-            content = out_path.read_text()
-            assert "ast_node(" not in content

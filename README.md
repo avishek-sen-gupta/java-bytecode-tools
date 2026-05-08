@@ -58,9 +58,9 @@ flowchart LR
     classDef entry fill:#e0f2fe,stroke:#0369a1,color:#0f172a
     classDef view fill:#ecfccb,stroke:#4d7c0f,color:#1f2937
 
-    cp[classpath]:::artifact
-    jsp[JSP files]:::artifact
-    webxml[web.xml]:::artifact
+    cp[(classpath)]:::artifact
+    jsp[(JSP files)]:::artifact
+    webxml[(web.xml)]:::artifact
 
     subgraph java["Java entry points"]
         dump[dump]:::entry
@@ -68,17 +68,17 @@ flowchart LR
         xtrace[xtrace]:::entry
     end
 
-    ranges[method ranges JSON]:::artifact
-    cg[call graph JSON]:::artifact
-    trace[trace envelope JSON<br/>trace + refIndex]:::artifact
-    flat[flat graph JSON<br/>nodes + calls + metadata]:::artifact
-    semantic[semantic graph JSON]:::artifact
+    ranges[(method ranges JSON)]:::artifact
+    cg[(call graph JSON)]:::artifact
+    trace[(trace envelope JSON<br/>trace + refIndex)]:::artifact
+    flat[(flat graph JSON<br/>nodes + calls + metadata)]:::artifact
+    semantic[(semantic graph JSON)]:::artifact
 
     fw[fw-calltree]:::entry
     rev[rev-calltree]:::entry
     beanreg[bean-registry]:::entry
     jspmap[jspmap]:::entry
-    beansjson[bean registry JSON]:::artifact
+    beansjson[(bean registry JSON)]:::artifact
 
     inter[ftrace-inter-slice]:::entry
     intra[ftrace-intra-slice]:::entry
@@ -125,8 +125,8 @@ flowchart LR
 
     ddgcfg[ddg-inter-cfg]:::entry
     ddgslice[ddg-slice]:::entry
-    ddgartifact[ddg-inter-cfg artifact JSON<br/>ddgs + nodes + calls]:::artifact
-    sliceresult[slice JSON<br/>seed + nodes + edges]:::artifact
+    ddgartifact[(ddg-inter-cfg artifact JSON<br/>ddgs + nodes + calls)]:::artifact
+    sliceresult[(slice JSON<br/>seed + nodes + edges)]:::artifact
     ddgfmt[ddg-format]:::view
 
     flat --> ddgcfg
@@ -135,11 +135,11 @@ flowchart LR
     ddgslice --> sliceresult
     sliceresult --> ddgfmt
 
-    src[Java source]:::artifact
+    src[(Java source)]:::artifact
     astemit[ast-emit]:::entry
-    astjson[AST JSON]:::artifact
+    astjson[(AST JSON)]:::artifact
     prologemit[prolog-emit]:::entry
-    plfacts[facts.pl]:::artifact
+    plfacts[(facts.pl)]:::artifact
     swipl[swipl]:::view
 
     src --> astemit

@@ -159,6 +159,35 @@ def _find_method(envelope: dict, method_sig: str) -> MethodCFG | None:
     return ref_index.get(method_sig)
 
 
+def _find_method_by_class_and_line(
+    envelope: dict, class_name: str, line: int
+) -> MethodCFG:
+    """DFS the trace tree for a method node matching class + line containment.
+
+    Returns the first MethodCFG whose class matches and whose [lineStart, lineEnd]
+    contains line. Returns empty dict if no match found.
+    """
+    trace = cast(MethodCFG, envelope.get("trace", {}))
+    return _search_tree(trace, class_name, line)
+
+
+def _search_tree(node: MethodCFG, class_name: str, line: int) -> MethodCFG:
+    """Recursive DFS for a node matching class + line containment."""
+    if node.get("class", "") == class_name and node.get(
+        "lineStart", 0
+    ) <= line <= node.get("lineEnd", 0):
+        return node
+    return next(
+        (
+            result
+            for child in node.get("children", [])
+            for result in [_search_tree(child, class_name, line)]
+            if result
+        ),
+        cast(MethodCFG, {}),
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Intra-procedural CFG slice from an ftrace envelope."

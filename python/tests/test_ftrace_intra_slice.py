@@ -373,6 +373,89 @@ class TestIntraSlice:
         assert cfg == original
 
 
+class TestFindMethodByClassAndLine:
+    def _envelope(self) -> dict:
+        return {
+            "trace": {
+                "class": "com.example.Svc",
+                "method": "doWork",
+                "methodSignature": "<com.example.Svc: void doWork()>",
+                "lineStart": 10,
+                "lineEnd": 40,
+                "blocks": [
+                    {"id": "b0", "stmts": [{"line": 10}]},
+                    {"id": "b1", "stmts": [{"line": 20}]},
+                    {"id": "b2", "stmts": [{"line": 30}]},
+                ],
+                "edges": [
+                    {"fromBlock": "b0", "toBlock": "b1"},
+                    {"fromBlock": "b1", "toBlock": "b2"},
+                ],
+                "traps": [],
+                "sourceTrace": [],
+                "children": [],
+            },
+            "refIndex": {},
+        }
+
+    def test_finds_root_method_by_class_and_line(self):
+        from ftrace_intra_slice import _find_method_by_class_and_line
+
+        envelope = self._envelope()
+        result = _find_method_by_class_and_line(envelope, "com.example.Svc", 10)
+        assert result["methodSignature"] == "<com.example.Svc: void doWork()>"
+
+    def test_finds_root_method_by_line_in_middle(self):
+        from ftrace_intra_slice import _find_method_by_class_and_line
+
+        envelope = self._envelope()
+        result = _find_method_by_class_and_line(envelope, "com.example.Svc", 25)
+        assert result["methodSignature"] == "<com.example.Svc: void doWork()>"
+
+    def test_finds_child_method(self):
+        from ftrace_intra_slice import _find_method_by_class_and_line
+
+        envelope = self._envelope()
+        envelope["trace"]["children"] = [
+            {
+                "class": "com.example.Repo",
+                "method": "save",
+                "methodSignature": "<com.example.Repo: void save()>",
+                "lineStart": 100,
+                "lineEnd": 120,
+                "blocks": [{"id": "c0", "stmts": [{"line": 100}]}],
+                "edges": [],
+                "traps": [],
+                "sourceTrace": [],
+                "children": [],
+            }
+        ]
+        result = _find_method_by_class_and_line(envelope, "com.example.Repo", 110)
+        assert result["methodSignature"] == "<com.example.Repo: void save()>"
+
+    def test_returns_empty_dict_when_class_not_found(self):
+        from ftrace_intra_slice import _find_method_by_class_and_line
+
+        envelope = self._envelope()
+        result = _find_method_by_class_and_line(envelope, "com.example.Missing", 10)
+        assert result == {}
+
+    def test_returns_empty_dict_when_line_outside_range(self):
+        from ftrace_intra_slice import _find_method_by_class_and_line
+
+        envelope = self._envelope()
+        result = _find_method_by_class_and_line(envelope, "com.example.Svc", 999)
+        assert result == {}
+
+    def test_does_not_mutate_input(self):
+        from ftrace_intra_slice import _find_method_by_class_and_line
+
+        envelope = self._envelope()
+        original = copy.deepcopy(envelope)
+        _find_method_by_class_and_line(envelope, "com.example.Svc", 10)
+        assert envelope == original
+
+
 class TestSliceParamsIntraSlice:
     """Tests for sliceParams metadata in ftrace-intra-slice output."""
 

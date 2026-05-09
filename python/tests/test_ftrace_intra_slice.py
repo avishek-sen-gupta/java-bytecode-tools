@@ -499,9 +499,8 @@ class TestSliceParamsIntraSlice:
         }
 
     def test_includes_all_fields(self):
-        method_sig = "<com.example.Svc: void doWork()>"
         output = self._run_intra_slice(
-            ["--method", method_sig, "--from-line", "10", "--to-line", "30"],
+            ["--class", "com.example.Svc", "--from-line", "10", "--to-line", "30"],
             self._envelope(),
         )
         params = output["sliceParams"]
@@ -509,14 +508,16 @@ class TestSliceParamsIntraSlice:
         assert params["fromLine"] == 10
         assert params["toClass"] == "com.example.Svc"
         assert params["toLine"] == 30
-        assert params["method"] == method_sig
+        assert params["method"] == "<com.example.Svc: void doWork()>"
 
     def test_class_extracted_from_nested_signature(self):
         envelope = self._envelope()
-        sig = "<org.foo.bar.Baz: java.lang.String process(int, boolean)>"
-        envelope["trace"]["methodSignature"] = sig
+        envelope["trace"]["class"] = "org.foo.bar.Baz"
+        envelope["trace"][
+            "methodSignature"
+        ] = "<org.foo.bar.Baz: java.lang.String process(int, boolean)>"
         output = self._run_intra_slice(
-            ["--method", sig, "--from-line", "10", "--to-line", "30"],
+            ["--class", "org.foo.bar.Baz", "--from-line", "10", "--to-line", "30"],
             envelope,
         )
         params = output["sliceParams"]

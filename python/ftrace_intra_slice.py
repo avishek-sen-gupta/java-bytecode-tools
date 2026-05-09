@@ -150,15 +150,6 @@ def intra_slice(cfg: MethodCFG, from_line: int, to_line: int) -> MethodCFG:
     }
 
 
-def _find_method(envelope: dict, method_sig: str) -> MethodCFG | None:
-    """Search for method by signature in trace root then refIndex."""
-    trace = cast(MethodCFG, envelope.get("trace", {}))
-    if trace.get("methodSignature") == method_sig:
-        return trace
-    ref_index: dict[str, MethodCFG] = envelope.get("refIndex", {})
-    return ref_index.get(method_sig)
-
-
 def _find_method_by_class_and_line(
     envelope: dict, class_name: str, line: int
 ) -> MethodCFG:
@@ -196,10 +187,11 @@ def main() -> None:
         "--input", type=Path, help="Input ftrace JSON file (default: stdin)"
     )
     parser.add_argument(
-        "--method",
+        "--class",
+        dest="cls",
         required=True,
-        metavar="SIG",
-        help="methodSignature of the method to slice",
+        metavar="FQCN",
+        help="Fully qualified class name of the method to slice",
     )
     parser.add_argument(
         "--from-line",
@@ -223,10 +215,10 @@ def main() -> None:
     raw_json = args.input.read_text() if args.input else sys.stdin.read()
     envelope = json.loads(raw_json)
 
-    cfg = _find_method(envelope, args.method)
-    if cfg is None:
+    cfg = _find_method_by_class_and_line(envelope, args.cls, args.from_line)
+    if not cfg:
         print(
-            f"Error: method '{args.method}' not found in trace or refIndex.",
+            f"Error: no method in '{args.cls}' contains line {args.from_line}.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -257,13 +249,14 @@ def main() -> None:
     full_ref_index: dict[str, MethodCFG] = envelope.get("refIndex", {})
     ref_index = {sig: full_ref_index[sig] for sig in ref_sigs if sig in full_ref_index}
 
-    owning_class = class_from_signature(args.method)
+    owning_class = cfg.get("class", "")
+    method_sig = cfg.get("methodSignature", "")
     slice_params: dict[str, str | int] = {
         "fromClass": owning_class,
         "fromLine": args.from_line,
         "toClass": owning_class,
         "toLine": args.to_line,
-        "method": args.method,
+        "method": method_sig,
     }
 
     output = json.dumps(

@@ -13,44 +13,6 @@ from ftrace_types import MethodCFG, RawBlock, RawBlockEdge
 _LABEL_MAP = {"T": "True", "F": "False"}
 
 
-def _enumerate_child_paths(
-    blocks: list[RawBlock],
-    edges: list[RawBlockEdge],
-) -> list[list[str]]:
-    """Enumerate all maximal paths through a child CFG.
-
-    Returns all paths starting from the first block to any sink block.
-    A sink block is one with no outgoing edges.
-    """
-    if not blocks:
-        return []
-
-    # Build adjacency and reverse adjacency
-    adj: dict[str, list[str]] = {}
-    for edge in edges:
-        adj.setdefault(edge["fromBlock"], []).append(edge["toBlock"])
-
-    # Find sink blocks (blocks with no outgoing edges)
-    all_blocks = {b["id"] for b in blocks}
-    blocks_with_successors = {edge["fromBlock"] for edge in edges}
-    sink_ids = frozenset(all_blocks - blocks_with_successors)
-
-    # DFS from first block to any sink
-    def _dfs(block_id: str, visited: frozenset[str]) -> list[list[str]]:
-        """DFS from block_id to any sink."""
-        if block_id in sink_ids:
-            return [[block_id]]
-        return [
-            [block_id, *tail]
-            for successor in adj.get(block_id, [])
-            if successor not in visited
-            for tail in _dfs(successor, visited | {successor})
-        ]
-
-    start_id = blocks[0]["id"]
-    return _dfs(start_id, frozenset({start_id}))
-
-
 def _build_edge_label_index(
     edges: list[RawBlockEdge],
 ) -> dict[tuple[str, str], str]:
@@ -167,14 +129,11 @@ def _collect_inter_steps(
     class_file_map: dict[str, Path],
     cache: dict[Path, list[str]],
     edge_labels: dict[tuple[str, str], str],
-) -> list[list[dict[str, str | int]]]:
-    """Collect steps for a block path, recursing into children at call sites.
-
-    Returns a list of path variants. If children have branches, multiple paths
-    are returned (one for each child path variation).
-    """
+) -> list[dict[str, str | int]]:
+    """Collect steps for a block path, recursing into children at call sites."""
     class_name: str = cfg.get("class", "")
     children: list[MethodCFG] = cfg.get("children", [])
+    result: list[dict[str, str | int]] = []
 
     # Pre-compute branch annotations for this block path
     branch_at_line: dict[int, str] = {}
@@ -187,10 +146,6 @@ def _collect_inter_steps(
             if from_stmts:
                 branch_at_line[from_stmts[-1]["line"]] = label
 
-    # Collect parent steps, tracking indices where children exist
-    parent_steps: list[dict[str, str | int]] = []
-    child_indices_variants: list[tuple[int, list[list[dict[str, str | int]]]]] = []
-
     for block_id in block_path:
         block = block_index.get(block_id, {"id": "", "stmts": []})
         for stmt in block.get("stmts", []):
@@ -198,9 +153,9 @@ def _collect_inter_steps(
             step = PathStep(line=line, cls=class_name)
             # Deduplicate consecutive
             if (
-                parent_steps
-                and parent_steps[-1]["line"] == step.line
-                and parent_steps[-1]["class"] == step.cls
+                result
+                and result[-1]["line"] == step.line
+                and result[-1]["class"] == step.cls
             ):
                 continue
             step_dict: dict[str, str | int] = {
@@ -212,60 +167,26 @@ def _collect_inter_steps(
             }
             if step.line in branch_at_line:
                 step_dict["branchOutcome"] = branch_at_line[step.line]
-            parent_steps.append(step_dict)
+            result.append(step_dict)
 
             # Recurse into children at this call site line
-            matched_children = _child_at_line(children, line)
-            if matched_children:
-                all_child_variants: list[list[dict[str, str | int]]] = []
-                for child in matched_children:
-                    child_blocks: list[RawBlock] = child.get("blocks", [])
-                    child_edges = child.get("edges", [])
-                    if child_blocks:
-                        child_block_index = {b["id"]: b for b in child_blocks}
-                        child_edge_labels = _build_edge_label_index(child_edges)
-                        # Enumerate all maximal paths through child
-                        child_paths = _enumerate_child_paths(child_blocks, child_edges)
+            for child in _child_at_line(children, line):
+                child_blocks: list[RawBlock] = child.get("blocks", [])
+                if child_blocks:
+                    child_block_index = {b["id"]: b for b in child_blocks}
+                    child_block_ids = [b["id"] for b in child_blocks]
+                    child_edge_labels = _build_edge_label_index(child.get("edges", []))
+                    child_steps = _collect_inter_steps(
+                        child,
+                        child_block_ids,
+                        child_block_index,
+                        class_file_map,
+                        cache,
+                        child_edge_labels,
+                    )
+                    result.extend(child_steps)
 
-                        # Collect steps for each child path
-                        for cp in child_paths:
-                            child_variants = _collect_inter_steps(
-                                child,
-                                cp,
-                                child_block_index,
-                                class_file_map,
-                                cache,
-                                child_edge_labels,
-                            )
-                            all_child_variants.extend(child_variants)
-
-                child_indices_variants.append(
-                    (len(parent_steps) - 1, all_child_variants)
-                )
-
-    # If no children, return single path
-    if not child_indices_variants:
-        return [parent_steps]
-
-    # Cartesian product of child variants to create all final paths
-    def cartesian_product_paths(
-        acc: list[list[dict[str, str | int]]],
-        variants: tuple[int, list[list[dict[str, str | int]]]],
-    ) -> list[list[dict[str, str | int]]]:
-        """Insert child variants at the given index."""
-        idx, child_variants = variants
-        result: list[list[dict[str, str | int]]] = []
-        for path in acc:
-            for child_path in child_variants:
-                new_path = path[: idx + 1] + child_path + path[idx + 1 :]
-                result.append(new_path)
-        return result
-
-    paths = [parent_steps]
-    for variant_info in child_indices_variants:
-        paths = cartesian_product_paths(paths, variant_info)
-
-    return paths
+    return result
 
 
 def assemble_inter_paths(
@@ -289,11 +210,9 @@ def assemble_inter_paths(
     cache: dict[Path, list[str]] = {}
     edge_labels = _build_edge_label_index(edges)
 
-    result: list[list[dict[str, str | int]]] = []
-    for block_path in block_paths:
-        path_variants = _collect_inter_steps(
+    return [
+        _collect_inter_steps(
             cfg, block_path, block_index, class_file_map, cache, edge_labels
         )
-        result.extend(path_variants)
-
-    return result
+        for block_path in block_paths
+    ]

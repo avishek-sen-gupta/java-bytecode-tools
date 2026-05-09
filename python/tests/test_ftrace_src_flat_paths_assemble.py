@@ -344,16 +344,21 @@ class TestAssembleInterPaths:
         }
         slice_params = {"fromLine": 10, "toLine": 20}
         paths = assemble_inter_paths(cfg, slice_params, ())
-        # Child has a branch at c0->c1 (T) and c0->c2 (F), producing 2 paths
-        assert len(paths) == 2
-        # Find child steps and check branch outcomes
-        child_branch_outcomes = [
-            step["branchOutcome"]
-            for path in paths
-            for step in path
-            if step["class"] == "com.example.Child" and "branchOutcome" in step
+        # Children walk all blocks sequentially; consecutive pair (c0,c1) has label "T"
+        assert len(paths) == 1
+        child_steps = [
+            step for step in paths[0] if step["class"] == "com.example.Child"
         ]
-        assert sorted(child_branch_outcomes) == ["False", "True"]
+        # c0 step (line 100) gets branchOutcome "True" from edge c0->c1
+        assert child_steps[0] == {
+            "line": 100,
+            "class": "com.example.Child",
+            "source": "",
+            "branchOutcome": "True",
+        }
+        # c1 and c2 steps have no branchOutcome
+        assert "branchOutcome" not in child_steps[1]
+        assert "branchOutcome" not in child_steps[2]
 
     def test_inter_non_branch_steps_have_no_branch_outcome(self):
         cfg = {

@@ -780,20 +780,20 @@ The bundled `refIndex` is reduced to only the signatures still referenced by the
 ```bash
 uv --directory python run ftrace-intra-slice \
   --input forward.json \
-  --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
+  --class com.example.app.OrderService \
   --from-line 17 \
   --to-line 23 \
   --output intra.json
 ```
 
-The tool searches `trace` first, then `refIndex`, for the named `--method`. The output is the same `SlicedTrace` envelope, so it feeds directly into the rest of the pipeline:
+The tool searches the trace tree for a method in `--class` whose line range contains `--from-line`. The output is the same `SlicedTrace` envelope, so it feeds directly into the rest of the pipeline:
 
 ```bash
 scripts/bytecode.sh --prefix com.example. "$CP" \
   xtrace --call-graph callgraph.json \
   --from com.example.app.OrderService --from-line 17 \
   | uv --directory python run ftrace-intra-slice \
-      --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
+      --class com.example.app.OrderService \
       --from-line 17 --to-line 23 \
   | uv --directory python run ftrace-expand-refs \
   | uv --directory python run ftrace-semantic \
@@ -990,7 +990,7 @@ uv --directory python run fw-calltree \
 
 # Python CFG post-processing pipeline
 uv --directory python run ftrace-inter-slice            --input forward.json --from com.example.app.OrderService --output slice.json
-uv --directory python run ftrace-intra-slice      --input forward.json --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" --from-line 17 --to-line 23 --output intra.json
+uv --directory python run ftrace-intra-slice      --input forward.json --class com.example.app.OrderService --from-line 17 --to-line 23 --output intra.json
 uv --directory python run ftrace-expand-refs      --input slice.json --output expanded.json
 uv --directory python run ftrace-semantic         --input expanded.json --output semantic.json
 uv --directory python run ftrace-semantic-to-dot  --input semantic.json --output trace.svg

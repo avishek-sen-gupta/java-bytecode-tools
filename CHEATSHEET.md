@@ -473,7 +473,7 @@ Slice one method between two source lines:
 ```bash
 $UV ftrace-intra-slice \
   --input forward.json \
-  --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
+  --class com.example.app.OrderService \
   --from-line 17 \
   --to-line 23 \
   --output intra.json
@@ -490,7 +490,7 @@ $UV ftrace-inter-slice \
 
 $UV ftrace-intra-slice \
   --input sliced-service.json \
-  --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
+  --class com.example.app.OrderService \
   --from-line 17 \
   --to-line 23 \
   --output intra.json

@@ -252,6 +252,33 @@ class TestSliceChildren:
         assert children == original
 
 
+class TestClassFromSignature:
+    """Unit tests for class_from_signature."""
+
+    def test_simple_signature(self):
+        from ftrace_intra_slice import class_from_signature
+
+        assert (
+            class_from_signature("<com.example.Svc: void doWork()>")
+            == "com.example.Svc"
+        )
+
+    def test_nested_package(self):
+        from ftrace_intra_slice import class_from_signature
+
+        assert (
+            class_from_signature(
+                "<org.foo.bar.Baz: java.lang.String process(int, boolean)>"
+            )
+            == "org.foo.bar.Baz"
+        )
+
+    def test_default_package(self):
+        from ftrace_intra_slice import class_from_signature
+
+        assert class_from_signature("<MyClass: void run()>") == "MyClass"
+
+
 class TestIntraSlice:
     """Integration tests for the intra_slice composer."""
 
@@ -344,3 +371,71 @@ class TestIntraSlice:
         original = copy.deepcopy(cfg)
         intra_slice(cfg, 10, 20)
         assert cfg == original
+
+
+class TestSliceParamsIntraSlice:
+    """Tests for sliceParams metadata in ftrace-intra-slice output."""
+
+    def _run_intra_slice(self, args: list[str], input_json: dict) -> dict:
+        import json
+        import subprocess
+        import sys
+
+        result = subprocess.run(
+            [sys.executable, "-m", "ftrace_intra_slice", *args],
+            input=json.dumps(input_json),
+            capture_output=True,
+            text=True,
+            cwd=".",
+        )
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    def _envelope(self) -> dict:
+        return {
+            "trace": {
+                "class": "com.example.Svc",
+                "method": "doWork",
+                "methodSignature": "<com.example.Svc: void doWork()>",
+                "lineStart": 10,
+                "lineEnd": 40,
+                "blocks": [
+                    {"id": "b0", "stmts": [{"line": 10}, {"line": 11}]},
+                    {"id": "b1", "stmts": [{"line": 20}, {"line": 21}]},
+                    {"id": "b2", "stmts": [{"line": 30}, {"line": 31}]},
+                ],
+                "edges": [
+                    {"fromBlock": "b0", "toBlock": "b1"},
+                    {"fromBlock": "b1", "toBlock": "b2"},
+                ],
+                "traps": [],
+                "sourceTrace": [],
+                "children": [],
+            },
+            "refIndex": {},
+        }
+
+    def test_includes_all_fields(self):
+        method_sig = "<com.example.Svc: void doWork()>"
+        output = self._run_intra_slice(
+            ["--method", method_sig, "--from-line", "10", "--to-line", "30"],
+            self._envelope(),
+        )
+        params = output["sliceParams"]
+        assert params["fromClass"] == "com.example.Svc"
+        assert params["fromLine"] == 10
+        assert params["toClass"] == "com.example.Svc"
+        assert params["toLine"] == 30
+        assert params["method"] == method_sig
+
+    def test_class_extracted_from_nested_signature(self):
+        envelope = self._envelope()
+        sig = "<org.foo.bar.Baz: java.lang.String process(int, boolean)>"
+        envelope["trace"]["methodSignature"] = sig
+        output = self._run_intra_slice(
+            ["--method", sig, "--from-line", "10", "--to-line", "30"],
+            envelope,
+        )
+        params = output["sliceParams"]
+        assert params["fromClass"] == "org.foo.bar.Baz"
+        assert params["toClass"] == "org.foo.bar.Baz"

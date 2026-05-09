@@ -6,7 +6,7 @@ SlicedTrace containing only the CFG blocks that lie on a path between two
 source lines (reachability-intersection algorithm).
 
 Output format:
-  { "trace": <sliced MethodCFG>, "refIndex": { methodSignature -> full node } }
+  { "sliceParams": {...}, "trace": <sliced MethodCFG>, "refIndex": { methodSignature -> full node } }
 """
 
 import argparse
@@ -17,6 +17,11 @@ from typing import cast
 
 from ftrace_inter_slice import collect_ref_signatures
 from ftrace_types import MethodCFG, RawBlock, RawBlockEdge, RawTrap, SourceTraceEntry
+
+
+def class_from_signature(method_sig: str) -> str:
+    """Extract the owning class from a method signature like '<pkg.Class: RetType method(args)>'."""
+    return method_sig.split(":")[0].lstrip("<").strip()
 
 
 def blocks_containing_line(blocks: list[RawBlock], line: int) -> frozenset[str]:
@@ -223,7 +228,19 @@ def main() -> None:
     full_ref_index: dict[str, MethodCFG] = envelope.get("refIndex", {})
     ref_index = {sig: full_ref_index[sig] for sig in ref_sigs if sig in full_ref_index}
 
-    output = json.dumps({"trace": sliced_cfg, "refIndex": ref_index}, indent=2)
+    owning_class = class_from_signature(args.method)
+    slice_params: dict[str, str | int] = {
+        "fromClass": owning_class,
+        "fromLine": args.from_line,
+        "toClass": owning_class,
+        "toLine": args.to_line,
+        "method": args.method,
+    }
+
+    output = json.dumps(
+        {"sliceParams": slice_params, "trace": sliced_cfg, "refIndex": ref_index},
+        indent=2,
+    )
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(output)

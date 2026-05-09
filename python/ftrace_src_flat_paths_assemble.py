@@ -8,7 +8,51 @@ from pathlib import Path
 
 from ftrace_src_flat_paths_core import PathStep, collect_steps, enumerate_block_paths
 from ftrace_source import build_class_file_map, read_source_line
-from ftrace_types import MethodCFG, RawBlock
+from ftrace_types import MethodCFG, RawBlock, RawBlockEdge
+
+_LABEL_MAP = {"T": "True", "F": "False"}
+
+
+def _build_edge_label_index(
+    edges: list[RawBlockEdge],
+) -> dict[tuple[str, str], str]:
+    """Map (fromBlock, toBlock) -> "True"/"False" for labeled edges."""
+    return {
+        (e["fromBlock"], e["toBlock"]): _LABEL_MAP[e["label"]]
+        for e in edges
+        if "label" in e
+    }
+
+
+def _annotate_branch_outcomes(
+    steps: list[dict[str, str | int]],
+    block_path: list[str],
+    block_index: dict[str, RawBlock],
+    edge_labels: dict[tuple[str, str], str],
+) -> list[dict[str, str | int]]:
+    """Add branchOutcome to the last step before each block transition with a labeled edge."""
+    if not edge_labels:
+        return steps
+
+    branch_annotations: dict[int, str] = {}
+    for from_bid, to_bid in zip(block_path, block_path[1:]):
+        label = edge_labels.get((from_bid, to_bid), "")
+        if label:
+            from_stmts = block_index.get(from_bid, {"id": "", "stmts": []}).get(
+                "stmts", []
+            )
+            if from_stmts:
+                last_line = from_stmts[-1]["line"]
+                branch_annotations[last_line] = label
+
+    return [
+        (
+            {**step, "branchOutcome": branch_annotations[step["line"]]}
+            if step["line"] in branch_annotations
+            else step
+        )
+        for step in steps
+    ]
 
 
 def _enrich_steps(
@@ -38,7 +82,7 @@ def assemble_intra_paths(
     """Assemble all source-to-sink paths through a single method's CFG.
 
     Returns a list of paths, each path being a list of step dicts:
-    {"line": int, "class": str, "source": str}
+    {"line": int, "class": str, "source": str, "branchOutcome"?: str}
     """
     blocks: list[RawBlock] = cfg.get("blocks", [])
     edges = cfg.get("edges", [])
@@ -49,12 +93,18 @@ def assemble_intra_paths(
     block_index = {b["id"]: b for b in blocks}
     class_file_map = build_class_file_map(source_dirs)
     cache: dict[Path, list[str]] = {}
+    edge_labels = _build_edge_label_index(edges)
 
     return [
-        _enrich_steps(
-            collect_steps(block_path, block_index, class_name),
-            class_file_map,
-            cache,
+        _annotate_branch_outcomes(
+            _enrich_steps(
+                collect_steps(block_path, block_index, class_name),
+                class_file_map,
+                cache,
+            ),
+            block_path,
+            block_index,
+            edge_labels,
         )
         for block_path in block_paths
     ]

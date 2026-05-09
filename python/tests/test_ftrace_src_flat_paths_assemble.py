@@ -103,6 +103,89 @@ class TestAssembleIntraPaths:
         assemble_intra_paths(cfg, 10, 30, ())
         assert cfg == original
 
+    def test_branch_step_has_branch_outcome(self):
+        cfg = {
+            "class": "com.example.Svc",
+            "method": "doWork",
+            "methodSignature": "<com.example.Svc: void doWork()>",
+            "blocks": [
+                {"id": "b0", "stmts": [{"line": 10}]},
+                {"id": "b1", "stmts": [{"line": 20}]},
+                {"id": "b2", "stmts": [{"line": 30}]},
+            ],
+            "edges": [
+                {"fromBlock": "b0", "toBlock": "b1", "label": "T"},
+                {"fromBlock": "b0", "toBlock": "b2", "label": "F"},
+            ],
+            "children": [],
+        }
+        paths = assemble_intra_paths(cfg, 10, 20, ())
+        assert len(paths) == 1
+        assert paths[0][0] == {
+            "line": 10,
+            "class": "com.example.Svc",
+            "source": "",
+            "branchOutcome": "True",
+        }
+        assert paths[0][1] == {
+            "line": 20,
+            "class": "com.example.Svc",
+            "source": "",
+        }
+
+    def test_branch_false_outcome(self):
+        cfg = {
+            "class": "com.example.Svc",
+            "method": "doWork",
+            "methodSignature": "<com.example.Svc: void doWork()>",
+            "blocks": [
+                {"id": "b0", "stmts": [{"line": 10}]},
+                {"id": "b1", "stmts": [{"line": 20}]},
+                {"id": "b2", "stmts": [{"line": 30}]},
+            ],
+            "edges": [
+                {"fromBlock": "b0", "toBlock": "b1", "label": "T"},
+                {"fromBlock": "b0", "toBlock": "b2", "label": "F"},
+            ],
+            "children": [],
+        }
+        paths = assemble_intra_paths(cfg, 10, 30, ())
+        assert len(paths) == 1
+        assert paths[0][0]["branchOutcome"] == "False"
+
+    def test_non_branch_steps_have_no_branch_outcome(self):
+        cfg = self._simple_cfg()  # no edge labels
+        paths = assemble_intra_paths(cfg, 10, 30, ())
+        assert len(paths) == 1
+        for step in paths[0]:
+            assert "branchOutcome" not in step
+
+    def test_diamond_both_branches_labeled(self):
+        cfg = {
+            "class": "com.example.Svc",
+            "method": "doWork",
+            "methodSignature": "<com.example.Svc: void doWork()>",
+            "blocks": [
+                {"id": "b0", "stmts": [{"line": 10}]},
+                {"id": "b1", "stmts": [{"line": 20}]},
+                {"id": "b2", "stmts": [{"line": 21}]},
+                {"id": "b3", "stmts": [{"line": 30}]},
+            ],
+            "edges": [
+                {"fromBlock": "b0", "toBlock": "b1", "label": "T"},
+                {"fromBlock": "b0", "toBlock": "b2", "label": "F"},
+                {"fromBlock": "b1", "toBlock": "b3"},
+                {"fromBlock": "b2", "toBlock": "b3"},
+            ],
+            "children": [],
+        }
+        paths = assemble_intra_paths(cfg, 10, 30, ())
+        assert len(paths) == 2
+        outcomes = sorted(
+            [paths[0][0].get("branchOutcome", ""), paths[1][0].get("branchOutcome", "")]
+        )
+        assert outcomes == ["False", "True"]
+
 
 from ftrace_src_flat_paths_assemble import assemble_inter_paths
 

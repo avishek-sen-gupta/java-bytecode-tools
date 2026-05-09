@@ -100,6 +100,28 @@ class CallGraphBuilderTest {
     }
 
     @Test
+    void overloadedMethodResolvesToExactSignature() {
+      String classpath = Paths.get("../test-fixtures/classes").toAbsolutePath().toString();
+      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
+
+      CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
+
+      String callerSig = "<com.example.app.OverloadCaller: java.lang.String callStringOverload()>";
+      assertTrue(result.graph().containsKey(callerSig), "OverloadCaller should be a caller");
+      List<String> callees = result.graph().get(callerSig);
+
+      String stringOverload =
+          "<com.example.app.OverloadedService: java.lang.String process(java.lang.String)>";
+      String intOverload = "<com.example.app.OverloadedService: java.lang.String process(int)>";
+
+      assertTrue(
+          callees.contains(stringOverload), "should resolve to process(String), got: " + callees);
+      assertFalse(
+          callees.contains(intOverload), "should NOT resolve to process(int), got: " + callees);
+    }
+
+    @Test
     void methodLinesHaveValidRanges() {
       String classpath = Paths.get("../test-fixtures/classes").toAbsolutePath().toString();
       BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);

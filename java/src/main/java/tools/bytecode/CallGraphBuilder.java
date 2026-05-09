@@ -127,14 +127,17 @@ public class CallGraphBuilder {
             MethodSignature callSig = invoke.getMethodSignature();
             String declClass = callSig.getDeclClassType().getFullyQualifiedName();
             String methodName = callSig.getName();
-            int paramCount = callSig.getParameterTypes().size();
+            String paramTypes =
+                callSig.getParameterTypes().stream()
+                    .map(t -> t.toString())
+                    .collect(Collectors.joining(","));
             Set<String> targetClasses = new LinkedHashSet<>();
             targetClasses.add(declClass);
             List<String> impls = ifaceToImpls.get(declClass);
             if (impls != null) targetClasses.addAll(impls);
             int callLine = stmtAnalyzer.stmtLine(stmt);
             for (String targetClass : targetClasses) {
-              String key = targetClass + "#" + methodName + "#" + paramCount;
+              String key = targetClass + "#" + methodName + "#" + paramTypes;
               List<String> candidates = index.nameIndex().get(key);
               if (candidates != null) {
                 callerToCallees
@@ -225,7 +228,11 @@ public class CallGraphBuilder {
           Body body = method.getBody(); // pre-warm SootUp's lazy body cache
           String sig = method.getSignature().toString();
           sigIndex.put(sig, sig);
-          String key = clsName + "#" + method.getName() + "#" + method.getParameterCount();
+          String paramTypes =
+              method.getSignature().getParameterTypes().stream()
+                  .map(t -> t.toString())
+                  .collect(Collectors.joining(","));
+          String key = clsName + "#" + method.getName() + "#" + paramTypes;
           nameIndex.computeIfAbsent(key, k -> new ArrayList<>()).add(sig);
           if (MethodModifier.isBridge(method.getModifiers())) {
             bridgeSigs.add(sig);

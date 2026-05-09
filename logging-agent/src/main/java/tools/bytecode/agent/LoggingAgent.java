@@ -313,6 +313,34 @@ public class LoggingAgent {
         });
     }
 
+    /** Mode 3d: reference comparison jump (IF_ACMPEQ, IF_ACMPNE). */
+    public static void logRefCmpBranch(Object lhs, Object rhs, String location, int line, String opcode) {
+        if (!isBranchEnabled()) return;
+        guarded(() -> {
+            boolean taken = opcode.equals("IF_ACMPEQ") ? (lhs == rhs) : (lhs != rhs);
+            int d = DEPTH.get();
+            String lhsStr = lhs == null ? "null" : lhs.getClass().getSimpleName() + "@" + System.identityHashCode(lhs) + "=" + safeToString(lhs);
+            String rhsStr = rhs == null ? "null" : rhs.getClass().getSimpleName() + "@" + System.identityHashCode(rhs) + "=" + safeToString(rhs);
+            if (Boolean.getBoolean(PROP_JSON)) {
+                jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).str("lhs_ref", lhsStr).str("rhs_ref", rhsStr).bool(F_TAKEN, taken).num(F_DEPTH, d).stack().emit();
+            } else if (Boolean.getBoolean(PROP_BRANCH)) {
+                System.err.println("[Branch] " + location + ":" + line
+                        + " " + opcode + " lhs=" + lhsStr + " rhs=" + rhsStr
+                        + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
+            }
+        });
+    }
+
+    private static String safeToString(Object o) {
+        if (o == null) return "null";
+        try {
+            String s = o.toString();
+            return s.length() > 80 ? s.substring(0, 80) + "..." : s;
+        } catch (Throwable t) {
+            return "<toString threw " + t.getClass().getSimpleName() + ">";
+        }
+    }
+
     /** Mode 3c: two-int comparison jump (IF_ICMPEQ, IF_ICMPNE, etc.). */
     public static void logCmpBranch(int lhs, int rhs, String location, int line, String opcode) {
         if (!isBranchEnabled()) return;
@@ -487,6 +515,7 @@ public class LoggingAgent {
         private static final String LOG_BRANCH_DESC        = "(ILjava/lang/String;ILjava/lang/String;)V";
         private static final String LOG_NULL_BRANCH_DESC   = "(Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;)V";
         private static final String LOG_CMP_BRANCH_DESC    = "(IILjava/lang/String;ILjava/lang/String;)V";
+        private static final String LOG_REF_CMP_BRANCH_DESC = "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;)V";
         private static final String LOG_ENTER_EXIT_DESC    = "(Ljava/lang/String;)V";
 
         private final Set<String> targetMethods;
@@ -579,6 +608,15 @@ public class LoggingAgent {
                             LOG_CMP_BRANCH_DESC, false);
                     break;
 
+                case Opcodes.IF_ACMPEQ: case Opcodes.IF_ACMPNE:
+                    mv.visitInsn(Opcodes.DUP2);
+                    mv.visitLdcInsn(locationLabel);
+                    mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                    mv.visitLdcInsn(opcodeName(opcode));
+                    mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logRefCmpBranch",
+                            LOG_REF_CMP_BRANCH_DESC, false);
+                    break;
+
                 default:
                     break;
             }
@@ -642,6 +680,8 @@ public class LoggingAgent {
                 case Opcodes.IF_ICMPGE: return "IF_ICMPGE";
                 case Opcodes.IF_ICMPGT: return "IF_ICMPGT";
                 case Opcodes.IF_ICMPLE: return "IF_ICMPLE";
+                case Opcodes.IF_ACMPEQ: return "IF_ACMPEQ";
+                case Opcodes.IF_ACMPNE: return "IF_ACMPNE";
                 default:               return "OPCODE_" + opcode;
             }
         }

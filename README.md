@@ -8,6 +8,7 @@ Interprocedural call tracing and control-flow graph construction from Java sourc
 The repository combines:
 
 - A Java CLI built on SootUp for call-graph construction and interprocedural tracing
+- A Java instrumentation agent (`logging-agent`) for dynamic runtime tracing via bytecode instrumentation
 - A small Python toolchain for method-level call-graph views, trace slicing, ref expansion, semantic graph building, validation, and DOT/SVG rendering
 - A fixture project plus end-to-end tests that exercise the full pipeline
 
@@ -167,6 +168,84 @@ flowchart LR
     prologrunner --> transformedpl
     transformedpl --> swipl
 ```
+
+## Logging Agent (Dynamic Instrumentation)
+
+`logging-agent` is a self-contained Java instrumentation agent that rewrites bytecode at class-load time to capture runtime behavior without modifying source code. It complements the static analysis tools: where `xtrace` and `fw-calltree` reason about structure, the logging agent records what actually executes.
+
+### Build
+
+```bash
+cd logging-agent && mvn package
+# produces: logging-agent/target/logging-agent-1.0.jar (ASM shaded in)
+```
+
+### Modes
+
+| Flag | Mode |
+|---|---|
+| `-Dlogging.agent.enabled=true` | SQL call-site logging — logs the first String arg of configured JDBC methods |
+| `-Dlogging.agent.trace=true` | Line execution trace — logs every source line executed |
+| `-Dlogging.agent.branch=true` | Branch decision trace — logs every conditional jump with runtime operand values and TAKEN/NOT TAKEN outcome |
+| `-Dlogging.agent.json=true` | JSON output — replaces human-readable text with newline-delimited JSON prefixed `[J]` |
+| `-Dlogging.agent.stack=true` | Include call stack (up to 12 frames) in every JSON event |
+
+Modes compose: you can combine `trace`, `branch`, and `json` in a single run.
+
+### Configuration
+
+`prefix` is **required** — the agent instruments nothing and warns if it is not set.
+
+```bash
+# Via agent arg (slash-separated, comma for multiple)
+-javaagent:logging-agent.jar=prefix=com/example,com/other
+
+# Via system property (takes precedence over agent arg)
+-Dlogging.agent.prefix=com/example
+```
+
+Additional agent args (all optional):
+
+```
+methods=prepareStatement,executeQuery   # JDBC methods to intercept (default: prepareStatement)
+```
+
+### Usage Examples
+
+```bash
+# JSON trace with call stacks
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
+    -Dlogging.agent.json=true -Dlogging.agent.stack=true \
+    -jar myapp.jar
+
+# Human-readable line + branch trace
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
+    -Dlogging.agent.trace=true -Dlogging.agent.branch=true \
+    -jar myapp.jar
+
+# SQL audit only
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
+    -Dlogging.agent.enabled=true \
+    -jar myapp.jar
+```
+
+### JSON Event Schema
+
+All events are written to stderr, one per line, prefixed `[J]`:
+
+```
+[J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","depth":1}
+[J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":42,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":58,"op":"IFEQ","val":0,"taken":true,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":111,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"depth":1}
+[J] {"t":"sql","method":"prepareStatement","sql":"SELECT ...","depth":1}
+[J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","depth":1}
+```
+
+The `depth` field tracks call nesting. The optional `stk` field is an array of up to 12 frame strings.
+
+---
 
 ## Setup
 
@@ -956,6 +1035,9 @@ The [full-pipeline test](test-fixtures/tests/test_full_pipeline.sh) chains every
 
 ```bash
 ./build.sh
+
+# Build logging agent
+cd logging-agent && mvn package && cd ..
 
 # All bytecode commands:
 #   scripts/bytecode.sh [--prefix <pkg.>] <classpath> <subcommand> [options]

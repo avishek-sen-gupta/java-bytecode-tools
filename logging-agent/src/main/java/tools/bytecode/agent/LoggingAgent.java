@@ -1,0 +1,649 @@
+package tools.bytecode.agent;
+
+import java.lang.instrument.ClassFileTransformer;
+import java.lang.instrument.Instrumentation;
+import java.security.ProtectionDomain;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+
+/**
+ * Java agent with four independent instrumentation modes:
+ *
+ * --- Mode 1: Call-site SQL logging (-Dlogging.agent.enabled=true) ---
+ *
+ * Instruments INVOKE* call sites within matching classes and logs the first
+ * String argument of target methods. Works on mocks because it instruments
+ * the caller, not the callee.
+ *
+ *   methods=prepareStatement,executeQuery
+ *       Comma-separated method names whose single-String-arg call sites to log.
+ *       Default: prepareStatement
+ *
+ * --- Mode 2: Line execution trace (-Dlogging.agent.trace=true) ---
+ *
+ * Inserts a log call at the start of every source line within matching classes.
+ * Skipped line numbers reveal the branch not taken.
+ *
+ * Output format:
+ *   [Trace] com.example.MyClass::myMethod:89 @D=1
+ *
+ * --- Mode 3: Branch decision trace (-Dlogging.agent.branch=true) ---
+ *
+ * Inserts a log call before every conditional jump, capturing runtime operand
+ * values and computing TAKEN / NOT TAKEN.
+ *
+ * Output format:
+ *   [Branch] com.example.MyClass::myMethod:111 IFEQ val=1 → NOT TAKEN @D=1
+ *
+ * --- Mode 4: JSON output (-Dlogging.agent.json=true) ---
+ *
+ * Replaces Modes 2 & 3's human-readable text with newline-delimited JSON
+ * objects (one per event) prefixed with "[J] " for easy grep.
+ *
+ * Add -Dlogging.agent.stack=true to include the Java call stack in every
+ * JSON event (up to 12 frames).
+ *
+ * Trace event:
+ *   [J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":89,"depth":1,"stk":["..."]}
+ *
+ * Branch event (single-int):
+ *   [J] {"t":"branch","cls":"...","m":"...","l":111,"op":"IFEQ","val":1,"taken":false,"depth":1}
+ *
+ * Branch event (two-int comparison):
+ *   [J] {"t":"branch","cls":"...","m":"...","l":58,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"depth":1}
+ *
+ * Branch event (null check):
+ *   [J] {"t":"branch","cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"depth":1}
+ *
+ * Enter event:
+ *   [J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","depth":1}
+ *
+ * Exit event:
+ *   [J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","depth":1}
+ *
+ * SQL event:
+ *   [J] {"t":"sql","method":"prepareStatement","sql":"SELECT ..."}
+ *
+ * --- Required configuration ---
+ *
+ *   prefix=com/example,com/other
+ *       Comma-separated slash-separated class name prefixes of classes to instrument.
+ *       REQUIRED — no default. The agent instruments nothing if prefix is not set.
+ *
+ * --- Usage examples ---
+ *
+ *   # JSON trace + stack:
+ *   java -javaagent:logging-agent.jar=prefix=com/example \
+ *       -Dlogging.agent.json=true -Dlogging.agent.stack=true \
+ *       -jar myapp.jar
+ *
+ *   # Human-readable combined trace:
+ *   java -javaagent:logging-agent.jar=prefix=com/example \
+ *       -Dlogging.agent.trace=true -Dlogging.agent.branch=true \
+ *       -jar myapp.jar
+ */
+public class LoggingAgent {
+
+    private static final String DEFAULT_METHODS = "prepareStatement";
+
+    // System property keys
+    private static final String PROP_ENABLED = "logging.agent.enabled";
+    private static final String PROP_JSON    = "logging.agent.json";
+    private static final String PROP_TRACE   = "logging.agent.trace";
+    private static final String PROP_BRANCH  = "logging.agent.branch";
+    private static final String PROP_STACK   = "logging.agent.stack";
+    private static final String PROP_PREFIX  = "logging.agent.prefix";
+    private static final String PROP_METHODS = "logging.agent.methods";
+
+    // JSON event type values
+    private static final String T_ENTER  = "enter";
+    private static final String T_EXIT   = "exit";
+    private static final String T_TRACE  = "trace";
+    private static final String T_BRANCH = "branch";
+    private static final String T_SQL    = "sql";
+
+    // JSON field names
+    private static final String F_CLS      = "cls";
+    private static final String F_M        = "m";
+    private static final String F_L        = "l";
+    private static final String F_DEPTH    = "depth";
+    private static final String F_OP       = "op";
+    private static final String F_VAL      = "val";
+    private static final String F_LHS      = "lhs";
+    private static final String F_RHS      = "rhs";
+    private static final String F_TAKEN    = "taken";
+    private static final String F_REF_NULL = "ref_null";
+    private static final String F_METHOD   = "method";
+    private static final String F_SQL      = "sql";
+    private static final String F_STK      = "stk";
+
+    /** Per-thread call depth counter: incremented on method entry, decremented on exit. */
+    static final ThreadLocal<Integer> DEPTH = ThreadLocal.withInitial(() -> 0);
+
+    /** Re-entrancy guard: prevents recursive log calls (e.g. agent logging → instrumented write()). */
+    private static final ThreadLocal<Boolean> IN_LOG = ThreadLocal.withInitial(() -> false);
+
+    public static void premain(String agentArgs, Instrumentation inst) {
+        Set<String> targetMethods = new HashSet<>(Arrays.asList(DEFAULT_METHODS.split(",")));
+        String classPrefix = null;
+
+        if (agentArgs != null && !agentArgs.isEmpty()) {
+            for (String kv : agentArgs.split(";")) {
+                String[] parts = kv.split("=", 2);
+                if (parts.length != 2) continue;
+                switch (parts[0].trim()) {
+                    case "methods":
+                        targetMethods.clear();
+                        for (String m : parts[1].split(",")) {
+                            String trimmed = m.trim();
+                            if (!trimmed.isEmpty()) targetMethods.add(trimmed);
+                        }
+                        break;
+                    case "prefix":
+                        classPrefix = parts[1].trim();
+                        break;
+                }
+            }
+        }
+        // System property overrides agent-arg values (set via -D flags)
+        String sysPfx = System.getProperty(PROP_PREFIX);
+        if (sysPfx != null && !sysPfx.isEmpty()) classPrefix = sysPfx;
+        String sysMethods = System.getProperty(PROP_METHODS);
+        if (sysMethods != null && !sysMethods.isEmpty()) {
+            targetMethods.clear();
+            for (String m : sysMethods.split(",")) {
+                String trimmed = m.trim();
+                if (!trimmed.isEmpty()) targetMethods.add(trimmed);
+            }
+        }
+
+        if (classPrefix == null || classPrefix.isEmpty()) {
+            System.err.println("[LoggingAgent] WARNING: no prefix configured — agent will not instrument any classes.");
+            System.err.println("[LoggingAgent] Set prefix via agent arg:  -javaagent:logging-agent.jar=prefix=com/example");
+            System.err.println("[LoggingAgent] Or system property:        -Dlogging.agent.prefix=com/example");
+            return;
+        }
+
+        final Set<String> methods = targetMethods;
+        final String[] prefixes = classPrefix.split(",");
+
+        System.err.println("[LoggingAgent] loaded — call-site methods: " + methods
+                + " | prefixes: " + Arrays.asList(prefixes));
+        System.err.println("[LoggingAgent] -Dlogging.agent.enabled=true  → SQL logging");
+        System.err.println("[LoggingAgent] -Dlogging.agent.trace=true     → line execution trace");
+        System.err.println("[LoggingAgent] -Dlogging.agent.branch=true    → branch decision trace with runtime values");
+        System.err.println("[LoggingAgent] -Dlogging.agent.json=true      → JSON output (replaces text for trace+branch)");
+        System.err.println("[LoggingAgent] -Dlogging.agent.stack=true     → include call stack in JSON events");
+
+        inst.addTransformer(new ClassFileTransformer() {
+            @Override
+            public byte[] transform(ClassLoader loader, String className,
+                                    Class<?> classBeingRedefined,
+                                    ProtectionDomain protectionDomain,
+                                    byte[] classfileBuffer) {
+                if (className == null) return null;
+                boolean matched = false;
+                for (String p : prefixes) { if (className.startsWith(p)) { matched = true; break; } }
+                if (!matched) return null;
+                if (className.startsWith("tools/bytecode/agent/")) return null;
+
+                try {
+                    ClassReader cr = new ClassReader(classfileBuffer);
+                    ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
+                        @Override
+                        protected String getCommonSuperClass(String type1, String type2) {
+                            return "java/lang/Object";
+                        }
+                    };
+                    cr.accept(new LoggingClassVisitor(cw, methods), ClassReader.SKIP_FRAMES);
+                    return cw.toByteArray();
+                } catch (Throwable t) {
+                    System.err.println("[LoggingAgent] failed to instrument " + className
+                            + ": " + t.getMessage());
+                    return null;
+                }
+            }
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Runtime log methods (called from instrumented bytecode)
+    // -------------------------------------------------------------------------
+
+    /** Mode 1: SQL call-site logging. */
+    public static void logCallSite(String method, String arg, String location, int line) {
+        guarded(() -> {
+            int d = DEPTH.get();
+            if (Boolean.getBoolean(PROP_JSON)) {
+                jsonEvent(T_SQL, location, line).str(F_METHOD, method).str(F_SQL, arg).num(F_DEPTH, d).stack().emit();
+            } else if (Boolean.getBoolean(PROP_ENABLED)) {
+                System.err.println("[SQL] " + location + ":" + line + " " + method + " \u2192 " + arg + " @D=" + d);
+            }
+        });
+    }
+
+    /** Mode enter: emitted at method entry. Increments depth before logging. */
+    public static void logEnter(String location) {
+        int d = DEPTH.get() + 1;
+        DEPTH.set(d);
+        guarded(() -> {
+            if (Boolean.getBoolean(PROP_JSON)) {
+                int sep = location.indexOf("::");
+                String cls = sep >= 0 ? location.substring(0, sep) : location;
+                String mth = sep >= 0 ? location.substring(sep + 2) : "";
+                new JsonEvent(T_ENTER)
+                        .str(F_CLS, cls)
+                        .str(F_M, mth)
+                        .num(F_DEPTH, d)
+                        .emit();
+            } else if (isTraceOrBranchEnabled()) {
+                System.err.println("[Enter] " + location + " @D=" + d);
+            }
+        });
+    }
+
+    /** Mode exit: emitted at method exit. Decrements depth after logging. */
+    public static void logExit(String location) {
+        int d = DEPTH.get();
+        guarded(() -> {
+            if (Boolean.getBoolean(PROP_JSON)) {
+                int sep = location.indexOf("::");
+                new JsonEvent(T_EXIT)
+                        .str(F_CLS, sep >= 0 ? location.substring(0, sep)  : location)
+                        .str(F_M,   sep >= 0 ? location.substring(sep + 2) : "")
+                        .num(F_DEPTH, d).emit();
+            } else if (isTraceOrBranchEnabled()) {
+                System.err.println("[Exit] " + location + " @D=" + d);
+            }
+        });
+        DEPTH.set(Math.max(0, d - 1));
+    }
+
+    /** Mode 2: line execution trace. */
+    public static void logLine(String location, int line) {
+        if (!isTraceEnabled()) return;
+        guarded(() -> {
+            int d = DEPTH.get();
+            if (Boolean.getBoolean(PROP_JSON)) {
+                jsonEvent(T_TRACE, location, line).num(F_DEPTH, d).stack().emit();
+            } else if (Boolean.getBoolean(PROP_TRACE)) {
+                System.err.println("[Trace] " + location + ":" + line + " @D=" + d);
+            }
+        });
+    }
+
+    /** Mode 3a: single-int conditional jump (IFEQ, IFNE, IFLT, IFGE, IFGT, IFLE). */
+    public static void logBranch(int val, String location, int line, String opcode) {
+        if (!isBranchEnabled()) return;
+        guarded(() -> {
+            boolean taken = evalSingleInt(opcode, val);
+            int d = DEPTH.get();
+            if (Boolean.getBoolean(PROP_JSON)) {
+                jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).num(F_VAL, val).bool(F_TAKEN, taken).num(F_DEPTH, d).stack().emit();
+            } else if (Boolean.getBoolean(PROP_BRANCH)) {
+                System.err.println("[Branch] " + location + ":" + line
+                        + " " + opcode + " val=" + val + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
+            }
+        });
+    }
+
+    /** Mode 3b: null-check jump (IFNULL, IFNONNULL). */
+    public static void logNullBranch(Object ref, String location, int line, String opcode) {
+        if (!isBranchEnabled()) return;
+        guarded(() -> {
+            boolean isNull = ref == null;
+            boolean taken  = opcode.equals("IFNULL") ? isNull : !isNull;
+            int d = DEPTH.get();
+            if (Boolean.getBoolean(PROP_JSON)) {
+                jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).bool(F_REF_NULL, isNull).bool(F_TAKEN, taken).num(F_DEPTH, d).stack().emit();
+            } else if (Boolean.getBoolean(PROP_BRANCH)) {
+                System.err.println("[Branch] " + location + ":" + line
+                        + " " + opcode + " ref=" + (isNull ? "null" : "non-null")
+                        + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
+            }
+        });
+    }
+
+    /** Mode 3c: two-int comparison jump (IF_ICMPEQ, IF_ICMPNE, etc.). */
+    public static void logCmpBranch(int lhs, int rhs, String location, int line, String opcode) {
+        if (!isBranchEnabled()) return;
+        guarded(() -> {
+            boolean taken = evalCmp(opcode, lhs, rhs);
+            int d = DEPTH.get();
+            if (Boolean.getBoolean(PROP_JSON)) {
+                jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).num(F_LHS, lhs).num(F_RHS, rhs).bool(F_TAKEN, taken).num(F_DEPTH, d).stack().emit();
+            } else if (Boolean.getBoolean(PROP_BRANCH)) {
+                System.err.println("[Branch] " + location + ":" + line
+                        + " " + opcode + " lhs=" + lhs + " rhs=" + rhs
+                        + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
+            }
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------------------------
+
+    /** Start a JSON event pre-populated with cls/m/l fields split from "Cls::method". */
+    private static JsonEvent jsonEvent(String type, String location, int line) {
+        int sep = location.indexOf("::");
+        String cls = sep >= 0 ? location.substring(0, sep)  : location;
+        String mth = sep >= 0 ? location.substring(sep + 2) : "";
+        return new JsonEvent(type).str(F_CLS, cls).str(F_M, mth).num(F_L, line);
+    }
+
+    private static void guarded(Runnable action) {
+        if (IN_LOG.get()) return;
+        IN_LOG.set(true);
+        try { action.run(); }
+        finally { IN_LOG.set(false); }
+    }
+
+    private static boolean isTraceEnabled()         { return Boolean.getBoolean(PROP_TRACE);  }
+    private static boolean isBranchEnabled()        { return Boolean.getBoolean(PROP_BRANCH); }
+    private static boolean isTraceOrBranchEnabled() { return isTraceEnabled() || isBranchEnabled(); }
+
+    private static boolean evalSingleInt(String opcode, int val) {
+        switch (opcode) {
+            case "IFEQ": return val == 0;
+            case "IFNE": return val != 0;
+            case "IFLT": return val <  0;
+            case "IFGE": return val >= 0;
+            case "IFGT": return val >  0;
+            case "IFLE": return val <= 0;
+            default:     return false;
+        }
+    }
+
+    private static boolean evalCmp(String opcode, int lhs, int rhs) {
+        switch (opcode) {
+            case "IF_ICMPEQ": return lhs == rhs;
+            case "IF_ICMPNE": return lhs != rhs;
+            case "IF_ICMPLT": return lhs <  rhs;
+            case "IF_ICMPGE": return lhs >= rhs;
+            case "IF_ICMPGT": return lhs >  rhs;
+            case "IF_ICMPLE": return lhs <= rhs;
+            default:          return false;
+        }
+    }
+
+    /**
+     * Fluent JSON event builder — no external dependencies.
+     * Usage: new JsonEvent("enter").str("cls", cls).str("m", m).num("depth", d).emit()
+     */
+    static final class JsonEvent {
+        private final StringBuilder sb;
+
+        JsonEvent(String type) {
+            sb = new StringBuilder("{\"t\":").append(jsonStr(type));
+        }
+
+        JsonEvent str(String key, String value) {
+            return field(key, jsonStr(value));
+        }
+
+        JsonEvent num(String key, int value) {
+            return field(key, Integer.toString(value));
+        }
+
+        JsonEvent bool(String key, boolean value) {
+            return field(key, Boolean.toString(value));
+        }
+
+        /** Appends a "stk":[...] field if -Dlogging.agent.stack=true. */
+        JsonEvent stack() {
+            if (!Boolean.getBoolean(PROP_STACK)) return this;
+            sb.append(",").append(jsonStr(F_STK)).append(":[");
+            StackTraceElement[] raw = Thread.currentThread().getStackTrace();
+            int count = 0;
+            boolean pastAgent = false;
+            for (StackTraceElement el : raw) {
+                String cls = el.getClassName();
+                if (!pastAgent) {
+                    if (cls.equals("java.lang.Thread")) continue;
+                    if (cls.startsWith("tools.bytecode.agent.")) continue;
+                    pastAgent = true;
+                }
+                if (count > 0) sb.append(",");
+                sb.append(jsonStr(cls + "." + el.getMethodName()
+                        + "(" + el.getFileName() + ":" + el.getLineNumber() + ")"));
+                if (++count >= 12) break;
+            }
+            sb.append("]");
+            return this;
+        }
+
+        void emit() { System.err.println("[J] " + sb + "}"); }
+
+        private JsonEvent field(String key, String rawValue) {
+            sb.append(",").append(jsonStr(key)).append(":").append(rawValue);
+            return this;
+        }
+    }
+
+    /** Minimal JSON string escaping (no external dependencies). */
+    static String jsonStr(String s) {
+        if (s == null) return "null";
+        StringBuilder sb = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if      (c == '"')  sb.append("\\\"");
+            else if (c == '\\') sb.append("\\\\");
+            else if (c == '\n') sb.append("\\n");
+            else if (c == '\r') sb.append("\\r");
+            else if (c == '\t') sb.append("\\t");
+            else if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
+            else sb.append(c);
+        }
+        sb.append('"');
+        return sb.toString();
+    }
+
+    // -------------------------------------------------------------------------
+    // ASM instrumentation
+    // -------------------------------------------------------------------------
+
+    static class LoggingClassVisitor extends ClassVisitor {
+        private final Set<String> targetMethods;
+        private String className;
+
+        LoggingClassVisitor(ClassWriter cw, Set<String> targetMethods) {
+            super(Opcodes.ASM9, cw);
+            this.targetMethods = targetMethods;
+        }
+
+        @Override
+        public void visit(int version, int access, String name, String signature,
+                          String superName, String[] interfaces) {
+            this.className = name.replace('/', '.');
+            super.visit(version, access, name, signature, superName, interfaces);
+        }
+
+        @Override
+        public MethodVisitor visitMethod(int access, String name, String descriptor,
+                                         String signature, String[] exceptions) {
+            MethodVisitor mv = super.visitMethod(access, name, descriptor, signature, exceptions);
+            if (mv == null) return null;
+            // Skip enter/exit instrumentation for synthetic/bridge methods and static initializers.
+            boolean doEnterExit = !name.equals("<clinit>")
+                    && (access & (Opcodes.ACC_SYNTHETIC | Opcodes.ACC_BRIDGE)) == 0;
+            return new LoggingMethodVisitor(mv, targetMethods, className, name, doEnterExit);
+        }
+    }
+
+    static class LoggingMethodVisitor extends MethodVisitor {
+        private static final String AGENT_CLASS            = "tools/bytecode/agent/LoggingAgent";
+        private static final String LOG_CALL_DESC          = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V";
+        private static final String LOG_LINE_DESC          = "(Ljava/lang/String;I)V";
+        private static final String LOG_BRANCH_DESC        = "(ILjava/lang/String;ILjava/lang/String;)V";
+        private static final String LOG_NULL_BRANCH_DESC   = "(Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;)V";
+        private static final String LOG_CMP_BRANCH_DESC    = "(IILjava/lang/String;ILjava/lang/String;)V";
+        private static final String LOG_ENTER_EXIT_DESC    = "(Ljava/lang/String;)V";
+
+        private final Set<String> targetMethods;
+        private final String locationLabel;
+        private final boolean doEnterExit;
+        private int currentLine = 0;
+
+        LoggingMethodVisitor(MethodVisitor mv, Set<String> targetMethods,
+                             String className, String methodName, boolean doEnterExit) {
+            super(Opcodes.ASM9, mv);
+            this.targetMethods = targetMethods;
+            this.locationLabel = className + "::" + methodName;
+            this.doEnterExit   = doEnterExit;
+        }
+
+        /** Emit logEnter at the very start of the method body. */
+        @Override
+        public void visitCode() {
+            super.visitCode();
+            if (doEnterExit) {
+                mv.visitLdcInsn(locationLabel);
+                mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logEnter",
+                        LOG_ENTER_EXIT_DESC, false);
+            }
+        }
+
+        /** Emit logExit before every RETURN / ATHROW opcode. */
+        @Override
+        public void visitInsn(int opcode) {
+            if (doEnterExit) {
+                switch (opcode) {
+                    case Opcodes.RETURN:
+                    case Opcodes.IRETURN:
+                    case Opcodes.LRETURN:
+                    case Opcodes.FRETURN:
+                    case Opcodes.DRETURN:
+                    case Opcodes.ARETURN:
+                    case Opcodes.ATHROW:
+                        mv.visitLdcInsn(locationLabel);
+                        mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logExit",
+                                LOG_ENTER_EXIT_DESC, false);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            super.visitInsn(opcode);
+        }
+
+        @Override
+        public void visitLineNumber(int line, Label start) {
+            currentLine = line;
+            mv.visitLdcInsn(locationLabel);
+            mv.visitIntInsn(Opcodes.SIPUSH, line);
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logLine", LOG_LINE_DESC, false);
+            super.visitLineNumber(line, start);
+        }
+
+        @Override
+        public void visitJumpInsn(int opcode, Label label) {
+            switch (opcode) {
+                case Opcodes.IFEQ: case Opcodes.IFNE:
+                case Opcodes.IFLT: case Opcodes.IFGE:
+                case Opcodes.IFGT: case Opcodes.IFLE:
+                    mv.visitInsn(Opcodes.DUP);
+                    mv.visitLdcInsn(locationLabel);
+                    mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                    mv.visitLdcInsn(opcodeName(opcode));
+                    mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logBranch",
+                            LOG_BRANCH_DESC, false);
+                    break;
+
+                case Opcodes.IFNULL: case Opcodes.IFNONNULL:
+                    mv.visitInsn(Opcodes.DUP);
+                    mv.visitLdcInsn(locationLabel);
+                    mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                    mv.visitLdcInsn(opcodeName(opcode));
+                    mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logNullBranch",
+                            LOG_NULL_BRANCH_DESC, false);
+                    break;
+
+                case Opcodes.IF_ICMPEQ: case Opcodes.IF_ICMPNE:
+                case Opcodes.IF_ICMPLT: case Opcodes.IF_ICMPGE:
+                case Opcodes.IF_ICMPGT: case Opcodes.IF_ICMPLE:
+                    mv.visitInsn(Opcodes.DUP2);
+                    mv.visitLdcInsn(locationLabel);
+                    mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                    mv.visitLdcInsn(opcodeName(opcode));
+                    mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logCmpBranch",
+                            LOG_CMP_BRANCH_DESC, false);
+                    break;
+
+                default:
+                    break;
+            }
+            super.visitJumpInsn(opcode, label);
+        }
+
+        @Override
+        public void visitMethodInsn(int opcode, String owner, String name,
+                                     String descriptor, boolean isInterface) {
+            if (targetMethods.contains(name) && descriptor.startsWith("(Ljava/lang/String;")) {
+                if (descriptor.startsWith("(Ljava/lang/String;)")) {
+                    mv.visitInsn(Opcodes.DUP);
+                    mv.visitLdcInsn(name);
+                    mv.visitInsn(Opcodes.SWAP);
+                    mv.visitLdcInsn(locationLabel);
+                    mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                    mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logCallSite",
+                            LOG_CALL_DESC, false);
+                } else {
+                    // Multi-arg overload, e.g. prepareStatement(String, int, int).
+                    // Save extra args to high-numbered temp locals (slot 500+), DUP the sql,
+                    // emit logCallSite, then restore extra args.
+                    Type[] argTypes = Type.getArgumentTypes(descriptor);
+                    final int TEMP_BASE = 500;
+                    int slotOffset = 0;
+                    for (int i = argTypes.length - 1; i >= 1; i--) {
+                        mv.visitVarInsn(argTypes[i].getOpcode(Opcodes.ISTORE), TEMP_BASE + slotOffset);
+                        slotOffset += argTypes[i].getSize();
+                    }
+                    int totalExtraSize = slotOffset;
+                    mv.visitInsn(Opcodes.DUP);
+                    mv.visitLdcInsn(name);
+                    mv.visitInsn(Opcodes.SWAP);
+                    mv.visitLdcInsn(locationLabel);
+                    mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                    mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logCallSite",
+                            LOG_CALL_DESC, false);
+                    slotOffset = totalExtraSize;
+                    for (int i = 1; i < argTypes.length; i++) {
+                        slotOffset -= argTypes[i].getSize();
+                        mv.visitVarInsn(argTypes[i].getOpcode(Opcodes.ILOAD), TEMP_BASE + slotOffset);
+                    }
+                }
+            }
+            super.visitMethodInsn(opcode, owner, name, descriptor, isInterface);
+        }
+
+        private static String opcodeName(int opcode) {
+            switch (opcode) {
+                case Opcodes.IFEQ:      return "IFEQ";
+                case Opcodes.IFNE:      return "IFNE";
+                case Opcodes.IFLT:      return "IFLT";
+                case Opcodes.IFGE:      return "IFGE";
+                case Opcodes.IFGT:      return "IFGT";
+                case Opcodes.IFLE:      return "IFLE";
+                case Opcodes.IFNULL:    return "IFNULL";
+                case Opcodes.IFNONNULL: return "IFNONNULL";
+                case Opcodes.IF_ICMPEQ: return "IF_ICMPEQ";
+                case Opcodes.IF_ICMPNE: return "IF_ICMPNE";
+                case Opcodes.IF_ICMPLT: return "IF_ICMPLT";
+                case Opcodes.IF_ICMPGE: return "IF_ICMPGE";
+                case Opcodes.IF_ICMPGT: return "IF_ICMPGT";
+                case Opcodes.IF_ICMPLE: return "IF_ICMPLE";
+                default:               return "OPCODE_" + opcode;
+            }
+        }
+    }
+}

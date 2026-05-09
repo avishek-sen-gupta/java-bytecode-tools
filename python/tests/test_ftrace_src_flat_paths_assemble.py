@@ -73,7 +73,7 @@ class TestAssembleIntraPaths:
         assert len(paths) == 1
         assert all(step["source"] == "" for step in paths[0])
 
-    def test_diamond_produces_two_paths(self, tmp_path: Path):
+    def test_diamond_produces_two_paths(self):
         cfg = {
             "class": "com.example.Svc",
             "method": "doWork",

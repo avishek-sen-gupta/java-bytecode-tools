@@ -45,6 +45,7 @@ Key Python commands:
 - `jspmap`: map JSP EL actions through a call graph; consumes bean registry JSON (from `bean-registry` CLI); emits flat {nodes, calls, metadata} consumable by calltree-print, frames-print, calltree-to-dot
 - `ast-emit`: extract source-level AST facts from Java source files using tree-sitter, scoped to the classes discovered in CFG/DDG inputs
 - `prolog-emit`: emit a self-contained Prolog/Datalog fact base from CFG, DDG, and AST JSON — one `.pl` file per entry point, queryable with SWI-Prolog
+- `jacoco-coverage`: parse a JaCoCo XML report and emit uncovered lines as JSON, optionally filtered by package, class, and line range
 
 ## Tool Combinations
 
@@ -1005,6 +1006,37 @@ scripts/bytecode.sh --prefix com.example. "$CP" \
   --output filtered.json
 ```
 
+## JaCoCo Coverage Report
+
+`jacoco-coverage` parses a JaCoCo XML report (`jacoco.xml`) and emits uncovered lines as JSON. Filter by package, class, and line range to focus on the code you care about.
+
+```bash
+uv --directory python run jacoco-coverage \
+  --input target/site/jacoco/jacoco.xml \
+  --package com/example/app \
+  --class OrderService.java \
+  --from-line 100 --to-line 200
+```
+
+Output:
+
+```json
+{
+  "sourcefiles": [
+    {
+      "sourcefile": "OrderService.java",
+      "missed_lines": [
+        {"line": 142, "missed_instructions": 3},
+        {"line": 157, "missed_instructions": 1}
+      ]
+    }
+  ],
+  "total_uncovered_lines": 2
+}
+```
+
+All filters are optional — omit `--package` and `--class` to report across all classes, omit `--from-line`/`--to-line` to cover the full file.
+
 ## Testing
 
 Run everything:
@@ -1117,6 +1149,9 @@ uv --directory python run ast-emit \
 python python/prolog_emit.py \
   --cfg expanded.json --ddg ddg-artifact.json --ast ast.json --output facts.pl
 swipl -g "consult('facts.pl'), method_id(M, Sig), writeln(M-Sig), fail ; true" -t halt
+
+# JaCoCo coverage
+uv --directory python run jacoco-coverage --input target/site/jacoco/jacoco.xml --package com/example/app --class OrderService.java
 ```
 
 ## Practical Notes

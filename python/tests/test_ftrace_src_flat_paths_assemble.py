@@ -291,3 +291,84 @@ class TestAssembleInterPaths:
         original = copy.deepcopy(cfg)
         assemble_inter_paths(cfg, {"fromLine": 10, "toLine": 30}, ())
         assert cfg == original
+
+    def test_branch_in_parent_has_outcome(self):
+        cfg = {
+            "class": "com.example.Svc",
+            "method": "doWork",
+            "methodSignature": "<com.example.Svc: void doWork()>",
+            "blocks": [
+                {"id": "b0", "stmts": [{"line": 10}]},
+                {"id": "b1", "stmts": [{"line": 20}]},
+                {"id": "b2", "stmts": [{"line": 30}]},
+            ],
+            "edges": [
+                {"fromBlock": "b0", "toBlock": "b1", "label": "T"},
+                {"fromBlock": "b0", "toBlock": "b2", "label": "F"},
+            ],
+            "children": [],
+        }
+        slice_params = {"fromLine": 10, "toLine": 20}
+        paths = assemble_inter_paths(cfg, slice_params, ())
+        assert len(paths) == 1
+        assert paths[0][0]["branchOutcome"] == "True"
+
+    def test_branch_in_child_has_outcome(self):
+        cfg = {
+            "class": "com.example.Svc",
+            "method": "doWork",
+            "methodSignature": "<com.example.Svc: void doWork()>",
+            "blocks": [
+                {"id": "b0", "stmts": [{"line": 10}]},
+                {"id": "b1", "stmts": [{"line": 20}]},
+            ],
+            "edges": [{"fromBlock": "b0", "toBlock": "b1"}],
+            "children": [
+                {
+                    "class": "com.example.Child",
+                    "method": "check",
+                    "methodSignature": "<com.example.Child: void check()>",
+                    "callSiteLine": 20,
+                    "blocks": [
+                        {"id": "c0", "stmts": [{"line": 100}]},
+                        {"id": "c1", "stmts": [{"line": 110}]},
+                        {"id": "c2", "stmts": [{"line": 120}]},
+                    ],
+                    "edges": [
+                        {"fromBlock": "c0", "toBlock": "c1", "label": "T"},
+                        {"fromBlock": "c0", "toBlock": "c2", "label": "F"},
+                    ],
+                    "children": [],
+                }
+            ],
+        }
+        slice_params = {"fromLine": 10, "toLine": 20}
+        paths = assemble_inter_paths(cfg, slice_params, ())
+        # Child has a branch at c0->c1 (T) and c0->c2 (F), producing 2 paths
+        assert len(paths) == 2
+        # Find child steps and check branch outcomes
+        child_branch_outcomes = [
+            step["branchOutcome"]
+            for path in paths
+            for step in path
+            if step["class"] == "com.example.Child" and "branchOutcome" in step
+        ]
+        assert sorted(child_branch_outcomes) == ["False", "True"]
+
+    def test_inter_non_branch_steps_have_no_branch_outcome(self):
+        cfg = {
+            "class": "com.example.Svc",
+            "method": "doWork",
+            "methodSignature": "<com.example.Svc: void doWork()>",
+            "blocks": [
+                {"id": "b0", "stmts": [{"line": 10}]},
+                {"id": "b1", "stmts": [{"line": 30}]},
+            ],
+            "edges": [{"fromBlock": "b0", "toBlock": "b1"}],
+            "children": [],
+        }
+        slice_params = {"fromLine": 10, "toLine": 30}
+        paths = assemble_inter_paths(cfg, slice_params, ())
+        assert len(paths) == 1
+        for step in paths[0]:
+            assert "branchOutcome" not in step

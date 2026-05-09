@@ -59,6 +59,13 @@ def main() -> None:
         dest="source_dirs",
         help="Root of Java source tree (repeatable for multi-module projects)",
     )
+    parser.add_argument(
+        "--max-paths",
+        dest="max_paths",
+        type=int,
+        metavar="N",
+        help="Limit output to the first N paths (default: no limit)",
+    )
     parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
     args = parser.parse_args()
 
@@ -88,6 +95,8 @@ def main() -> None:
 
     # Enumerate paths
     paths = assemble_inter_paths(cfg, slice_params, source_dirs)
+    if args.max_paths:
+        paths = paths[: args.max_paths]
 
     if not paths:
         from_line = slice_params.get("fromLine", "?")

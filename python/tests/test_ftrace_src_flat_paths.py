@@ -1,0 +1,105 @@
+"""Integration tests for ftrace-src-flat-paths CLI."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+class TestFtracePathsCLI:
+    def _run(
+        self, args: list[str], input_json: dict, cwd: str = "."
+    ) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, "-m", "ftrace_src_flat_paths", *args],
+            input=json.dumps(input_json),
+            capture_output=True,
+            text=True,
+            cwd=cwd,
+        )
+
+    def _envelope(self, tmp_path: Path) -> dict:
+        # Write source file
+        pkg_dir = tmp_path / "com" / "example"
+        pkg_dir.mkdir(parents=True)
+        (pkg_dir / "Svc.java").write_text(
+            "\n".join(
+                [
+                    *[""] * 9,
+                    "Order o = new Order();",  # line 10
+                    "validate(o);",  # line 11
+                    *[""] * 8,
+                    "repo.save(o);",  # line 20
+                    *[""] * 9,
+                    "return o;",  # line 30
+                ]
+            )
+        )
+        return {
+            "sliceParams": {
+                "fromClass": "com.example.Svc",
+                "fromLine": 10,
+                "toClass": "com.example.Svc",
+                "toLine": 30,
+            },
+            "trace": {
+                "class": "com.example.Svc",
+                "method": "doWork",
+                "methodSignature": "<com.example.Svc: void doWork()>",
+                "blocks": [
+                    {"id": "b0", "stmts": [{"line": 10}, {"line": 11}]},
+                    {"id": "b1", "stmts": [{"line": 20}]},
+                    {"id": "b2", "stmts": [{"line": 30}]},
+                ],
+                "edges": [
+                    {"fromBlock": "b0", "toBlock": "b1"},
+                    {"fromBlock": "b1", "toBlock": "b2"},
+                ],
+                "children": [],
+            },
+            "refIndex": {},
+        }
+
+    def test_outputs_valid_json_with_paths(self, tmp_path: Path):
+        envelope = self._envelope(tmp_path)
+        result = self._run(["--source-dir", str(tmp_path)], envelope)
+        assert result.returncode == 0, result.stderr
+        output = json.loads(result.stdout)
+        assert "paths" in output
+        assert "sliceParams" in output
+        assert len(output["paths"]) == 1
+        assert len(output["paths"][0]["steps"]) == 4
+
+    def test_source_enrichment(self, tmp_path: Path):
+        envelope = self._envelope(tmp_path)
+        result = self._run(["--source-dir", str(tmp_path)], envelope)
+        output = json.loads(result.stdout)
+        steps = output["paths"][0]["steps"]
+        assert steps[0]["source"] == "Order o = new Order();"
+        assert steps[3]["source"] == "return o;"
+
+    def test_missing_slice_params_exits_1(self):
+        envelope = {"trace": {"blocks": [], "edges": []}, "refIndex": {}}
+        result = self._run(["--source-dir", "/tmp"], envelope)
+        assert result.returncode == 1
+        assert "sliceParams" in result.stderr
+
+    def test_no_source_dir_exits_1(self):
+        envelope = {
+            "sliceParams": {"fromLine": 10, "toLine": 30},
+            "trace": {"blocks": [], "edges": []},
+            "refIndex": {},
+        }
+        result = self._run([], envelope)
+        assert result.returncode != 0
+
+    def test_output_to_file(self, tmp_path: Path):
+        envelope = self._envelope(tmp_path)
+        out_file = tmp_path / "out.json"
+        result = self._run(
+            ["--source-dir", str(tmp_path), "--output", str(out_file)],
+            envelope,
+        )
+        assert result.returncode == 0, result.stderr
+        output = json.loads(out_file.read_text())
+        assert "paths" in output

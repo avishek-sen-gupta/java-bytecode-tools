@@ -27,6 +27,7 @@ bean-registry = "bean_registry:main"
 prolog-emit = "prolog_emit:main"
 ast-emit = "ast_emit:main"
 prolog-runner = "prolog_runner:main"
+ftrace-src-flat-paths = "ftrace_src_flat_paths:main"
 
 [build-system]
 requires = ["hatchling"]

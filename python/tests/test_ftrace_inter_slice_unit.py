@@ -1,6 +1,9 @@
 """Unit tests for ftrace_inter_slice pure functions."""
 
 import copy
+import json
+import subprocess
+import sys
 
 from ftrace_inter_slice import (
     collect_ref_signatures,
@@ -304,3 +307,95 @@ class TestPruneToTarget:
         original = copy.deepcopy(root)
         prune_to_target(root, "com.example.C", 0)
         assert root == original
+
+
+class TestSliceParamsInterSlice:
+    """Tests for sliceParams metadata in ftrace-inter-slice output."""
+
+    def _run_inter_slice(self, args: list[str], input_json: dict) -> dict:
+        result = subprocess.run(
+            [sys.executable, "-m", "ftrace_inter_slice", *args],
+            input=json.dumps(input_json),
+            capture_output=True,
+            text=True,
+            cwd=".",
+        )
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    def _envelope(self) -> dict:
+        return {
+            "trace": {
+                "class": "com.example.A",
+                "method": "doStuff",
+                "lineStart": 10,
+                "lineEnd": 50,
+                "methodSignature": "<com.example.A: void doStuff()>",
+                "blocks": [],
+                "edges": [],
+                "children": [
+                    {
+                        "class": "com.example.B",
+                        "method": "helper",
+                        "lineStart": 20,
+                        "lineEnd": 30,
+                        "methodSignature": "<com.example.B: void helper()>",
+                        "blocks": [],
+                        "edges": [],
+                        "children": [],
+                    }
+                ],
+            },
+            "refIndex": {},
+        }
+
+    def test_from_and_to_includes_all_four_fields(self):
+        output = self._run_inter_slice(
+            [
+                "--from",
+                "com.example.A",
+                "--from-line",
+                "10",
+                "--to",
+                "com.example.B",
+                "--to-line",
+                "20",
+            ],
+            self._envelope(),
+        )
+        params = output["sliceParams"]
+        assert params["fromClass"] == "com.example.A"
+        assert params["fromLine"] == 10
+        assert params["toClass"] == "com.example.B"
+        assert params["toLine"] == 20
+
+    def test_from_only_omits_to_fields(self):
+        output = self._run_inter_slice(
+            ["--from", "com.example.A"],
+            self._envelope(),
+        )
+        params = output["sliceParams"]
+        assert params["fromClass"] == "com.example.A"
+        assert "fromLine" not in params
+        assert "toClass" not in params
+        assert "toLine" not in params
+
+    def test_to_only_omits_from_fields(self):
+        output = self._run_inter_slice(
+            ["--to", "com.example.B", "--to-line", "20"],
+            self._envelope(),
+        )
+        params = output["sliceParams"]
+        assert params["toClass"] == "com.example.B"
+        assert params["toLine"] == 20
+        assert "fromClass" not in params
+        assert "fromLine" not in params
+
+    def test_from_line_zero_omitted(self):
+        output = self._run_inter_slice(
+            ["--from", "com.example.A", "--from-line", "0"],
+            self._envelope(),
+        )
+        params = output["sliceParams"]
+        assert params["fromClass"] == "com.example.A"
+        assert "fromLine" not in params

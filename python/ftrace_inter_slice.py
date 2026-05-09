@@ -195,8 +195,19 @@ def main():
     full_index = full_tree["refIndex"]
     ref_index = {sig: full_index[sig] for sig in ref_sigs if sig in full_index}
 
-    # 3. Output SlicedTrace
-    sliced_trace = {"trace": target, "refIndex": ref_index}
+    # 3. Build sliceParams from CLI args (only include supplied fields)
+    slice_params: dict[str, str | int] = {}
+    if args.from_class:
+        slice_params["fromClass"] = args.from_class
+    if args.from_line:
+        slice_params["fromLine"] = args.from_line
+    if args.to_class:
+        slice_params["toClass"] = args.to_class
+    if args.to_line:
+        slice_params["toLine"] = args.to_line
+
+    # 4. Output SlicedTrace
+    sliced_trace = {"sliceParams": slice_params, "trace": target, "refIndex": ref_index}
     output = json.dumps(sliced_trace, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

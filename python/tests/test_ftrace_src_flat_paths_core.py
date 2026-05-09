@@ -87,3 +87,53 @@ class TestEnumerateBlockPaths:
         paths = enumerate_block_paths(blocks, edges, 10, 30)
         # Source block IS the sink block → single path of one block
         assert paths == [["b0"]]
+
+
+from ftrace_src_flat_paths_core import collect_steps, PathStep
+
+
+class TestCollectSteps:
+    def test_collects_lines_from_blocks(self):
+        blocks = [
+            {"id": "b0", "stmts": [{"line": 10}, {"line": 11}]},
+            {"id": "b1", "stmts": [{"line": 20}]},
+        ]
+        block_index = {b["id"]: b for b in blocks}
+        steps = collect_steps(["b0", "b1"], block_index, "com.example.Foo")
+        assert steps == [
+            PathStep(line=10, cls="com.example.Foo"),
+            PathStep(line=11, cls="com.example.Foo"),
+            PathStep(line=20, cls="com.example.Foo"),
+        ]
+
+    def test_deduplicates_consecutive(self):
+        blocks = [
+            {"id": "b0", "stmts": [{"line": 10}]},
+            {"id": "b1", "stmts": [{"line": 10}]},  # same line
+            {"id": "b2", "stmts": [{"line": 20}]},
+        ]
+        block_index = {b["id"]: b for b in blocks}
+        steps = collect_steps(["b0", "b1", "b2"], block_index, "com.example.Foo")
+        assert steps == [
+            PathStep(line=10, cls="com.example.Foo"),
+            PathStep(line=20, cls="com.example.Foo"),
+        ]
+
+    def test_same_line_different_class_not_deduplicated(self):
+        blocks_a = [{"id": "b0", "stmts": [{"line": 10}]}]
+        blocks_b = [{"id": "b1", "stmts": [{"line": 10}]}]
+        block_index = {b["id"]: b for b in blocks_a + blocks_b}
+        # Simulate two method contexts by collecting and concatenating
+        steps_a = collect_steps(["b0"], block_index, "com.example.A")
+        steps_b = collect_steps(["b1"], block_index, "com.example.B")
+        combined = steps_a + steps_b
+        assert len(combined) == 2
+        assert combined[0].cls == "com.example.A"
+        assert combined[1].cls == "com.example.B"
+
+    def test_does_not_mutate_input(self):
+        blocks = [{"id": "b0", "stmts": [{"line": 10}]}]
+        block_index = {b["id"]: b for b in blocks}
+        original_keys = set(block_index.keys())
+        collect_steps(["b0"], block_index, "com.example.Foo")
+        assert set(block_index.keys()) == original_keys

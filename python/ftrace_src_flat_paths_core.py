@@ -4,7 +4,17 @@ Pure functions for finding paths through a control flow graph,
 from source blocks to sink blocks, with block-visit-once cycle handling.
 """
 
+from dataclasses import dataclass
+
 from ftrace_types import RawBlock, RawBlockEdge
+
+
+@dataclass(frozen=True)
+class PathStep:
+    """A single step in an execution path: source line + owning class."""
+
+    line: int
+    cls: str
 
 
 def find_blocks_containing_line(blocks: list[RawBlock], line: int) -> frozenset[str]:
@@ -59,4 +69,20 @@ def enumerate_block_paths(
         path
         for src in sorted(source_ids)
         for path in _dfs(src, sink_ids, adj, frozenset({src}))
+    ]
+
+
+def collect_steps(
+    block_ids: list[str],
+    block_index: dict[str, RawBlock],
+    class_name: str,
+) -> list[PathStep]:
+    """Collect (line, class) steps from a sequence of block IDs, deduplicating consecutive identical steps."""
+    raw_steps = [
+        PathStep(line=stmt["line"], cls=class_name)
+        for block_id in block_ids
+        for stmt in block_index.get(block_id, {"id": "", "stmts": []}).get("stmts", [])
+    ]
+    return [
+        step for i, step in enumerate(raw_steps) if i == 0 or step != raw_steps[i - 1]
     ]

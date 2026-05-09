@@ -102,3 +102,109 @@ class TestAssembleIntraPaths:
         original = copy.deepcopy(cfg)
         assemble_intra_paths(cfg, 10, 30, ())
         assert cfg == original
+
+
+from ftrace_src_flat_paths_assemble import assemble_inter_paths
+
+
+class TestAssembleInterPaths:
+    def test_recurses_into_child_at_call_site(self):
+        cfg = {
+            "class": "com.example.Svc",
+            "method": "doWork",
+            "methodSignature": "<com.example.Svc: void doWork()>",
+            "blocks": [
+                {"id": "b0", "stmts": [{"line": 10}]},
+                {"id": "b1", "stmts": [{"line": 20}]},
+                {"id": "b2", "stmts": [{"line": 30}]},
+            ],
+            "edges": [
+                {"fromBlock": "b0", "toBlock": "b1"},
+                {"fromBlock": "b1", "toBlock": "b2"},
+            ],
+            "children": [
+                {
+                    "class": "com.example.Repo",
+                    "method": "save",
+                    "methodSignature": "<com.example.Repo: void save()>",
+                    "callSiteLine": 20,
+                    "blocks": [
+                        {"id": "c0", "stmts": [{"line": 100}]},
+                        {"id": "c1", "stmts": [{"line": 110}]},
+                    ],
+                    "edges": [{"fromBlock": "c0", "toBlock": "c1"}],
+                    "children": [],
+                }
+            ],
+        }
+        slice_params = {"fromLine": 10, "toLine": 30}
+        paths = assemble_inter_paths(cfg, slice_params, ())
+        assert len(paths) == 1
+        # Steps should include parent + child inline
+        classes = [step["class"] for step in paths[0]]
+        assert "com.example.Svc" in classes
+        assert "com.example.Repo" in classes
+
+    def test_no_children_same_as_intra(self):
+        cfg = {
+            "class": "com.example.Svc",
+            "method": "doWork",
+            "methodSignature": "<com.example.Svc: void doWork()>",
+            "blocks": [
+                {"id": "b0", "stmts": [{"line": 10}]},
+                {"id": "b1", "stmts": [{"line": 30}]},
+            ],
+            "edges": [{"fromBlock": "b0", "toBlock": "b1"}],
+            "children": [],
+        }
+        slice_params = {"fromLine": 10, "toLine": 30}
+        paths = assemble_inter_paths(cfg, slice_params, ())
+        assert len(paths) == 1
+        assert all(step["class"] == "com.example.Svc" for step in paths[0])
+
+    def test_child_with_ref_marker_skipped(self):
+        cfg = {
+            "class": "com.example.Svc",
+            "method": "doWork",
+            "methodSignature": "<com.example.Svc: void doWork()>",
+            "blocks": [
+                {"id": "b0", "stmts": [{"line": 10}]},
+                {"id": "b1", "stmts": [{"line": 20}]},
+            ],
+            "edges": [{"fromBlock": "b0", "toBlock": "b1"}],
+            "children": [
+                {
+                    "class": "com.example.Ref",
+                    "method": "refMethod",
+                    "methodSignature": "<com.example.Ref: void refMethod()>",
+                    "callSiteLine": 20,
+                    "ref": True,
+                    "blocks": [],
+                    "edges": [],
+                    "children": [],
+                }
+            ],
+        }
+        slice_params = {"fromLine": 10, "toLine": 20}
+        paths = assemble_inter_paths(cfg, slice_params, ())
+        assert len(paths) == 1
+        # Ref child should not contribute steps
+        assert all(step["class"] == "com.example.Svc" for step in paths[0])
+
+    def test_does_not_mutate_input(self):
+        cfg = {
+            "class": "com.example.Svc",
+            "method": "doWork",
+            "methodSignature": "<com.example.Svc: void doWork()>",
+            "blocks": [
+                {"id": "b0", "stmts": [{"line": 10}]},
+                {"id": "b1", "stmts": [{"line": 30}]},
+            ],
+            "edges": [{"fromBlock": "b0", "toBlock": "b1"}],
+            "children": [],
+        }
+        import copy
+
+        original = copy.deepcopy(cfg)
+        assemble_inter_paths(cfg, {"fromLine": 10, "toLine": 30}, ())
+        assert cfg == original

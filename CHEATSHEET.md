@@ -521,6 +521,60 @@ $UV ftrace-inter-slice \
   > expanded.json
 ```
 
+### `ftrace-src-flat-paths` — Enumerate execution paths with source enrichment
+
+Enumerate all source-to-sink paths through a sliced CFG. Each step includes source text and branch outcomes.
+
+From auto-discovered source root:
+
+```bash
+$UV ftrace-src-flat-paths \
+  --source-root /path/to/project \
+  --input sliced.json \
+  --output paths.json
+```
+
+With explicit source directories:
+
+```bash
+$UV ftrace-src-flat-paths \
+  --source-dir src/main/java \
+  --source-dir module-b/src/main/java \
+  --input sliced.json \
+  --output paths.json
+```
+
+Pipe from inter-slice:
+
+```bash
+$B xtrace \
+  --call-graph callgraph.json \
+  --from com.example.app.OrderService \
+  --from-line 17 \
+  | $UV ftrace-inter-slice \
+      --from com.example.app.OrderService --from-line 17 \
+      --to com.example.app.JdbcOrderRepository --to-line 7 \
+  | $UV ftrace-src-flat-paths \
+      --source-root /path/to/project \
+      --output paths.json
+```
+
+Inspect the output:
+
+```bash
+jq '.paths | length' paths.json
+jq '.paths[0].steps[:5]' paths.json
+jq '[.paths[].steps[] | select(.branchOutcome)] | length' paths.json
+```
+
+Notes:
+
+- Input: `ftrace-inter-slice` or `ftrace-intra-slice` output (must have `sliceParams`)
+- `--source-root` and `--source-dir` are mutually exclusive; one is required
+- Output: `{sliceParams, paths}` — each path is a list of `{line, class, source, branchOutcome?}` steps
+- `branchOutcome` is `"True"` or `"False"` on branch steps; absent on non-branch steps
+- Inter-procedural: child method steps are inlined at call sites
+
 ### `ftrace-semantic` — Semantic CFG normalization
 
 Build semantic JSON from an expanded trace:
@@ -852,6 +906,24 @@ $UV fw-calltree \
 
 $UV calltree-print --input calltree.json
 $UV calltree-to-dot --input calltree.json --svg --output calltree.svg
+```
+
+### Forward trace to flat execution paths
+
+```bash
+$B xtrace \
+  --call-graph callgraph.json \
+  --from com.example.app.OrderService \
+  --from-line 17 \
+  | $UV ftrace-inter-slice \
+      --from com.example.app.OrderService --from-line 17 \
+      --to com.example.app.JdbcOrderRepository --to-line 7 \
+  | $UV ftrace-src-flat-paths \
+      --source-root /path/to/project \
+      --output paths.json
+
+jq '.paths | length' paths.json
+jq '.paths[0].steps' paths.json
 ```
 
 ### Backward data dependency slice (interprocedural)

@@ -38,6 +38,7 @@ Key Python commands:
 - `ftrace-semantic`: normalize raw `xtrace` JSON into a semantic graph (CFG-level)
 - `ftrace-semantic-to-dot`: render semantic graph JSON as DOT/SVG
 - `ftrace-validate`: validate semantic graph output
+- `ftrace-src-flat-paths`: enumerate all source-to-sink execution paths through a sliced CFG, producing source-enriched step sequences with branch outcome indicators for LLM-based test generation
 - `ddg-format`: render backward-slice DDG output as ASCII tree, DOT, or SVG — with edge-kind labels and method clusters
 - `bean-registry`: merge JSF + Spring bean definitions into a single JSON registry; auto-discovers configs from `web.xml` and/or accepts explicit `--spring-configs` paths
 - `jspmap`: map JSP EL actions through a call graph; consumes bean registry JSON (from `bean-registry` CLI); emits flat {nodes, calls, metadata} consumable by calltree-print, frames-print, calltree-to-dot
@@ -117,6 +118,14 @@ flowchart LR
     sem --> semantic
     semantic --> semdot
     semantic --> validate
+
+    flatpaths[ftrace-src-flat-paths]:::view
+    flatpathsjson[(flat paths JSON<br/>steps + branchOutcome)]:::artifact
+
+    inter --> flatpaths
+    intra --> flatpaths
+    src --> flatpaths
+    flatpaths --> flatpathsjson
 
     fw --> flat
     rev --> flat
@@ -667,7 +676,7 @@ The Python tools operate on `xtrace` output or on derivatives of that output.
 
 The post-processing tools are designed to compose as Unix filters.
 
-- `fw-calltree`, `calltree-print`, `calltree-to-dot`, `ftrace-inter-slice`, `ftrace-intra-slice`, `ftrace-expand-refs`, `ftrace-semantic`, `ftrace-validate`, `ftrace-semantic-to-dot`, and `frames-print` read stdin if `--input` is omitted
+- `fw-calltree`, `calltree-print`, `calltree-to-dot`, `ftrace-inter-slice`, `ftrace-intra-slice`, `ftrace-expand-refs`, `ftrace-semantic`, `ftrace-validate`, `ftrace-semantic-to-dot`, `ftrace-src-flat-paths`, and `frames-print` read stdin if `--input` is omitted
 - Those same tools write stdout if `--output` is omitted
 - Java CLI commands such as `buildcg`, `dump`, and `xtrace` write JSON to stdout when `--output` is omitted
 - The Python `rev-calltree` command writes JSON to stdout (pipe-friendly)
@@ -827,6 +836,67 @@ The semantic pass merges duplicate source-line statements, assigns exception clu
 uv --directory python run ftrace-validate --input semantic.json
 ```
 
+## Flat Execution Paths
+
+`ftrace-src-flat-paths` enumerates all source-to-sink execution paths through a sliced CFG and outputs them as sequences of source-enriched steps. Each step carries the source line number, owning class, and the actual source text. Branch steps include a `branchOutcome` field (`"True"` or `"False"`) indicating which direction was taken.
+
+The tool consumes `ftrace-inter-slice` or `ftrace-intra-slice` output (which includes `sliceParams` metadata) and requires access to Java source files for source-line enrichment.
+
+### Usage
+
+```bash
+# With auto-discovered source directories
+uv --directory python run ftrace-src-flat-paths \
+  --source-root /path/to/project \
+  --input sliced.json \
+  --output paths.json
+
+# With explicit source directories
+uv --directory python run ftrace-src-flat-paths \
+  --source-dir src/main/java \
+  --source-dir module-b/src/main/java \
+  --input sliced.json \
+  --output paths.json
+```
+
+Piped from the slicing pipeline:
+
+```bash
+scripts/bytecode.sh --prefix com.example. "$CP" \
+  xtrace --call-graph callgraph.json \
+  --from com.example.app.OrderService --from-line 17 \
+  | uv --directory python run ftrace-inter-slice \
+      --from com.example.app.OrderService --from-line 17 \
+      --to com.example.app.JdbcOrderRepository --to-line 7 \
+  | uv --directory python run ftrace-src-flat-paths \
+      --source-root /path/to/project \
+      --output paths.json
+```
+
+### Output
+
+```json
+{
+  "sliceParams": {
+    "fromClass": "com.example.app.OrderService",
+    "fromLine": 17,
+    "toClass": "com.example.app.JdbcOrderRepository",
+    "toLine": 7
+  },
+  "paths": [
+    {
+      "steps": [
+        {"line": 17, "class": "com.example.app.OrderService", "source": "Order o = repo.findById(id);"},
+        {"line": 18, "class": "com.example.app.OrderService", "source": "if (o != null) {", "branchOutcome": "True"},
+        {"line": 7, "class": "com.example.app.JdbcOrderRepository", "source": "return jdbc.query(sql, id);"}
+      ]
+    }
+  ]
+}
+```
+
+Each path is a sequence of steps from the source line to the sink line. Steps at branch points include `branchOutcome` indicating which edge was taken; non-branch steps have no `branchOutcome` key. Inter-procedural paths inline child method steps at call sites.
+
 ## Filters
 
 `xtrace` accepts `--filter <json-file>` with this shape:
@@ -925,6 +995,7 @@ uv --directory python run ftrace-expand-refs      --input slice.json --output ex
 uv --directory python run ftrace-semantic         --input expanded.json --output semantic.json
 uv --directory python run ftrace-semantic-to-dot  --input semantic.json --output trace.svg
 uv --directory python run ftrace-validate         --input semantic.json
+uv --directory python run ftrace-src-flat-paths   --source-root /path/to/project --input sliced.json --output paths.json
 uv --directory python run frames-print            --input backward.json
 
 # Full CFG pipeline piped end-to-end

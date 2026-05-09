@@ -1,4 +1,4 @@
-# ftrace-paths: CFG Path Enumeration Tool
+# ftrace-src-flat-paths: CFG Path Enumeration Tool
 
 ## Goal
 
@@ -21,8 +21,8 @@ Source and sink are determined from `sliceParams.fromLine` / `sliceParams.toLine
 ## CLI
 
 ```
-ftrace-paths --source-root ./project [--input file.json] [--output file.json]
-ftrace-paths --source-dir src/main/java [--source-dir src/other] [--input file.json] [--output file.json]
+ftrace-src-flat-paths --source-root ./project [--input file.json] [--output file.json]
+ftrace-src-flat-paths --source-dir src/main/java [--source-dir src/other] [--input file.json] [--output file.json]
 ```
 
 - `--source-root` and `--source-dir` are mutually exclusive (same pattern as `ast-emit`)

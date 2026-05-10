@@ -786,7 +786,7 @@ Notes:
 Basic:
 
 ```bash
-python python/prolog_emit.py \
+$UV prolog-emit \
   --cfg expanded.json \
   --ddg ddg-artifact.json \
   --ast ast.json \
@@ -816,6 +816,45 @@ Notes:
 - Uses short IDs (`m1`, `c1`, `f1`) from a decomposed identity registry
 - Full vocabulary documented in `docs/prolog-emit.md`
 
+### `jacoco-coverage` — Report uncovered lines from JaCoCo XML
+
+Report all uncovered lines in a JaCoCo XML report:
+
+```bash
+$UV jacoco-coverage --report target/site/jacoco/jacoco.xml
+```
+
+Filter to a specific class:
+
+```bash
+$UV jacoco-coverage \
+  --report target/site/jacoco/jacoco.xml \
+  --class com/example/app/OrderService
+```
+
+Filter to a line range:
+
+```bash
+$UV jacoco-coverage \
+  --report target/site/jacoco/jacoco.xml \
+  --class com/example/app/OrderService \
+  --from-line 10 \
+  --to-line 50
+```
+
+Inspect the output:
+
+```bash
+jq '.uncovered_lines | length' coverage.json
+jq '.summary' coverage.json
+```
+
+Notes:
+
+- Output is JSON: `{summary, uncovered_lines}` — each entry has `class`, `line`, `covered_instructions`, `total_instructions`
+- `--class` uses JaCoCo's internal slash-separated path (`com/example/app/Foo`)
+- Combine with `ftrace-intra-slice` to cross-reference uncovered lines with CFG paths
+
 ### `prolog-runner` — Run Prolog micro-pass pipeline
 
 Run all passes:
@@ -842,6 +881,51 @@ Notes:
 - Each pass is a `.pl` module in `prolog/passes/` exporting `run_pass/0`
 - `--passes` validates that all transitive dependencies are included
 - Available passes: type-simplify, boxing-eliminate, string-builder-collapse, null-check-extract, iterator-canonicalize, accessor-detect, accessor-inline, guard-group, entity-shape-extract, data-flow-direction, delegation-detect
+
+## Dynamic Instrumentation
+
+### `logging-agent` — ASM bytecode instrumentation agent
+
+Build:
+
+```bash
+cd logging-agent && mvn package
+# produces: logging-agent/target/logging-agent-1.0.jar
+```
+
+Attach to any JVM process (prefix filters which packages are instrumented):
+
+```bash
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
+     -jar your-app.jar
+```
+
+Multiple prefixes:
+
+```bash
+java -javaagent:logging-agent.jar=prefix=com/example,com/other \
+     -jar your-app.jar
+```
+
+Feature flags (all default off):
+
+| Flag | Effect |
+|------|--------|
+| `-Dlogging.agent.enabled=true` | SQL call-site logging |
+| `-Dlogging.agent.trace=true` | Log every source line executed |
+| `-Dlogging.agent.branch=true` | Log every conditional branch with operand values and TAKEN/NOT TAKEN |
+| `-Dlogging.agent.json=true` | JSON output (newline-delimited, prefixed `[J]`) |
+| `-Dlogging.agent.stack=true` | Include call stack (up to 12 frames) in every JSON event |
+
+Full example — branch trace with JSON output:
+
+```bash
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
+     -Dlogging.agent.branch=true \
+     -Dlogging.agent.json=true \
+     -jar your-app.jar \
+  | grep '^\[J\]' | sed 's/^\[J\]//' | jq .
+```
 
 ## End-to-End Recipes
 
@@ -966,7 +1050,7 @@ $UV ast-emit \
   --calltree expanded.json \
   --output ast.json
 
-python python/prolog_emit.py \
+$UV prolog-emit \
   --cfg expanded.json --ddg ddg-artifact.json --ast ast.json --output facts.pl
 
 swipl -g "consult('facts.pl')" \

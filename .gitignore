@@ -19,10 +19,35 @@ java/bytecode-cli/target/
 java/per-test-jacoco/target/
 java/dependency-reduced-pom.xml
 
-# Eclipse project files
+# Eclipse project files (flat layout)
 java/.classpath
 java/.project
 java/.settings/
+
+# Eclipse project files (multi-module layout)
+java/bytecode-model/.classpath
+java/bytecode-model/.project
+java/bytecode-model/.settings/
+java/bytecode-analysis/.classpath
+java/bytecode-analysis/.project
+java/bytecode-analysis/.settings/
+java/bytecode-el/.classpath
+java/bytecode-el/.project
+java/bytecode-el/.settings/
+java/bytecode-cli/.classpath
+java/bytecode-cli/.project
+java/bytecode-cli/.settings/
+java/per-test-jacoco/.classpath
+java/per-test-jacoco/.project
+java/per-test-jacoco/.settings/
+java/catch-recorder/.classpath
+java/catch-recorder/.project
+java/catch-recorder/.settings/
+
+# Standalone module Eclipse files
+logging-agent/.classpath
+logging-agent/.project
+logging-agent/.settings/
 
 # macOS
 .DS_Store
@@ -43,10 +68,16 @@ java/.settings/
 # Test fixtures — compiled classes and test output
 test-fixtures/classes/
 test-fixtures/target/
+test-fixtures/out/
 
 # Output artifacts
 scripts/target/
 python/output/
+java/catch-recorder/target/
+logging-agent/target/
+
+# SootUp downloaded/extracted files
+sootup/
 
 # Beads / Dolt files (added by bd init)
 .dolt/

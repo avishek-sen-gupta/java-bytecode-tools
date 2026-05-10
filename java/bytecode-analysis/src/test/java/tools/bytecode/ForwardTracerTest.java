@@ -137,4 +137,91 @@ class ForwardTracerTest {
       }
     }
   }
+
+  @Nested
+  class TrapEdges {
+
+    private static JavaView view;
+    private static SootMethod handleExceptionMethod;
+
+    @BeforeAll
+    static void setUp() {
+      String cp = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
+      view = new JavaView(List.of(new JavaClassPathAnalysisInputLocation(cp)));
+      ClassType type = view.getIdentifierFactory().getClassType("com.example.app.ExceptionService");
+      JavaSootClass cls = view.getClass(type).orElseThrow();
+      handleExceptionMethod =
+          cls.getMethods().stream()
+              .filter(m -> m.getName().equals("handleException") && m.hasBody())
+              .findFirst()
+              .orElseThrow();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void trapEdgesAppearsInEdgesList() {
+      ForwardTracer ft =
+          new ForwardTracer(
+              new BytecodeTracer(
+                  Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
+                  "com.example.app",
+                  null));
+      Map<String, Object> result = ft.buildBlockTrace(handleExceptionMethod);
+
+      List<Map<String, Object>> edges = (List<Map<String, Object>>) result.get("edges");
+      List<Map<String, Object>> trapEdges =
+          edges.stream().filter(e -> "trap".equals(e.get("kind"))).toList();
+
+      assertFalse(trapEdges.isEmpty(), "edges should contain at least one trap edge");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void trapEdgesHaveTrapTypeField() {
+      ForwardTracer ft =
+          new ForwardTracer(
+              new BytecodeTracer(
+                  Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
+                  "com.example.app",
+                  null));
+      Map<String, Object> result = ft.buildBlockTrace(handleExceptionMethod);
+
+      List<Map<String, Object>> edges = (List<Map<String, Object>>) result.get("edges");
+      List<Map<String, Object>> trapEdges =
+          edges.stream().filter(e -> "trap".equals(e.get("kind"))).toList();
+
+      for (Map<String, Object> e : trapEdges) {
+        assertNotNull(e.get("trapType"), "trap edge must have trapType");
+        assertFalse(((String) e.get("trapType")).isEmpty(), "trapType must not be empty");
+      }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void trapEdgesHaveValidBlockIds() {
+      ForwardTracer ft =
+          new ForwardTracer(
+              new BytecodeTracer(
+                  Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
+                  "com.example.app",
+                  null));
+      Map<String, Object> result = ft.buildBlockTrace(handleExceptionMethod);
+
+      List<Map<String, Object>> blocks = (List<Map<String, Object>>) result.get("blocks");
+      List<Map<String, Object>> edges = (List<Map<String, Object>>) result.get("edges");
+      java.util.Set<String> blockIds = new java.util.HashSet<>();
+      for (Map<String, Object> b : blocks) {
+        blockIds.add((String) b.get("id"));
+      }
+
+      List<Map<String, Object>> trapEdges =
+          edges.stream().filter(e -> "trap".equals(e.get("kind"))).toList();
+      for (Map<String, Object> e : trapEdges) {
+        assertTrue(
+            blockIds.contains(e.get("fromBlock")), "trap edge fromBlock must be a valid block ID");
+        assertTrue(
+            blockIds.contains(e.get("toBlock")), "trap edge toBlock must be a valid block ID");
+      }
+    }
+  }
 }

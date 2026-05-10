@@ -371,7 +371,7 @@ public class ForwardTracer {
         }
       }
 
-      // Collect exceptional successors into centralized traps list
+      // Collect exceptional successors into centralized traps list and emit trap edges
       stmtGraph
           .exceptionalSuccessors(block.getTail())
           .forEach(
@@ -394,6 +394,14 @@ public class ForwardTracer {
                     @SuppressWarnings("unchecked")
                     List<String> covered = (List<String>) trap.get("coveredBlocks");
                     covered.add(blockId);
+
+                    // Emit trap edge so intra-slice BFS can reach handler blocks
+                    Map<String, Object> trapEdge = new LinkedHashMap<>();
+                    trapEdge.put("fromBlock", blockId);
+                    trapEdge.put("toBlock", succId);
+                    trapEdge.put("kind", "trap");
+                    trapEdge.put("trapType", type.toString());
+                    edgeList.add(trapEdge);
                   }
                 }
               });
@@ -437,9 +445,12 @@ public class ForwardTracer {
     result.put("blocks", blockList);
     result.put("edges", edgeList);
 
-    // Build successor lookup for BFS from edge list
+    // Build successor lookup for BFS from normal-flow edges only (exclude trap edges).
+    // Trap edges are included in edgeList for intra-slice use but must not affect
+    // normalFlow computation or handler-block discovery.
     Map<String, List<String>> succMap = new LinkedHashMap<>();
     for (Map<String, Object> edge : edgeList) {
+      if ("trap".equals(edge.get("kind"))) continue;
       String from = (String) edge.get("fromBlock");
       String to = (String) edge.get("toBlock");
       succMap.computeIfAbsent(from, k -> new ArrayList<>()).add(to);

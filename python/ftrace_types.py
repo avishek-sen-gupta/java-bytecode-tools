@@ -157,9 +157,13 @@ class RawBlockEdge(_RawBlockEdgeRequired, total=False):
     - fromBlock: source block ID (required)
     - toBlock: target block ID (required)
     - label: "T" or "F" for branch edges (optional, absent for unconditional)
+    - kind: "trap" for synthetic exception handler edges (optional, absent for normal flow)
+    - trapType: exception type for trap edges (optional, present only when kind=="trap")
     """
 
     label: str
+    kind: str
+    trapType: str
 
 
 # RawBlock: id, stmts required

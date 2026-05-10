@@ -523,3 +523,86 @@ class TestSliceParamsIntraSlice:
         params = output["sliceParams"]
         assert params["fromClass"] == "org.foo.bar.Baz"
         assert params["toClass"] == "org.foo.bar.Baz"
+
+
+def _trap_edge(
+    from_block: str, to_block: str, trap_type: str = "java.lang.Exception"
+) -> dict:
+    """Trap edge as emitted by xtrace: kind='trap' in the edges list."""
+    return {
+        "fromBlock": from_block,
+        "toBlock": to_block,
+        "kind": "trap",
+        "trapType": trap_type,
+    }
+
+
+class TestIntraSliceWithTrapEdges:
+    """intra_slice reaches handler blocks when xtrace emits trap edges in the edges list."""
+
+    def _cfg(
+        self,
+        blocks: list[dict],
+        edges: list[dict],
+        source_trace: list[dict] | None = None,
+    ) -> dict:
+        return {
+            "class": "com.example.Svc",
+            "method": "process",
+            "methodSignature": "<Svc: void process()>",
+            "blocks": blocks,
+            "edges": edges,
+            "traps": [],
+            "sourceTrace": source_trace or [],
+            "children": [],
+        }
+
+    def test_handler_block_reachable_via_trap_edge(self):
+        # b0(10) -[normal]→ b1(20); b0 -[trap]→ h0(30)
+        # slice 10..30: b0 and h0 kept (path b0 →[trap]→ h0)
+        blocks = [_block("b0", [10]), _block("b1", [20]), _block("h0", [30])]
+        edges = [_edge("b0", "b1"), _trap_edge("b0", "h0")]
+        cfg = self._cfg(blocks, edges)
+        result = intra_slice(cfg, 10, 30)
+        kept_ids = frozenset(b["id"] for b in result["blocks"])
+        assert "b0" in kept_ids
+        assert "h0" in kept_ids
+
+    def test_normal_branch_excluded_when_not_on_trap_path(self):
+        # b0(10) -[normal]→ b1(20); b0 -[trap]→ h0(30)
+        # slice 10..30: b1 not on path to h0
+        blocks = [_block("b0", [10]), _block("b1", [20]), _block("h0", [30])]
+        edges = [_edge("b0", "b1"), _trap_edge("b0", "h0")]
+        cfg = self._cfg(blocks, edges)
+        result = intra_slice(cfg, 10, 30)
+        kept_ids = frozenset(b["id"] for b in result["blocks"])
+        assert "b1" not in kept_ids
+
+    def test_trap_edge_preserved_in_output_with_kind_and_traptype(self):
+        blocks = [_block("b0", [10]), _block("h0", [30])]
+        edges = [_trap_edge("b0", "h0", "com.example.Ex")]
+        cfg = self._cfg(blocks, edges)
+        result = intra_slice(cfg, 10, 30)
+        trap_edge_list = [e for e in result["edges"] if e.get("kind") == "trap"]
+        assert len(trap_edge_list) == 1
+        assert trap_edge_list[0]["fromBlock"] == "b0"
+        assert trap_edge_list[0]["toBlock"] == "h0"
+        assert trap_edge_list[0]["trapType"] == "com.example.Ex"
+
+    def test_normal_edges_have_no_kind_field(self):
+        blocks = [_block("b0", [10]), _block("b1", [20]), _block("h0", [30])]
+        edges = [_edge("b0", "b1"), _trap_edge("b0", "h0")]
+        cfg = self._cfg(blocks, edges)
+        result = intra_slice(cfg, 10, 20)
+        normal_edges = [e for e in result["edges"] if "kind" not in e]
+        assert any(
+            e["fromBlock"] == "b0" and e["toBlock"] == "b1" for e in normal_edges
+        )
+
+    def test_does_not_mutate_input(self):
+        blocks = [_block("b0", [10]), _block("h0", [30])]
+        edges = [_trap_edge("b0", "h0")]
+        cfg = self._cfg(blocks, edges)
+        original = copy.deepcopy(cfg)
+        intra_slice(cfg, 10, 30)
+        assert cfg == original

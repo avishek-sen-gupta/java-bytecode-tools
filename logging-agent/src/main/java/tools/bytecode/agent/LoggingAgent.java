@@ -2,6 +2,7 @@ package tools.bytecode.agent;
 
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
+import java.nio.file.Path;
 import java.security.ProtectionDomain;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -100,13 +101,18 @@ public class LoggingAgent {
     private static final String DEFAULT_METHODS = "prepareStatement";
 
     // System property keys
-    private static final String PROP_ENABLED = "logging.agent.enabled";
-    private static final String PROP_JSON    = "logging.agent.json";
-    private static final String PROP_TRACE   = "logging.agent.trace";
-    private static final String PROP_BRANCH  = "logging.agent.branch";
-    private static final String PROP_STACK   = "logging.agent.stack";
-    private static final String PROP_PREFIX  = "logging.agent.prefix";
-    private static final String PROP_METHODS = "logging.agent.methods";
+    private static final String PROP_ENABLED     = "logging.agent.enabled";
+    private static final String PROP_JSON        = "logging.agent.json";
+    private static final String PROP_TRACE       = "logging.agent.trace";
+    private static final String PROP_BRANCH      = "logging.agent.branch";
+    private static final String PROP_STACK       = "logging.agent.stack";
+    private static final String PROP_PREFIX      = "logging.agent.prefix";
+    private static final String PROP_METHODS     = "logging.agent.methods";
+    private static final String PROP_JFR         = "logging.agent.jfr";
+    private static final String PROP_JFR_OUTPUT  = "logging.agent.jfr.output";
+    private static final String PROP_JFR_JSON    = "logging.agent.jfr.json.output";
+    private static final String DEFAULT_JFR_FILE = "jfr-exceptions.jfr";
+    private static final String DEFAULT_JFR_JSON = "jfr-throws.json";
 
     // JSON event type values
     private static final String T_ENTER  = "enter";
@@ -183,11 +189,34 @@ public class LoggingAgent {
 
         System.err.println("[LoggingAgent] loaded — call-site methods: " + methods
                 + " | prefixes: " + Arrays.asList(prefixes));
-        System.err.println("[LoggingAgent] -Dlogging.agent.enabled=true  → SQL logging");
-        System.err.println("[LoggingAgent] -Dlogging.agent.trace=true     → line execution trace");
-        System.err.println("[LoggingAgent] -Dlogging.agent.branch=true    → branch decision trace with runtime values");
-        System.err.println("[LoggingAgent] -Dlogging.agent.json=true      → JSON output (replaces text for trace+branch)");
-        System.err.println("[LoggingAgent] -Dlogging.agent.stack=true     → include call stack in JSON events");
+        System.err.println("[LoggingAgent] -Dlogging.agent.enabled=true        → SQL logging");
+        System.err.println("[LoggingAgent] -Dlogging.agent.trace=true           → line execution trace");
+        System.err.println("[LoggingAgent] -Dlogging.agent.branch=true          → branch decision trace with runtime values");
+        System.err.println("[LoggingAgent] -Dlogging.agent.json=true            → JSON output (replaces text for trace+branch)");
+        System.err.println("[LoggingAgent] -Dlogging.agent.stack=true           → include call stack in JSON events");
+        System.err.println("[LoggingAgent] -Dlogging.agent.jfr=true             → JFR exception recording (all throws including implicit NPEs)");
+        System.err.println("[LoggingAgent]   -Dlogging.agent.jfr.output         → JFR binary output path (default: jfr-exceptions.jfr)");
+        System.err.println("[LoggingAgent]   -Dlogging.agent.jfr.json.output    → JSON output path (default: jfr-throws.json)");
+
+        // Mode 5: JFR exception recording
+        if (Boolean.getBoolean(PROP_JFR)) {
+            Path jfrFile = Path.of(System.getProperty(PROP_JFR_OUTPUT, DEFAULT_JFR_FILE));
+            Path jsonFile = Path.of(System.getProperty(PROP_JFR_JSON, DEFAULT_JFR_JSON));
+            try {
+                JfrExceptionRecorder.start(jfrFile, jsonFile, prefixes);
+                Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                    try {
+                        JfrExceptionRecorder.stopAndWrite();
+                        System.err.println("[LoggingAgent] JFR recording written to " + jsonFile);
+                    } catch (Exception e) {
+                        System.err.println("[LoggingAgent] JFR stopAndWrite failed: " + e.getMessage());
+                    }
+                }));
+                System.err.println("[LoggingAgent] JFR recording started → " + jfrFile + " (JSON: " + jsonFile + ")");
+            } catch (Exception e) {
+                System.err.println("[LoggingAgent] JFR start failed: " + e.getMessage());
+            }
+        }
 
         inst.addTransformer(new ClassFileTransformer() {
             @Override

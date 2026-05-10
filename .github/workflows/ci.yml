@@ -21,7 +21,7 @@ jobs:
       - uses: astral-sh/setup-uv@v4
 
       - name: Build Java
-        run: cd java && mvn -q compile
+        run: cd java && mvn -q package -DskipTests
 
       - name: Sync Python
         run: cd python && uv sync -q
@@ -37,7 +37,7 @@ jobs:
                --add-exports jdk.compiler/com.sun.tools.javac.parser=ALL-UNNAMED \
                --add-exports jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED \
                --add-exports jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED \
-               -jar /tmp/gjf.jar --set-exit-if-changed --dry-run $(find java/src -name '*.java')
+               -jar /tmp/gjf.jar --set-exit-if-changed --dry-run $(find java -path '*/src/main/java/*.java' -o -path '*/src/test/java/*.java')
 
       - name: pip-audit (Python)
         run: cd python && uv run --with pip-audit pip-audit

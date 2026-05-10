@@ -62,13 +62,8 @@ echo "  uv ✓"
 
 echo ""
 echo "Building Java project…"
-(cd "$REPO_ROOT/java" && mvn -q compile)
+(cd "$REPO_ROOT/java" && mvn -q package -DskipTests)
 echo "  Java build complete."
-
-echo ""
-echo "Installing per-test-jacoco to local Maven repository…"
-(cd "$REPO_ROOT/per-test-jacoco" && mvn -q install)
-echo "  per-test-jacoco installed."
 
 # ── Build Python ─────────────────────────────────────────────────────
 

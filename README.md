@@ -589,6 +589,66 @@ ASCII example:
 
 ---
 
+## Reaching Conditions
+
+`reaching-conditions` enumerates every DFS path from a method's entry to a given sink line and reports the branch conditions accumulated on each path. It is useful for answering "under what conditions is this line reachable?".
+
+```bash
+scripts/bytecode.sh --prefix com.example. "$CP" \
+  reaching-conditions \
+  --class com.example.app.OrderService \
+  --method processOrder \
+  --to 42 \
+  --output conditions.json
+```
+
+Options:
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--class` | yes | Fully-qualified class name |
+| `--method` | yes | Method name |
+| `--to` | yes | Sink line number |
+| `--output` | no | Write JSON to file instead of stdout |
+
+Output is a JSON array, one object per distinct path:
+
+```json
+[
+  {
+    "path_index": 0,
+    "conditions": [
+      {
+        "type": "explicit",
+        "jimple": "if $z0 == 0 goto label1",
+        "source": "OrderService.java:27",
+        "polarity": "true"
+      },
+      {
+        "type": "implicit_null",
+        "jimple": "virtualinvoke order.<Order: String getId()>()",
+        "source": "OrderService.java:34",
+        "polarity": "not_null"
+      }
+    ]
+  }
+]
+```
+
+Condition types:
+
+- **`explicit`** — a `JIfStmt` branch; `polarity` is `"true"` (branch taken) or `"false"` (branch not taken)
+- **`implicit_null`** — a virtual invoke or field dereference that implicitly requires the receiver to be non-null; `polarity` is always `"not_null"`
+
+Use `dump` first to find method line ranges when you need a concrete `--to` value:
+
+```bash
+scripts/bytecode.sh --prefix com.example. "$CP" dump com.example.app.OrderService \
+  | jq '.methods[] | select(.method == "processOrder") | .lineEnd'
+```
+
+---
+
 ## JSP/EL Analysis
 
 `bean-registry` merges JSF and Spring bean definitions into a single JSON registry. `jspmap` maps JSP EL actions through the call graph, consuming the bean registry and emitting the same flat `{nodes, calls, metadata}` schema as `fw-calltree` and `rev-calltree`.
@@ -845,6 +905,10 @@ scripts/bytecode.sh --prefix com.example. "$CP" \
   | uv --directory python run ftrace-expand-refs \
   | uv --directory python run ftrace-semantic \
   | uv --directory python run ftrace-semantic-to-dot --output trace.svg
+
+# Reaching conditions (paths to a sink line)
+scripts/bytecode.sh --prefix com.example. "$CP" \
+  reaching-conditions --class com.example.app.OrderService --method processOrder --to 42
 
 # Backward data dependency slice (piped)
 uv --directory python run fw-calltree \

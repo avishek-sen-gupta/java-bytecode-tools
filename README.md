@@ -84,9 +84,8 @@ scripts/bytecode.sh --prefix com.example. "$CP" \
   xtrace --call-graph callgraph.json \
   --from com.example.app.OrderService --from-method processOrder \
   --output forward.json
-uv --directory python run ftrace-inter-slice \
-  --input forward.json --to com.example.app.JdbcOrderRepository \
-  | uv --directory python run ftrace-expand-refs \
+uv --directory python run ftrace-expand-refs --input forward.json \
+  | uv --directory python run ftrace-inter-slice --to com.example.app.JdbcOrderRepository \
   | uv --directory python run ftrace-semantic \
   | uv --directory python run ftrace-semantic-to-dot --output trace.svg
 ```
@@ -155,12 +154,13 @@ flowchart LR
     jsp --> jspmap
 
     xtrace --> trace
-    trace --> inter
-    trace --> intra
-    inter --> expand
-    intra --> expand
+    trace --> expand
     expand --> expanded[(expanded trace JSON)]:::artifact
+    expanded --> inter
+    expanded --> intra
     expanded --> sem
+    inter --> sem
+    intra --> sem
     sem --> semantic
     semantic --> semdot
     semantic --> validate
@@ -356,10 +356,10 @@ uv --directory python run ftrace-intra-slice \
 #### Expand ref nodes
 
 ```bash
-uv --directory python run ftrace-expand-refs --input slice.json --output expanded.json
+uv --directory python run ftrace-expand-refs --input forward.json --output expanded.json
 ```
 
-Replaces `ref: true` leaves with full method bodies from `refIndex`. Accepts both sliced traces and raw `xtrace` envelopes; avoids cyclic expansion.
+Replaces `ref: true` leaves with full method bodies from `refIndex`. Accepts raw `xtrace` envelopes; avoids cyclic expansion. **Run `ftrace-expand-refs` before `ftrace-inter-slice`** — ref nodes in the raw xtrace output have `lineStart: null`, so `--to-line` matching fails on unexpanded traces.
 
 #### Build a semantic graph and render SVG
 
@@ -382,8 +382,8 @@ uv --directory python run ftrace-validate --input semantic.json
 scripts/bytecode.sh --prefix com.example. "$CP" \
   xtrace --call-graph callgraph.json \
   --from com.example.app.OrderService --from-line 17 \
-  | uv --directory python run ftrace-inter-slice --to com.example.app.JdbcOrderRepository \
   | uv --directory python run ftrace-expand-refs \
+  | uv --directory python run ftrace-inter-slice --to com.example.app.JdbcOrderRepository \
   | uv --directory python run ftrace-semantic \
   | uv --directory python run ftrace-semantic-to-dot --output trace.svg
 ```
@@ -889,9 +889,9 @@ uv --directory python run fw-calltree \
   | uv --directory python run calltree-print
 
 # CFG post-processing steps
-uv --directory python run ftrace-inter-slice   --input forward.json --to com.example.app.JdbcOrderRepository --output slice.json
-uv --directory python run ftrace-intra-slice   --input forward.json --class com.example.app.OrderService --from-line 17 --to-line 23 --output intra.json
-uv --directory python run ftrace-expand-refs   --input slice.json --output expanded.json
+uv --directory python run ftrace-expand-refs   --input forward.json --output expanded.json
+uv --directory python run ftrace-inter-slice   --input expanded.json --to com.example.app.JdbcOrderRepository --output slice.json
+uv --directory python run ftrace-intra-slice   --input expanded.json --class com.example.app.OrderService --from-line 17 --to-line 23 --output intra.json
 uv --directory python run ftrace-semantic      --input expanded.json --output semantic.json
 uv --directory python run ftrace-semantic-to-dot --input semantic.json --output trace.svg
 uv --directory python run ftrace-validate      --input semantic.json
@@ -901,8 +901,8 @@ uv --directory python run frames-print         --input backward.json
 # Full CFG pipeline piped
 scripts/bytecode.sh --prefix com.example. "$CP" \
   xtrace --call-graph callgraph.json --from com.example.app.OrderService --from-line 17 \
-  | uv --directory python run ftrace-inter-slice --to com.example.app.JdbcOrderRepository \
   | uv --directory python run ftrace-expand-refs \
+  | uv --directory python run ftrace-inter-slice --to com.example.app.JdbcOrderRepository \
   | uv --directory python run ftrace-semantic \
   | uv --directory python run ftrace-semantic-to-dot --output trace.svg
 

@@ -1,49 +1,41 @@
 #!/usr/bin/env bash
-# Test: ftrace-inter-slice + ftrace-expand-refs pipeline.
+# Test: ftrace-expand-refs + ftrace-inter-slice pipeline (expand-first order).
 source "$(cd "$(dirname "$0")/.." && pwd)/lib-test.sh"
 setup; load_line_numbers
 
-echo "ftrace-inter-slice + ftrace-expand-refs pipeline"
+echo "ftrace-expand-refs + ftrace-inter-slice pipeline"
 
 # Generate a trace that has refs
 $B xtrace --call-graph "$OUT/callgraph.json" \
   --from com.example.app.ComplexService --from-line "$COMPLEX_LINE" \
   --output "$OUT/complex.json"
 
-# Slice out handleException (now outputs SlicedTrace)
-$UV ftrace-inter-slice --input "$OUT/complex.json" \
+# Expand refs first (correct order: expand before slice)
+$UV ftrace-expand-refs --input "$OUT/complex.json" \
+  --output "$OUT/expanded.json"
+
+# Slice out handleException from expanded trace
+$UV ftrace-inter-slice --input "$OUT/expanded.json" \
   --from com.example.app.ExceptionService \
   --output "$OUT/sliced.json"
 
-assert_json_contains "$OUT/sliced.json" \
-    '.trace | .method == "handleException"' \
-    "sliced root method in .trace"
+assert_json_field "$OUT/sliced.json" '.trace.method' 'handleException' \
+    "sliced root method"
 
 assert_json_contains "$OUT/sliced.json" \
-    '.refIndex | length >= 0' \
-    "has refIndex field"
-
-# Expand refs (produces {trace, refIndex} envelope)
-$UV ftrace-expand-refs --input "$OUT/sliced.json" \
-  --output "$OUT/expanded.json"
-
-assert_json_field "$OUT/expanded.json" '.trace.method' 'handleException' \
-    "expanded root method"
-
-assert_json_contains "$OUT/expanded.json" \
     '.trace.blocks | length > 0' \
-    "has blocks after expansion"
+    "has blocks (expand-first preserves full bodies)"
 
-assert_json_contains "$OUT/expanded.json" \
+assert_json_contains "$OUT/sliced.json" \
     '.trace.traps | length == 2' \
-    "has traps after expansion"
+    "has traps"
 
-assert_json_contains "$OUT/expanded.json" \
+assert_json_contains "$OUT/sliced.json" \
     '.trace.traps[] | select(.type | contains("RuntimeException")) | .handlerBlocks | length == 4' \
     "RuntimeException handler has 4 blocks (no normal-flow leakage)"
 
 # --to only: prune from trace root to target class
-$UV ftrace-inter-slice --input "$OUT/complex.json" \
+$UV ftrace-inter-slice --input "$OUT/expanded.json" \
   --to com.example.app.ExceptionService \
   --output "$OUT/sliced-to.json"
 
@@ -64,11 +56,11 @@ assert_json_contains "$OUT/sliced-to.json" \
     "--to: ExceptionService is a leaf (children stripped)"
 
 assert_json_contains "$OUT/sliced-to.json" \
-    '.refIndex | length == 1' \
-    "--to: refIndex populated for ref node"
+    '.refIndex | type == "object"' \
+    "--to: refIndex present"
 
 # --from + --to: find subtree at --from, prune to paths reaching --to
-$UV ftrace-inter-slice --input "$OUT/complex.json" \
+$UV ftrace-inter-slice --input "$OUT/expanded.json" \
   --from com.example.app.ComplexService \
   --to com.example.app.ExceptionService \
   --output "$OUT/sliced-from-to.json"
@@ -86,11 +78,11 @@ assert_json_contains "$OUT/sliced-from-to.json" \
     "--from+--to: ExceptionService is a leaf (children stripped)"
 
 assert_json_contains "$OUT/sliced-from-to.json" \
-    '.refIndex | length == 1' \
-    "--from+--to: refIndex populated for ref node"
+    '.refIndex | type == "object"' \
+    "--from+--to: refIndex present"
 
-# Full pipeline: expanded → semantic → dot
-$UV ftrace-semantic --input "$OUT/expanded.json" --output "$OUT/sliced-semantic.json"
+# Full pipeline: sliced → semantic → dot
+$UV ftrace-semantic --input "$OUT/sliced.json" --output "$OUT/sliced-semantic.json"
 
 assert_json_contains "$OUT/sliced-semantic.json" \
     '.nodes | length > 0' \
@@ -101,10 +93,10 @@ $UV ftrace-semantic-to-dot --input "$OUT/sliced-semantic.json" --output "$OUT/sl
 assert_file_contains "$OUT/sliced-pipeline.dot" "digraph" \
     "sliced DOT output is a digraph"
 
-# Fully piped: cat | slice | expand-refs | semantic | to-dot (all stdin/stdout)
+# Fully piped: cat | expand-refs | slice | semantic | to-dot (all stdin/stdout)
 cat "$OUT/complex.json" \
-  | $UV ftrace-inter-slice --from com.example.app.ExceptionService \
   | $UV ftrace-expand-refs \
+  | $UV ftrace-inter-slice --from com.example.app.ExceptionService \
   | $UV ftrace-semantic \
   | $UV ftrace-semantic-to-dot > "$OUT/piped.dot"
 
@@ -114,11 +106,11 @@ assert_file_contains "$OUT/piped.dot" "digraph" \
 assert_file_contains "$OUT/piped.dot" "handleException" \
     "piped pipeline DOT contains handleException"
 
-# End-to-end piped: xtrace | slice | expand-refs | semantic | to-dot (no intermediate files)
+# End-to-end piped: xtrace | expand-refs | slice | semantic | to-dot (no intermediate files)
 $B xtrace --call-graph "$OUT/callgraph.json" \
   --from com.example.app.ComplexService --from-line "$COMPLEX_LINE" \
-  | $UV ftrace-inter-slice --from com.example.app.ExceptionService \
   | $UV ftrace-expand-refs \
+  | $UV ftrace-inter-slice --from com.example.app.ExceptionService \
   | $UV ftrace-semantic \
   | $UV ftrace-semantic-to-dot > "$OUT/e2e-piped.dot"
 
@@ -127,5 +119,60 @@ assert_file_contains "$OUT/e2e-piped.dot" "digraph" \
 
 assert_file_contains "$OUT/e2e-piped.dot" "handleException" \
     "e2e piped from xtrace contains handleException"
+
+# ── expand-first pipeline (correct order) ───────────────────────────────────
+#
+# OrderController.handleGet traces to OrderService.processOrder as a ref node.
+# Ref nodes have null lineStart/lineEnd in the raw xtrace output, so --to-line
+# fails on the raw trace. Expanding refs first populates line info on every
+# node, making --to-line work correctly.
+
+$B xtrace --call-graph "$OUT/callgraph.json" \
+    --from com.example.app.OrderController --from-line "$HANDLE_GET_LINE" \
+    --output "$OUT/ctrl-trace.json"
+
+# Verify that --to-line fails on the raw trace (ref node has null lineStart/lineEnd)
+if $UV ftrace-inter-slice --input "$OUT/ctrl-trace.json" \
+       --to com.example.app.OrderService \
+       --to-line "$PROCESS_LINE" \
+       --output /dev/null 2>/dev/null; then
+    fail "--to-line on raw trace should fail for ref nodes" "unexpectedly succeeded"
+else
+    pass "--to-line on raw trace fails for ref node with null line info"
+fi
+
+# Expand refs first, then slice with --to-line
+$UV ftrace-expand-refs --input "$OUT/ctrl-trace.json" \
+    --output "$OUT/ctrl-expanded.json"
+
+$UV ftrace-inter-slice --input "$OUT/ctrl-expanded.json" \
+    --to com.example.app.OrderService \
+    --to-line "$PROCESS_LINE" \
+    --output "$OUT/ctrl-sliced-toline.json"
+
+assert_json_contains "$OUT/ctrl-sliced-toline.json" \
+    '.trace.children[0].class == "com.example.app.OrderService"' \
+    "expand-first: --to-line finds OrderService ref node after expansion"
+
+assert_json_contains "$OUT/ctrl-sliced-toline.json" \
+    '.trace.children[0].lineStart != null' \
+    "expand-first: matched ref node has lineStart populated after expansion"
+
+assert_json_contains "$OUT/ctrl-sliced-toline.json" \
+    ".sliceParams.toLine == $PROCESS_LINE" \
+    "expand-first: sliceParams.toLine recorded correctly"
+
+# Piped: xtrace | expand-refs | inter-slice (recommended order)
+$B xtrace --call-graph "$OUT/callgraph.json" \
+    --from com.example.app.OrderController --from-line "$HANDLE_GET_LINE" \
+  | $UV ftrace-expand-refs \
+  | $UV ftrace-inter-slice \
+      --to com.example.app.OrderService \
+      --to-line "$PROCESS_LINE" \
+      --output "$OUT/ctrl-piped-toline.json"
+
+assert_json_contains "$OUT/ctrl-piped-toline.json" \
+    '.trace.children[0].class == "com.example.app.OrderService"' \
+    "piped expand-first: xtrace | expand-refs | inter-slice --to-line works end-to-end"
 
 report

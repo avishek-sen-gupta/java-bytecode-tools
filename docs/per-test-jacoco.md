@@ -1,0 +1,276 @@
+# Per-Test JaCoCo Coverage
+
+`per-test-jacoco` is a JUnit 4 library that writes one JaCoCo `.exec` file per
+test method. This lets you answer the question **"which lines did *this specific
+test* actually execute?"** — a direct observation rather than an inference from
+`verify()` calls or aggregate coverage numbers.
+
+## Why it exists
+
+Standard JaCoCo gives you aggregate coverage across all tests in a run. When a
+test returns an unexpected value — say `null` — and you want to know which exit
+point it hit, you have two options:
+
+- **Infer**: add `verify()` assertions, re-run, see which ones fail.
+- **Observe**: look at the per-test `.exec` file and see which lines show `ci=0`
+  vs `ci>0` directly.
+
+Per-test coverage turns hypothesis-proving into a lookup.
+
+---
+
+## Prerequisites
+
+1. **JaCoCo Maven plugin** already configured in the target project (the
+   `prepare-agent` goal must run so the JaCoCo agent is attached to the test
+   JVM). If the project doesn't have JaCoCo set up yet, see
+   [Minimum JaCoCo setup](#minimum-jacoco-setup) below.
+
+2. **`per-test-jacoco` installed** in your local Maven repository:
+
+   ```bash
+   cd ~/code/java-bytecode-tools
+   ./build.sh          # installs per-test-jacoco via mvn install
+   # or directly:
+   cd per-test-jacoco && mvn install -q
+   ```
+
+---
+
+## Wiring into a project
+
+Two additions to the target project's `pom.xml` — nothing else.
+
+### 1. Dependency
+
+```xml
+<dependency>
+    <groupId>tools.bytecode</groupId>
+    <artifactId>per-test-jacoco</artifactId>
+    <version>1.0</version>
+    <scope>test</scope>
+</dependency>
+```
+
+This also brings in `org.jacoco:org.jacoco.agent:runtime` transitively, which is
+the JAR that allows test code to call back into the running JaCoCo agent.
+
+### 2. Surefire listener registration
+
+```xml
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-surefire-plugin</artifactId>
+    <configuration>
+        <!-- keep any existing <argLine> or other config here -->
+        <properties>
+            <property>
+                <name>listener</name>
+                <value>tools.bytecode.coverage.PerTestCoverageListener</value>
+            </property>
+        </properties>
+    </configuration>
+</plugin>
+```
+
+That's it. No changes to test source files.
+
+---
+
+## Output
+
+After a test run, one `.exec` file per test method appears under:
+
+```
+/tmp/jacoco-per-test/<fully.qualified.TestClassName>/<methodName>.exec
+```
+
+Example for two tests in `com.example.OrderServiceTest`:
+
+```
+/tmp/jacoco-per-test/
+└── com.example.OrderServiceTest/
+    ├── submitOrder_happyPath.exec          (91 KB)
+    └── submitOrder_validationFailure.exec  (34 KB)
+```
+
+The file sizes differ because the happy path exercises more code paths than the
+early-exit validation failure.
+
+### Changing the output directory
+
+Set the system property `pertest.coverage.dir` — either in your shell or via
+Surefire `<argLine>`:
+
+```xml
+<argLine>@{argLine} -Dpertest.coverage.dir=/var/tmp/my-coverage</argLine>
+```
+
+---
+
+## Reading the results
+
+### Option A — JaCoCo Maven report goal (HTML)
+
+```bash
+mvn jacoco:report \
+  -Djacoco.dataFile=/tmp/jacoco-per-test/com.example.OrderServiceTest/submitOrder_happyPath.exec \
+  -Djacoco.outputDirectory=/tmp/reports/submitOrder_happyPath
+```
+
+Opens the HTML report at `/tmp/reports/submitOrder_happyPath/index.html`.
+Navigate to the class under test; covered lines are green, missed lines are red.
+
+### Option B — JaCoCo CLI (XML, scriptable)
+
+Locate the `org.jacoco.cli` nodeps jar in your local Maven repo:
+
+```bash
+JACOCO_CLI=~/.m2/repository/org/jacoco/org.jacoco.cli/0.8.14/org.jacoco.cli-0.8.14-nodeps.jar
+```
+
+Generate XML:
+
+```bash
+java -jar "$JACOCO_CLI" report \
+  /tmp/jacoco-per-test/com.example.OrderServiceTest/submitOrder_happyPath.exec \
+  --classfiles path/to/target/classes \
+  --sourcefiles path/to/src/main/java \
+  --xml /tmp/reports/submitOrder_happyPath.xml
+```
+
+Query covered lines for a specific source file:
+
+```bash
+xmllint --xpath \
+  "//sourcefile[@name='OrderService.java']/line[@ci>0]/@nr" \
+  /tmp/reports/submitOrder_happyPath.xml
+```
+
+Each `nr` value is a source line number executed by that test. Lines with
+`mi>0` and `ci=0` were missed.
+
+### Option C — diff two tests
+
+To see what lines test A covers that test B misses:
+
+```bash
+# generate XML for each
+java -jar "$JACOCO_CLI" report test-a.exec --classfiles ... --xml /tmp/a.xml
+java -jar "$JACOCO_CLI" report test-b.exec --classfiles ... --xml /tmp/b.xml
+
+# extract covered line sets
+xmllint --xpath "//sourcefile[@name='OrderService.java']/line[@ci>0]/@nr" /tmp/a.xml \
+  | tr ' ' '\n' | sort > /tmp/lines-a.txt
+xmllint --xpath "//sourcefile[@name='OrderService.java']/line[@ci>0]/@nr" /tmp/b.xml \
+  | tr ' ' '\n' | sort > /tmp/lines-b.txt
+
+# lines only in A (not in B)
+comm -23 /tmp/lines-a.txt /tmp/lines-b.txt
+```
+
+---
+
+## Alternative: opt-in per test class (`@Rule`)
+
+If you prefer explicit opt-in rather than a global listener, skip the Surefire
+`<properties>` block and add a `@Rule` to individual test classes instead:
+
+```java
+import tools.bytecode.coverage.PerTestCoverageRule;
+import org.junit.Rule;
+
+public class OrderServiceTest {
+
+    @Rule
+    public PerTestCoverageRule perTestCoverage = new PerTestCoverageRule();
+
+    // ... tests ...
+}
+```
+
+Custom output directory:
+
+```java
+@Rule
+public PerTestCoverageRule perTestCoverage =
+    new PerTestCoverageRule(Paths.get("/var/tmp/my-coverage"));
+```
+
+The `@Rule` and the listener are functionally identical; they share the same
+`reset()` / `getExecutionData()` mechanics.
+
+---
+
+## Effect on aggregate coverage
+
+`PerTestCoverageListener` calls `RT.getAgent().reset()` before each test to zero
+the in-memory counters, ensuring each test's `.exec` reflects only that test's
+execution. As a side effect, the aggregate `jacoco.exec` written at JVM shutdown
+contains only the **last** test's data.
+
+Consequences:
+
+| Scenario | Behaviour |
+|---|---|
+| Single test run (`-Dtest=...#method`) | No issue — only one test runs anyway |
+| Full suite run for per-test analysis | Aggregate `jacoco.exec` is invalid; per-test files are all correct |
+| Full suite run for aggregate coverage | **Remove the listener** — it is not compatible with aggregate reporting |
+
+If you need both in one run, remove the listener, re-run without it, and keep
+the two runs' outputs separate.
+
+---
+
+## Minimum JaCoCo setup
+
+If the target project does not already have JaCoCo, add to `pom.xml`:
+
+```xml
+<plugin>
+    <groupId>org.jacoco</groupId>
+    <artifactId>jacoco-maven-plugin</artifactId>
+    <version>0.8.14</version>
+    <executions>
+        <execution>
+            <id>prepare-agent</id>
+            <goals><goal>prepare-agent</goal></goals>
+        </execution>
+    </executions>
+</plugin>
+```
+
+If Surefire already has an `<argLine>`, change it to use the `@{argLine}`
+placeholder so JaCoCo's agent flag is appended rather than replaced:
+
+```xml
+<!-- before -->
+<argLine>-Xmx512m</argLine>
+
+<!-- after -->
+<argLine>@{argLine} -Xmx512m</argLine>
+```
+
+---
+
+## Troubleshooting
+
+**`[per-test-jacoco] WARN: reset failed (JaCoCo agent not running?)`**
+— The JaCoCo `prepare-agent` goal did not run, so no agent is attached.
+Check that `jacoco-maven-plugin` is configured and that `prepare-agent` binds to
+a phase before `test`. The `argLine` must use `@{argLine}` (not `${argLine}`) if
+Surefire has an explicit `<argLine>`.
+
+**`.exec` files are written but are all the same size**
+— `reset()` is not being called, meaning all tests accumulate on top of each
+other. This happens if the listener registration is not being picked up. Verify
+the Surefire `<properties>` block is inside the correct `<configuration>` for
+the `maven-surefire-plugin`, not inside an `<execution>`.
+
+**`IllegalStateException: JaCoCo agent not started`**
+— Same root cause as the first warning; see above.
+
+**Report shows 0% coverage for the class under test**
+— The `--classfiles` path does not contain the compiled class. If the project
+copies classes from other modules into `target/classes` at build time, point
+`--classfiles` at that directory rather than the original module's output.

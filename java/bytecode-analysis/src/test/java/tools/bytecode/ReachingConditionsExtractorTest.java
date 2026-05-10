@@ -161,6 +161,39 @@ class ReachingConditionsExtractorTest {
     assertTrue(cond.containsKey("source"), "implicit_null condition must have source field");
   }
 
+  @Test
+  void explicitCondition_hasClassAndLineFields() {
+    List<Map<String, Object>> result =
+        extractor.extract(FIXTURE, "branchThenSink", maxLineOf("branchThenSink"));
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> conditions =
+        (List<Map<String, Object>>) result.get(0).get("conditions");
+    Map<String, Object> cond =
+        conditions.stream().filter(c -> "explicit".equals(c.get("type"))).findFirst().orElseThrow();
+    assertEquals(FIXTURE, cond.get("class"), "explicit condition must carry class name");
+    assertTrue(
+        cond.get("line") instanceof Integer && (int) cond.get("line") > 0,
+        "explicit condition must carry positive line number");
+  }
+
+  @Test
+  void implicitNullCondition_hasClassAndLineFields() {
+    List<Map<String, Object>> result =
+        extractor.extract(FIXTURE, "fieldAccess", maxLineOf("fieldAccess"));
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> conditions =
+        (List<Map<String, Object>>) result.get(0).get("conditions");
+    Map<String, Object> cond =
+        conditions.stream()
+            .filter(c -> "implicit_null".equals(c.get("type")))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(FIXTURE, cond.get("class"), "implicit_null condition must carry class name");
+    assertTrue(
+        cond.get("line") instanceof Integer && (int) cond.get("line") > 0,
+        "implicit_null condition must carry positive line number");
+  }
+
   private int maxLineOf(String methodName) {
     return resolver.resolveByName(FIXTURE, methodName).getBody().getStmtGraph().getNodes().stream()
         .mapToInt(stmtAnalyzer::stmtLine)

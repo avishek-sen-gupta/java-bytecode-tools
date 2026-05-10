@@ -2,6 +2,7 @@ package tools.bytecode.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
 import picocli.CommandLine.ParseResult;
@@ -22,49 +23,32 @@ class ReachingConditionsCommandParseTest {
   }
 
   @Test
-  void parsesRequiredOptions() {
+  void noInputOptionParsesWithoutError() {
+    assertDoesNotThrow(() -> parsedCommand(FAKE_CLASSPATH, "reaching-conditions"));
+  }
+
+  @Test
+  void inputOptionIsParsed() {
     ReachingConditionsCommand cmd =
-        parsedCommand(
-            FAKE_CLASSPATH,
-            "reaching-conditions",
-            "--class",
-            "com.example.Foo",
-            "--method",
-            "bar",
-            "--to",
-            "42");
-    assertEquals("com.example.Foo", cmd.className);
-    assertEquals("bar", cmd.methodName);
-    assertEquals(42, cmd.sinkLine);
+        parsedCommand(FAKE_CLASSPATH, "reaching-conditions", "--input", "/tmp/slice.json");
+    assertEquals(Path.of("/tmp/slice.json"), cmd.input);
   }
 
   @Test
-  void missingClassFails() {
-    assertThrows(
-        CommandLine.MissingParameterException.class,
-        () -> parsedCommand(FAKE_CLASSPATH, "reaching-conditions", "--method", "bar", "--to", "1"));
+  void parseMethodName_extractsMethodFromSignature() {
+    assertEquals(
+        "bar", ReachingConditionsCommand.parseMethodName("<com.example.Foo: void bar(int)>"));
   }
 
   @Test
-  void missingMethodFails() {
-    assertThrows(
-        CommandLine.MissingParameterException.class,
-        () ->
-            parsedCommand(
-                FAKE_CLASSPATH, "reaching-conditions", "--class", "com.example.Foo", "--to", "1"));
+  void parseMethodName_noArgMethod() {
+    assertEquals(
+        "run", ReachingConditionsCommand.parseMethodName("<com.example.Runner: void run()>"));
   }
 
   @Test
-  void missingToFails() {
-    assertThrows(
-        CommandLine.MissingParameterException.class,
-        () ->
-            parsedCommand(
-                FAKE_CLASSPATH,
-                "reaching-conditions",
-                "--class",
-                "com.example.Foo",
-                "--method",
-                "bar"));
+  void parseMethodName_constructorStyle() {
+    assertEquals(
+        "<init>", ReachingConditionsCommand.parseMethodName("<com.example.Foo: void <init>()>"));
   }
 }

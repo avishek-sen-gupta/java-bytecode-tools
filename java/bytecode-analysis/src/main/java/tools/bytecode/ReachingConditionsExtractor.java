@@ -59,7 +59,7 @@ class ReachingConditionsExtractor {
       for (List<Stmt> path : paths) {
         Map<String, Object> pathResult = new LinkedHashMap<>();
         pathResult.put("path_index", result.size());
-        pathResult.put("conditions", conditionsOnPath(graph, path));
+        pathResult.put("conditions", conditionsOnPath(graph, path, className));
         result.add(pathResult);
       }
     }
@@ -94,26 +94,29 @@ class ReachingConditionsExtractor {
   }
 
   /** Extracts conditions from a path ordered entry→sink. */
-  private List<Map<String, Object>> conditionsOnPath(StmtGraph<?> graph, List<Stmt> path) {
+  private List<Map<String, Object>> conditionsOnPath(
+      StmtGraph<?> graph, List<Stmt> path, String className) {
     List<Map<String, Object>> conditions = new ArrayList<>();
     for (int i = 0; i < path.size(); i++) {
       Stmt stmt = path.get(i);
       Stmt nextStmt = (i + 1 < path.size()) ? path.get(i + 1) : null;
 
       if (stmt instanceof JIfStmt && nextStmt != null) {
-        conditions.add(explicitCondition((JIfStmt) stmt, nextStmt, graph));
+        conditions.add(explicitCondition((JIfStmt) stmt, nextStmt, graph, className));
       }
       if (stmt instanceof JAssignStmt) {
         JAssignStmt assign = (JAssignStmt) stmt;
         if (assign.getRightOp() instanceof JInstanceFieldRef) {
-          conditions.add(implicitNullCondition((JInstanceFieldRef) assign.getRightOp()));
+          conditions.add(
+              implicitNullCondition((JInstanceFieldRef) assign.getRightOp(), stmt, className));
         }
       }
     }
     return conditions;
   }
 
-  private Map<String, Object> explicitCondition(JIfStmt ifStmt, Stmt nextStmt, StmtGraph<?> graph) {
+  private Map<String, Object> explicitCondition(
+      JIfStmt ifStmt, Stmt nextStmt, StmtGraph<?> graph, String className) {
     List<Stmt> succs = graph.successors(ifStmt);
     // succs.get(0) = fallthrough (false branch), succs.get(1) = jump target (true branch)
     boolean trueBranch = succs.size() > 1 && succs.get(1) == nextStmt;
@@ -123,10 +126,13 @@ class ReachingConditionsExtractor {
     cond.put("jimple", jimple);
     cond.put("source", jimple);
     cond.put("polarity", trueBranch ? "true" : "false");
+    cond.put("class", className);
+    cond.put("line", stmtAnalyzer.stmtLine(ifStmt));
     return cond;
   }
 
-  private Map<String, Object> implicitNullCondition(JInstanceFieldRef fieldRef) {
+  private Map<String, Object> implicitNullCondition(
+      JInstanceFieldRef fieldRef, Stmt stmt, String className) {
     String jimple = fieldRef.toString();
     String source = fieldRef.getBase().toString();
     Map<String, Object> cond = new LinkedHashMap<>();
@@ -134,6 +140,8 @@ class ReachingConditionsExtractor {
     cond.put("jimple", jimple);
     cond.put("source", source);
     cond.put("polarity", "not_null");
+    cond.put("class", className);
+    cond.put("line", stmtAnalyzer.stmtLine(stmt));
     return cond;
   }
 }

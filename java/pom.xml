@@ -18,6 +18,7 @@
         <module>bytecode-el</module>
         <module>bytecode-cli</module>
         <module>per-test-jacoco</module>
+        <module>catch-recorder</module>
     </modules>
 
     <properties>

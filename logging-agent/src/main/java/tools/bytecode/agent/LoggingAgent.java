@@ -70,6 +70,10 @@ import org.objectweb.asm.Type;
  * Exit event:
  *   [J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","depth":1}
  *
+ * Throw event (emitted before every ATHROW — identifies throw site with line number):
+ *   [J] {"t":"throw","cls":"com.example.MyClass","m":"myMethod","l":123,"depth":1}
+ *   Human-readable: [Throw] com.example.MyClass::myMethod:123 @D=1
+ *
  * SQL event:
  *   [J] {"t":"sql","method":"prepareStatement","sql":"SELECT ..."}
  *
@@ -107,6 +111,7 @@ public class LoggingAgent {
     // JSON event type values
     private static final String T_ENTER  = "enter";
     private static final String T_EXIT   = "exit";
+    private static final String T_THROW  = "throw";
     private static final String T_TRACE  = "trace";
     private static final String T_BRANCH = "branch";
     private static final String T_SQL    = "sql";
@@ -251,7 +256,20 @@ public class LoggingAgent {
         });
     }
 
-    /** Mode exit: emitted at method exit. Decrements depth after logging. */
+    /** Emitted before every ATHROW: logs the throw site with line number and decrements call depth. */
+    public static void logThrow(String location, int line) {
+        int d = DEPTH.get();
+        guarded(() -> {
+            if (Boolean.getBoolean(PROP_JSON)) {
+                jsonEvent(T_THROW, location, line).num(F_DEPTH, d).stack().emit();
+            } else if (isTraceOrBranchEnabled()) {
+                System.err.println("[Throw] " + location + ":" + line + " @D=" + d);
+            }
+        });
+        DEPTH.set(Math.max(0, d - 1));
+    }
+
+    /** Mode exit: emitted at method exit (normal return only). Decrements depth after logging. */
     public static void logExit(String location) {
         int d = DEPTH.get();
         guarded(() -> {
@@ -542,7 +560,7 @@ public class LoggingAgent {
             }
         }
 
-        /** Emit logExit before every RETURN / ATHROW opcode. */
+        /** Emit logExit before every RETURN opcode; logThrow (with line) before ATHROW. */
         @Override
         public void visitInsn(int opcode) {
             if (doEnterExit) {
@@ -553,10 +571,15 @@ public class LoggingAgent {
                     case Opcodes.FRETURN:
                     case Opcodes.DRETURN:
                     case Opcodes.ARETURN:
-                    case Opcodes.ATHROW:
                         mv.visitLdcInsn(locationLabel);
                         mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logExit",
                                 LOG_ENTER_EXIT_DESC, false);
+                        break;
+                    case Opcodes.ATHROW:
+                        mv.visitLdcInsn(locationLabel);
+                        mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                        mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logThrow",
+                                LOG_LINE_DESC, false);
                         break;
                     default:
                         break;

@@ -2,7 +2,6 @@ package tools.bytecode.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
 import picocli.CommandLine.ParseResult;
@@ -23,32 +22,56 @@ class ReachingConditionsCommandParseTest {
   }
 
   @Test
-  void noInputOptionParsesWithoutError() {
-    assertDoesNotThrow(() -> parsedCommand(FAKE_CLASSPATH, "reaching-conditions"));
-  }
-
-  @Test
-  void inputOptionIsParsed() {
+  void allRequiredOptionsParsed() {
     ReachingConditionsCommand cmd =
-        parsedCommand(FAKE_CLASSPATH, "reaching-conditions", "--input", "/tmp/slice.json");
-    assertEquals(Path.of("/tmp/slice.json"), cmd.input);
+        parsedCommand(
+            FAKE_CLASSPATH,
+            "reaching-conditions",
+            "--from",
+            "com.example.Foo",
+            "--method",
+            "bar",
+            "--to-line",
+            "42");
+    assertEquals("com.example.Foo", cmd.fromClass);
+    assertEquals("bar", cmd.method);
+    assertEquals(42, cmd.toLine);
   }
 
   @Test
-  void parseMethodName_extractsMethodFromSignature() {
-    assertEquals(
-        "bar", ReachingConditionsCommand.parseMethodName("<com.example.Foo: void bar(int)>"));
+  void missingFromFails() {
+    assertThrows(
+        CommandLine.MissingParameterException.class,
+        () ->
+            parsedCommand(
+                FAKE_CLASSPATH, "reaching-conditions", "--method", "bar", "--to-line", "10"));
   }
 
   @Test
-  void parseMethodName_noArgMethod() {
-    assertEquals(
-        "run", ReachingConditionsCommand.parseMethodName("<com.example.Runner: void run()>"));
+  void missingMethodFails() {
+    assertThrows(
+        CommandLine.MissingParameterException.class,
+        () ->
+            parsedCommand(
+                FAKE_CLASSPATH,
+                "reaching-conditions",
+                "--from",
+                "com.example.Foo",
+                "--to-line",
+                "10"));
   }
 
   @Test
-  void parseMethodName_constructorStyle() {
-    assertEquals(
-        "<init>", ReachingConditionsCommand.parseMethodName("<com.example.Foo: void <init>()>"));
+  void missingToLineFails() {
+    assertThrows(
+        CommandLine.MissingParameterException.class,
+        () ->
+            parsedCommand(
+                FAKE_CLASSPATH,
+                "reaching-conditions",
+                "--from",
+                "com.example.Foo",
+                "--method",
+                "bar"));
   }
 }

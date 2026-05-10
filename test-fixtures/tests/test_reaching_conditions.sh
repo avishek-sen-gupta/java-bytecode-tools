@@ -11,13 +11,13 @@ FIXTURE_CLASS="com.example.app.ReachingConditionsFixture"
 BRANCH_SINK=$(jq -r '.methods[] | select(.method == "branchThenSink") | .lineEnd' "$OUT/dump-fixture.json")
 FIELD_SINK=$(jq -r '.methods[] | select(.method == "fieldAccess") | .lineEnd' "$OUT/dump-fixture.json")
 
-BRANCH_SIG="<${FIXTURE_CLASS}: void branchThenSink()>"
-FIELD_SIG="<${FIXTURE_CLASS}: void fieldAccess()>"
-
 # ── diamond CFG (branchThenSink) ────────────────────────────────────────────
 
-echo "{\"sliceParams\":{\"fromClass\":\"$FIXTURE_CLASS\",\"method\":\"$BRANCH_SIG\",\"toLine\":$BRANCH_SINK}}" \
-    | $B reaching-conditions --output "$OUT/reaching-branch.json"
+$B reaching-conditions \
+    --from "$FIXTURE_CLASS" \
+    --method branchThenSink \
+    --to-line "$BRANCH_SINK" \
+    --output "$OUT/reaching-branch.json"
 
 assert_json_field "$OUT/reaching-branch.json" 'length' '2' \
     "branchThenSink produces two paths"
@@ -52,8 +52,11 @@ assert_json_contains "$OUT/reaching-branch.json" \
 
 # ── linear CFG with field dereference (fieldAccess) ─────────────────────────
 
-echo "{\"sliceParams\":{\"fromClass\":\"$FIXTURE_CLASS\",\"method\":\"$FIELD_SIG\",\"toLine\":$FIELD_SINK}}" \
-    | $B reaching-conditions --output "$OUT/reaching-field.json"
+$B reaching-conditions \
+    --from "$FIXTURE_CLASS" \
+    --method fieldAccess \
+    --to-line "$FIELD_SINK" \
+    --output "$OUT/reaching-field.json"
 
 assert_json_field "$OUT/reaching-field.json" 'length' '1' \
     "fieldAccess produces one path"

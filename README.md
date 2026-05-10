@@ -596,9 +596,9 @@ ASCII example:
 ```bash
 scripts/bytecode.sh --prefix com.example. "$CP" \
   reaching-conditions \
-  --class com.example.app.OrderService \
+  --from com.example.app.OrderService \
   --method processOrder \
-  --to 42 \
+  --to-line 42 \
   --output conditions.json
 ```
 
@@ -606,9 +606,9 @@ Options:
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--class` | yes | Fully-qualified class name |
+| `--from` | yes | Fully-qualified class name |
 | `--method` | yes | Method name |
-| `--to` | yes | Sink line number |
+| `--to-line` | yes | Sink line number |
 | `--output` | no | Write JSON to file instead of stdout |
 
 Output is a JSON array, one object per distinct path:
@@ -621,14 +621,18 @@ Output is a JSON array, one object per distinct path:
       {
         "type": "explicit",
         "jimple": "if $z0 == 0 goto label1",
-        "source": "OrderService.java:27",
-        "polarity": "true"
+        "source": "if $z0 == 0 goto label1",
+        "polarity": "true",
+        "class": "com.example.app.OrderService",
+        "line": 27
       },
       {
         "type": "implicit_null",
-        "jimple": "virtualinvoke order.<Order: String getId()>()",
-        "source": "OrderService.java:34",
-        "polarity": "not_null"
+        "jimple": "$r1 = order.<Order: String id>",
+        "source": "order",
+        "polarity": "not_null",
+        "class": "com.example.app.OrderService",
+        "line": 34
       }
     ]
   }
@@ -638,9 +642,11 @@ Output is a JSON array, one object per distinct path:
 Condition types:
 
 - **`explicit`** — a `JIfStmt` branch; `polarity` is `"true"` (branch taken) or `"false"` (branch not taken)
-- **`implicit_null`** — a virtual invoke or field dereference that implicitly requires the receiver to be non-null; `polarity` is always `"not_null"`
+- **`implicit_null`** — a field dereference that implicitly requires the receiver to be non-null; `polarity` is always `"not_null"`
 
-Use `dump` first to find method line ranges when you need a concrete `--to` value:
+Every condition includes `class` (fully-qualified declaring class) and `line` (source line number).
+
+Use `dump` first to find method line ranges when you need a concrete `--to-line` value:
 
 ```bash
 scripts/bytecode.sh --prefix com.example. "$CP" dump com.example.app.OrderService \
@@ -908,7 +914,7 @@ scripts/bytecode.sh --prefix com.example. "$CP" \
 
 # Reaching conditions (paths to a sink line)
 scripts/bytecode.sh --prefix com.example. "$CP" \
-  reaching-conditions --class com.example.app.OrderService --method processOrder --to 42
+  reaching-conditions --from com.example.app.OrderService --method processOrder --to-line 42
 
 # Backward data dependency slice (piped)
 uv --directory python run fw-calltree \

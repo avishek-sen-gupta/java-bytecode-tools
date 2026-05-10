@@ -1,17 +1,14 @@
 package tools.bytecode;
 
-import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
-import java.util.Queue;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import sootup.core.graph.StmtGraph;
 import sootup.core.jimple.common.stmt.Stmt;
 import sootup.core.model.Body;
@@ -68,62 +65,92 @@ class IntraproceduralSlicer {
     Set<Stmt> toStmts = new LinkedHashSet<>(stmtAnalyzer.stmtsAtLine(graph, toLine));
     if (toStmts.isEmpty()) return Optional.empty();
 
-    List<Stmt> pathStmts =
-        fromStmts.isEmpty()
-            ? backtrack(graph, Collections.emptySet(), toStmts)
-            : backtrack(graph, fromStmts, toStmts);
-    if (pathStmts.isEmpty() && !fromStmts.isEmpty()) return Optional.empty();
+    List<List<Stmt>> paths = backtrack(graph, fromStmts, toStmts);
+    if (paths.isEmpty() && !fromStmts.isEmpty()) return Optional.empty();
 
-    List<Map<String, Object>> stmtDetails = stmtAnalyzer.buildStmtDetails(pathStmts);
-    List<Map<String, Object>> sourceTrace = stmtAnalyzer.deduplicateToSourceLines(stmtDetails);
+    List<Map<String, Object>> pathMaps =
+        paths.stream().map(this::buildPathMap).collect(Collectors.toList());
 
     Map<String, Object> methodTrace = new LinkedHashMap<>();
     methodTrace.put("method", method.getName());
     methodTrace.put("methodSignature", method.getSignature().toString());
-    methodTrace.put("stmtCount", pathStmts.size());
-    methodTrace.put("sourceLineCount", sourceTrace.size());
-    methodTrace.put("sourceTrace", sourceTrace);
-    methodTrace.put("stmtDetails", stmtDetails);
+    methodTrace.put("paths", pathMaps);
     return Optional.of(methodTrace);
   }
 
-  private List<Stmt> backtrack(StmtGraph<?> graph, Set<Stmt> fromStmts, Set<Stmt> toStmts) {
-    Map<Stmt, Stmt> parentMap = bfsParents(graph, toStmts);
-    Set<Stmt> reachedFrom =
-        parentMap.keySet().stream()
-            .filter(fromStmts::contains)
-            .collect(Collectors.toCollection(LinkedHashSet::new));
-    if (reachedFrom.isEmpty() && !fromStmts.isEmpty()) return Collections.emptyList();
-    return reachedFrom.stream()
-        .flatMap(root -> pathFromRoot(parentMap, root))
-        .distinct()
-        .collect(Collectors.toList());
+  private Map<String, Object> buildPathMap(List<Stmt> pathStmts) {
+    List<Map<String, Object>> stmtDetails = stmtAnalyzer.buildStmtDetails(pathStmts);
+    List<Map<String, Object>> sourceTrace = stmtAnalyzer.deduplicateToSourceLines(stmtDetails);
+    Map<String, Object> pathMap = new LinkedHashMap<>();
+    pathMap.put("stmtCount", pathStmts.size());
+    pathMap.put("sourceLineCount", sourceTrace.size());
+    pathMap.put("sourceTrace", sourceTrace);
+    pathMap.put("stmtDetails", stmtDetails);
+    return pathMap;
   }
 
   /**
-   * BFS backward from {@code seeds}; returns a map of each visited stmt → its successor toward a
-   * seed (seeds themselves map to null). Uses an imperative queue+visited pattern — BFS is
-   * inherently stateful and has no idiomatic functional equivalent in Java.
+   * DFS backward from each sink in {@code toStmts}; returns one {@code List<Stmt>} per distinct
+   * path (each path ordered entry→sink). Stops at {@code fromStmts} when non-empty, otherwise
+   * backtracks to method entry. Uses an imperative stack-based DFS — path-tracking is inherently
+   * stateful and has no idiomatic functional equivalent in Java.
+   *
+   * <p>Multiple Jimple statements may map to the same source line. DFS starts only from the
+   * terminal sink(s) — those whose successors are not in {@code toStmts} — to avoid producing
+   * duplicate paths for each Jimple stmt at the sink line.
    */
-  private static Map<Stmt, Stmt> bfsParents(StmtGraph<?> graph, Set<Stmt> seeds) {
-    Map<Stmt, Stmt> parentMap = new LinkedHashMap<>();
-    Queue<Stmt> queue = new ArrayDeque<>(seeds);
-    Set<Stmt> visited = new LinkedHashSet<>(seeds);
-    seeds.forEach(s -> parentMap.put(s, null));
-    while (!queue.isEmpty()) {
-      Stmt current = queue.poll();
-      for (Stmt pred : graph.predecessors(current)) {
-        if (visited.add(pred)) {
-          parentMap.put(pred, current);
-          queue.add(pred);
-        }
-      }
+  private List<List<Stmt>> backtrack(StmtGraph<?> graph, Set<Stmt> fromStmts, Set<Stmt> toStmts) {
+    Set<Stmt> terminalSinks =
+        toStmts.stream()
+            .filter(s -> graph.successors(s).stream().noneMatch(toStmts::contains))
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    List<List<Stmt>> paths = new ArrayList<>();
+    for (Stmt sink : terminalSinks) {
+      List<Stmt> currentPath = new ArrayList<>();
+      currentPath.add(sink);
+      Set<Stmt> visited = new LinkedHashSet<>();
+      visited.add(sink);
+      dfsPaths(graph, fromStmts, sink, currentPath, visited, paths);
     }
-    return parentMap;
+    return paths;
   }
 
-  /** Follows the parent-map chain from {@code root} until the chain ends at a seed stmt. */
-  private static Stream<Stmt> pathFromRoot(Map<Stmt, Stmt> parentMap, Stmt root) {
-    return Stream.iterate(root, Objects::nonNull, parentMap::get);
+  private void dfsPaths(
+      StmtGraph<?> graph,
+      Set<Stmt> fromStmts,
+      Stmt current,
+      List<Stmt> currentPath,
+      Set<Stmt> visited,
+      List<List<Stmt>> paths) {
+    if (!fromStmts.isEmpty() && fromStmts.contains(current)) {
+      paths.add(reversed(currentPath));
+      return;
+    }
+
+    List<Stmt> preds =
+        graph.predecessors(current).stream()
+            .filter(p -> !visited.contains(p))
+            .collect(Collectors.toList());
+
+    if (preds.isEmpty()) {
+      if (fromStmts.isEmpty()) {
+        paths.add(reversed(currentPath));
+      }
+      return;
+    }
+
+    for (Stmt pred : preds) {
+      currentPath.add(pred);
+      visited.add(pred);
+      dfsPaths(graph, fromStmts, pred, currentPath, visited, paths);
+      currentPath.remove(currentPath.size() - 1);
+      visited.remove(pred);
+    }
+  }
+
+  private static List<Stmt> reversed(List<Stmt> path) {
+    List<Stmt> copy = new ArrayList<>(path);
+    Collections.reverse(copy);
+    return copy;
   }
 }

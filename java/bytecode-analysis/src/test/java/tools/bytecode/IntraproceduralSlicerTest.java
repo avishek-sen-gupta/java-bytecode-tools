@@ -55,8 +55,12 @@ class IntraproceduralSlicerTest {
       List<Map<String, Object>> traces = (List<Map<String, Object>>) result.get("traces");
       Map<String, Object> first = traces.get(0);
       assertTrue(first.containsKey("method"));
-      assertTrue(first.containsKey("sourceTrace"));
-      assertTrue(first.containsKey("stmtDetails"));
+      assertTrue(first.containsKey("paths"));
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> paths = (List<Map<String, Object>>) first.get("paths");
+      assertFalse(paths.isEmpty());
+      assertTrue(paths.get(0).containsKey("sourceTrace"));
+      assertTrue(paths.get(0).containsKey("stmtDetails"));
     }
 
     @Test
@@ -75,7 +79,10 @@ class IntraproceduralSlicerTest {
       @SuppressWarnings("unchecked")
       List<Map<String, Object>> traces = (List<Map<String, Object>>) result.get("traces");
       assertFalse(traces.isEmpty());
-      List<?> sourceTrace = (List<?>) traces.get(0).get("sourceTrace");
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> paths = (List<Map<String, Object>>) traces.get(0).get("paths");
+      assertFalse(paths.isEmpty());
+      List<?> sourceTrace = (List<?>) paths.get(0).get("sourceTrace");
       assertEquals(1, sourceTrace.size());
     }
 
@@ -97,6 +104,56 @@ class IntraproceduralSlicerTest {
     }
   }
 
+  @Nested
+  class PathEnumeration {
+
+    private static final String FIXTURE = "com.example.app.ReachingConditionsFixture";
+
+    @Test
+    void diamondMethod_producesTwoPaths() {
+      Map<String, Object> result = slicer.trace(FIXTURE, -1, maxLineIn(FIXTURE, "branchThenSink"));
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> traces = (List<Map<String, Object>>) result.get("traces");
+      @SuppressWarnings("unchecked")
+      List<?> paths = (List<?>) traces.get(0).get("paths");
+      assertEquals(2, paths.size());
+    }
+
+    @Test
+    void linearMethod_producesOnePath() {
+      Map<String, Object> result = slicer.trace(FIXTURE, -1, maxLineIn(FIXTURE, "fieldAccess"));
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> traces = (List<Map<String, Object>>) result.get("traces");
+      @SuppressWarnings("unchecked")
+      List<?> paths = (List<?>) traces.get(0).get("paths");
+      assertEquals(1, paths.size());
+    }
+
+    @Test
+    void methodTrace_hasPathsKey_notFlatStmtCount() {
+      Map<String, Object> result = slicer.trace(FIXTURE, -1, maxLineIn(FIXTURE, "branchThenSink"));
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> traces = (List<Map<String, Object>>) result.get("traces");
+      Map<String, Object> trace = traces.get(0);
+      assertTrue(trace.containsKey("paths"), "trace should have 'paths' key");
+      assertFalse(trace.containsKey("stmtCount"), "stmtCount should be inside paths, not on trace");
+    }
+
+    @Test
+    void eachPath_hasStmtCountAndSourceTrace() {
+      Map<String, Object> result = slicer.trace(FIXTURE, -1, maxLineIn(FIXTURE, "branchThenSink"));
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> traces = (List<Map<String, Object>>) result.get("traces");
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> paths = (List<Map<String, Object>>) traces.get(0).get("paths");
+      for (Map<String, Object> path : paths) {
+        assertTrue(path.containsKey("stmtCount"), "each path must have stmtCount");
+        assertTrue(path.containsKey("sourceTrace"), "each path must have sourceTrace");
+        assertTrue(path.containsKey("stmtDetails"), "each path must have stmtDetails");
+      }
+    }
+  }
+
   private static int anyLineIn(String className, String methodName) {
     return resolver
         .resolveByName(className, methodName)
@@ -108,6 +165,10 @@ class IntraproceduralSlicerTest {
         .filter(l -> l > 0)
         .max()
         .orElseThrow();
+  }
+
+  private static int maxLineIn(String className, String methodName) {
+    return anyLineIn(className, methodName);
   }
 
   private static int minLineIn(String className, String methodName) {
@@ -126,14 +187,18 @@ class IntraproceduralSlicerTest {
   @SuppressWarnings("unchecked")
   private static int totalStmtCount(Map<String, Object> result) {
     return ((List<Map<String, Object>>) result.get("traces"))
-        .stream().mapToInt(t -> (int) t.get("stmtCount")).sum();
+        .stream()
+            .flatMap(t -> ((List<Map<String, Object>>) t.get("paths")).stream())
+            .mapToInt(p -> (int) p.get("stmtCount"))
+            .sum();
   }
 
   @SuppressWarnings("unchecked")
   private static List<Integer> sourceLinesIn(Map<String, Object> result) {
     return ((List<Map<String, Object>>) result.get("traces"))
         .stream()
-            .flatMap(t -> ((List<Map<String, Object>>) t.get("sourceTrace")).stream())
+            .flatMap(t -> ((List<Map<String, Object>>) t.get("paths")).stream())
+            .flatMap(p -> ((List<Map<String, Object>>) p.get("sourceTrace")).stream())
             .map(entry -> (int) entry.get(StmtAnalyzer.KEY_LINE))
             .collect(java.util.stream.Collectors.toList());
   }

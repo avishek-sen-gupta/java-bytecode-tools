@@ -28,7 +28,8 @@ import picocli.CommandLine.*;
       BuildCgCommand.class,
       XtraceCommand.class,
       DdgInterCfgCommand.class,
-      DdgSliceCommand.class
+      DdgSliceCommand.class,
+      ReachingConditionsCommand.class
     })
 public class CLI implements Runnable {
 

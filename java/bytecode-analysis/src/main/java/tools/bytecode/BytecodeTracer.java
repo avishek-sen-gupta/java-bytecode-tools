@@ -119,4 +119,10 @@ public class BytecodeTracer {
   public Map<String, Object> dumpLineMap(String className) {
     return lineMapReporter.dumpLineMap(className);
   }
+
+  public List<Map<String, Object>> extractReachingConditions(
+      String className, String methodName, int sinkLine) {
+    return new ReachingConditionsExtractor(view, methodResolver, stmtAnalyzer)
+        .extract(className, methodName, sinkLine);
+  }
 }

@@ -12,6 +12,11 @@ build/
 
 # Java / Maven
 java/target/
+java/bytecode-model/target/
+java/bytecode-analysis/target/
+java/bytecode-el/target/
+java/bytecode-cli/target/
+java/per-test-jacoco/target/
 java/dependency-reduced-pom.xml
 
 # Eclipse project files

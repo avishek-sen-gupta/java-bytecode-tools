@@ -76,10 +76,11 @@ setup() {
         javac -g -d "$CP" "$FIXTURE"/src/com/example/app/*.java
     fi
 
-    # Build tools if needed
-    if [ ! -d "$REPO_ROOT/java/target/classes" ]; then
-        echo "  Building tools (mvn compile)…"
-        (cd "$REPO_ROOT/java" && mvn -q compile)
+    # Build tools if needed (package phase populates bytecode-cli/target/dependency/)
+    if [ ! -d "$REPO_ROOT/java/bytecode-cli/target/dependency" ] || \
+       [ -z "$(ls -A "$REPO_ROOT/java/bytecode-cli/target/dependency" 2>/dev/null)" ]; then
+        echo "  Building tools (mvn package)…"
+        (cd "$REPO_ROOT/java" && mvn -q package -DskipTests)
     fi
 
     rm -rf "$OUT"

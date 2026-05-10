@@ -200,6 +200,18 @@ public PerTestCoverageRule perTestCoverage =
 The `@Rule` and the listener are functionally identical; they share the same
 `reset()` / `getExecutionData()` mechanics.
 
+### Choosing between listener and `@Rule`
+
+| Situation | Recommended approach |
+|---|---|
+| Per-test coverage on the whole suite, aggregate not needed | Surefire listener |
+| Per-test coverage on selected classes, aggregate still needed | `@Rule` on those classes |
+| CI pipeline that needs both aggregate and per-test in one run | `@Rule` on selected classes |
+
+If you use the Surefire listener and also run `jacoco:report` in the same Maven
+invocation, the report will reflect only the last test's data (see below). Use
+`@Rule` when you need aggregate coverage to remain valid.
+
 ---
 
 ## Effect on aggregate coverage
@@ -209,16 +221,23 @@ the in-memory counters, ensuring each test's `.exec` reflects only that test's
 execution. As a side effect, the aggregate `jacoco.exec` written at JVM shutdown
 contains only the **last** test's data.
 
+The same reset happens with `@Rule`, but only within the test classes that
+declare it — all other tests in the run contribute normally to the aggregate
+`jacoco.exec`.
+
 Consequences:
 
 | Scenario | Behaviour |
 |---|---|
 | Single test run (`-Dtest=...#method`) | No issue — only one test runs anyway |
-| Full suite run for per-test analysis | Aggregate `jacoco.exec` is invalid; per-test files are all correct |
-| Full suite run for aggregate coverage | **Remove the listener** — it is not compatible with aggregate reporting |
+| Full suite + listener, per-test analysis | Aggregate `jacoco.exec` is invalid; per-test files are all correct |
+| Full suite + listener, aggregate coverage | **Do not use the listener** — use `@Rule` on selected classes instead |
+| Full suite + `@Rule` on selected classes | Aggregate `jacoco.exec` is valid; per-test files generated for `@Rule` classes |
 
-If you need both in one run, remove the listener, re-run without it, and keep
-the two runs' outputs separate.
+If you have already wired the Surefire listener and need to restore valid
+aggregate coverage, remove the `<properties>` block from the Surefire plugin
+configuration and add `@Rule` to the test classes where per-test `.exec` files
+are wanted.
 
 ---
 

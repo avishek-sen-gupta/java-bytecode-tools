@@ -4,7 +4,9 @@ from copy import deepcopy
 
 from ftrace_semantic import (
     _accumulate_merged,
+    _classify_group,
     _format_call,
+    _resolve_edge_triples,
     assign_clusters_pass,
     assign_trap_clusters,
     blocks_for_cluster,
@@ -371,3 +373,77 @@ class TestBuildSemanticGraphPass:
         result, counter = build_semantic_graph_pass(enriched, NodeCounter(100))
         assert result["nodes"][0]["id"] == "n100"
         assert counter.value == 101
+
+
+# --- trap edge propagation ---
+
+
+class TestTrapEdgePropagation:
+    """Trap edges emitted by ForwardTracer should appear in semantic graph with kind='trap'."""
+
+    def _cfg_with_trap_edge(self):
+        return {
+            "class": "com.example.Svc",
+            "method": "handle",
+            "blocks": [
+                {"id": "B0", "stmts": [{"line": 10, "assign": "x = 1"}]},
+                {"id": "B1", "stmts": [{"line": 11, "assign": "y = 2"}]},
+                {"id": "B2", "stmts": [{"line": 20, "assign": "e = catch"}]},
+            ],
+            "edges": [
+                {"fromBlock": "B0", "toBlock": "B1"},
+                {
+                    "fromBlock": "B0",
+                    "toBlock": "B2",
+                    "kind": "trap",
+                    "trapType": "java.lang.Exception",
+                },
+            ],
+            "traps": [],
+            "metadata": {},
+        }
+
+    def test_trap_edge_preserved_with_kind_in_semantic_graph(self):
+        """A raw trap edge should appear in the semantic graph output with kind='trap'."""
+        cfg = self._cfg_with_trap_edge()
+        enriched = merge_stmts_pass(cfg)
+        result, _ = build_semantic_graph_pass(enriched)
+        trap_edges = [e for e in result.get("edges", []) if e.get("kind") == "trap"]
+        assert len(trap_edges) >= 1, "expected at least one trap edge in semantic graph"
+
+    def test_normal_edge_has_no_kind_field(self):
+        """Normal edges should not carry a kind field."""
+        cfg = self._cfg_with_trap_edge()
+        enriched = merge_stmts_pass(cfg)
+        result, _ = build_semantic_graph_pass(enriched)
+        normal_edges = [e for e in result.get("edges", []) if "kind" not in e]
+        assert len(normal_edges) >= 1, "expected at least one normal edge without kind"
+
+    def test_resolve_edge_triples_preserves_kind(self):
+        """_resolve_edge_triples should carry kind through for trap edges."""
+        block_first = {"B0": "n0", "B2": "n2"}
+        block_last = {"B0": "n0", "B2": "n2"}
+        raw_edges = [
+            {
+                "fromBlock": "B0",
+                "toBlock": "B2",
+                "kind": "trap",
+                "trapType": "java.lang.Exception",
+            },
+        ]
+        resolved = _resolve_edge_triples(raw_edges, block_first, block_last)
+        assert resolved[0].get("kind") == "trap"
+
+    def test_classify_group_emits_kind_for_trap(self):
+        """_classify_group should emit kind='trap' when the resolved edge has kind='trap'."""
+        group = [
+            {
+                "from_nid": "n0",
+                "to_nid": "n2",
+                "label": "",
+                "to_block": "B2",
+                "kind": "trap",
+            }
+        ]
+        edges = _classify_group(group)
+        assert edges[0].get("kind") == "trap"

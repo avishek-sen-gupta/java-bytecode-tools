@@ -341,3 +341,15 @@ class TestBuildDot:
         method_copy = deepcopy(method)
         build_dot(method)
         assert method == method_copy
+
+    def test_trap_edges_not_rendered_in_dot(self):
+        """Edges with kind='trap' must not appear as flow edges in the DOT output."""
+        nodes = [_semantic_node("n0"), _semantic_node("n1"), _semantic_node("n2")]
+        normal_edge = _semantic_edge("n0", "n1")
+        trap_edge: SemanticEdge = {"from": "n0", "to": "n2", "kind": "trap"}
+        method = _simple_method(nodes=nodes, edges=[normal_edge, trap_edge])
+        dot = build_dot(method)
+        # normal edge is present
+        assert "n0 -> n1" in dot
+        # trap edge must NOT appear as an arrow
+        assert "n0 -> n2" not in dot

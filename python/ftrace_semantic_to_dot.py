@@ -236,7 +236,7 @@ def _render_method(node: MethodSemanticCFG, counter: int) -> _MethodDotResult:
     method_name = node.get("method", "?")
     nodes = node.get("nodes", [])
     all_edges = node.get("edges", [])
-    flow_edges = [e for e in all_edges if e.get("kind") != "drilldown"]
+    flow_edges = [e for e in all_edges if e.get("kind") not in ("drilldown", "trap")]
     drilldown_edges = [e for e in all_edges if e.get("kind") == "drilldown"]
     clusters = node.get("clusters", [])
     exception_edges = node.get("exceptionEdges", [])

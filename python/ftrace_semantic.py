@@ -90,13 +90,17 @@ class _ClusterPairResult(TypedDict):
     try_bids: list[BlockId]
 
 
-class _ResolvedEdge(TypedDict):
-    """A raw edge resolved to node IDs with provenance."""
-
+class _ResolvedEdgeRequired(TypedDict):
     from_nid: NodeId
     to_nid: NodeId
     label: str
     to_block: BlockId
+
+
+class _ResolvedEdge(_ResolvedEdgeRequired, total=False):
+    """A raw edge resolved to node IDs with provenance."""
+
+    kind: str
 
 
 class _GraphBuildResult(TypedDict):
@@ -416,13 +420,20 @@ def _resolve_edge_triples(
 
     Drops edges with missing nodes and self-loops.
     """
-    return [
-        {
+
+    def _build_resolved(e: RawBlockEdge) -> _ResolvedEdge:
+        base: _ResolvedEdge = {
             "from_nid": block_last.get(e["fromBlock"], ""),
             "to_nid": block_first.get(e["toBlock"], ""),
             "label": e.get("label", ""),
             "to_block": e["toBlock"],
         }
+        if "kind" in e:
+            base["kind"] = e["kind"]
+        return base
+
+    return [
+        _build_resolved(e)
         for e in raw_edges
         if block_last.get(e["fromBlock"], "")
         and block_first.get(e["toBlock"], "")
@@ -435,11 +446,12 @@ def _classify_group(group: list[_ResolvedEdge]) -> list[SemanticEdge]:
     from_nid, to_nid = group[0]["from_nid"], group[0]["to_nid"]
     if len(group) == 1:
         e = group[0]
-        return (
-            [{"from": from_nid, "to": to_nid, "branch": BranchLabel(e["label"])}]
-            if e["label"]
-            else [{"from": from_nid, "to": to_nid}]
-        )
+        edge: SemanticEdge = {"from": from_nid, "to": to_nid}
+        if e["label"]:
+            edge["branch"] = BranchLabel(e["label"])
+        if "kind" in e:
+            edge["kind"] = e["kind"]
+        return [edge]
     # Natural convergence: same raw block → keep distinct labeled edges
     unique_labels = dict.fromkeys(e["label"] for e in group)
     return [

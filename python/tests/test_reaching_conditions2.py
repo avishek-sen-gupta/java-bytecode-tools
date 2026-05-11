@@ -174,3 +174,192 @@ class TestRenderInvokeJimple:
             render_invoke_jimple(invoke_expr)
             == "repo.<com.example.Repo: java.lang.String findById(int)>()"
         )
+
+
+# ── helpers for conditions_for_stmt tests ───────────────────────────────────
+
+_METHOD_SIG = "<com.example.app.MyService: void myMethod()>"
+_CLASS = "com.example.app.MyService"
+
+
+def _ir(
+    stmt_kind: str, ast: dict, source_names: dict | None = None, line: int = 10
+) -> dict:
+    return {
+        "methodSignature": _METHOD_SIG,
+        "line": line,
+        "stmtKind": stmt_kind,
+        "jimple": "",
+        "ast": ast,
+        "sourceNames": source_names or {},
+    }
+
+
+def _if_ast(op1_name: str, op2_value: int = 0, symbol: str = " != ") -> dict:
+    return {
+        "condition": {
+            "op1": {"name": op1_name},
+            "op2": {"value": op2_value},
+            "symbol": symbol,
+        }
+    }
+
+
+def _field_ast(
+    base_name: str,
+    fqcn: str = "com.example.Foo",
+    field_type: str = "int",
+    field_name: str = "val",
+) -> dict:
+    return {
+        "rightOp": {
+            "base": {"name": base_name},
+            "fieldSignature": {
+                "declClassType": {"fullyQualifiedName": fqcn},
+                "type": {"fullyQualifiedName": field_type},
+                "name": field_name,
+            },
+        }
+    }
+
+
+def _invoke_ast(
+    base_name: str, method_name: str = "doIt", fqcn: str = "com.example.Foo"
+) -> dict:
+    return {
+        "invokeExpr": {
+            "base": {"name": base_name},
+            "methodSignature": {
+                "declClassType": {"fullyQualifiedName": fqcn},
+                "type": {"fullyQualifiedName": "void"},
+                "name": method_name,
+                "parameterTypes": [],
+            },
+        }
+    }
+
+
+# ── actual tests ─────────────────────────────────────────────────────────────
+
+
+class TestConditionsForStmt:
+    def test_explicit_condition_true_branch(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JIfStmt", _if_ast("x"))
+        result = conditions_for_stmt(ir_entry, "b0", "b1", {("b0", "b1"): "T"})
+        assert len(result) == 1
+        cond = result[0]
+        assert cond["type"] == "explicit"
+        assert cond["polarity"] == "true"
+        assert cond["jimple"] == "x != 0"
+        assert cond["source"] == "x"
+        assert cond["sourceName"] == "x"
+        assert cond["class"] == _CLASS
+        assert cond["line"] == 10
+
+    def test_explicit_condition_false_branch(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JIfStmt", _if_ast("flag"))
+        result = conditions_for_stmt(ir_entry, "b0", "b2", {("b0", "b2"): "F"})
+        assert result[0]["polarity"] == "false"
+
+    def test_explicit_condition_unlabeled_edge_skipped(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JIfStmt", _if_ast("x"))
+        result = conditions_for_stmt(ir_entry, "b0", "b1", {("b0", "b1"): ""})
+        assert result == []
+
+    def test_explicit_condition_last_block_skipped(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JIfStmt", _if_ast("x"))
+        result = conditions_for_stmt(ir_entry, "b0", "", {})
+        assert result == []
+
+    def test_implicit_null_field_read(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JAssignStmt", _field_ast("obj"))
+        result = conditions_for_stmt(ir_entry, "b0", "", {})
+        assert len(result) == 1
+        cond = result[0]
+        assert cond["type"] == "implicit_null"
+        assert cond["polarity"] == "not_null"
+        assert cond["jimple"] == "obj.<com.example.Foo: int val>"
+        assert cond["source"] == "obj"
+        assert cond["sourceName"] == "obj"
+
+    def test_implicit_null_skips_this_base(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JAssignStmt", _field_ast("this"))
+        result = conditions_for_stmt(ir_entry, "b0", "", {})
+        assert result == []
+
+    def test_implicit_null_virtual_invoke_assign(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JAssignStmt", _invoke_ast("svc"))
+        result = conditions_for_stmt(ir_entry, "b0", "", {})
+        assert len(result) == 1
+        cond = result[0]
+        assert cond["type"] == "implicit_null"
+        assert cond["polarity"] == "not_null"
+        assert "svc." in cond["jimple"]
+        assert cond["source"] == "svc"
+
+    def test_implicit_null_virtual_invoke_stmt(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JInvokeStmt", _invoke_ast("svc"))
+        result = conditions_for_stmt(ir_entry, "b0", "", {})
+        assert len(result) == 1
+        assert result[0]["type"] == "implicit_null"
+
+    def test_implicit_null_skips_this_invoke(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JInvokeStmt", _invoke_ast("this"))
+        result = conditions_for_stmt(ir_entry, "b0", "", {})
+        assert result == []
+
+    def test_implicit_null_skips_init_invoke(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JInvokeStmt", _invoke_ast("obj", method_name="<init>"))
+        result = conditions_for_stmt(ir_entry, "b0", "", {})
+        assert result == []
+
+    def test_sourcename_resolved_when_present(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JIfStmt", _if_ast("$stack3"), source_names={"$stack3": "count"})
+        result = conditions_for_stmt(ir_entry, "b0", "b1", {("b0", "b1"): "T"})
+        assert result[0]["sourceName"] == "count"
+        assert result[0]["source"] == "$stack3"
+
+    def test_sourcename_falls_back_to_jimple_name(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JIfStmt", _if_ast("$stack5"), source_names={})
+        result = conditions_for_stmt(ir_entry, "b0", "b1", {("b0", "b1"): "T"})
+        assert result[0]["sourceName"] == "$stack5"
+
+    def test_non_if_non_assign_stmt_returns_empty(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JGotoStmt", {})
+        result = conditions_for_stmt(ir_entry, "b0", "b1", {("b0", "b1"): "T"})
+        assert result == []
+
+    def test_does_not_mutate_input(self):
+        from reaching_conditions2 import conditions_for_stmt
+
+        ir_entry = _ir("JIfStmt", _if_ast("x"))
+        original = copy.deepcopy(ir_entry)
+        edge_idx = {("b0", "b1"): "T"}
+        conditions_for_stmt(ir_entry, "b0", "b1", edge_idx)
+        assert ir_entry == original

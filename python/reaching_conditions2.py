@@ -67,3 +67,85 @@ def render_invoke_jimple(invoke_expr: dict) -> str:
     method_name = ms["name"]
     params_str = _render_param_types(ms.get("parameterTypes", []))
     return f"{base_name}.<{fqcn}: {ret_type} {method_name}({params_str})>()"
+
+
+def conditions_for_stmt(
+    ir_entry: dict,
+    current_block_id: str,
+    next_block_id: str,
+    edge_label_index: dict[tuple[str, str], str],
+) -> list[dict]:
+    """Extract conditions from a single IR sidecar entry.
+
+    Returns zero or more condition dicts. next_block_id is "" for the last block in a path.
+    """
+    stmt_kind = ir_entry.get("stmtKind", "")
+    ast = ir_entry.get("ast", {}) or {}
+    source_names = ir_entry.get("sourceNames", {}) or {}
+    cls = extract_class_from_method_sig(ir_entry.get("methodSignature", "<: >"))
+    line = ir_entry.get("line", 0)
+
+    conditions: list[dict] = []
+
+    # Explicit condition: JIfStmt on a labeled edge
+    if stmt_kind == "JIfStmt" and next_block_id:
+        label = edge_label_index.get((current_block_id, next_block_id), "")
+        if label in ("T", "F"):
+            condition_ast = ast.get("condition", {})
+            source = condition_ast.get("op1", {}).get("name", "")
+            conditions.append(
+                {
+                    "type": "explicit",
+                    "jimple": render_condition_expr(condition_ast),
+                    "source": source,
+                    "sourceName": source_names.get(source, source),
+                    "polarity": "true" if label == "T" else "false",
+                    "class": cls,
+                    "line": line,
+                }
+            )
+
+    # Implicit null: instance field read (base != "this")
+    right_op = ast.get("rightOp") or {}
+    if (
+        stmt_kind == "JAssignStmt"
+        and right_op.get("base")
+        and right_op.get("fieldSignature")
+        and right_op["base"].get("name", "this") != "this"
+    ):
+        source = right_op["base"]["name"]
+        conditions.append(
+            {
+                "type": "implicit_null",
+                "jimple": render_field_access_jimple(right_op),
+                "source": source,
+                "sourceName": source_names.get(source, source),
+                "polarity": "not_null",
+                "class": cls,
+                "line": line,
+            }
+        )
+
+    # Implicit null: virtual/interface invoke (base != "this", not <init>)
+    invoke_expr = ast.get("invokeExpr") or {}
+    if (
+        stmt_kind in ("JAssignStmt", "JInvokeStmt")
+        and invoke_expr
+        and invoke_expr.get("base")
+        and invoke_expr["base"].get("name", "this") != "this"
+        and (invoke_expr.get("methodSignature") or {}).get("name") != "<init>"
+    ):
+        source = invoke_expr["base"]["name"]
+        conditions.append(
+            {
+                "type": "implicit_null",
+                "jimple": render_invoke_jimple(invoke_expr),
+                "source": source,
+                "sourceName": source_names.get(source, source),
+                "polarity": "not_null",
+                "class": cls,
+                "line": line,
+            }
+        )
+
+    return conditions

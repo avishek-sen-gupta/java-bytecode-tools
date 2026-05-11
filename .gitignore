@@ -87,3 +87,4 @@ sootup/
 .worktrees/
 *.iml
 .remember/
+.codex/

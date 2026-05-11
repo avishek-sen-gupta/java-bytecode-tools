@@ -18,9 +18,9 @@ def build_edge_label_index(edges: list[RawBlockEdge]) -> dict[tuple[str, str], s
     return {(e["fromBlock"], e["toBlock"]): e.get("label", "") for e in edges}
 
 
-def build_block_index(blocks: list[RawBlock]) -> dict[str, RawBlock]:
+def build_block_index(blocks: list[RawBlock]) -> dict[str, dict]:
     """Build {block_id: block} index for O(1) lookup."""
-    return {b["id"]: b for b in blocks}
+    return {b["id"]: dict(b) for b in blocks}
 
 
 def extract_class_from_method_sig(method_sig: str) -> str:
@@ -149,3 +149,56 @@ def conditions_for_stmt(
         )
 
     return conditions
+
+
+def conditions_for_path(
+    path: list[str],
+    block_index: dict[str, dict],
+    ir_sidecar: dict[str, dict],
+    edge_label_index: dict[tuple[str, str], str],
+) -> list[dict]:
+    """Extract all conditions along a single CFG path.
+
+    Walks blocks and stmts in path order. Skips stmts without a stmtId or whose
+    stmtId is absent from the IR sidecar.
+    """
+    return [
+        condition
+        for block_pos, block_id in enumerate(path)
+        for stmt in block_index.get(block_id, {}).get("stmts", [])
+        if stmt.get("stmtId", "") in ir_sidecar
+        for condition in conditions_for_stmt(
+            ir_sidecar[stmt["stmtId"]],
+            block_id,
+            path[block_pos + 1] if block_pos + 1 < len(path) else "",
+            edge_label_index,
+        )
+    ]
+
+
+def extract_conditions(cfg_artifact: dict, ir_sidecar: dict[str, dict]) -> list[dict]:
+    """Top-level function: enumerate all paths and extract conditions for each.
+
+    Reads sliceParams.fromLine and sliceParams.toLine from the CFG artifact.
+    Returns [] if there are no paths between source and sink.
+    """
+    slice_params = cfg_artifact.get("sliceParams", {})
+    from_line: int = slice_params["fromLine"]
+    to_line: int = slice_params["toLine"]
+    trace = cfg_artifact.get("trace", {})
+    blocks = trace.get("blocks", [])
+    edges = trace.get("edges", [])
+
+    paths = enumerate_block_paths(blocks, edges, from_line, to_line)
+    edge_label_index = build_edge_label_index(edges)
+    block_index = build_block_index(blocks)
+
+    return [
+        {
+            "path_index": i,
+            "conditions": conditions_for_path(
+                path, block_index, ir_sidecar, edge_label_index
+            ),
+        }
+        for i, path in enumerate(paths)
+    ]

@@ -363,3 +363,135 @@ class TestConditionsForStmt:
         edge_idx = {("b0", "b1"): "T"}
         conditions_for_stmt(ir_entry, "b0", "b1", edge_idx)
         assert ir_entry == original
+
+
+class TestConditionsForPath:
+    def test_explicit_condition_on_t_edge(self):
+        from reaching_conditions2 import (
+            build_block_index,
+            build_edge_label_index,
+            conditions_for_path,
+        )
+
+        blocks = [
+            {"id": "b0", "stmts": [{"line": 5, "stmtId": "m#s0"}]},
+            {"id": "b1", "stmts": [{"line": 10, "stmtId": "m#s1"}]},
+        ]
+        edges = [_edge("b0", "b1", "T")]
+        ir_sidecar = {
+            "m#s0": _ir("JIfStmt", _if_ast("x"), line=5),
+            "m#s1": _ir("JAssignStmt", {}, line=10),
+        }
+        path = ["b0", "b1"]
+        result = conditions_for_path(
+            path, build_block_index(blocks), ir_sidecar, build_edge_label_index(edges)
+        )
+        assert len(result) == 1
+        assert result[0]["polarity"] == "true"
+
+    def test_skips_stmt_without_stmtid(self):
+        from reaching_conditions2 import (
+            build_block_index,
+            conditions_for_path,
+        )
+
+        blocks = [{"id": "b0", "stmts": [{"line": 5}]}]  # no stmtId
+        result = conditions_for_path(["b0"], build_block_index(blocks), {}, {})
+        assert result == []
+
+    def test_skips_stmt_not_in_sidecar(self):
+        from reaching_conditions2 import (
+            build_block_index,
+            conditions_for_path,
+        )
+
+        blocks = [{"id": "b0", "stmts": [{"line": 5, "stmtId": "m#s99"}]}]
+        result = conditions_for_path(["b0"], build_block_index(blocks), {}, {})
+        assert result == []
+
+    def test_does_not_mutate_input(self):
+        from reaching_conditions2 import (
+            build_block_index,
+            conditions_for_path,
+        )
+
+        blocks = [{"id": "b0", "stmts": [{"line": 5, "stmtId": "m#s0"}]}]
+        ir_sidecar = {"m#s0": _ir("JGotoStmt", {})}
+        path = ["b0"]
+        original_blocks = copy.deepcopy(blocks)
+        original_sidecar = copy.deepcopy(ir_sidecar)
+        conditions_for_path(path, build_block_index(blocks), ir_sidecar, {})
+        assert blocks == original_blocks
+        assert ir_sidecar == original_sidecar
+
+
+class TestExtractConditions:
+    def test_two_paths_from_branch(self):
+        from reaching_conditions2 import extract_conditions
+
+        # CFG: b0 (JIfStmt) → b1 (T) or b2 (F), both → b3 (sink)
+        cfg_artifact = {
+            "sliceParams": {"fromLine": 1, "toLine": 30},
+            "trace": {
+                "blocks": [
+                    {"id": "b0", "stmts": [{"line": 1, "stmtId": "m#s0"}]},
+                    {"id": "b1", "stmts": [{"line": 15, "stmtId": "m#s1"}]},
+                    {"id": "b2", "stmts": [{"line": 20, "stmtId": "m#s2"}]},
+                    {"id": "b3", "stmts": [{"line": 30, "stmtId": "m#s3"}]},
+                ],
+                "edges": [
+                    _edge("b0", "b1", "T"),
+                    _edge("b0", "b2", "F"),
+                    _edge("b1", "b3"),
+                    _edge("b2", "b3"),
+                ],
+            },
+        }
+        ir_sidecar = {
+            "m#s0": _ir("JIfStmt", _if_ast("flag"), line=1),
+            "m#s1": _ir("JAssignStmt", {}, line=15),
+            "m#s2": _ir("JAssignStmt", {}, line=20),
+            "m#s3": _ir("JAssignStmt", {}, line=30),
+        }
+        result = extract_conditions(cfg_artifact, ir_sidecar)
+        assert len(result) == 2
+        assert result[0]["path_index"] == 0
+        assert result[1]["path_index"] == 1
+        polarities = {r["conditions"][0]["polarity"] for r in result}
+        assert polarities == {"true", "false"}
+
+    def test_no_paths_returns_empty_list(self):
+        from reaching_conditions2 import extract_conditions
+
+        cfg_artifact = {
+            "sliceParams": {"fromLine": 1, "toLine": 99},
+            "trace": {
+                "blocks": [{"id": "b0", "stmts": [{"line": 1, "stmtId": "m#s0"}]}],
+                "edges": [],
+            },
+        }
+        result = extract_conditions(cfg_artifact, {})
+        assert result == []
+
+    def test_does_not_mutate_input(self):
+        from reaching_conditions2 import extract_conditions
+
+        cfg_artifact = {
+            "sliceParams": {"fromLine": 1, "toLine": 5},
+            "trace": {
+                "blocks": [
+                    {"id": "b0", "stmts": [{"line": 1, "stmtId": "m#s0"}]},
+                    {"id": "b1", "stmts": [{"line": 5, "stmtId": "m#s1"}]},
+                ],
+                "edges": [_edge("b0", "b1")],
+            },
+        }
+        ir_sidecar = {
+            "m#s0": _ir("JGotoStmt", {}, line=1),
+            "m#s1": _ir("JGotoStmt", {}, line=5),
+        }
+        original_cfg = copy.deepcopy(cfg_artifact)
+        original_ir = copy.deepcopy(ir_sidecar)
+        extract_conditions(cfg_artifact, ir_sidecar)
+        assert cfg_artifact == original_cfg
+        assert ir_sidecar == original_ir

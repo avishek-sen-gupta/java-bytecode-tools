@@ -29,6 +29,7 @@ ast-emit = "ast_emit:main"
 prolog-runner = "prolog_runner:main"
 ftrace-src-flat-paths = "ftrace_src_flat_paths:main"
 jacoco-coverage = "jacoco_coverage:main"
+ftrace-reaching-conditions2 = "reaching_conditions2:main"
 
 [build-system]
 requires = ["hatchling"]

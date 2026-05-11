@@ -202,3 +202,41 @@ def extract_conditions(cfg_artifact: dict, ir_sidecar: dict[str, dict]) -> list[
         }
         for i, path in enumerate(paths)
     ]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Per-path reaching conditions from an ftrace-intra-slice artifact and IR AST sidecar."
+    )
+    parser.add_argument(
+        "--cfg",
+        type=Path,
+        required=True,
+        help="ftrace-intra-slice output JSON (contains sliceParams, trace.blocks, trace.edges)",
+    )
+    parser.add_argument("--ir", type=Path, required=True, help="IR AST sidecar JSON")
+    parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
+    args = parser.parse_args()
+
+    cfg_artifact = json.loads(args.cfg.read_text())
+    ir_sidecar = json.loads(args.ir.read_text())
+
+    paths_conditions = extract_conditions(cfg_artifact, ir_sidecar)
+    if not paths_conditions:
+        print(
+            "Error: no paths found between source and sink in the CFG artifact.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    output = json.dumps(paths_conditions, indent=2)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(output)
+        print(f"Wrote reaching conditions to {args.output}", file=sys.stderr)
+    else:
+        print(output)
+
+
+if __name__ == "__main__":
+    main()

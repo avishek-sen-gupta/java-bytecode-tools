@@ -60,7 +60,11 @@ class XtraceCommandMutexTest {
                 "--from-line",
                 "10",
                 "--call-graph",
-                "/tmp/cg.json"),
+                "/tmp/cg.json",
+                "--cfg-output",
+                "/tmp/trace.json",
+                "--stmt-ast-output",
+                "/tmp/stmt-ast.json"),
         "Should accept when --from-line alone given");
   }
 
@@ -76,7 +80,11 @@ class XtraceCommandMutexTest {
                 "--from-method",
                 "bar",
                 "--call-graph",
-                "/tmp/cg.json"),
+                "/tmp/cg.json",
+                "--cfg-output",
+                "/tmp/trace.json",
+                "--stmt-ast-output",
+                "/tmp/stmt-ast.json"),
         "Should accept when --from-method alone given");
   }
 }

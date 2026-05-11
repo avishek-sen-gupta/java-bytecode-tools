@@ -5,10 +5,11 @@ setup; load_line_numbers
 
 echo "xtrace --from --filter (filtered forward trace)"
 
-$B xtrace --call-graph "$OUT/callgraph.json" \
-  --from com.example.app.OrderService --from-line "$PROCESS_LINE" \
+run_xtrace "$OUT/forward-filtered.json" "$OUT/forward-filtered-stmt-ast.json" \
+  --call-graph "$OUT/callgraph.json" \
+  --from com.example.app.OrderService --from-method processOrder \
   --filter "$FIXTURE/filter.json" \
-  --output "$OUT/forward-filtered.json" 2>/dev/null
+  2>/dev/null
 
 assert_json_contains "$OUT/forward-filtered.json" \
     '.. | objects | select(.filtered? == true) | .class' \

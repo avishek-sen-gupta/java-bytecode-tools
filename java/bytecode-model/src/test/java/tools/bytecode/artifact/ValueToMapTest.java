@@ -13,8 +13,11 @@ import sootup.core.jimple.common.expr.JLengthExpr;
 import sootup.core.jimple.common.expr.JNegExpr;
 import sootup.core.jimple.common.expr.JVirtualInvokeExpr;
 import sootup.core.jimple.common.ref.JCaughtExceptionRef;
+import sootup.core.jimple.common.ref.JInstanceFieldRef;
 import sootup.core.jimple.common.ref.JParameterRef;
+import sootup.core.jimple.common.ref.JStaticFieldRef;
 import sootup.core.jimple.common.ref.JThisRef;
+import sootup.core.signatures.FieldSignature;
 import sootup.core.signatures.MethodSignature;
 import sootup.core.signatures.PackageName;
 import sootup.core.types.ClassType;
@@ -229,5 +232,63 @@ class ValueToMapTest {
     assertNotNull(baseMap, "instance invoke must include base");
     assertEquals("local", baseMap.get("kind"));
     assertEquals("r0", baseMap.get("name"));
+  }
+
+  @Test
+  void instanceFieldRefIncludesBaseAndFieldMetadata() {
+    ClassType fooType = fooType();
+    Local base = new Local("r0", fooType);
+    FieldSignature field =
+        new FieldSignature(fooType, "count", PrimitiveType.IntType.getInstance());
+    JInstanceFieldRef ref = new JInstanceFieldRef(base, field);
+
+    Map<String, Object> result = ValueToMap.convert(ref);
+
+    assertEquals("instance_field_ref", result.get("kind"));
+    assertEquals("<com.example.Foo: int count>", result.get("field"));
+    assertEquals("count", result.get("field_name"));
+    assertEquals("int", result.get("field_type"));
+    assertEquals("com.example.Foo", result.get("declaring_class"));
+
+    @SuppressWarnings("unchecked")
+    Map<String, Object> baseMap = (Map<String, Object>) result.get("base");
+    assertEquals("local", baseMap.get("kind"));
+    assertEquals("r0", baseMap.get("name"));
+  }
+
+  @Test
+  void staticFieldRefIncludesFieldMetadata() {
+    ClassType fooType = fooType();
+    FieldSignature field =
+        new FieldSignature(fooType, "count", PrimitiveType.IntType.getInstance());
+    JStaticFieldRef ref = new JStaticFieldRef(field);
+
+    Map<String, Object> result = ValueToMap.convert(ref);
+
+    assertEquals("static_field_ref", result.get("kind"));
+    assertEquals("<com.example.Foo: int count>", result.get("field"));
+    assertEquals("count", result.get("field_name"));
+    assertEquals("int", result.get("field_type"));
+    assertEquals("com.example.Foo", result.get("declaring_class"));
+    assertFalse(result.containsKey("base"));
+  }
+
+  private static ClassType fooType() {
+    return new ClassType() {
+      @Override
+      public String getFullyQualifiedName() {
+        return "com.example.Foo";
+      }
+
+      @Override
+      public String getClassName() {
+        return "Foo";
+      }
+
+      @Override
+      public PackageName getPackageName() {
+        return new PackageName("com.example");
+      }
+    };
   }
 }

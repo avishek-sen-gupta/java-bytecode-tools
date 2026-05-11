@@ -18,6 +18,8 @@ import picocli.CommandLine.*;
       "Subcommands: buildcg  dump  xtrace  ddg-inter-cfg  ddg-slice",
       "",
       "JSON-producing commands write to stdout by default; use --output <file> to write a file.",
+      "Exception: xtrace requires --cfg-output and --stmt-ast-output and does not emit JSON to"
+          + " stdout.",
       "xtrace output can be piped into the Python post-processing tools:",
       "  ftrace-inter-slice | ftrace-intra-slice | ftrace-expand-refs | ftrace-semantic |"
           + " ftrace-to-dot",

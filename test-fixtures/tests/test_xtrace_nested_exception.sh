@@ -5,9 +5,10 @@ setup; load_line_numbers
 
 echo "xtrace --from (nested exception handling)"
 
-$B xtrace --call-graph "$OUT/callgraph.json" \
-  --from com.example.app.NestedExceptionService --from-line "$NESTED_LINE" \
-  --output "$OUT/nested.json" 2>/dev/null
+run_xtrace "$OUT/nested.json" "$OUT/nested-stmt-ast.json" \
+  --call-graph "$OUT/callgraph.json" \
+  --from com.example.app.NestedExceptionService --from-method nestedHandle \
+  2>/dev/null
 
 assert_json_field "$OUT/nested.json" '.trace.method' 'nestedHandle' \
     "method name"

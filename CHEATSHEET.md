@@ -88,7 +88,8 @@ $B xtrace \
   --call-graph callgraph.json \
   --from com.example.app.OrderService \
   --from-line 17 \
-  --output forward.json
+  --cfg-output forward.json \
+  --stmt-ast-output forward-stmts.json
 ```
 
 By method name:
@@ -98,7 +99,8 @@ $B xtrace \
   --call-graph callgraph.json \
   --from com.example.app.OrderService \
   --from-method processOrder \
-  --output forward.json
+  --cfg-output forward.json \
+  --stmt-ast-output forward-stmts.json
 ```
 
 With a filter file:
@@ -109,17 +111,11 @@ $B xtrace \
   --from com.example.app.OrderService \
   --from-line 17 \
   --filter test-fixtures/filter.json \
-  --output forward-filtered.json
+  --cfg-output forward-filtered.json \
+  --stmt-ast-output forward-filtered-stmts.json
 ```
 
-Stream directly into later tools:
-
-```bash
-$B xtrace \
-  --call-graph callgraph.json \
-  --from com.example.app.OrderService \
-  --from-line 17
-```
+`xtrace` always writes two files: the CFG artifact and a stmt-AST sidecar keyed by stmt ID.
 
 Quick inspection:
 
@@ -251,7 +247,7 @@ $B ddg-slice \
 
 ## Python Tools
 
-These tools read stdin when `--input` is omitted and write stdout when `--output` is omitted, so pipelines compose naturally.
+These Python tools read stdin when `--input` is omitted and write stdout when `--output` is omitted, so pipelines compose naturally. `xtrace` itself is file-based and must run first.
 
 ### `rev-calltree` — Backward call graph to a target
 
@@ -455,15 +451,14 @@ $UV ftrace-inter-slice \
   --output sliced-path.json
 ```
 
-Pipe from `xtrace`:
+Slice after `xtrace` writes the forward CFG:
 
 ```bash
-$B xtrace \
-  --call-graph callgraph.json \
-  --from com.example.app.OrderService \
-  --from-line 17 \
-  | $UV ftrace-inter-slice --to com.example.app.JdbcOrderRepository --to-line 7 \
-  > sliced.json
+$UV ftrace-inter-slice \
+  --input forward.json \
+  --to com.example.app.JdbcOrderRepository \
+  --to-line 7 \
+  --output sliced.json
 ```
 
 ### `ftrace-intra-slice` — Intra-method CFG slicing
@@ -551,9 +546,13 @@ $B xtrace \
   --call-graph callgraph.json \
   --from com.example.app.OrderService \
   --from-line 17 \
-  | $UV ftrace-inter-slice \
-      --from com.example.app.OrderService --from-line 17 \
-      --to com.example.app.JdbcOrderRepository --to-line 7 \
+  --cfg-output forward.json \
+  --stmt-ast-output forward-stmts.json
+
+$UV ftrace-inter-slice \
+  --input forward.json \
+  --from com.example.app.OrderService --from-line 17 \
+  --to com.example.app.JdbcOrderRepository --to-line 7 \
   | $UV ftrace-src-flat-paths \
       --source-root /path/to/project \
       --output paths.json
@@ -934,7 +933,8 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
 ```bash
 $B buildcg --output callgraph.json
 $B dump com.example.app.OrderService --output order-service.json
-$B xtrace --call-graph callgraph.json --from com.example.app.OrderService --from-line 17 --output forward.json
+$B xtrace --call-graph callgraph.json --from com.example.app.OrderService --from-line 17 \
+  --cfg-output forward.json --stmt-ast-output forward-stmts.json
 ```
 
 ### Forward trace to SVG
@@ -944,7 +944,9 @@ $B xtrace \
   --call-graph callgraph.json \
   --from com.example.app.OrderService \
   --from-line 17 \
-  | $UV ftrace-inter-slice --to com.example.app.JdbcOrderRepository --to-line 7 \
+  --cfg-output forward.json \
+  --stmt-ast-output forward-stmts.json
+$UV ftrace-inter-slice --input forward.json --to com.example.app.JdbcOrderRepository --to-line 7 \
   | $UV ftrace-expand-refs \
   | $UV ftrace-semantic \
   | $UV ftrace-semantic-to-dot --output trace.svg
@@ -957,7 +959,9 @@ $B xtrace \
   --call-graph callgraph.json \
   --from com.example.app.OrderService \
   --from-line 17 \
-  | $UV ftrace-inter-slice --to com.example.app.JdbcOrderRepository --to-line 7 \
+  --cfg-output forward.json \
+  --stmt-ast-output forward-stmts.json
+$UV ftrace-inter-slice --input forward.json --to com.example.app.JdbcOrderRepository --to-line 7 \
   | $UV ftrace-expand-refs \
   | $UV ftrace-semantic \
   > semantic.json
@@ -999,9 +1003,13 @@ $B xtrace \
   --call-graph callgraph.json \
   --from com.example.app.OrderService \
   --from-line 17 \
-  | $UV ftrace-inter-slice \
-      --from com.example.app.OrderService --from-line 17 \
-      --to com.example.app.JdbcOrderRepository --to-line 7 \
+  --cfg-output forward.json \
+  --stmt-ast-output forward-stmts.json
+
+$UV ftrace-inter-slice \
+  --input forward.json \
+  --from com.example.app.OrderService --from-line 17 \
+  --to com.example.app.JdbcOrderRepository --to-line 7 \
   | $UV ftrace-src-flat-paths \
       --source-root /path/to/project \
       --output paths.json
@@ -1037,7 +1045,9 @@ $B buildcg --output callgraph.json
 
 $B xtrace --call-graph callgraph.json \
   --from com.example.app.OrderController --from-method handleGet \
-  | $UV ftrace-expand-refs > expanded.json
+  --cfg-output trace.json --stmt-ast-output trace-stmts.json
+
+$UV ftrace-expand-refs --input trace.json > expanded.json
 
 $UV fw-calltree \
   --callgraph callgraph.json \

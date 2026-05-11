@@ -9,9 +9,10 @@ echo "xtrace edges pipeline (forward)"
 
 # ── Forward trace: edges in raw JSON ──
 
-$B xtrace --call-graph "$OUT/callgraph.json" \
-  --from com.example.app.OrderService --from-line "$PROCESS_LINE" \
-  --output "$OUT/edges_fwd.json" 2>/dev/null
+run_xtrace "$OUT/edges_fwd.json" "$OUT/edges_fwd.stmt-ast.json" \
+  --call-graph "$OUT/callgraph.json" \
+  --from com.example.app.OrderService --from-method processOrder \
+  2>/dev/null
 
 assert_json_contains "$OUT/edges_fwd.json" \
     '.trace.edges | length > 0' \

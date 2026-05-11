@@ -1,7 +1,6 @@
 package tools.bytecode.cli;
 
 import java.nio.file.Path;
-import java.util.Map;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -52,16 +51,28 @@ class XtraceCommand extends BaseCommand {
   @Option(names = "--call-graph", required = true, description = "Path to call graph JSON file")
   Path callGraphFile;
 
+  @Option(names = "--cfg-output", required = true, description = "Write CFG envelope JSON here")
+  Path cfgOutput;
+
+  @Option(
+      names = "--stmt-ast-output",
+      required = true,
+      description = "Write statement AST sidecar JSON here")
+  Path stmtAstOutput;
+
   @Override
   public void run() {
     try {
       var tracer = new BytecodeTracer(parent.classpath, parent.prefix, callGraphFile);
       FilterConfig filter = FilterConfig.load(filterFile);
-      Map<String, Object> result =
+      ForwardTracer.TraceArtifacts artifacts =
           entryPoint.fromMethod != null
-              ? new ForwardTracer(tracer).traceForward(fromClass, entryPoint.fromMethod, filter)
-              : new ForwardTracer(tracer).traceForward(fromClass, entryPoint.fromLine, filter);
-      writeOutput(result);
+              ? new ForwardTracer(tracer)
+                  .traceForwardArtifacts(fromClass, entryPoint.fromMethod, filter)
+              : new ForwardTracer(tracer)
+                  .traceForwardArtifacts(fromClass, entryPoint.fromLine, filter);
+      writeJson(cfgOutput, artifacts.cfg(), "CFG output");
+      writeJson(stmtAstOutput, artifacts.stmtAst(), "Stmt AST output");
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());
       System.exit(1);

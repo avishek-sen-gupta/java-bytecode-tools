@@ -136,6 +136,31 @@ class ForwardTracerTest {
         assertTrue(blockIds.contains(edge.get("toBlock")), "toBlock must be a valid block ID");
       }
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void emittedStatementsIncludeDeterministicGlobalStmtIds() {
+      ForwardTracer ft =
+          new ForwardTracer(
+              new BytecodeTracer(
+                  Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
+                  "com.example.app",
+                  null));
+      Map<String, Object> result = ft.buildBlockTrace(processOrderMethod);
+
+      List<Map<String, Object>> blocks = (List<Map<String, Object>>) result.get("blocks");
+      String methodSignature = processOrderMethod.getSignature().toString();
+      int stmtCount = 0;
+      for (Map<String, Object> block : blocks) {
+        List<Map<String, Object>> stmts = (List<Map<String, Object>>) block.get("stmts");
+        for (int i = 0; i < stmts.size(); i++) {
+          Map<String, Object> stmt = stmts.get(i);
+          assertEquals(methodSignature + "#s" + stmtCount, stmt.get("stmtId"));
+          stmtCount++;
+        }
+      }
+      assertTrue(stmtCount > 0, "fixture method should emit statements");
+    }
   }
 
   @Nested

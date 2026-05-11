@@ -78,7 +78,8 @@ setup() {
 
     # Build tools if needed (package phase populates bytecode-cli/target/dependency/)
     if [ ! -d "$REPO_ROOT/java/bytecode-cli/target/dependency" ] || \
-       [ -z "$(ls -A "$REPO_ROOT/java/bytecode-cli/target/dependency" 2>/dev/null)" ]; then
+       [ -z "$(ls -A "$REPO_ROOT/java/bytecode-cli/target/dependency" 2>/dev/null)" ] || \
+       [ ! -f "$REPO_ROOT/java/bytecode-cli/target/dependency/jackson-datatype-jdk8-2.18.3.jar" ]; then
         echo "  Building tools (mvn package)…"
         (cd "$REPO_ROOT/java" && mvn -q package -DskipTests)
     fi
@@ -128,4 +129,13 @@ report() {
     else
         echo "All tests passed."
     fi
+}
+
+run_xtrace() {
+    local cfg_output="$1"
+    local stmt_ast_output="$2"
+    shift 2
+    $B xtrace "$@" \
+      --cfg-output "$cfg_output" \
+      --stmt-ast-output "$stmt_ast_output"
 }

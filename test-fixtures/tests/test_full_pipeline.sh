@@ -32,9 +32,10 @@ assert_json_contains "$OUT/dump-svc.json" \
 echo ""
 echo "Phase 2: Forward trace pipeline"
 
-$B xtrace --call-graph "$OUT/callgraph.json" \
-  --from "$ENTRY_CLASS" --from-line "$PROCESS_LINE" \
-  --output "$OUT/fp-xtrace.json"
+run_xtrace "$OUT/fp-xtrace.json" "$OUT/fp-xtrace.stmt-ast.json" \
+  --call-graph "$OUT/callgraph.json" \
+  --from "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
+  
 
 assert_json_field "$OUT/fp-xtrace.json" '.trace.method' "$ENTRY_METHOD" \
     "xtrace: root method is processOrder"

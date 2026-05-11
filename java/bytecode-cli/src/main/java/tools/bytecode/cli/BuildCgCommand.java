@@ -1,8 +1,10 @@
 package tools.bytecode.cli;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
 import tools.bytecode.CallGraphBuilder;
 
 @Command(
@@ -19,6 +21,9 @@ import tools.bytecode.CallGraphBuilder;
     })
 class BuildCgCommand extends BaseCommand {
 
+  @Option(names = "--output", description = "Write JSON to file instead of stdout")
+  Path output;
+
   @Override
   public void run() {
     try {
@@ -29,11 +34,14 @@ class BuildCgCommand extends BaseCommand {
       out.put("callsites", result.callsites());
       out.put("methodLines", result.methodLines());
       if (output != null) {
-        Files.createDirectories(output.getParent());
+        Path parentDir = output.getParent();
+        if (parentDir != null) {
+          Files.createDirectories(parentDir);
+        }
         mapper.writeValue(output.toFile(), out);
         System.err.println("Wrote call graph to " + output);
       } else {
-        System.out.println(mapper.writeValueAsString(out));
+        writeStdout(out);
       }
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());

@@ -6,9 +6,10 @@ setup; load_line_numbers
 echo "ftrace-expand-refs + ftrace-inter-slice pipeline"
 
 # Generate a trace that has refs
-$B xtrace --call-graph "$OUT/callgraph.json" \
-  --from com.example.app.ComplexService --from-line "$COMPLEX_LINE" \
-  --output "$OUT/complex.json"
+run_xtrace "$OUT/complex.json" "$OUT/complex.stmt-ast.json" \
+  --call-graph "$OUT/callgraph.json" \
+  --from com.example.app.ComplexService --from-method entryMethod \
+  
 
 # Expand refs first (correct order: expand before slice)
 $UV ftrace-expand-refs --input "$OUT/complex.json" \
@@ -107,8 +108,11 @@ assert_file_contains "$OUT/piped.dot" "handleException" \
     "piped pipeline DOT contains handleException"
 
 # End-to-end piped: xtrace | expand-refs | slice | semantic | to-dot (no intermediate files)
-$B xtrace --call-graph "$OUT/callgraph.json" \
-  --from com.example.app.ComplexService --from-line "$COMPLEX_LINE" \
+run_xtrace "$OUT/e2e-piped-trace.json" "$OUT/e2e-piped.stmt-ast.json" \
+  --call-graph "$OUT/callgraph.json" \
+  --from com.example.app.ComplexService --from-method entryMethod
+
+cat "$OUT/e2e-piped-trace.json" \
   | $UV ftrace-expand-refs \
   | $UV ftrace-inter-slice --from com.example.app.ExceptionService \
   | $UV ftrace-semantic \
@@ -127,9 +131,9 @@ assert_file_contains "$OUT/e2e-piped.dot" "handleException" \
 # fails on the raw trace. Expanding refs first populates line info on every
 # node, making --to-line work correctly.
 
-$B xtrace --call-graph "$OUT/callgraph.json" \
-    --from com.example.app.OrderController --from-line "$HANDLE_GET_LINE" \
-    --output "$OUT/ctrl-trace.json"
+run_xtrace "$OUT/ctrl-trace.json" "$OUT/ctrl-trace.stmt-ast.json" \
+    --call-graph "$OUT/callgraph.json" \
+    --from com.example.app.OrderController --from-method handleGet
 
 # Verify that --to-line fails on the raw trace (ref node has null lineStart/lineEnd)
 if $UV ftrace-inter-slice --input "$OUT/ctrl-trace.json" \
@@ -163,8 +167,11 @@ assert_json_contains "$OUT/ctrl-sliced-toline.json" \
     "expand-first: sliceParams.toLine recorded correctly"
 
 # Piped: xtrace | expand-refs | inter-slice (recommended order)
-$B xtrace --call-graph "$OUT/callgraph.json" \
-    --from com.example.app.OrderController --from-line "$HANDLE_GET_LINE" \
+run_xtrace "$OUT/ctrl-piped-trace.json" "$OUT/ctrl-piped-trace.stmt-ast.json" \
+    --call-graph "$OUT/callgraph.json" \
+    --from com.example.app.OrderController --from-method handleGet
+
+cat "$OUT/ctrl-piped-trace.json" \
   | $UV ftrace-expand-refs \
   | $UV ftrace-inter-slice \
       --to com.example.app.OrderService \

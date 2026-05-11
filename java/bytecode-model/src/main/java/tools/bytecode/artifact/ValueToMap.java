@@ -6,9 +6,13 @@ import sootup.core.jimple.basic.Local;
 import sootup.core.jimple.basic.Value;
 import sootup.core.jimple.common.constant.*;
 import sootup.core.jimple.common.expr.*;
+import sootup.core.jimple.common.ref.JArrayRef;
 import sootup.core.jimple.common.ref.JCaughtExceptionRef;
+import sootup.core.jimple.common.ref.JInstanceFieldRef;
 import sootup.core.jimple.common.ref.JParameterRef;
+import sootup.core.jimple.common.ref.JStaticFieldRef;
 import sootup.core.jimple.common.ref.JThisRef;
+import sootup.core.signatures.FieldSignature;
 
 public final class ValueToMap {
 
@@ -53,6 +57,21 @@ public final class ValueToMap {
     }
     if (value instanceof JCaughtExceptionRef ref) {
       return Map.of("kind", "caught_exception_ref", "type", ref.getType().toString());
+    }
+    if (value instanceof JInstanceFieldRef ref) {
+      return serializeFieldRef(
+          "instance_field_ref", ref.getFieldSignature(), Map.of("base", convert(ref.getBase())));
+    }
+    if (value instanceof JStaticFieldRef ref) {
+      return serializeFieldRef("static_field_ref", ref.getFieldSignature(), Map.of());
+    }
+    if (value instanceof JArrayRef ref) {
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("kind", "array_ref");
+      m.put("base", convert(ref.getBase()));
+      m.put("index", convert(ref.getIndex()));
+      m.put("type", ref.getType().toString());
+      return m;
     }
     if (value instanceof AbstractBinopExpr binop) {
       return serializeBinop(binop);
@@ -126,6 +145,18 @@ public final class ValueToMap {
     for (int i = 0; i < invoke.getArgCount(); i++) {
       m.put("arg" + i, convert(invoke.getArg(i)));
     }
+    return m;
+  }
+
+  private static Map<String, Object> serializeFieldRef(
+      String kind, FieldSignature signature, Map<String, Object> extraFields) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("kind", kind);
+    m.put("field", signature.toString());
+    m.put("field_name", signature.getSubSignature().getName());
+    m.put("field_type", signature.getSubSignature().getType().toString());
+    m.put("declaring_class", signature.getDeclClassType().getFullyQualifiedName());
+    m.putAll(extraFields);
     return m;
   }
 }

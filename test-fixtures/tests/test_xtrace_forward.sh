@@ -5,9 +5,10 @@ setup; load_line_numbers
 
 echo "xtrace --from (forward trace)"
 
-$B xtrace --call-graph "$OUT/callgraph.json" \
-  --from com.example.app.OrderService --from-line "$PROCESS_LINE" \
-  --output "$OUT/forward.json" 2>/dev/null
+run_xtrace "$OUT/forward.json" "$OUT/forward-stmt-ast.json" \
+  --call-graph "$OUT/callgraph.json" \
+  --from com.example.app.OrderService --from-method processOrder \
+  2>/dev/null
 
 assert_json_field "$OUT/forward.json" '.trace.class' 'com.example.app.OrderService' \
     "root class"

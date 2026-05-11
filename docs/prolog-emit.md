@@ -59,7 +59,8 @@ scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
 scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
   xtrace --call-graph callgraph.json \
   --from "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
-  --output trace.json
+  --cfg-output trace.json \
+  --stmt-ast-output trace-stmts.json
 
 uv --directory python run ftrace-expand-refs \
   --input trace.json --output expanded.json
@@ -152,8 +153,11 @@ scripts/bytecode.sh --prefix com.example. "$CP" \
 scripts/bytecode.sh --prefix com.example. "$CP" \
   xtrace --call-graph callgraph.json \
   --from com.example.web.OrderController --from-method handleGet \
-  | uv --directory python run ftrace-expand-refs \
-  > expanded.json
+  --cfg-output trace.json \
+  --stmt-ast-output trace-stmts.json
+
+uv --directory python run ftrace-expand-refs \
+  --input trace.json > expanded.json
 
 uv --directory python run fw-calltree \
   --callgraph callgraph.json \

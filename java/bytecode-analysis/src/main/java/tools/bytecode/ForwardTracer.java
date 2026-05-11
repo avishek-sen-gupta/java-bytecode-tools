@@ -20,6 +20,8 @@ import sootup.java.core.JavaSootClass;
  */
 public class ForwardTracer {
 
+  public record TraceArtifacts(Map<String, Object> cfg, Map<String, Object> stmtAst) {}
+
   // JSON field name constants
   static final String F_CLASS = "class";
   static final String F_METHOD = "method";
@@ -234,17 +236,27 @@ public class ForwardTracer {
 
   public Map<String, Object> traceForward(String fromClass, String fromMethod, FilterConfig filter)
       throws IOException {
+    return traceForwardArtifacts(fromClass, fromMethod, filter).cfg();
+  }
+
+  public Map<String, Object> traceForward(String fromClass, int fromLine, FilterConfig filter)
+      throws IOException {
+    return traceForwardArtifacts(fromClass, fromLine, filter).cfg();
+  }
+
+  public TraceArtifacts traceForwardArtifacts(
+      String fromClass, String fromMethod, FilterConfig filter) throws IOException {
     return traceForwardFromMethod(
         tracer.resolveMethodByName(fromClass, fromMethod), fromClass, -1, filter);
   }
 
-  public Map<String, Object> traceForward(String fromClass, int fromLine, FilterConfig filter)
+  public TraceArtifacts traceForwardArtifacts(String fromClass, int fromLine, FilterConfig filter)
       throws IOException {
     return traceForwardFromMethod(
         tracer.resolveMethod(fromClass, fromLine), fromClass, fromLine, filter);
   }
 
-  private Map<String, Object> traceForwardFromMethod(
+  private TraceArtifacts traceForwardFromMethod(
       SootMethod entryMethod, String fromClass, int fromLine, FilterConfig filter)
       throws IOException {
     String entrySig = entryMethod.getSignature().toString();
@@ -286,8 +298,13 @@ public class ForwardTracer {
     envelope.put(F_TRACE, root);
     envelope.put(F_REF_INDEX, refIndex);
 
+    List<SootMethod> tracedMethods =
+        discovery.normalMethods().stream().map(sigToMethod::get).filter(Objects::nonNull).toList();
+    Map<String, Object> stmtAst =
+        new XtraceStmtAstSidecarBuilder(stmtAnalyzer).build(tracedMethods);
+
     System.err.println("Done: " + (refIndex.size() + 1) + " method CFGs");
-    return envelope;
+    return new TraceArtifacts(envelope, stmtAst);
   }
 
   private Map<String, List<String>> loadForwardCallGraph() throws IOException {
@@ -313,6 +330,7 @@ public class ForwardTracer {
     StmtGraph<?> stmtGraph = body.getStmtGraph();
     List<? extends BasicBlock<?>> blocks = stmtGraph.getBlocksSorted();
     if (blocks.isEmpty()) return Map.of("blocks", List.of(), "traps", List.of());
+    StatementIdIndex statementIdIndex = StatementIdIndex.create(method);
 
     Map<Stmt, String> stmtToBlockId = new LinkedHashMap<>();
     for (int i = 0; i < blocks.size(); i++) {
@@ -333,6 +351,7 @@ public class ForwardTracer {
       for (Stmt stmt : block.getStmts()) {
         Map<String, Object> s = new LinkedHashMap<>();
         int line = stmtAnalyzer.stmtLine(stmt);
+        s.put("stmtId", statementIdIndex.globalId(stmt));
         s.put("line", line);
 
         Optional<AbstractInvokeExpr> invoke = stmtAnalyzer.extractInvoke(stmt);

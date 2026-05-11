@@ -6,18 +6,13 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
-import picocli.CommandLine.Option;
 import picocli.CommandLine.ParentCommand;
 import tools.bytecode.BytecodeTracer;
 
-/** Shared setup for all subcommands — creates the tracer, handles --output. */
+/** Shared setup for all subcommands — creates the tracer, handles JSON formatting helpers. */
 abstract class BaseCommand implements Runnable {
 
   @ParentCommand CLI parent;
-
-  @Option(names = "--output", description = "Write JSON to file instead of stdout")
-  Path output;
 
   final ObjectMapper mapper =
       new ObjectMapper()
@@ -28,23 +23,16 @@ abstract class BaseCommand implements Runnable {
     return new BytecodeTracer(parent.classpath, parent.prefix, null);
   }
 
-  void writeOutput(Map<String, Object> result) throws IOException {
-    if (output != null) {
-      Files.createDirectories(output.getParent());
-      mapper.writeValue(output.toFile(), result);
-      System.err.println("Output: " + output);
-    } else {
-      System.out.println(mapper.writeValueAsString(result));
+  protected void writeJson(Path output, Object result, String label) throws IOException {
+    Path parentDir = output.getParent();
+    if (parentDir != null) {
+      Files.createDirectories(parentDir);
     }
+    mapper.writeValue(output.toFile(), result);
+    System.err.println(label + ": " + output);
   }
 
-  protected void writeOutput(Object result) throws IOException {
-    if (output != null) {
-      Files.createDirectories(output.getParent());
-      mapper.writeValue(output.toFile(), result);
-      System.err.println("Output: " + output);
-    } else {
-      System.out.println(mapper.writeValueAsString(result));
-    }
+  protected void writeStdout(Object result) throws IOException {
+    System.out.println(mapper.writeValueAsString(result));
   }
 }

@@ -5,9 +5,10 @@ setup; load_line_numbers
 
 echo "xtrace --from (exception handling)"
 
-$B xtrace --call-graph "$OUT/callgraph.json" \
-  --from com.example.app.ExceptionService --from-line "$EXCEPTION_LINE" \
-  --output "$OUT/exception.json" 2>/dev/null
+run_xtrace "$OUT/exception.json" "$OUT/exception-stmt-ast.json" \
+  --call-graph "$OUT/callgraph.json" \
+  --from com.example.app.ExceptionService --from-method handleException \
+  2>/dev/null
 
 assert_json_field "$OUT/exception.json" '.trace.method' 'handleException' \
     "method name"

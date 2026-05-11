@@ -26,6 +26,9 @@ class DdgInterCfgCommand extends BaseCommand {
   @Option(names = "--input", description = "Read fw-calltree JSON from file instead of stdin")
   Path input;
 
+  @Option(names = "--output", description = "Write JSON to file instead of stdout")
+  Path output;
+
   @Option(
       names = "--unbounded",
       description =
@@ -42,7 +45,11 @@ class DdgInterCfgCommand extends BaseCommand {
       ReflectiveTypeResolver typeResolver = buildTypeResolver();
       Artifact artifact =
           new DdgInterCfgArtifactBuilder(tracer, enricher, typeResolver).build(inputGraph);
-      writeOutput(artifact);
+      if (output != null) {
+        writeJson(output, artifact, "Output");
+      } else {
+        writeStdout(artifact);
+      }
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());
       System.exit(1);

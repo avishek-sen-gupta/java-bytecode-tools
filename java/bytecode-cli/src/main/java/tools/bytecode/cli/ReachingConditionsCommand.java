@@ -1,5 +1,6 @@
 package tools.bytecode.cli;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import picocli.CommandLine.Command;
@@ -34,12 +35,19 @@ class ReachingConditionsCommand extends BaseCommand {
   @Option(names = "--to-line", required = true, description = "Sink line number")
   int toLine;
 
+  @Option(names = "--output", description = "Write JSON to file instead of stdout")
+  Path output;
+
   @Override
   public void run() {
     try {
       List<Map<String, Object>> result =
           createTracer().extractReachingConditions(fromClass, method, toLine);
-      writeOutput(result);
+      if (output != null) {
+        writeJson(output, result, "Output");
+      } else {
+        writeStdout(result);
+      }
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());
       System.exit(1);

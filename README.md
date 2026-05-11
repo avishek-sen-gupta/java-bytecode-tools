@@ -63,7 +63,7 @@ scripts/bytecode.sh [--prefix <package-prefix>] <classpath> <subcommand> [option
 
 - `--prefix` limits analysis to classes whose fully-qualified name starts with the given prefix. Without it, every class visible on the classpath is analyzed.
 - `<classpath>` is a colon-separated list of directories or JARs
-- Java commands write JSON to stdout by default; use `--output <file>` to write a file
+- Java commands write JSON to stdout by default; `xtrace` is the exception and requires `--cfg-output <file>` plus `--stmt-ast-output <file>`
 - Python tools read from stdin when `--input` is omitted and write to stdout when `--output` is omitted
 
 ## Quick Start
@@ -83,7 +83,8 @@ scripts/bytecode.sh --prefix com.example. "$CP" buildcg --output callgraph.json
 scripts/bytecode.sh --prefix com.example. "$CP" \
   xtrace --call-graph callgraph.json \
   --from com.example.app.OrderService --from-method processOrder \
-  --output forward.json
+  --cfg-output forward.json \
+  --stmt-ast-output forward-stmts.json
 uv --directory python run ftrace-expand-refs --input forward.json \
   | uv --directory python run ftrace-inter-slice --to com.example.app.JdbcOrderRepository \
   | uv --directory python run ftrace-semantic \
@@ -262,13 +263,15 @@ The `lineStart` and `lineEnd` values are how `xtrace` and `rev-calltree` identif
 scripts/bytecode.sh --prefix com.example. "$CP" \
   xtrace --call-graph callgraph.json \
   --from com.example.app.OrderService --from-method processOrder \
-  --output forward.json
+  --cfg-output forward.json \
+  --stmt-ast-output forward-stmts.json
 
 # By source line (use dump to find it; required when the name is overloaded)
 scripts/bytecode.sh --prefix com.example. "$CP" \
   xtrace --call-graph callgraph.json \
   --from com.example.app.OrderService --from-line 17 \
-  --output forward.json
+  --cfg-output forward.json \
+  --stmt-ast-output forward-stmts.json
 ```
 
 `--from-line` and `--from-method` are mutually exclusive. If the method name is overloaded, the error message lists all overloads with their line numbers.
@@ -296,6 +299,8 @@ Output envelope:
 
 Non-root callees are `ref` leaves in `children`; their full bodies live in `refIndex`. Recursive edges become `cycle` leaves. Filtered or unresolved callees become `filtered` leaves.
 
+`xtrace` also writes a second artifact via `--stmt-ast-output`: a sidecar keyed by global statement IDs. Each entry carries the serialized Jimple statement AST plus best-effort source-name mappings for anonymized locals. Downstream CFG tools still consume the main CFG artifact from `--cfg-output`.
+
 ### 4. Filters
 
 `xtrace` accepts `--filter <json-file>`:
@@ -316,12 +321,13 @@ scripts/bytecode.sh --prefix com.example. "$CP" \
   xtrace --call-graph callgraph.json \
   --from com.example.app.OrderService --from-method processOrder \
   --filter test-fixtures/filter.json \
-  --output filtered.json
+  --cfg-output filtered.json \
+  --stmt-ast-output filtered-stmts.json
 ```
 
 ### 5. Slice, Expand, and Render (post-processing pipeline)
 
-All post-processing tools compose as Unix filters — they read stdin when `--input` is omitted and write stdout when `--output` is omitted.
+All post-processing Python tools compose as Unix filters — they read stdin when `--input` is omitted and write stdout when `--output` is omitted. `xtrace` itself is file-based and must run first.
 
 #### Inter-procedural slice
 
@@ -382,7 +388,9 @@ uv --directory python run ftrace-validate --input semantic.json
 scripts/bytecode.sh --prefix com.example. "$CP" \
   xtrace --call-graph callgraph.json \
   --from com.example.app.OrderService --from-line 17 \
-  | uv --directory python run ftrace-expand-refs \
+  --cfg-output forward.json \
+  --stmt-ast-output forward-stmts.json
+uv --directory python run ftrace-expand-refs --input forward.json \
   | uv --directory python run ftrace-inter-slice --to com.example.app.JdbcOrderRepository \
   | uv --directory python run ftrace-semantic \
   | uv --directory python run ftrace-semantic-to-dot --output trace.svg
@@ -876,9 +884,11 @@ scripts/bytecode.sh --prefix com.example. "$CP" dump com.example.app.OrderServic
 
 # Forward trace (by method name or line)
 scripts/bytecode.sh --prefix com.example. "$CP" \
-  xtrace --call-graph callgraph.json --from com.example.app.OrderService --from-method processOrder
+  xtrace --call-graph callgraph.json --from com.example.app.OrderService --from-method processOrder \
+  --cfg-output forward.json --stmt-ast-output forward-stmts.json
 scripts/bytecode.sh --prefix com.example. "$CP" \
-  xtrace --call-graph callgraph.json --from com.example.app.OrderService --from-line 17
+  xtrace --call-graph callgraph.json --from com.example.app.OrderService --from-line 17 \
+  --cfg-output forward.json --stmt-ast-output forward-stmts.json
 
 # Backward trace
 uv --directory python run rev-calltree \
@@ -904,10 +914,11 @@ uv --directory python run ftrace-validate      --input semantic.json
 uv --directory python run ftrace-src-flat-paths --source-root /path/to/project --input sliced.json --output paths.json
 uv --directory python run frames-print         --input backward.json
 
-# Full CFG pipeline piped
+# Full CFG pipeline
 scripts/bytecode.sh --prefix com.example. "$CP" \
   xtrace --call-graph callgraph.json --from com.example.app.OrderService --from-line 17 \
-  | uv --directory python run ftrace-expand-refs \
+  --cfg-output forward.json --stmt-ast-output forward-stmts.json
+uv --directory python run ftrace-expand-refs --input forward.json \
   | uv --directory python run ftrace-inter-slice --to com.example.app.JdbcOrderRepository \
   | uv --directory python run ftrace-semantic \
   | uv --directory python run ftrace-semantic-to-dot --output trace.svg
@@ -958,4 +969,4 @@ cd logging-agent && mvn package && cd ..
 
 - Java launchers set `-Xss4m -Xmx8g`
 - The CLI expects compiled bytecode (`.class` files), not source files
-- Most JSON-writing commands create parent directories for `--output` automatically
+- Most JSON-writing commands create parent directories for `--output` automatically; `xtrace` does the same for both `--cfg-output` and `--stmt-ast-output`

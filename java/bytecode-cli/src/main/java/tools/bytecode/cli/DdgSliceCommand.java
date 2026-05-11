@@ -21,6 +21,9 @@ class DdgSliceCommand extends BaseCommand {
   @Option(names = "--input", description = "Read ddg-inter-cfg JSON from file instead of stdin")
   Path input;
 
+  @Option(names = "--output", description = "Write JSON to file instead of stdout")
+  Path output;
+
   @Option(names = "--method", required = true, description = "Seed method signature")
   String method;
 
@@ -32,7 +35,11 @@ class DdgSliceCommand extends BaseCommand {
     try {
       Artifact artifact = readArtifact();
       Map<String, Object> result = new DdgSliceBuilder().build(artifact, method, localVar);
-      writeOutput(result);
+      if (output != null) {
+        writeJson(output, result, "Output");
+      } else {
+        writeStdout(result);
+      }
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());
       System.exit(1);

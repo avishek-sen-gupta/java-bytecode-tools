@@ -63,7 +63,7 @@ def render_invoke_jimple(invoke_expr: dict) -> str:
     base_name = invoke_expr["base"]["name"]
     ms = invoke_expr["methodSignature"]
     fqcn = ms["declClassType"]["fullyQualifiedName"]
-    ret_type = ms["type"]["fullyQualifiedName"]
+    ret_type = ms["type"].get("fullyQualifiedName", "void")
     method_name = ms["name"]
     params_str = _render_param_types(ms.get("parameterTypes", []))
     return f"{base_name}.<{fqcn}: {ret_type} {method_name}({params_str})>()"

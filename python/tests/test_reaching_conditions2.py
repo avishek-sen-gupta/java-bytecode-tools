@@ -152,6 +152,23 @@ class TestRenderInvokeJimple:
             render_invoke_jimple(invoke_expr) == "svc.<com.example.Svc: void run()>()"
         )
 
+    def test_renders_virtual_call_void_return_type(self):
+        from reaching_conditions2 import render_invoke_jimple
+
+        invoke_expr = {
+            "base": {"name": "out"},
+            "methodSignature": {
+                "declClassType": {"fullyQualifiedName": "java.io.PrintStream"},
+                "type": {},
+                "name": "println",
+                "parameterTypes": [{"fullyQualifiedName": "java.lang.String"}],
+            },
+        }
+        assert (
+            render_invoke_jimple(invoke_expr)
+            == "out.<java.io.PrintStream: void println(java.lang.String)>()"
+        )
+
     def test_renders_virtual_call_with_params(self):
         from reaching_conditions2 import render_invoke_jimple
 

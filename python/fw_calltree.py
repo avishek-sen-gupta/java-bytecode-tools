@@ -123,7 +123,14 @@ def main() -> None:
     )
     parser.add_argument("--class", dest="cls", required=True, metavar="FQCN")
     parser.add_argument("--method", required=True)
-    parser.add_argument("--pattern", required=True)
+    parser.add_argument(
+        "--pattern",
+        required=True,
+        action="append",
+        dest="patterns",
+        metavar="REGEX",
+        help="Regex to match in-scope class names (repeatable, ORed together)",
+    )
     parser.add_argument("--callgraph", "-g", type=Path, required=True, metavar="PATH")
     parser.add_argument(
         "--output",
@@ -155,7 +162,7 @@ def main() -> None:
             f"WARNING: multiple overloads found, using: {entries[0]}", file=sys.stderr
         )
 
-    pat = re.compile(args.pattern)
+    pat = re.compile("|".join(args.patterns))
     nodes: dict[str, dict] = {}
     calls: list[dict] = []
 
@@ -166,7 +173,7 @@ def main() -> None:
 
     if not found:
         print(
-            f"ERROR: no methods matching '{args.pattern}' reachable from '{args.method}'",
+            f"ERROR: no methods matching '{' | '.join(args.patterns)}' reachable from '{args.method}'",
             file=sys.stderr,
         )
         sys.exit(1)

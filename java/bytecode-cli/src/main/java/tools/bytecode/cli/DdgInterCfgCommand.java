@@ -32,8 +32,7 @@ class DdgInterCfgCommand extends BaseCommand {
   @Option(
       names = "--unbounded",
       description =
-          "Widen heap dependency search to all Qilin-reachable methods (default: fw-calltree scope"
-              + " only)")
+          "Enrich DDG with conservative heap (field) dependency edges within fw-calltree scope")
   boolean unbounded;
 
   @Override
@@ -56,56 +55,12 @@ class DdgInterCfgCommand extends BaseCommand {
     }
   }
 
-  @SuppressWarnings("unchecked")
   private tools.bytecode.FieldDepEnricher buildEnricher(
       tools.bytecode.BytecodeTracer tracer, Map<String, Object> input) {
     if (!unbounded) {
       return null;
     }
-
-    Map<String, Object> inputMetadata =
-        (Map<String, Object>) input.getOrDefault("metadata", Map.of());
-    String root = (String) inputMetadata.getOrDefault("root", "");
-    if (root.isEmpty()) {
-      return null;
-    }
-
-    java.io.PrintStream savedOut = System.out;
-    try {
-      qilin.pta.PTAConfig.v(); // initialize CoreConfig singleton before PTA creation
-      String mainClass = extractClassName(root);
-      // Suppress Qilin's stdout pollution (e.g. "#EntrySize:0") to keep JSON output clean
-      System.setOut(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
-      qilin.core.PTA pta =
-          qilin.driver.PTAFactory.createPTA(
-              new qilin.driver.PTAPattern("insens"), tracer.getView(), mainClass);
-      pta.run();
-      System.setOut(savedOut);
-
-      tools.bytecode.FieldDepEnricher.AliasCheck check =
-          (mA, lA, mB, lB) -> {
-            if (lA == null || lB == null) return true; // conservative on unresolved locals
-            return pta.reachingObjects(mA, lA).hasNonEmptyIntersection(pta.reachingObjects(mB, lB));
-          };
-
-      return new tools.bytecode.FieldDepEnricher(check, tracer::resolveMethod);
-    } catch (Exception e) {
-      System.setOut(savedOut);
-      System.err.println(
-          "[ddg-inter-cfg] Qilin PTA failed: "
-              + e.getMessage()
-              + " — falling back to conservative alias analysis");
-      return new tools.bytecode.FieldDepEnricher((mA, lA, mB, lB) -> true, tracer::resolveMethod);
-    }
-  }
-
-  // Extracts class name from a Jimple method signature like
-  // "<com.example.A: void foo()>" → "com.example.A"
-  private static String extractClassName(String methodSig) {
-    int start = methodSig.indexOf('<') + 1;
-    int end = methodSig.indexOf(':');
-    if (start < 1 || end < 0 || end <= start) return methodSig;
-    return methodSig.substring(start, end).trim();
+    return new tools.bytecode.FieldDepEnricher((mA, lA, mB, lB) -> true, tracer::resolveMethod);
   }
 
   private ReflectiveTypeResolver buildTypeResolver() throws Exception {

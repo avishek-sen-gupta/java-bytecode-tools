@@ -70,9 +70,42 @@ class DdgInterCfgCommand extends BaseCommand {
       return null;
     }
 
-    // Conservative may-alias: always true (sound over-approximation)
-    // Full Qilin integration deferred to future work.
-    return new tools.bytecode.FieldDepEnricher((sigA, localA, sigB, localB) -> true);
+    java.io.PrintStream savedOut = System.out;
+    try {
+      qilin.pta.PTAConfig.v(); // initialize CoreConfig singleton before PTA creation
+      String mainClass = extractClassName(root);
+      // Suppress Qilin's stdout pollution (e.g. "#EntrySize:0") to keep JSON output clean
+      System.setOut(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
+      qilin.core.PTA pta =
+          qilin.driver.PTAFactory.createPTA(
+              new qilin.driver.PTAPattern("insens"), tracer.getView(), mainClass);
+      pta.run();
+      System.setOut(savedOut);
+
+      tools.bytecode.FieldDepEnricher.AliasCheck check =
+          (mA, lA, mB, lB) -> {
+            if (lA == null || lB == null) return true; // conservative on unresolved locals
+            return pta.reachingObjects(mA, lA).hasNonEmptyIntersection(pta.reachingObjects(mB, lB));
+          };
+
+      return new tools.bytecode.FieldDepEnricher(check, tracer::resolveMethod);
+    } catch (Exception e) {
+      System.setOut(savedOut);
+      System.err.println(
+          "[ddg-inter-cfg] Qilin PTA failed: "
+              + e.getMessage()
+              + " — falling back to conservative alias analysis");
+      return new tools.bytecode.FieldDepEnricher((mA, lA, mB, lB) -> true, tracer::resolveMethod);
+    }
+  }
+
+  // Extracts class name from a Jimple method signature like
+  // "<com.example.A: void foo()>" → "com.example.A"
+  private static String extractClassName(String methodSig) {
+    int start = methodSig.indexOf('<') + 1;
+    int end = methodSig.indexOf(':');
+    if (start < 1 || end < 0 || end <= start) return methodSig;
+    return methodSig.substring(start, end).trim();
   }
 
   private ReflectiveTypeResolver buildTypeResolver() throws Exception {

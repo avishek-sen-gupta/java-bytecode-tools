@@ -36,7 +36,7 @@ class FieldDepEnricherTest {
 
     DdgGraph ddg = new DdgGraph(List.of(writeNode2, readNode2), List.of());
     // AliasCheck that always returns true (may-alias)
-    FieldDepEnricher enricher = new FieldDepEnricher((sigA, localA, sigB, localB) -> true);
+    FieldDepEnricher enricher = new FieldDepEnricher((mA, lA, mB, lB) -> true, sig -> null);
 
     DdgGraph enriched = enricher.enrich(ddg, Set.of(METHOD_A, METHOD_B));
 
@@ -55,7 +55,7 @@ class FieldDepEnricherTest {
 
     DdgGraph ddg = new DdgGraph(List.of(writeNode, readNode), List.of());
     // AliasCheck that always returns false (no alias)
-    FieldDepEnricher enricher = new FieldDepEnricher((sigA, localA, sigB, localB) -> false);
+    FieldDepEnricher enricher = new FieldDepEnricher((mA, lA, mB, lB) -> false, sig -> null);
 
     DdgGraph enriched = enricher.enrich(ddg, Set.of(METHOD_A, METHOD_B));
 
@@ -68,7 +68,7 @@ class FieldDepEnricherTest {
     DdgNode readNode = node(METHOD_B, "r0", "$count = r1.<com.example.A: int count>");
 
     DdgGraph ddg = new DdgGraph(List.of(writeNode, readNode), List.of());
-    FieldDepEnricher enricher = new FieldDepEnricher((sigA, localA, sigB, localB) -> true);
+    FieldDepEnricher enricher = new FieldDepEnricher((mA, lA, mB, lB) -> true, sig -> null);
 
     // METHOD_A not in scope — write node excluded
     DdgGraph enriched = enricher.enrich(ddg, Set.of(METHOD_B));
@@ -82,7 +82,7 @@ class FieldDepEnricherTest {
     DdgNode readNode = node(METHOD_B, "r0", "$count = r1.<com.example.A: int count>");
 
     DdgGraph ddg = new DdgGraph(List.of(writeNode, readNode), List.of());
-    FieldDepEnricher enricher = new FieldDepEnricher((sigA, localA, sigB, localB) -> true);
+    FieldDepEnricher enricher = new FieldDepEnricher((mA, lA, mB, lB) -> true, sig -> null);
 
     DdgGraph enriched = enricher.enrich(ddg, Set.of(METHOD_A, METHOD_B));
 
@@ -96,7 +96,7 @@ class FieldDepEnricherTest {
     DdgEdge existing = new DdgEdge(METHOD_A + "#w0", METHOD_A + "#w1", new LocalEdge());
 
     DdgGraph ddg = new DdgGraph(List.of(writeNode, readNode), List.of(existing));
-    FieldDepEnricher enricher = new FieldDepEnricher((sigA, localA, sigB, localB) -> true);
+    FieldDepEnricher enricher = new FieldDepEnricher((mA, lA, mB, lB) -> true, sig -> null);
 
     DdgGraph enriched = enricher.enrich(ddg, Set.of(METHOD_A, METHOD_B));
 
@@ -110,7 +110,7 @@ class FieldDepEnricherTest {
     DdgNode readNode = node(METHOD_B, "r0", "$count = r1.<com.example.A: int count>");
 
     DdgGraph ddg = new DdgGraph(List.of(writeNode, readNode), List.of());
-    FieldDepEnricher enricher = new FieldDepEnricher((sigA, localA, sigB, localB) -> true);
+    FieldDepEnricher enricher = new FieldDepEnricher((mA, lA, mB, lB) -> true, sig -> null);
 
     enricher.enrich(ddg, Set.of(METHOD_A, METHOD_B));
 
@@ -120,7 +120,7 @@ class FieldDepEnricherTest {
   @Test
   void emptyDdgReturnsEmptyDdg() {
     DdgGraph ddg = new DdgGraph(List.of(), List.of());
-    FieldDepEnricher enricher = new FieldDepEnricher((sigA, localA, sigB, localB) -> true);
+    FieldDepEnricher enricher = new FieldDepEnricher((mA, lA, mB, lB) -> true, sig -> null);
 
     DdgGraph enriched = enricher.enrich(ddg, Set.of(METHOD_A));
 

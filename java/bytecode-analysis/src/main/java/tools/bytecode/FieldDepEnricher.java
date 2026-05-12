@@ -2,9 +2,12 @@ package tools.bytecode;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import sootup.core.jimple.basic.Local;
+import sootup.core.model.SootMethod;
 import tools.bytecode.artifact.DdgEdge;
 import tools.bytecode.artifact.DdgGraph;
 import tools.bytecode.artifact.DdgNode;
@@ -14,7 +17,7 @@ public class FieldDepEnricher {
 
   @FunctionalInterface
   public interface AliasCheck {
-    boolean test(String methodSigA, String localA, String methodSigB, String localB);
+    boolean test(SootMethod methodA, Local localA, SootMethod methodB, Local localB);
   }
 
   // Read:  "$count = receiver.<com.example.A: int f>"
@@ -26,9 +29,11 @@ public class FieldDepEnricher {
       Pattern.compile("^([\\w$][\\w$]*)\\.(<.+>) = ([\\w$][\\w$]*)$");
 
   private final AliasCheck aliasCheck;
+  private final Function<String, SootMethod> methodLookup;
 
-  public FieldDepEnricher(AliasCheck aliasCheck) {
+  public FieldDepEnricher(AliasCheck aliasCheck, Function<String, SootMethod> methodLookup) {
     this.aliasCheck = aliasCheck;
+    this.methodLookup = methodLookup;
   }
 
   public DdgGraph enrich(DdgGraph ddg, Set<String> inScopeMethodSigs) {
@@ -50,6 +55,9 @@ public class FieldDepEnricher {
     String readReceiver = readMatcher.group(2);
     String fieldSig = "<" + readMatcher.group(3) + ">";
 
+    SootMethod readMethod = methodLookup.apply(readNode.method());
+    Local readLocal = resolveLocal(readMethod, readReceiver);
+
     return ddg.nodes().stream()
         .filter(writeNode -> inScopeMethodSigs.contains(writeNode.method()))
         .flatMap(
@@ -57,10 +65,21 @@ public class FieldDepEnricher {
               Matcher writeMatcher = FIELD_WRITE.matcher(writeNode.stmt());
               if (!writeMatcher.matches()) return Stream.empty();
               if (!fieldSig.equals(writeMatcher.group(2))) return Stream.empty();
-              if (!aliasCheck.test(
-                  writeNode.method(), writeMatcher.group(1), readNode.method(), readReceiver))
+
+              SootMethod writeMethod = methodLookup.apply(writeNode.method());
+              Local writeLocal = resolveLocal(writeMethod, writeMatcher.group(1));
+
+              if (!aliasCheck.test(writeMethod, writeLocal, readMethod, readLocal))
                 return Stream.empty();
               return Stream.of(new DdgEdge(writeNode.id(), readNode.id(), new HeapEdge(fieldSig)));
             });
+  }
+
+  private static Local resolveLocal(SootMethod method, String name) {
+    if (method == null || !method.hasBody()) return null;
+    return method.getBody().getLocals().stream()
+        .filter(l -> l.getName().equals(name))
+        .findFirst()
+        .orElse(null);
   }
 }

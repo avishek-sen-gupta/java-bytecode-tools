@@ -538,7 +538,7 @@ class DdgInterCfgArtifactBuilderTest {
     Set<String> capturedScope = null;
 
     TestFieldDepEnricher() {
-      super((a, b, c, d) -> false);
+      super((a, b, c, d) -> false, sig -> null);
     }
 
     @Override

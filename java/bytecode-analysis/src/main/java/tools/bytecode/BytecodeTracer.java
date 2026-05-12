@@ -96,7 +96,7 @@ public class BytecodeTracer {
     return methodResolver.resolveByLine(className, line);
   }
 
-  SootMethod resolveMethod(String methodSignature) {
+  public SootMethod resolveMethod(String methodSignature) {
     return methodResolver.resolveBySignature(methodSignature);
   }
 

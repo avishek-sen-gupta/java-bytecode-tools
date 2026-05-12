@@ -71,6 +71,17 @@ assert_file_smaller() {
 # ── Setup ────────────────────────────────────────────────────────────
 
 setup() {
+    # Parallel mode: shared artifacts already built in SHARED_OUT.
+    # Create an isolated per-test scratch dir and seed it with those artifacts.
+    if [[ -n "${SHARED_OUT:-}" ]]; then
+        OUT="$(mktemp -d)"
+        trap 'rm -rf "$OUT"' EXIT
+        cp "$SHARED_OUT"/*.json "$OUT/"
+        return
+    fi
+
+    # Sequential mode: full build + fixture setup.
+
     # Compile fixture if needed
     if [ ! -d "$CP/com/example/app" ]; then
         javac -g -d "$CP" "$FIXTURE"/src/com/example/app/*.java

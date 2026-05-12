@@ -20,8 +20,8 @@ jobs:
 
       - uses: astral-sh/setup-uv@v6
 
-      - name: Install SWI-Prolog
-        run: sudo apt-get install -y swi-prolog
+      - name: Install system dependencies
+        run: sudo apt-get install -y swi-prolog parallel
 
       - name: Build Java
         run: cd java && mvn -q package -DskipTests

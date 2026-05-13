@@ -58,11 +58,16 @@ def build_graph(
     caller_sig: str,
     depth: int,
     stats: dict,
+    max_depth: int = 0,
 ) -> bool:
     """DFS from sig, populating nodes and calls in place.
 
     Returns True if sig (or any descendant) matches pat — used to prune filtered subtrees.
+    max_depth: stop recursing beyond this depth (0 = unlimited).
     """
+    if max_depth > 0 and depth > max_depth:
+        return False
+
     cls = extract_class(sig)
     in_scope = bool(cls and pat.search(cls))
 
@@ -129,6 +134,7 @@ def build_graph(
             sig,
             depth + 1,
             stats,
+            max_depth,
         )
     on_path.remove(sig)
 
@@ -149,6 +155,13 @@ def main() -> None:
         help="Regex to match in-scope class names (repeatable, ORed together); omit to include all classes",
     )
     parser.add_argument("--callgraph", "-g", type=Path, required=True, metavar="PATH")
+    parser.add_argument(
+        "--max-depth",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Stop recursing beyond depth N (default: unlimited)",
+    )
     parser.add_argument(
         "--output",
         "-o",
@@ -184,7 +197,8 @@ def main() -> None:
     calls: list[dict] = []
     stats: dict = {"visited": 0, "max_depth": 0}
 
-    print(f"[fw-calltree] starting DFS from {entries[0]}", file=sys.stderr)
+    depth_msg = f" (max depth: {args.max_depth})" if args.max_depth else ""
+    print(f"[fw-calltree] starting DFS from {entries[0]}{depth_msg}", file=sys.stderr)
     sys.setrecursionlimit(10000)
     found = build_graph(
         entries[0],
@@ -199,6 +213,7 @@ def main() -> None:
         "",
         0,
         stats,
+        args.max_depth,
     )
     print(
         f"[fw-calltree] done | {len(nodes)} nodes | {len(calls)} edges | max depth {stats['max_depth']}",

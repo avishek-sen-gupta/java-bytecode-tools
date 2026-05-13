@@ -297,10 +297,10 @@ public class CallGraphBuilder {
         }
         String clsName = cls.getType().getFullyQualifiedName();
         for (ClassType iface : cls.getInterfaces()) {
-          ifaceToImpls
-              .computeIfAbsent(iface.getFullyQualifiedName(), k -> new ArrayList<>())
-              .add(clsName);
-          mappingsFound.incrementAndGet();
+          for (String transitiveName : collectTransitiveSuperInterfaces(iface)) {
+            ifaceToImpls.computeIfAbsent(transitiveName, k -> new ArrayList<>()).add(clsName);
+            mappingsFound.incrementAndGet();
+          }
         }
         cls.getSuperclass()
             .map(ClassType::getFullyQualifiedName)
@@ -317,6 +317,25 @@ public class CallGraphBuilder {
       ticker.shutdown();
     }
     return new IfaceResult(ifaceToImpls, superclassMap);
+  }
+
+  /**
+   * Returns the set of all interface names in the transitive superinterface hierarchy of {@code
+   * ifaceType}, including {@code ifaceType} itself.
+   */
+  private Set<String> collectTransitiveSuperInterfaces(ClassType ifaceType) {
+    Set<String> result = new LinkedHashSet<>();
+    Deque<ClassType> queue = new ArrayDeque<>();
+    queue.add(ifaceType);
+    while (!queue.isEmpty()) {
+      ClassType current = queue.pop();
+      if (!result.add(current.getFullyQualifiedName())) continue;
+      tracer
+          .getView()
+          .getClass(current)
+          .ifPresent(ifaceCls -> ifaceCls.getInterfaces().forEach(queue::add));
+    }
+    return result;
   }
 
   /**

@@ -196,6 +196,67 @@ class CallGraphBuilderTest {
     }
 
     @Test
+    void transitiveInterfaceImplementationProducesEdge() {
+      String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
+      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
+
+      CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
+
+      // TransitiveCaller.callViaTopIface() calls TopIface.doWork() via invokeinterface.
+      // TransitiveImpl implements SubIface (which extends TopIface), NOT TopIface directly.
+      // Phase 2 must walk transitive interface hierarchy to include TransitiveImpl.
+      String caller =
+          "<com.example.app.TransitiveCaller: java.lang.String"
+              + " callViaTopIface(com.example.app.TopIface)>";
+      String impl = "<com.example.app.TransitiveImpl: java.lang.String doWork()>";
+      assertTrue(result.graph().containsKey(caller), "TransitiveCaller should be a caller");
+      assertTrue(
+          result.graph().get(caller).contains(impl),
+          "callViaTopIface should have edge to TransitiveImpl.doWork (transitive iface), got: "
+              + result.graph().get(caller));
+    }
+
+    @Test
+    void deepTransitiveInterfaceChainProducesEdge() {
+      String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
+      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
+
+      CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
+
+      // DeepImpl implements DeepIface -> SubIface -> TopIface (depth-3 chain).
+      // A call via TopIface must still resolve DeepImpl.
+      String caller =
+          "<com.example.app.TransitiveCaller: java.lang.String"
+              + " callViaTopIface(com.example.app.TopIface)>";
+      String deepImpl = "<com.example.app.DeepImpl: java.lang.String doWork()>";
+      assertTrue(
+          result.graph().get(caller).contains(deepImpl),
+          "callViaTopIface should reach DeepImpl.doWork (depth-3 chain), got: "
+              + result.graph().get(caller));
+    }
+
+    @Test
+    void transitiveImplAppearsExactlyOnceInCallees() {
+      String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
+      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
+
+      CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
+
+      // TransitiveImpl implements SubIface -> TopIface.
+      // Even though it appears in ifaceToImpls for both SubIface and TopIface, the callee
+      // set in Phase 3 is a LinkedHashSet so duplicates are collapsed.
+      String caller =
+          "<com.example.app.TransitiveCaller: java.lang.String"
+              + " callViaTopIface(com.example.app.TopIface)>";
+      String impl = "<com.example.app.TransitiveImpl: java.lang.String doWork()>";
+      long count = result.graph().get(caller).stream().filter(impl::equals).count();
+      assertEquals(1, count, "TransitiveImpl.doWork should appear exactly once in callees");
+    }
+
+    @Test
     void methodLinesHaveValidRanges() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
       BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);

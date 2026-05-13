@@ -122,6 +122,44 @@ class CallGraphBuilderTest {
     }
 
     @Test
+    void constructorCallProducesEdgeToInit() {
+      String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
+      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
+
+      CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
+
+      // ComplexService has: private final ExceptionService excSvc = new ExceptionService();
+      String complexInit = "<com.example.app.ComplexService: void <init>()>";
+      String exceptionInit = "<com.example.app.ExceptionService: void <init>()>";
+      assertTrue(
+          result.graph().containsKey(complexInit), "ComplexService.<init> should be a caller");
+      assertTrue(
+          result.graph().get(complexInit).contains(exceptionInit),
+          "ComplexService.<init> should have edge to ExceptionService.<init>, got: "
+              + result.graph().get(complexInit));
+    }
+
+    @Test
+    void privateMethodCallProducesEdge() {
+      String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
+      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
+
+      CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
+
+      // OrderService.processOrder calls private transform(String)
+      String processOrder = "<com.example.app.OrderService: java.lang.String processOrder(int)>";
+      String transform =
+          "<com.example.app.OrderService: java.lang.String transform(java.lang.String)>";
+      assertTrue(result.graph().containsKey(processOrder), "processOrder should be a caller");
+      assertTrue(
+          result.graph().get(processOrder).contains(transform),
+          "processOrder should have edge to private transform, got: "
+              + result.graph().get(processOrder));
+    }
+
+    @Test
     void superCallProducesEdgeToParentMethod() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
       BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);

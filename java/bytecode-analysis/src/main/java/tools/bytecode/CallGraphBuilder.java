@@ -46,6 +46,9 @@ public class CallGraphBuilder {
       int methodsWithBodies,
       Map<String, MethodLineRange> methodLines) {}
 
+  private record IfaceResult(
+      Map<String, List<String>> ifaceToImpls, Map<String, String> superclassMap) {}
+
   public record MethodLineRange(int lineStart, int lineEnd) {}
 
   public record CallGraphResult(
@@ -64,11 +67,13 @@ public class CallGraphBuilder {
     long phase12Start = System.currentTimeMillis();
     CompletableFuture<IndexResult> indexFuture =
         CompletableFuture.supplyAsync(() -> buildMethodIndex(projectClasses));
-    CompletableFuture<Map<String, List<String>>> ifaceFuture =
+    CompletableFuture<IfaceResult> ifaceFuture =
         CompletableFuture.supplyAsync(() -> buildIfaceMap(projectClasses));
     CompletableFuture.allOf(indexFuture, ifaceFuture).join();
     IndexResult index = indexFuture.join();
-    Map<String, List<String>> ifaceToImpls = ifaceFuture.join();
+    IfaceResult ifaceResult = ifaceFuture.join();
+    Map<String, List<String>> ifaceToImpls = ifaceResult.ifaceToImpls();
+    Map<String, String> superclassMap = ifaceResult.superclassMap();
     log.info(
         "[Phase 1] {} methods indexed, {} bridge sigs.",
         index.sigIndex().size(),
@@ -135,8 +140,9 @@ public class CallGraphBuilder {
             if (impls != null) targetClasses.addAll(impls);
             int callLine = stmtAnalyzer.stmtLine(stmt);
             for (String targetClass : targetClasses) {
-              String key = targetClass + "#" + methodName + "#" + paramTypes;
-              List<String> candidates = index.nameIndex().get(key);
+              List<String> candidates =
+                  resolveWithInheritance(
+                      targetClass, methodName, paramTypes, index.nameIndex(), superclassMap);
               if (candidates != null) {
                 callerToCallees
                     .computeIfAbsent(mSig, k -> ConcurrentHashMap.newKeySet())
@@ -257,8 +263,9 @@ public class CallGraphBuilder {
    * Phase 2: Builds the interface→implementation and superclass→subclass maps for polymorphic
    * dispatch resolution.
    */
-  private Map<String, List<String>> buildIfaceMap(List<JavaSootClass> classes) {
+  private IfaceResult buildIfaceMap(List<JavaSootClass> classes) {
     Map<String, List<String>> ifaceToImpls = new LinkedHashMap<>();
+    Map<String, String> superclassMap = new LinkedHashMap<>();
     int total = classes.size();
     long startMs = System.currentTimeMillis();
     AtomicInteger classesScanned = new AtomicInteger(0);
@@ -301,6 +308,7 @@ public class CallGraphBuilder {
             .ifPresent(
                 name -> {
                   ifaceToImpls.computeIfAbsent(name, k -> new ArrayList<>()).add(clsName);
+                  superclassMap.put(clsName, name);
                   mappingsFound.incrementAndGet();
                 });
         classesScanned.incrementAndGet();
@@ -308,7 +316,26 @@ public class CallGraphBuilder {
     } finally {
       ticker.shutdown();
     }
-    return ifaceToImpls;
+    return new IfaceResult(ifaceToImpls, superclassMap);
+  }
+
+  /**
+   * Looks up candidates for {@code methodName(paramTypes)} starting at {@code targetClass} and
+   * walking up the superclass chain until a match is found. Returns {@code null} if no match.
+   */
+  private List<String> resolveWithInheritance(
+      String targetClass,
+      String methodName,
+      String paramTypes,
+      Map<String, List<String>> nameIndex,
+      Map<String, String> superclassMap) {
+    String current = targetClass;
+    while (current != null) {
+      List<String> candidates = nameIndex.get(current + "#" + methodName + "#" + paramTypes);
+      if (candidates != null) return candidates;
+      current = superclassMap.get(current);
+    }
+    return null;
   }
 
   private String elapsedSecs(long startMs) {

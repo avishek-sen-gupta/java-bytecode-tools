@@ -177,6 +177,25 @@ class CallGraphBuilderTest {
     }
 
     @Test
+    void inheritedMethodCallResolvesToParentClass() {
+      String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
+      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
+
+      CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
+
+      // InheritedCallCaller.callInherited() calls ConcreteDaoService.findAll(),
+      // but findAll() is only defined on BaseDaoService (not overridden).
+      String caller = "<com.example.app.InheritedCallCaller: java.lang.String callInherited()>";
+      String inherited = "<com.example.app.BaseDaoService: java.lang.String findAll()>";
+      assertTrue(result.graph().containsKey(caller), "InheritedCallCaller should be a caller");
+      assertTrue(
+          result.graph().get(caller).contains(inherited),
+          "callInherited should have edge to BaseDaoService.findAll (inherited), got: "
+              + result.graph().get(caller));
+    }
+
+    @Test
     void methodLinesHaveValidRanges() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
       BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);

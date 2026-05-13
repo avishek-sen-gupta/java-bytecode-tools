@@ -56,6 +56,8 @@ def build_graph(
     callsites: dict[str, dict[str, int]],
     method_lines: dict[str, dict],
     caller_sig: str,
+    depth: int,
+    stats: dict,
 ) -> bool:
     """DFS from sig, populating nodes and calls in place.
 
@@ -71,6 +73,7 @@ def build_graph(
         if callsite_line > 0:
             edge["callSiteLine"] = callsite_line
         calls.append(edge)
+        print(f"[fw-calltree] cycle detected at depth {depth}: {sig}", file=sys.stderr)
         return in_scope
 
     if not in_scope:
@@ -98,6 +101,19 @@ def build_graph(
     visited.add(sig)
     nodes[sig] = _node_entry(sig, method_lines)
 
+    stats["visited"] += 1
+    if depth > stats["max_depth"]:
+        stats["max_depth"] = depth
+        print(
+            f"[fw-calltree] new max depth {depth} | visited {stats['visited']} | {sig}",
+            file=sys.stderr,
+        )
+    elif stats["visited"] % 500 == 0:
+        print(
+            f"[fw-calltree] visited {stats['visited']} nodes | max depth {stats['max_depth']}",
+            file=sys.stderr,
+        )
+
     on_path.add(sig)
     for callee in cg.get(sig, []):
         build_graph(
@@ -111,6 +127,8 @@ def build_graph(
             callsites,
             method_lines,
             sig,
+            depth + 1,
+            stats,
         )
     on_path.remove(sig)
 
@@ -164,10 +182,27 @@ def main() -> None:
     pat = re.compile("|".join(args.patterns or [".*"]))
     nodes: dict[str, dict] = {}
     calls: list[dict] = []
+    stats: dict = {"visited": 0, "max_depth": 0}
 
+    print(f"[fw-calltree] starting DFS from {entries[0]}", file=sys.stderr)
     sys.setrecursionlimit(10000)
     found = build_graph(
-        entries[0], cg, pat, set(), set(), nodes, calls, callsites, method_lines, ""
+        entries[0],
+        cg,
+        pat,
+        set(),
+        set(),
+        nodes,
+        calls,
+        callsites,
+        method_lines,
+        "",
+        0,
+        stats,
+    )
+    print(
+        f"[fw-calltree] done | {len(nodes)} nodes | {len(calls)} edges | max depth {stats['max_depth']}",
+        file=sys.stderr,
     )
 
     if not found:

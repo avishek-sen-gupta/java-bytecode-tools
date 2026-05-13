@@ -179,6 +179,8 @@ def _graft_action(
             callsites,
             method_lines,
             "",
+            0,
+            {"visited": 0, "max_depth": 0},
         )
 
 

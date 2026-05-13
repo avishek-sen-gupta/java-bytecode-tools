@@ -39,6 +39,8 @@ class TestBuildGraph:
             {},
             METHOD_LINES,
             "",
+            0,
+            {"visited": 0, "max_depth": 0},
         )
         assert SIG_A in nodes
         assert nodes[SIG_A]["class"] == "com.example.A"
@@ -62,6 +64,8 @@ class TestBuildGraph:
             {SIG_A: {SIG_B: 15}},
             METHOD_LINES,
             "",
+            0,
+            {"visited": 0, "max_depth": 0},
         )
         assert any(c["from"] == SIG_A and c["to"] == SIG_B for c in calls)
 
@@ -80,6 +84,8 @@ class TestBuildGraph:
             {SIG_A: {SIG_B: 15}},
             METHOD_LINES,
             "",
+            0,
+            {"visited": 0, "max_depth": 0},
         )
         edge = next(c for c in calls if c["from"] == SIG_A and c["to"] == SIG_B)
         assert edge["callSiteLine"] == 15
@@ -100,6 +106,8 @@ class TestBuildGraph:
             {},
             METHOD_LINES,
             "",
+            0,
+            {"visited": 0, "max_depth": 0},
         )
         cycle_edges = [c for c in calls if c.get("cycle")]
         assert any(c["to"] == SIG_A for c in cycle_edges)
@@ -121,6 +129,8 @@ class TestBuildGraph:
             {},
             {},
             "",
+            0,
+            {"visited": 0, "max_depth": 0},
         )
         filtered = [c for c in calls if c.get("filtered")]
         assert any(c["to"] == SIG_OTHER for c in filtered)
@@ -143,6 +153,8 @@ class TestBuildGraph:
             {},
             METHOD_LINES,
             "",
+            0,
+            {"visited": 0, "max_depth": 0},
         )
         assert list(nodes.keys()).count(SIG_C) == 1
 
@@ -161,6 +173,8 @@ class TestBuildGraph:
             {},
             {},
             "",
+            0,
+            {"visited": 0, "max_depth": 0},
         )
         assert "lineStart" not in nodes[SIG_A]
 
@@ -182,6 +196,8 @@ class TestBuildGraph:
             callsites_in,
             METHOD_LINES,
             "",
+            0,
+            {"visited": 0, "max_depth": 0},
         )
         assert callsites_in == orig_callsites
 
@@ -200,6 +216,8 @@ class TestBuildGraph:
             {},
             METHOD_LINES,
             "",
+            0,
+            {"visited": 0, "max_depth": 0},
         )
         assert nodes[SIG_A]["node_type"] == "java_method"
 
@@ -218,6 +236,8 @@ class TestBuildGraph:
             {},
             METHOD_LINES,
             "",
+            0,
+            {"visited": 0, "max_depth": 0},
         )
         edge = next(c for c in calls if c["from"] == SIG_A and c["to"] == SIG_B)
         assert edge["edge_info"] == {}
@@ -237,6 +257,8 @@ class TestBuildGraph:
             {},
             METHOD_LINES,
             "",
+            0,
+            {"visited": 0, "max_depth": 0},
         )
         cycle_edge = next(c for c in calls if c.get("cycle"))
         assert cycle_edge["edge_info"] == {}
@@ -257,6 +279,8 @@ class TestBuildGraph:
             {},
             {},
             "",
+            0,
+            {"visited": 0, "max_depth": 0},
         )
         filtered_edge = next(c for c in calls if c.get("filtered"))
         assert filtered_edge["edge_info"] == {}

@@ -457,7 +457,15 @@ uv --directory python run calltree-print --input calltree.json
 # SVG
 uv --directory python run calltree-to-dot --input calltree.json --svg -o calltree.svg
 
-# Piped
+# Piped — ASCII tree
+uv --directory python run fw-calltree \
+  --callgraph callgraph.json \
+  --class com.example.app.OrderService \
+  --method processOrder \
+  --pattern 'com\.example' \
+  | uv --directory python run calltree-print
+
+# Piped — SVG
 uv --directory python run fw-calltree \
   --callgraph callgraph.json \
   --class com.example.app.OrderService \

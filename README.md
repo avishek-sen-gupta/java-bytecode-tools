@@ -219,55 +219,55 @@ flowchart LR
 
 ### Java CLI (`scripts/bytecode.sh … <subcommand>`)
 
-| Subcommand | Purpose |
-|---|---|
-| `buildcg` | Build whole-program call graph from `.class` files |
-| `dump` | Inspect a class: method names and source line ranges |
-| `xtrace` | Forward trace from an entry point; produces CFG-rich trace envelope + statement AST sidecar |
-| `reaching-conditions` | Enumerate paths to a sink line with accumulated branch conditions |
-| `ddg-inter-cfg` | Build interprocedural data dependency graph (DDG) artifact |
-| `ddg-slice` | Backward data dependency slice from a seed variable |
+| Subcommand | Purpose | Consumes output of |
+|---|---|---|
+| `buildcg` | Build whole-program call graph from `.class` files | _(classpath only)_ |
+| `dump` | Inspect a class: method names and source line ranges | _(classpath only)_ |
+| `xtrace` | Forward trace from an entry point; produces CFG-rich trace envelope + statement AST sidecar | `buildcg` |
+| `reaching-conditions` | Enumerate paths to a sink line with accumulated branch conditions | _(classpath only)_ |
+| `ddg-inter-cfg` | Build interprocedural data dependency graph (DDG) artifact | `fw-calltree` / `rev-calltree` / `jspmap` (flat graph) |
+| `ddg-slice` | Backward data dependency slice from a seed variable | `ddg-inter-cfg` |
 
 ### Python (`uv --directory python run <tool>`)
 
 #### Analysis
-| Tool | Purpose |
-|---|---|
-| `fw-calltree` | Forward call tree (methods only) from a named entry point |
-| `rev-calltree` | Backward BFS — all call chains that reach a target method |
-| `bean-registry` | Merge JSF/Spring bean definitions into a single registry |
-| `jspmap` | Map JSP EL actions through the call graph |
+| Tool | Purpose | Consumes output of |
+|---|---|---|
+| `fw-calltree` | Forward call tree (methods only) from a named entry point | `buildcg` |
+| `rev-calltree` | Backward BFS — all call chains that reach a target method | `buildcg` |
+| `bean-registry` | Merge JSF/Spring bean definitions into a single registry | _(web.xml only)_ |
+| `jspmap` | Map JSP EL actions through the call graph | `buildcg`, `bean-registry` |
 
-#### CFG post-processing (consume `xtrace` output)
-| Tool | Purpose |
-|---|---|
-| `ftrace-expand-refs` | Expand `ref` nodes with full method bodies from `refIndex` |
-| `ftrace-inter-slice` | Interprocedural CFG slice (from/to class or line) |
-| `ftrace-intra-slice` | Intraprocedural CFG slice between two source lines |
-| `ftrace-semantic` | Build semantic graph from an expanded trace |
-| `ftrace-src-flat-paths` | Enumerate all execution paths with source text and branch outcomes |
-| `ftrace-validate` | Validate semantic graph output |
+#### CFG post-processing
+| Tool | Purpose | Consumes output of |
+|---|---|---|
+| `ftrace-expand-refs` | Expand `ref` nodes with full method bodies from `refIndex` | `xtrace` |
+| `ftrace-inter-slice` | Interprocedural CFG slice (from/to class or line) | `ftrace-expand-refs` |
+| `ftrace-intra-slice` | Intraprocedural CFG slice between two source lines | `ftrace-expand-refs` |
+| `ftrace-semantic` | Build semantic graph from an expanded trace | `ftrace-expand-refs`, `ftrace-inter-slice` |
+| `ftrace-src-flat-paths` | Enumerate all execution paths with source text and branch outcomes | `ftrace-inter-slice` / `ftrace-intra-slice` |
+| `ftrace-validate` | Validate semantic graph output | `ftrace-semantic` |
 
 #### Rendering and printing
-| Tool | Purpose |
-|---|---|
-| `ftrace-semantic-to-dot` | Render semantic graph to DOT/SVG |
-| `calltree-print` | Print flat call tree as ASCII |
-| `calltree-to-dot` | Render flat call tree to DOT/SVG |
-| `frames-print` | Print backward trace chains |
-| `ddg-format` | Render DDG slice as ASCII tree, SVG, or DOT |
+| Tool | Purpose | Consumes output of |
+|---|---|---|
+| `ftrace-semantic-to-dot` | Render semantic graph to DOT/SVG | `ftrace-semantic` |
+| `calltree-print` | Print flat call tree as ASCII | `fw-calltree` / `rev-calltree` / `jspmap` |
+| `calltree-to-dot` | Render flat call tree to DOT/SVG | `fw-calltree` / `rev-calltree` / `jspmap` |
+| `frames-print` | Print backward trace chains | `rev-calltree` |
+| `ddg-format` | Render DDG slice as ASCII tree, SVG, or DOT | `ddg-slice` |
 
 #### Prolog / inference
-| Tool | Purpose |
-|---|---|
-| `ast-emit` | Extract AST facts from Java source files |
-| `prolog-emit` | Emit CFG, DDG, and AST as a Prolog fact base |
-| `prolog-runner` | Execute Prolog micro-pass pipeline over a fact base |
+| Tool | Purpose | Consumes output of |
+|---|---|---|
+| `ast-emit` | Extract AST facts from Java source files | `fw-calltree` / `rev-calltree` / `jspmap` (flat graph) |
+| `prolog-emit` | Emit CFG, DDG, and AST as a Prolog fact base | `ftrace-expand-refs`, `ddg-inter-cfg`, `ast-emit` |
+| `prolog-runner` | Execute Prolog micro-pass pipeline over a fact base | `prolog-emit` |
 
 #### Utilities
-| Tool | Purpose |
-|---|---|
-| `jacoco-coverage` | Parse JaCoCo XML and report uncovered lines |
+| Tool | Purpose | Consumes output of |
+|---|---|---|
+| `jacoco-coverage` | Parse JaCoCo XML and report uncovered lines | _(JaCoCo XML only)_ |
 
 ### Java Agent
 

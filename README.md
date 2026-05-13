@@ -215,6 +215,66 @@ flowchart LR
     transformedpl --> swipl
 ```
 
+## Tools at a Glance
+
+### Java CLI (`scripts/bytecode.sh … <subcommand>`)
+
+| Subcommand | Purpose |
+|---|---|
+| `buildcg` | Build whole-program call graph from `.class` files |
+| `dump` | Inspect a class: method names and source line ranges |
+| `xtrace` | Forward trace from an entry point; produces CFG-rich trace envelope + statement AST sidecar |
+| `reaching-conditions` | Enumerate paths to a sink line with accumulated branch conditions |
+| `ddg-inter-cfg` | Build interprocedural data dependency graph (DDG) artifact |
+| `ddg-slice` | Backward data dependency slice from a seed variable |
+
+### Python (`uv --directory python run <tool>`)
+
+#### Analysis
+| Tool | Purpose |
+|---|---|
+| `fw-calltree` | Forward call tree (methods only) from a named entry point |
+| `rev-calltree` | Backward BFS — all call chains that reach a target method |
+| `bean-registry` | Merge JSF/Spring bean definitions into a single registry |
+| `jspmap` | Map JSP EL actions through the call graph |
+
+#### CFG post-processing (consume `xtrace` output)
+| Tool | Purpose |
+|---|---|
+| `ftrace-expand-refs` | Expand `ref` nodes with full method bodies from `refIndex` |
+| `ftrace-inter-slice` | Interprocedural CFG slice (from/to class or line) |
+| `ftrace-intra-slice` | Intraprocedural CFG slice between two source lines |
+| `ftrace-semantic` | Build semantic graph from an expanded trace |
+| `ftrace-src-flat-paths` | Enumerate all execution paths with source text and branch outcomes |
+| `ftrace-validate` | Validate semantic graph output |
+
+#### Rendering and printing
+| Tool | Purpose |
+|---|---|
+| `ftrace-semantic-to-dot` | Render semantic graph to DOT/SVG |
+| `calltree-print` | Print flat call tree as ASCII |
+| `calltree-to-dot` | Render flat call tree to DOT/SVG |
+| `frames-print` | Print backward trace chains |
+| `ddg-format` | Render DDG slice as ASCII tree, SVG, or DOT |
+
+#### Prolog / inference
+| Tool | Purpose |
+|---|---|
+| `ast-emit` | Extract AST facts from Java source files |
+| `prolog-emit` | Emit CFG, DDG, and AST as a Prolog fact base |
+| `prolog-runner` | Execute Prolog micro-pass pipeline over a fact base |
+
+#### Utilities
+| Tool | Purpose |
+|---|---|
+| `jacoco-coverage` | Parse JaCoCo XML and report uncovered lines |
+
+### Java Agent
+
+| Artifact | Entry point | Purpose |
+|---|---|---|
+| `logging-agent` | `-javaagent:logging-agent/target/logging-agent-1.0.jar` | Instrument bytecode at load time for SQL, line, and branch tracing |
+
 ---
 
 ## Forward Trace

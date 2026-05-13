@@ -122,6 +122,23 @@ class CallGraphBuilderTest {
     }
 
     @Test
+    void superCallProducesEdgeToParentMethod() {
+      String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
+      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
+
+      CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
+
+      String subDescribe = "<com.example.app.SubService: java.lang.String describe()>";
+      String baseDescribe = "<com.example.app.BaseService: java.lang.String describe()>";
+      assertTrue(result.graph().containsKey(subDescribe), "SubService.describe should be a caller");
+      assertTrue(
+          result.graph().get(subDescribe).contains(baseDescribe),
+          "SubService.describe should have edge to BaseService.describe via super call, got: "
+              + result.graph().get(subDescribe));
+    }
+
+    @Test
     void methodLinesHaveValidRanges() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
       BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);

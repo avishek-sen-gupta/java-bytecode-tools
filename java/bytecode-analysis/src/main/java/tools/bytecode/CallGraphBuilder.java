@@ -11,7 +11,6 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import sootup.core.jimple.common.expr.AbstractInvokeExpr;
-import sootup.core.jimple.common.expr.JSpecialInvokeExpr;
 import sootup.core.jimple.common.stmt.Stmt;
 import sootup.core.model.Body;
 import sootup.core.model.MethodModifier;
@@ -123,7 +122,6 @@ public class CallGraphBuilder {
             Optional<AbstractInvokeExpr> invokeOpt = stmtAnalyzer.extractInvoke(stmt);
             if (invokeOpt.isEmpty()) continue;
             AbstractInvokeExpr invoke = invokeOpt.get();
-            if (invoke instanceof JSpecialInvokeExpr) continue;
             MethodSignature callSig = invoke.getMethodSignature();
             String declClass = callSig.getDeclClassType().getFullyQualifiedName();
             String methodName = callSig.getName();

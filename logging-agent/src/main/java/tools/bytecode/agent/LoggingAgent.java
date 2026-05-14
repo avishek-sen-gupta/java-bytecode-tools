@@ -6,7 +6,9 @@ import java.nio.file.Path;
 import java.security.ProtectionDomain;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -139,6 +141,31 @@ public class LoggingAgent {
 
     /** Per-thread call depth counter: incremented on method entry, decremented on exit. */
     static final ThreadLocal<Integer> DEPTH = ThreadLocal.withInitial(() -> 0);
+
+    /** Cache: className → subject simple name (empty string if no @SubjectClass). */
+    private static final Map<String, String> SUBJECT_CACHE = new ConcurrentHashMap<>();
+
+    /**
+     * Resolves the @SubjectClass annotation on a class by pure reflection.
+     * No compile-time import of the annotation — works across module boundaries.
+     * Returns the subject's simple class name, or "" if not annotated.
+     */
+    private static String resolveSubjectClass(String className) {
+        return SUBJECT_CACHE.computeIfAbsent(className, cls -> {
+            try {
+                Class<?> clazz = Class.forName(cls);
+                for (java.lang.annotation.Annotation ann : clazz.getAnnotations()) {
+                    if (ann.annotationType().getSimpleName().equals("SubjectClass")) {
+                        java.lang.reflect.Method valueMethod =
+                                ann.annotationType().getMethod("value");
+                        Class<?> subject = (Class<?>) valueMethod.invoke(ann);
+                        return subject.getSimpleName();
+                    }
+                }
+            } catch (Exception ignored) {}
+            return "";
+        });
+    }
 
     /** Re-entrancy guard: prevents recursive log calls (e.g. agent logging → instrumented write()). */
     private static final ThreadLocal<Boolean> IN_LOG = ThreadLocal.withInitial(() -> false);
@@ -274,11 +301,15 @@ public class LoggingAgent {
                 int sep = location.indexOf("::");
                 String cls = sep >= 0 ? location.substring(0, sep) : location;
                 String mth = sep >= 0 ? location.substring(sep + 2) : "";
-                new JsonEvent(T_ENTER)
+                JsonEvent ev = new JsonEvent(T_ENTER)
                         .str(F_CLS, cls)
                         .str(F_M, mth)
-                        .num(F_DEPTH, d)
-                        .emit();
+                        .num(F_DEPTH, d);
+                String subject = resolveSubjectClass(cls);
+                if (!subject.isEmpty()) {
+                    ev.str("subject", subject);
+                }
+                ev.emit();
             } else if (isTraceOrBranchEnabled()) {
                 System.err.println("[Enter] " + location + " @D=" + d);
             }

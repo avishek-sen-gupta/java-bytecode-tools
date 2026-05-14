@@ -25,7 +25,7 @@ class TestRenderFlat:
         nodes = {SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle")}
         calls = []
         lines = render_flat(nodes, calls)
-        assert lines == ["Svc.handle"]
+        assert lines == ["com.example.Svc.handle"]
 
     def test_root_with_one_child(self):
         from calltree_print import render_flat
@@ -36,7 +36,7 @@ class TestRenderFlat:
         }
         calls = [{"from": SIG_SVC, "to": SIG_DAO, "callSiteLine": 42}]
         lines = render_flat(nodes, calls)
-        assert lines == ["Svc.handle", "└── Dao.save:42"]
+        assert lines == ["com.example.Svc.handle", "└── com.example.Dao.save:42"]
 
     def test_root_with_multiple_children_last_uses_corner(self):
         from calltree_print import render_flat
@@ -51,9 +51,9 @@ class TestRenderFlat:
             {"from": SIG_FOO, "to": SIG_BAZ, "callSiteLine": 20},
         ]
         lines = render_flat(nodes, calls)
-        assert lines[0] == "A.foo"
-        assert "├── B.bar:10" in lines
-        assert "└── C.baz:20" in lines
+        assert lines[0] == "com.example.A.foo"
+        assert "├── com.example.B.bar:10" in lines
+        assert "└── com.example.C.baz:20" in lines
 
     def test_cycle_edges_shown_with_marker(self):
         from calltree_print import render_flat
@@ -68,7 +68,7 @@ class TestRenderFlat:
 
         nodes = {SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle")}
         calls = []
-        assert render_flat(nodes, calls) == ["Svc.handle"]
+        assert render_flat(nodes, calls) == ["com.example.Svc.handle"]
 
     def test_grandchildren_correct_prefix(self):
         from calltree_print import render_flat
@@ -87,11 +87,11 @@ class TestRenderFlat:
             {"from": SIG_SVC, "to": SIG_QUX},
         ]
         lines = render_flat(nodes, calls)
-        assert lines[0] == "Svc.handle"
-        assert "├── A.foo" in lines
-        assert "│   ├── B.bar" in lines
-        assert "│   └── C.baz" in lines
-        assert "└── D.qux" in lines
+        assert lines[0] == "com.example.Svc.handle"
+        assert "├── com.example.A.foo" in lines
+        assert "│   ├── com.example.B.bar" in lines
+        assert "│   └── com.example.C.baz" in lines
+        assert "└── com.example.D.qux" in lines
 
     def test_does_not_mutate_inputs(self):
         from copy import deepcopy

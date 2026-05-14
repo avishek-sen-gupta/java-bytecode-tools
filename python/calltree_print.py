@@ -6,11 +6,9 @@ Pipeline:
   calltree-print --input tree.json
 """
 
-from ftrace_types import short_class
-
 
 def _make_label(node: dict, callsite_line: int = 0) -> str:
-    base = short_class(node.get("class", "?")) + "." + node.get("method", "?")
+    base = node.get("class", "?") + "." + node.get("method", "?")
     if callsite_line > 0:
         base = base + f":{callsite_line}"
     return base

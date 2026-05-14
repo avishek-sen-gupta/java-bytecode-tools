@@ -138,6 +138,7 @@ public class LoggingAgent {
     private static final String F_METHOD   = "method";
     private static final String F_SQL      = "sql";
     private static final String F_STK      = "stk";
+    private static final String F_SUBJECT  = "subject";
 
     /** Per-thread call depth counter: incremented on method entry, decremented on exit. */
     static final ThreadLocal<Integer> DEPTH = ThreadLocal.withInitial(() -> 0);
@@ -153,7 +154,8 @@ public class LoggingAgent {
     private static String resolveSubjectClass(String className) {
         return SUBJECT_CACHE.computeIfAbsent(className, cls -> {
             try {
-                Class<?> clazz = Class.forName(cls);
+                ClassLoader cl = Thread.currentThread().getContextClassLoader();
+                Class<?> clazz = Class.forName(cls, false, cl != null ? cl : ClassLoader.getSystemClassLoader());
                 for (java.lang.annotation.Annotation ann : clazz.getAnnotations()) {
                     if (ann.annotationType().getSimpleName().equals("SubjectClass")) {
                         java.lang.reflect.Method valueMethod =
@@ -307,7 +309,7 @@ public class LoggingAgent {
                         .num(F_DEPTH, d);
                 String subject = resolveSubjectClass(cls);
                 if (!subject.isEmpty()) {
-                    ev.str("subject", subject);
+                    ev.str(F_SUBJECT, subject);
                 }
                 ev.emit();
             } else if (isTraceOrBranchEnabled()) {

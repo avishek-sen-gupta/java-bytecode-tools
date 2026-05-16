@@ -31,3 +31,5 @@ fileignoreconfig:
     checksum: dfae25eb120f3a28b1bb9ad60bb745cd1056a20358fdc6d2f839e0ba10b43715
   - filename: python/prolog_runner.py
     checksum: 3c5a240d74e4b263810ba773c374f0ad81459735fe4b3c4f955f2a0b44a225bf
+  - filename: test-fixtures/tests/test_pass01_type_simplify.sh
+    checksum: ef9887816b5a18b3cec389a72acc096aa7e68eb8765016229ae58afc95e75240

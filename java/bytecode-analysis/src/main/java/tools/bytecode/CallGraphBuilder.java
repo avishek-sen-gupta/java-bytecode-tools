@@ -206,64 +206,72 @@ public class CallGraphBuilder {
     Map<String, List<String>> nameIndex = new ConcurrentHashMap<>();
     Set<String> bridgeSigs = ConcurrentHashMap.newKeySet();
     Map<String, MethodLineRange> methodLines = new ConcurrentHashMap<>();
-    int total = classes.size();
+    int total =
+        (int)
+            classes.stream()
+                .flatMap(c -> c.getMethods().stream())
+                .filter(SootMethod::hasBody)
+                .count();
     long startMs = System.currentTimeMillis();
-    AtomicInteger classesIndexed = new AtomicInteger(0);
     AtomicInteger methodsIndexed = new AtomicInteger(0);
 
     ScheduledExecutorService ticker = Executors.newSingleThreadScheduledExecutor();
     ticker.scheduleAtFixedRate(
         () -> {
-          int cDone = classesIndexed.get();
           int mDone = methodsIndexed.get();
-          int pct = cDone * 100 / total;
+          int pct = total > 0 ? mDone * 100 / total : 0;
           long elapsed = System.currentTimeMillis() - startMs;
           String eta =
-              (cDone > 0 && cDone < total)
-                  ? String.format("~%.1fs remaining", elapsed * (total - cDone) / (1000.0 * cDone))
+              (mDone > 0 && mDone < total)
+                  ? String.format("~%.1fs remaining", elapsed * (total - mDone) / (1000.0 * mDone))
                   : "";
           log.info(
-              "[Phase 1]  {}/{} classes ({}%) | {} methods indexed | {}s elapsed {}",
-              cDone, total, pct, mDone, String.format("%.1f", elapsed / 1000.0), eta);
+              "[Phase 1]  {}/{} methods ({}%) | {}s elapsed {}",
+              mDone, total, pct, String.format("%.1f", elapsed / 1000.0), eta);
         },
         1,
         1,
         TimeUnit.SECONDS);
 
     try {
-      classes.parallelStream()
-          .forEach(
+      classes.stream()
+          .flatMap(
               cls -> {
                 String clsName = cls.getType().getFullyQualifiedName();
-                for (SootMethod method : cls.getMethods()) {
-                  if (!method.hasBody()) continue;
-                  Body body = method.getBody(); // pre-warm SootUp's lazy body cache
-                  String sig = method.getSignature().toString();
-                  sigIndex.put(sig, sig);
-                  String paramTypes =
-                      method.getSignature().getParameterTypes().stream()
-                          .map(t -> t.toString())
-                          .collect(Collectors.joining(","));
-                  String key = clsName + "#" + method.getName() + "#" + paramTypes;
-                  nameIndex.computeIfAbsent(key, k -> new ArrayList<>()).add(sig);
-                  if (MethodModifier.isBridge(method.getModifiers())) {
-                    bridgeSigs.add(sig);
-                  }
-                  List<sootup.core.jimple.common.stmt.Stmt> stmts =
-                      new java.util.ArrayList<>(body.getStmtGraph().getNodes());
-                  int minL =
-                      stmts.stream()
-                          .mapToInt(stmtAnalyzer::stmtLine)
-                          .filter(l -> l > 0)
-                          .min()
-                          .orElse(-1);
-                  int maxL = stmts.stream().mapToInt(stmtAnalyzer::stmtLine).max().orElse(-1);
-                  if (minL > 0 && maxL > 0) {
-                    methodLines.put(sig, new MethodLineRange(minL, maxL));
-                  }
-                  methodsIndexed.incrementAndGet();
+                return cls.getMethods().stream()
+                    .filter(SootMethod::hasBody)
+                    .map(m -> Map.entry(clsName, m));
+              })
+          .parallel()
+          .forEach(
+              entry -> {
+                String clsName = entry.getKey();
+                SootMethod method = entry.getValue();
+                Body body = method.getBody(); // pre-warm SootUp's lazy body cache
+                String sig = method.getSignature().toString();
+                sigIndex.put(sig, sig);
+                String paramTypes =
+                    method.getSignature().getParameterTypes().stream()
+                        .map(t -> t.toString())
+                        .collect(Collectors.joining(","));
+                String key = clsName + "#" + method.getName() + "#" + paramTypes;
+                nameIndex.computeIfAbsent(key, k -> new ArrayList<>()).add(sig);
+                if (MethodModifier.isBridge(method.getModifiers())) {
+                  bridgeSigs.add(sig);
                 }
-                classesIndexed.incrementAndGet();
+                List<sootup.core.jimple.common.stmt.Stmt> stmts =
+                    new java.util.ArrayList<>(body.getStmtGraph().getNodes());
+                int minL =
+                    stmts.stream()
+                        .mapToInt(stmtAnalyzer::stmtLine)
+                        .filter(l -> l > 0)
+                        .min()
+                        .orElse(-1);
+                int maxL = stmts.stream().mapToInt(stmtAnalyzer::stmtLine).max().orElse(-1);
+                if (minL > 0 && maxL > 0) {
+                  methodLines.put(sig, new MethodLineRange(minL, maxL));
+                }
+                methodsIndexed.incrementAndGet();
               });
     } finally {
       ticker.shutdown();

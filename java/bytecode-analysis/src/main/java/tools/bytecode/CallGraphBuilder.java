@@ -249,45 +249,39 @@ public class CallGraphBuilder {
       phase1Pool
           .submit(
               () ->
-                  classes.stream()
-                      .flatMap(
+                  classes.parallelStream()
+                      .forEach(
                           cls -> {
                             String clsName = cls.getType().getFullyQualifiedName();
-                            return cls.getMethods().stream()
-                                .filter(SootMethod::hasBody)
-                                .map(m -> Map.entry(clsName, m));
-                          })
-                      .parallel()
-                      .forEach(
-                          entry -> {
-                            String clsName = entry.getKey();
-                            SootMethod method = entry.getValue();
-                            Body body = method.getBody(); // pre-warm SootUp's lazy body cache
-                            String sig = method.getSignature().toString();
-                            sigIndex.put(sig, sig);
-                            String paramTypes =
-                                method.getSignature().getParameterTypes().stream()
-                                    .map(t -> t.toString())
-                                    .collect(Collectors.joining(","));
-                            String key = clsName + "#" + method.getName() + "#" + paramTypes;
-                            nameIndex.computeIfAbsent(key, k -> new ArrayList<>()).add(sig);
-                            if (MethodModifier.isBridge(method.getModifiers())) {
-                              bridgeSigs.add(sig);
+                            for (SootMethod method : cls.getMethods()) {
+                              if (!method.hasBody()) continue;
+                              Body body = method.getBody(); // pre-warm SootUp's lazy body cache
+                              String sig = method.getSignature().toString();
+                              sigIndex.put(sig, sig);
+                              String paramTypes =
+                                  method.getSignature().getParameterTypes().stream()
+                                      .map(t -> t.toString())
+                                      .collect(Collectors.joining(","));
+                              String key = clsName + "#" + method.getName() + "#" + paramTypes;
+                              nameIndex.computeIfAbsent(key, k -> new ArrayList<>()).add(sig);
+                              if (MethodModifier.isBridge(method.getModifiers())) {
+                                bridgeSigs.add(sig);
+                              }
+                              List<sootup.core.jimple.common.stmt.Stmt> stmts =
+                                  new java.util.ArrayList<>(body.getStmtGraph().getNodes());
+                              int minL =
+                                  stmts.stream()
+                                      .mapToInt(stmtAnalyzer::stmtLine)
+                                      .filter(l -> l > 0)
+                                      .min()
+                                      .orElse(-1);
+                              int maxL =
+                                  stmts.stream().mapToInt(stmtAnalyzer::stmtLine).max().orElse(-1);
+                              if (minL > 0 && maxL > 0) {
+                                methodLines.put(sig, new MethodLineRange(minL, maxL));
+                              }
+                              methodsIndexed.incrementAndGet();
                             }
-                            List<sootup.core.jimple.common.stmt.Stmt> stmts =
-                                new java.util.ArrayList<>(body.getStmtGraph().getNodes());
-                            int minL =
-                                stmts.stream()
-                                    .mapToInt(stmtAnalyzer::stmtLine)
-                                    .filter(l -> l > 0)
-                                    .min()
-                                    .orElse(-1);
-                            int maxL =
-                                stmts.stream().mapToInt(stmtAnalyzer::stmtLine).max().orElse(-1);
-                            if (minL > 0 && maxL > 0) {
-                              methodLines.put(sig, new MethodLineRange(minL, maxL));
-                            }
-                            methodsIndexed.incrementAndGet();
                           }))
           .join();
     } finally {

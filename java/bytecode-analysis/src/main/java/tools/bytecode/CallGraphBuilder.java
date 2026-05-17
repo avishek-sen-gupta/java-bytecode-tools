@@ -84,7 +84,7 @@ public class CallGraphBuilder {
     int totalClasses = projectClasses.size();
     int totalMethods = index.methodsWithBodies();
     log.info(
-        "[Phase 3] Scanning {} classes / {} methods (sequential)...", totalClasses, totalMethods);
+        "[Phase 3] Scanning {} classes / {} methods (parallel)...", totalClasses, totalMethods);
     long phase3Start = System.currentTimeMillis();
     Map<String, Set<String>> callerToCallees = new ConcurrentHashMap<>();
     Map<String, Map<String, Integer>> rawCallsites = new ConcurrentHashMap<>();
@@ -118,49 +118,55 @@ public class CallGraphBuilder {
         TimeUnit.SECONDS);
 
     try {
-      for (JavaSootClass cls : projectClasses) {
-        for (SootMethod method : cls.getMethods()) {
-          if (!method.hasBody()) continue;
-          String mSig = method.getSignature().toString();
-          Body body = method.getBody();
-          for (Stmt stmt : body.getStmtGraph().getNodes()) {
-            Optional<AbstractInvokeExpr> invokeOpt = stmtAnalyzer.extractInvoke(stmt);
-            if (invokeOpt.isEmpty()) continue;
-            AbstractInvokeExpr invoke = invokeOpt.get();
-            MethodSignature callSig = invoke.getMethodSignature();
-            String declClass = callSig.getDeclClassType().getFullyQualifiedName();
-            String methodName = callSig.getName();
-            String paramTypes =
-                callSig.getParameterTypes().stream()
-                    .map(t -> t.toString())
-                    .collect(Collectors.joining(","));
-            Set<String> targetClasses = new LinkedHashSet<>();
-            targetClasses.add(declClass);
-            List<String> impls = ifaceToImpls.get(declClass);
-            if (impls != null) targetClasses.addAll(impls);
-            int callLine = stmtAnalyzer.stmtLine(stmt);
-            for (String targetClass : targetClasses) {
-              List<String> candidates =
-                  resolveWithInheritance(
-                      targetClass, methodName, paramTypes, index.nameIndex(), superclassMap);
-              if (candidates != null) {
-                callerToCallees
-                    .computeIfAbsent(mSig, k -> ConcurrentHashMap.newKeySet())
-                    .addAll(candidates);
-                if (callLine > 0) {
-                  Map<String, Integer> siteMap =
-                      rawCallsites.computeIfAbsent(mSig, k -> new ConcurrentHashMap<>());
-                  for (String cSig : candidates) {
-                    siteMap.putIfAbsent(cSig, callLine);
+      projectClasses.parallelStream()
+          .forEach(
+              cls -> {
+                for (SootMethod method : cls.getMethods()) {
+                  if (!method.hasBody()) continue;
+                  String mSig = method.getSignature().toString();
+                  Body body = method.getBody();
+                  for (Stmt stmt : body.getStmtGraph().getNodes()) {
+                    Optional<AbstractInvokeExpr> invokeOpt = stmtAnalyzer.extractInvoke(stmt);
+                    if (invokeOpt.isEmpty()) continue;
+                    AbstractInvokeExpr invoke = invokeOpt.get();
+                    MethodSignature callSig = invoke.getMethodSignature();
+                    String declClass = callSig.getDeclClassType().getFullyQualifiedName();
+                    String methodName = callSig.getName();
+                    String paramTypes =
+                        callSig.getParameterTypes().stream()
+                            .map(t -> t.toString())
+                            .collect(Collectors.joining(","));
+                    Set<String> targetClasses = new LinkedHashSet<>();
+                    targetClasses.add(declClass);
+                    List<String> impls = ifaceToImpls.get(declClass);
+                    if (impls != null) targetClasses.addAll(impls);
+                    int callLine = stmtAnalyzer.stmtLine(stmt);
+                    for (String targetClass : targetClasses) {
+                      List<String> candidates =
+                          resolveWithInheritance(
+                              targetClass,
+                              methodName,
+                              paramTypes,
+                              index.nameIndex(),
+                              superclassMap);
+                      if (candidates != null) {
+                        callerToCallees
+                            .computeIfAbsent(mSig, k -> ConcurrentHashMap.newKeySet())
+                            .addAll(candidates);
+                        if (callLine > 0) {
+                          Map<String, Integer> siteMap =
+                              rawCallsites.computeIfAbsent(mSig, k -> new ConcurrentHashMap<>());
+                          for (String cSig : candidates) {
+                            siteMap.putIfAbsent(cSig, callLine);
+                          }
+                        }
+                      }
+                    }
+                    methodsScanned.incrementAndGet();
                   }
                 }
-              }
-            }
-            methodsScanned.incrementAndGet();
-          }
-        }
-        classesScanned.incrementAndGet();
-      }
+                classesScanned.incrementAndGet();
+              });
     } finally {
       ticker.shutdown();
     }

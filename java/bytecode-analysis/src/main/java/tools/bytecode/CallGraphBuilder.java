@@ -202,10 +202,10 @@ public class CallGraphBuilder {
 
   /** Phase 1: Iterates all class methods to build the signature index and name lookup map. */
   private IndexResult buildMethodIndex(List<JavaSootClass> classes) {
-    Map<String, String> sigIndex = new LinkedHashMap<>();
-    Map<String, List<String>> nameIndex = new LinkedHashMap<>();
-    Set<String> bridgeSigs = new LinkedHashSet<>();
-    Map<String, MethodLineRange> methodLines = new LinkedHashMap<>();
+    Map<String, String> sigIndex = new ConcurrentHashMap<>();
+    Map<String, List<String>> nameIndex = new ConcurrentHashMap<>();
+    Set<String> bridgeSigs = ConcurrentHashMap.newKeySet();
+    Map<String, MethodLineRange> methodLines = new ConcurrentHashMap<>();
     int total = classes.size();
     long startMs = System.currentTimeMillis();
     AtomicInteger classesIndexed = new AtomicInteger(0);
@@ -231,34 +231,40 @@ public class CallGraphBuilder {
         TimeUnit.SECONDS);
 
     try {
-      for (JavaSootClass cls : classes) {
-        String clsName = cls.getType().getFullyQualifiedName();
-        for (SootMethod method : cls.getMethods()) {
-          if (!method.hasBody()) continue;
-          Body body = method.getBody(); // pre-warm SootUp's lazy body cache
-          String sig = method.getSignature().toString();
-          sigIndex.put(sig, sig);
-          String paramTypes =
-              method.getSignature().getParameterTypes().stream()
-                  .map(t -> t.toString())
-                  .collect(Collectors.joining(","));
-          String key = clsName + "#" + method.getName() + "#" + paramTypes;
-          nameIndex.computeIfAbsent(key, k -> new ArrayList<>()).add(sig);
-          if (MethodModifier.isBridge(method.getModifiers())) {
-            bridgeSigs.add(sig);
-          }
-          List<sootup.core.jimple.common.stmt.Stmt> stmts =
-              new java.util.ArrayList<>(body.getStmtGraph().getNodes());
-          int minL =
-              stmts.stream().mapToInt(stmtAnalyzer::stmtLine).filter(l -> l > 0).min().orElse(-1);
-          int maxL = stmts.stream().mapToInt(stmtAnalyzer::stmtLine).max().orElse(-1);
-          if (minL > 0 && maxL > 0) {
-            methodLines.put(sig, new MethodLineRange(minL, maxL));
-          }
-          methodsIndexed.incrementAndGet();
-        }
-        classesIndexed.incrementAndGet();
-      }
+      classes.parallelStream()
+          .forEach(
+              cls -> {
+                String clsName = cls.getType().getFullyQualifiedName();
+                for (SootMethod method : cls.getMethods()) {
+                  if (!method.hasBody()) continue;
+                  Body body = method.getBody(); // pre-warm SootUp's lazy body cache
+                  String sig = method.getSignature().toString();
+                  sigIndex.put(sig, sig);
+                  String paramTypes =
+                      method.getSignature().getParameterTypes().stream()
+                          .map(t -> t.toString())
+                          .collect(Collectors.joining(","));
+                  String key = clsName + "#" + method.getName() + "#" + paramTypes;
+                  nameIndex.computeIfAbsent(key, k -> new ArrayList<>()).add(sig);
+                  if (MethodModifier.isBridge(method.getModifiers())) {
+                    bridgeSigs.add(sig);
+                  }
+                  List<sootup.core.jimple.common.stmt.Stmt> stmts =
+                      new java.util.ArrayList<>(body.getStmtGraph().getNodes());
+                  int minL =
+                      stmts.stream()
+                          .mapToInt(stmtAnalyzer::stmtLine)
+                          .filter(l -> l > 0)
+                          .min()
+                          .orElse(-1);
+                  int maxL = stmts.stream().mapToInt(stmtAnalyzer::stmtLine).max().orElse(-1);
+                  if (minL > 0 && maxL > 0) {
+                    methodLines.put(sig, new MethodLineRange(minL, maxL));
+                  }
+                  methodsIndexed.incrementAndGet();
+                }
+                classesIndexed.incrementAndGet();
+              });
     } finally {
       ticker.shutdown();
     }

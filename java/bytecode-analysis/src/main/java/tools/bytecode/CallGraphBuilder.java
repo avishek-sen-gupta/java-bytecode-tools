@@ -4,6 +4,7 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -30,6 +31,7 @@ import sootup.java.core.JavaSootClass;
 public class CallGraphBuilder {
 
   private static final Logger log = LoggerFactory.getLogger(CallGraphBuilder.class);
+  private static final int PHASE_PARALLELISM = Runtime.getRuntime().availableProcessors() * 2;
 
   private final BytecodeTracer tracer;
   private final StmtAnalyzer stmtAnalyzer;
@@ -117,57 +119,66 @@ public class CallGraphBuilder {
         1,
         TimeUnit.SECONDS);
 
+    ForkJoinPool phase3Pool = new ForkJoinPool(PHASE_PARALLELISM);
     try {
-      projectClasses.parallelStream()
-          .forEach(
-              cls -> {
-                for (SootMethod method : cls.getMethods()) {
-                  if (!method.hasBody()) continue;
-                  String mSig = method.getSignature().toString();
-                  Body body = method.getBody();
-                  for (Stmt stmt : body.getStmtGraph().getNodes()) {
-                    Optional<AbstractInvokeExpr> invokeOpt = stmtAnalyzer.extractInvoke(stmt);
-                    if (invokeOpt.isEmpty()) continue;
-                    AbstractInvokeExpr invoke = invokeOpt.get();
-                    MethodSignature callSig = invoke.getMethodSignature();
-                    String declClass = callSig.getDeclClassType().getFullyQualifiedName();
-                    String methodName = callSig.getName();
-                    String paramTypes =
-                        callSig.getParameterTypes().stream()
-                            .map(t -> t.toString())
-                            .collect(Collectors.joining(","));
-                    Set<String> targetClasses = new LinkedHashSet<>();
-                    targetClasses.add(declClass);
-                    List<String> impls = ifaceToImpls.get(declClass);
-                    if (impls != null) targetClasses.addAll(impls);
-                    int callLine = stmtAnalyzer.stmtLine(stmt);
-                    for (String targetClass : targetClasses) {
-                      List<String> candidates =
-                          resolveWithInheritance(
-                              targetClass,
-                              methodName,
-                              paramTypes,
-                              index.nameIndex(),
-                              superclassMap);
-                      if (candidates != null) {
-                        callerToCallees
-                            .computeIfAbsent(mSig, k -> ConcurrentHashMap.newKeySet())
-                            .addAll(candidates);
-                        if (callLine > 0) {
-                          Map<String, Integer> siteMap =
-                              rawCallsites.computeIfAbsent(mSig, k -> new ConcurrentHashMap<>());
-                          for (String cSig : candidates) {
-                            siteMap.putIfAbsent(cSig, callLine);
-                          }
-                        }
-                      }
-                    }
-                    methodsScanned.incrementAndGet();
-                  }
-                }
-                classesScanned.incrementAndGet();
-              });
+      phase3Pool
+          .submit(
+              () ->
+                  projectClasses.parallelStream()
+                      .forEach(
+                          cls -> {
+                            for (SootMethod method : cls.getMethods()) {
+                              if (!method.hasBody()) continue;
+                              String mSig = method.getSignature().toString();
+                              Body body = method.getBody();
+                              for (Stmt stmt : body.getStmtGraph().getNodes()) {
+                                Optional<AbstractInvokeExpr> invokeOpt =
+                                    stmtAnalyzer.extractInvoke(stmt);
+                                if (invokeOpt.isEmpty()) continue;
+                                AbstractInvokeExpr invoke = invokeOpt.get();
+                                MethodSignature callSig = invoke.getMethodSignature();
+                                String declClass =
+                                    callSig.getDeclClassType().getFullyQualifiedName();
+                                String methodName = callSig.getName();
+                                String paramTypes =
+                                    callSig.getParameterTypes().stream()
+                                        .map(t -> t.toString())
+                                        .collect(Collectors.joining(","));
+                                Set<String> targetClasses = new LinkedHashSet<>();
+                                targetClasses.add(declClass);
+                                List<String> impls = ifaceToImpls.get(declClass);
+                                if (impls != null) targetClasses.addAll(impls);
+                                int callLine = stmtAnalyzer.stmtLine(stmt);
+                                for (String targetClass : targetClasses) {
+                                  List<String> candidates =
+                                      resolveWithInheritance(
+                                          targetClass,
+                                          methodName,
+                                          paramTypes,
+                                          index.nameIndex(),
+                                          superclassMap);
+                                  if (candidates != null) {
+                                    callerToCallees
+                                        .computeIfAbsent(mSig, k -> ConcurrentHashMap.newKeySet())
+                                        .addAll(candidates);
+                                    if (callLine > 0) {
+                                      Map<String, Integer> siteMap =
+                                          rawCallsites.computeIfAbsent(
+                                              mSig, k -> new ConcurrentHashMap<>());
+                                      for (String cSig : candidates) {
+                                        siteMap.putIfAbsent(cSig, callLine);
+                                      }
+                                    }
+                                  }
+                                }
+                                methodsScanned.incrementAndGet();
+                              }
+                            }
+                            classesScanned.incrementAndGet();
+                          }))
+          .join();
     } finally {
+      phase3Pool.shutdown();
       ticker.shutdown();
     }
 
@@ -233,47 +244,54 @@ public class CallGraphBuilder {
         1,
         TimeUnit.SECONDS);
 
+    ForkJoinPool phase1Pool = new ForkJoinPool(PHASE_PARALLELISM);
     try {
-      classes.stream()
-          .flatMap(
-              cls -> {
-                String clsName = cls.getType().getFullyQualifiedName();
-                return cls.getMethods().stream()
-                    .filter(SootMethod::hasBody)
-                    .map(m -> Map.entry(clsName, m));
-              })
-          .parallel()
-          .forEach(
-              entry -> {
-                String clsName = entry.getKey();
-                SootMethod method = entry.getValue();
-                Body body = method.getBody(); // pre-warm SootUp's lazy body cache
-                String sig = method.getSignature().toString();
-                sigIndex.put(sig, sig);
-                String paramTypes =
-                    method.getSignature().getParameterTypes().stream()
-                        .map(t -> t.toString())
-                        .collect(Collectors.joining(","));
-                String key = clsName + "#" + method.getName() + "#" + paramTypes;
-                nameIndex.computeIfAbsent(key, k -> new ArrayList<>()).add(sig);
-                if (MethodModifier.isBridge(method.getModifiers())) {
-                  bridgeSigs.add(sig);
-                }
-                List<sootup.core.jimple.common.stmt.Stmt> stmts =
-                    new java.util.ArrayList<>(body.getStmtGraph().getNodes());
-                int minL =
-                    stmts.stream()
-                        .mapToInt(stmtAnalyzer::stmtLine)
-                        .filter(l -> l > 0)
-                        .min()
-                        .orElse(-1);
-                int maxL = stmts.stream().mapToInt(stmtAnalyzer::stmtLine).max().orElse(-1);
-                if (minL > 0 && maxL > 0) {
-                  methodLines.put(sig, new MethodLineRange(minL, maxL));
-                }
-                methodsIndexed.incrementAndGet();
-              });
+      phase1Pool
+          .submit(
+              () ->
+                  classes.stream()
+                      .flatMap(
+                          cls -> {
+                            String clsName = cls.getType().getFullyQualifiedName();
+                            return cls.getMethods().stream()
+                                .filter(SootMethod::hasBody)
+                                .map(m -> Map.entry(clsName, m));
+                          })
+                      .parallel()
+                      .forEach(
+                          entry -> {
+                            String clsName = entry.getKey();
+                            SootMethod method = entry.getValue();
+                            Body body = method.getBody(); // pre-warm SootUp's lazy body cache
+                            String sig = method.getSignature().toString();
+                            sigIndex.put(sig, sig);
+                            String paramTypes =
+                                method.getSignature().getParameterTypes().stream()
+                                    .map(t -> t.toString())
+                                    .collect(Collectors.joining(","));
+                            String key = clsName + "#" + method.getName() + "#" + paramTypes;
+                            nameIndex.computeIfAbsent(key, k -> new ArrayList<>()).add(sig);
+                            if (MethodModifier.isBridge(method.getModifiers())) {
+                              bridgeSigs.add(sig);
+                            }
+                            List<sootup.core.jimple.common.stmt.Stmt> stmts =
+                                new java.util.ArrayList<>(body.getStmtGraph().getNodes());
+                            int minL =
+                                stmts.stream()
+                                    .mapToInt(stmtAnalyzer::stmtLine)
+                                    .filter(l -> l > 0)
+                                    .min()
+                                    .orElse(-1);
+                            int maxL =
+                                stmts.stream().mapToInt(stmtAnalyzer::stmtLine).max().orElse(-1);
+                            if (minL > 0 && maxL > 0) {
+                              methodLines.put(sig, new MethodLineRange(minL, maxL));
+                            }
+                            methodsIndexed.incrementAndGet();
+                          }))
+          .join();
     } finally {
+      phase1Pool.shutdown();
       ticker.shutdown();
     }
     return new IndexResult(sigIndex, nameIndex, bridgeSigs, methodsIndexed.get(), methodLines);

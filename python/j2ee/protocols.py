@@ -21,8 +21,8 @@ class UnifiedBeans(TypedDict):
 
 
 class NavigationEntry(TypedDict):
-    from_view: str  # source JSP path; null for Struts
-    from_action: str  # EL expression or action class; null if absent
+    from_view: str  # source JSP path; "" for Struts (action-scoped, not view-scoped)
+    from_action: str  # EL expression or action class; "" if absent
     outcome: str
     to_view: str
 

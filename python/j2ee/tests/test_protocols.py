@@ -26,7 +26,31 @@ class TestProtocols:
 
     def test_unified_beans_has_only_beans_key(self):
         ub: UnifiedBeans = {"beans": {}}
-        assert "beans" in ub
+        assert ub["beans"] == {}
+
+    def test_navigation_entry_keys(self):
+        entry: NavigationEntry = {
+            "from_view": "/login.jsp",
+            "from_action": "",
+            "outcome": "success",
+            "to_view": "/home.jsp",
+        }
+        assert entry["from_action"] == ""
+        assert entry["outcome"] == "success"
+
+    def test_unified_bean_wiring_with_entry(self):
+        wiring_entry: WiringEntry = {
+            "source": "explicit",
+            "via": '<property ref="dep"/>',
+        }
+        bean: UnifiedBean = {
+            "fqcn": "com.example.Foo",
+            "scope": "singleton",
+            "framework": "spring",
+            "wiring": {"dep": wiring_entry},
+            "metadata": {},
+        }
+        assert bean["wiring"]["dep"]["source"] == "explicit"
 
     def test_navigation_rules_keys(self):
         nav: NavigationRules = {

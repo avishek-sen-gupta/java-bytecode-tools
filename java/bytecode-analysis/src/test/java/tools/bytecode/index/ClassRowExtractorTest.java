@@ -17,6 +17,7 @@ class ClassRowExtractorTest {
 
   static JavaView view;
   static SootClass orderService;
+  static SootClass jdbcOrderRepository;
   static Set<String> appClassNames;
 
   @BeforeAll
@@ -29,6 +30,15 @@ class ClassRowExtractorTest {
     orderService =
         view.getClasses()
             .filter(c -> c.getType().getFullyQualifiedName().equals("com.example.app.OrderService"))
+            .findFirst()
+            .orElseThrow();
+    jdbcOrderRepository =
+        view.getClasses()
+            .filter(
+                c ->
+                    c.getType()
+                        .getFullyQualifiedName()
+                        .equals("com.example.app.JdbcOrderRepository"))
             .findFirst()
             .orElseThrow();
   }
@@ -63,26 +73,27 @@ class ClassRowExtractorTest {
   }
 
   @Test
-  void interfaceRowsReturnedForEachInterface() {
+  void interfaceRowsEmptyWhenClassImplementsNoInterfaces() {
     ClassRowExtractor ex = new ClassRowExtractor(appClassNames);
     List<List<String>> rows = ex.classInterfaceRows(orderService);
-    assertNotNull(rows);
-    rows.forEach(
-        r -> {
-          assertEquals(3, r.size()); // id, class_name, interface_name
-          assertEquals("com.example.app.OrderService", r.get(1));
-        });
+    assertEquals(0, rows.size());
   }
 
   @Test
-  void annotationRowsReturnedForEachAnnotation() {
+  void interfaceRowsReturnedForEachInterface() {
+    ClassRowExtractor ex = new ClassRowExtractor(appClassNames);
+    List<List<String>> rows = ex.classInterfaceRows(jdbcOrderRepository);
+    assertEquals(1, rows.size());
+    List<String> row = rows.get(0);
+    assertEquals(3, row.size()); // id, class_name, interface_name
+    assertEquals("com.example.app.JdbcOrderRepository", row.get(1));
+    assertEquals("com.example.app.OrderRepository", row.get(2));
+  }
+
+  @Test
+  void annotationRowsEmptyWhenClassHasNoAnnotations() {
     ClassRowExtractor ex = new ClassRowExtractor(appClassNames);
     List<List<String>> rows = ex.classAnnotationRows(orderService);
-    assertNotNull(rows);
-    rows.forEach(
-        r -> {
-          assertEquals(3, r.size()); // id, class_name, annotation_type
-          assertEquals("com.example.app.OrderService", r.get(1));
-        });
+    assertEquals(0, rows.size());
   }
 }

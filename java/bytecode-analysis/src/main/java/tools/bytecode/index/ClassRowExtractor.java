@@ -43,11 +43,10 @@ public class ClassRowExtractor {
 
   /** Columns: id, class_name, annotation_type */
   public List<List<String>> classAnnotationRows(SootClass cls) {
-    if (!(cls instanceof JavaSootClass)) {
+    if (!(cls instanceof JavaSootClass javaCls)) {
       return List.of();
     }
     String className = cls.getType().getFullyQualifiedName();
-    JavaSootClass javaCls = (JavaSootClass) cls;
     return StreamSupport.stream(javaCls.getAnnotations().spliterator(), false)
         .map(
             ann ->

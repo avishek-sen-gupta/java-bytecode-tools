@@ -159,10 +159,14 @@ parse-faces-config \
   --ctags ctags.json \
   > jsf-beans.json
 
-# 2. Parse web-layer Spring beans → UnifiedBeans
-parse-spring-beans \
-  --spring-config "$SPRING_CFG" \
-  > spring-beans-web.json
+# 2. Parse web-layer Spring beans → UnifiedBeans (handles multiple contextConfigLocation entries)
+tmpdir=$(mktemp -d)
+i=0
+while IFS= read -r cfg; do
+  parse-spring-beans --spring-config "$cfg" > "$tmpdir/spring-$((i++)).json"
+done <<< "$SPRING_CFG"
+merge-beans $(printf -- '--spring %s ' "$tmpdir"/*.json) > spring-beans-web.json
+rm -rf "$tmpdir"
 
 # 3. Extract HttpInvoker proxies (client side)
 extract-http-invokers --beans spring-beans-web.json > proxies.json

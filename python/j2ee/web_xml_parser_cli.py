@@ -9,7 +9,7 @@ from j2ee.jspmap.web_xml_parser import parse_web_xml
 def emit_faces_config(web_xml_path: Path) -> str:
     """Return the faces-config path as a string, or '' if absent."""
     config = parse_web_xml(web_xml_path)
-    return str(config.faces_config) if config.faces_config else ""
+    return str(config.faces_config)
 
 
 def emit_spring_configs(web_xml_path: Path) -> str:

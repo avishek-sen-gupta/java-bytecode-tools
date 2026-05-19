@@ -4,8 +4,6 @@ from pathlib import Path
 
 from j2ee.web_xml_parser_cli import emit_faces_config, emit_spring_configs
 
-FIXTURES = Path(__file__).parent / "fixtures"
-
 
 class TestEmitFacesConfig:
     def test_returns_faces_config_path_string(self, tmp_path):
@@ -20,7 +18,7 @@ class TestEmitFacesConfig:
             "</web-app>"
         )
         result = emit_faces_config(web_xml)
-        assert Path(result).name == "faces-config.xml"
+        assert result == str((tmp_path / "WEB-INF" / "faces-config.xml").resolve())
 
     def test_returns_empty_string_when_absent(self, tmp_path):
         web_xml = tmp_path / "web.xml"
@@ -42,7 +40,9 @@ class TestEmitSpringConfigs:
             "</web-app>"
         )
         result = emit_spring_configs(web_xml)
-        assert Path(result).name == "applicationContext.xml"
+        assert result == str(
+            (tmp_path / "WEB-INF" / "applicationContext.xml").resolve()
+        )
 
     def test_returns_empty_string_when_absent(self, tmp_path):
         web_xml = tmp_path / "web.xml"
@@ -62,5 +62,7 @@ class TestEmitSpringConfigs:
             "</context-param></web-app>"
         )
         result = emit_spring_configs(web_xml)
-        lines = [line for line in result.splitlines() if line.strip()]
+        lines = result.splitlines()
         assert len(lines) == 2
+        assert Path(lines[0]).name == "appCtx.xml"
+        assert Path(lines[1]).name == "security.xml"

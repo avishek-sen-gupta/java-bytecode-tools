@@ -1,57 +1,84 @@
-"""scan-getbean CLI — find implicit getBean() deps in a calltree's reachable classes."""
+"""scan-getbean CLI — find implicit getBean() deps across Spring bean source files.
+
+Uses tree-sitter Java AST parsing to locate getBean("literal") call expressions.
+No regex is used for source analysis.
+"""
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
-_GETBEAN_RE = re.compile(r'getBean\s*\(\s*"([^"]+)"\s*\)')
+import tree_sitter_java as tsjava
+from tree_sitter import Language, Parser
+
+_JAVA_LANGUAGE = Language(tsjava.language())
 
 
 def _fqcn_to_source_path(fqcn: str) -> Path:
     return Path(fqcn.replace(".", "/") + ".java")
 
 
-def _class_names(calltree: dict) -> list[str]:
-    return list(
-        {
-            node["class"]
-            for node in calltree.get("nodes", {}).values()
-            if node.get("class")
-        }
-    )
-
-
-def scan_getbean(calltree: dict, source_root: Path) -> dict:
-    """Scan source files of calltree classes for getBean("literal") calls."""
-    metadata = calltree.get("metadata", {})
-    entry_class = metadata.get("entryClass", "")
-    entry_method = metadata.get("entryMethod", "")
-    entry = f"{entry_class}.{entry_method}" if entry_class and entry_method else ""
-
+def _getbean_args(source_bytes: bytes) -> list[str]:
+    """Return deduplicated string literals passed to getBean() in the source."""
+    parser = Parser(_JAVA_LANGUAGE)
+    tree = parser.parse(source_bytes)
     seen: set[str] = set()
-    implicit_deps: list[str] = []
+    result: list[str] = []
+    _collect_getbean_args(tree.root_node, source_bytes, seen, result)
+    return result
 
-    for fqcn in _class_names(calltree):
+
+def _collect_getbean_args(
+    node, source: bytes, seen: set[str], result: list[str]
+) -> None:
+    if node.type == "method_invocation":
+        name_node = node.child_by_field_name("name")
+        args_node = node.child_by_field_name("arguments")
+        if name_node and args_node and name_node.text == b"getBean":
+            for arg in args_node.named_children:
+                if arg.type == "string_literal":
+                    raw = arg.text.decode("utf-8")
+                    value = raw.strip('"')
+                    if value not in seen:
+                        seen.add(value)
+                        result.append(value)
+    for child in node.named_children:
+        _collect_getbean_args(child, source, seen, result)
+
+
+def scan_getbean(spring_beans: dict, source_root: Path) -> dict:
+    """Scan each Spring bean's source file for implicit getBean() dependencies.
+
+    Args:
+        spring_beans: parse-spring-beans output {"beans": {"name": {"class": FQCN, ...}}}
+        source_root:  Java source root directory
+
+    Returns:
+        {"implicit_deps": {"FQCN": ["dep1", "dep2", ...]}}
+        Classes whose source file is not found are omitted from the output.
+    """
+    implicit_deps: dict[str, list[str]] = {}
+    for info in spring_beans.get("beans", {}).values():
+        fqcn = info.get("class", "")
+        if not fqcn:
+            continue
         source_file = source_root / _fqcn_to_source_path(fqcn)
         if not source_file.exists():
             continue
-        for match in _GETBEAN_RE.finditer(source_file.read_text()):
-            bean_name = match.group(1)
-            if bean_name not in seen:
-                seen.add(bean_name)
-                implicit_deps.append(bean_name)
-
-    return {"entry": entry, "implicit_deps": implicit_deps}
+        implicit_deps[fqcn] = _getbean_args(source_file.read_bytes())
+    return {"implicit_deps": implicit_deps}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Scan reachable calltree classes for implicit getBean() deps."
+        description="Scan Spring bean source files for implicit getBean() dependencies."
     )
     parser.add_argument(
-        "--callgraph", type=Path, required=True, help="Path to fw-calltree JSON output"
+        "--spring-beans",
+        type=Path,
+        required=True,
+        help="Path to parse-spring-beans JSON output",
     )
     parser.add_argument(
         "--source-root", type=Path, required=True, help="Java source root directory"
@@ -61,8 +88,8 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    calltree = json.loads(args.callgraph.read_text())
-    out = scan_getbean(calltree, args.source_root)
+    spring_beans = json.loads(args.spring_beans.read_text())
+    out = scan_getbean(spring_beans, args.source_root)
     out_json = json.dumps(out, indent=2)
 
     if args.output:

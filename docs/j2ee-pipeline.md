@@ -166,10 +166,11 @@ scan-getbean \
   --source-root ServerWar/src \
   > spring-beans-server-wired.json
 
-# 9. Merge JSF + Spring UnifiedBeans into one registry
+# 9. Merge JSF + Spring UnifiedBeans (both layers) into one registry
 merge-beans \
   --jsf jsf-beans.json \
   --spring spring-beans-web-wired.json \
+  --spring spring-beans-server-wired.json \
   > unified-beans.json
 
 # 10. Generate JSP/EL calltree

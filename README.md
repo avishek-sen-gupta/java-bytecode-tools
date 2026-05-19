@@ -976,10 +976,11 @@ scan-getbean --beans spring-beans-web.json --source-root ClientWar/src \
 scan-getbean --beans spring-beans-server.json --source-root ServerWar/src \
   > spring-beans-server-wired.json
 
-# Merge JSF + Spring UnifiedBeans into one registry
+# Merge JSF + Spring UnifiedBeans (both layers) into one registry
 merge-beans \
   --jsf jsf-beans.json \
   --spring spring-beans-web-wired.json \
+  --spring spring-beans-server-wired.json \
   > unified-beans.json
 ```
 

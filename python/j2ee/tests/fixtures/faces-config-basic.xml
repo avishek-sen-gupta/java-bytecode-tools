@@ -16,6 +16,7 @@
     <navigation-rule>
         <from-view-id>/pages/home/login.jsp</from-view-id>
         <navigation-case>
+            <from-action>#{RememberMeLogin.checkLogin}</from-action>
             <from-outcome>success</from-outcome>
             <to-view-id>/pages/home/index.jsp</to-view-id>
         </navigation-case>

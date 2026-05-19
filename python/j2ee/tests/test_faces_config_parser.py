@@ -99,60 +99,73 @@ class TestOutputSchema:
         assert "navigation" in serialised
 
 
-def _write_source(root, fqcn: str, body: str) -> None:
-    parts = fqcn.split(".")
-    pkg_dir = root.joinpath(*parts[:-1])
-    pkg_dir.mkdir(parents=True, exist_ok=True)
-    (pkg_dir / f"{parts[-1]}.java").write_text(
-        f"package {'.'.join(parts[:-1])};\npublic class {parts[-1]} {{\n{body}\n}}"
-    )
+def _ctag(
+    fqcn: str, method: str, return_type: str = "String", access: str = "public"
+) -> dict:
+    class_name = fqcn.split(".")[-1]
+    path = fqcn.replace(".", "/") + ".java"
+    return {
+        "_type": "tag",
+        "name": f"{class_name}.{method}",
+        "path": path,
+        "pattern": f"/^\tpublic {return_type} {method}() {{$/",
+        "kind": "method",
+        "access": access,
+        "scope": class_name,
+        "scopeKind": "class",
+        "roles": "def",
+        "extras": "qualified",
+    }
+
+
+def _ctags_file(tmp_path, *tags) -> Path:
+    path = tmp_path / "ctags.json"
+    path.write_text(json.dumps(list(tags)))
+    return path
 
 
 class TestMethodLevelEntryPoints:
     def test_two_string_methods_produce_two_entry_points(self, tmp_path):
-        _write_source(
+        ctags = _ctags_file(
             tmp_path,
-            "com.example.web.login.RememberMeLogin",
-            "public String checkLogin() { return null; }\n"
-            "public String logout() { return null; }",
+            _ctag("com.example.web.login.RememberMeLogin", "checkLogin"),
+            _ctag("com.example.web.login.RememberMeLogin", "logout"),
         )
-        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", tmp_path)
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", ctags)
         login_eps = [
             ep for ep in out["entry_points"] if "RememberMeLogin" in ep["fqcn"]
         ]
         assert len(login_eps) == 2
 
     def test_entry_point_method_field_populated(self, tmp_path):
-        _write_source(
+        ctags = _ctags_file(
             tmp_path,
-            "com.example.web.login.RememberMeLogin",
-            "public String CheckLogin() {}",
+            _ctag("com.example.web.login.RememberMeLogin", "CheckLogin"),
         )
-        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", tmp_path)
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", ctags)
         login_eps = [
             ep for ep in out["entry_points"] if "RememberMeLogin" in ep["fqcn"]
         ]
         assert login_eps[0]["method"] == "CheckLogin"
 
     def test_trigger_uses_el_expression_format(self, tmp_path):
-        _write_source(
+        ctags = _ctags_file(
             tmp_path,
-            "com.example.web.login.RememberMeLogin",
-            "public String CheckLogin() {}",
+            _ctag("com.example.web.login.RememberMeLogin", "CheckLogin"),
         )
-        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", tmp_path)
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", ctags)
         login_ep = next(
             ep for ep in out["entry_points"] if ep.get("method") == "CheckLogin"
         )
         assert login_ep["trigger"] == "#{RememberMeLogin.CheckLogin}"
 
     def test_non_string_methods_not_included(self, tmp_path):
-        _write_source(
+        ctags = _ctags_file(
             tmp_path,
-            "com.example.web.login.RememberMeLogin",
-            "public void init() {}\npublic String checkLogin() {}",
+            _ctag("com.example.web.login.RememberMeLogin", "init", return_type="void"),
+            _ctag("com.example.web.login.RememberMeLogin", "checkLogin"),
         )
-        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", tmp_path)
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", ctags)
         login_eps = [
             ep for ep in out["entry_points"] if "RememberMeLogin" in ep["fqcn"]
         ]
@@ -160,30 +173,41 @@ class TestMethodLevelEntryPoints:
         assert "init" not in methods
         assert "checkLogin" in methods
 
-    def test_no_source_root_gives_one_entry_per_bean(self):
+    def test_no_ctags_gives_one_entry_per_bean(self):
         out = parse_faces_config(FIXTURES / "faces-config-basic.xml")
         fqcns = [ep["fqcn"] for ep in out["entry_points"]]
         assert fqcns.count("com.example.web.login.RememberMeLogin") == 1
 
-    def test_missing_source_file_falls_back_to_bean_level(self, tmp_path):
-        # source_root given but file not present — no source for RememberMeLogin
-        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", tmp_path)
+    def test_missing_class_in_ctags_falls_back_to_bean_level(self, tmp_path):
+        # ctags has no entries for RememberMeLogin
+        ctags = _ctags_file(tmp_path)
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", ctags)
         fqcns = [ep["fqcn"] for ep in out["entry_points"]]
         assert fqcns.count("com.example.web.login.RememberMeLogin") == 1
 
-    def test_multiple_beans_with_sources_all_enumerated(self, tmp_path):
-        _write_source(
+    def test_multiple_beans_all_enumerated(self, tmp_path):
+        ctags = _ctags_file(
             tmp_path,
-            "com.example.web.login.RememberMeLogin",
-            "public String CheckLogin() {}",
+            _ctag("com.example.web.login.RememberMeLogin", "CheckLogin"),
+            _ctag("com.example.web.order.OrderAction", "placeOrder"),
+            _ctag("com.example.web.order.OrderAction", "cancelOrder"),
         )
-        _write_source(
-            tmp_path,
-            "com.example.web.order.OrderAction",
-            "public String placeOrder() {}\npublic String cancelOrder() {}",
-        )
-        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", tmp_path)
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", ctags)
         methods = {ep.get("method") for ep in out["entry_points"] if ep.get("method")}
         assert "CheckLogin" in methods
         assert "placeOrder" in methods
         assert "cancelOrder" in methods
+
+    def test_string_in_param_not_confused_with_string_return(self, tmp_path):
+        # pattern: public void foo(String bar) — should NOT be included
+        tag = _ctag(
+            "com.example.web.login.RememberMeLogin", "setName", return_type="void"
+        )
+        tag["pattern"] = "/^\tpublic void setName(String name) {$/"
+        ctags = _ctags_file(tmp_path, tag)
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", ctags)
+        login_eps = [
+            ep for ep in out["entry_points"] if "RememberMeLogin" in ep["fqcn"]
+        ]
+        methods = {ep.get("method") for ep in login_eps}
+        assert "setName" not in methods

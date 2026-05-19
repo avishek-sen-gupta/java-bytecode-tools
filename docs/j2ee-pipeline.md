@@ -37,16 +37,20 @@ flowchart TD
 
     %% ── parse-spring-configs.sh (web) ────────────────────────────────
     subgraph psc_web["parse-spring-configs.sh (web)"]
+        appctx_web["applicationContext_*.xml\n(web layer)"]:::artifact
         psb_web[parse-spring-beans]:::tool
         mb_psc_web[merge-beans]:::tool
-        psb_web --> mb_psc_web
+        appctx_web -->|for each| psb_web
+        psb_web -->|one JSON per XML| mb_psc_web
     end
 
     %% ── parse-spring-configs.sh (server) ─────────────────────────────
     subgraph psc_srv["parse-spring-configs.sh (server)"]
+        appctx_srv["applicationContext_*.xml\n(server layer)"]:::artifact
         psb_srv[parse-spring-beans]:::tool
         mb_psc_srv[merge-beans]:::tool
-        psb_srv --> mb_psc_srv
+        appctx_srv -->|for each| psb_srv
+        psb_srv -->|one JSON per XML| mb_psc_srv
     end
 
     style psc_web fill:transparent,stroke-dasharray:5 5,stroke:#6b7280
@@ -102,7 +106,7 @@ flowchart TD
     %% ── Edges: web-layer Spring beans (via parse-spring-configs.sh) ──
     webxml --> pwx
     pwx -.->|--faces| pfcfg
-    pwx -.->|--spring| psb_web
+    pwx -.->|--spring, discovers paths| appctx_web
     mb_psc_web --> sb_web_out
     sb_web_out --> ehi
     ehi --> proxies
@@ -118,7 +122,7 @@ flowchart TD
 
     %% ── Edges: server-layer beans (via parse-spring-configs.sh, scan + merge) ──
     webxml_srv --> pwx_srv
-    pwx_srv -.->|--spring| psb_srv
+    pwx_srv -.->|--spring, discovers paths| appctx_srv
     mb_psc_srv --> sb_srv_out
     sb_srv_out --> sg_srv
     java_src_srv --> sg_srv

@@ -73,7 +73,7 @@ class TestFlatSchemaStructure:
     def test_metadata_tool_is_jspmap(self, result):
         assert result["metadata"]["tool"] == "jspmap"
 
-    def test_metadata_has_required_keys(self, workspace, result):
+    def test_metadata_has_required_keys(self, result):
         meta = result["metadata"]
         assert "jsps_root" in meta
         assert "bean_registry" in meta

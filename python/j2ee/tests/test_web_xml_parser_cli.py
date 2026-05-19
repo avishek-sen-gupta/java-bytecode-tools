@@ -2,8 +2,6 @@
 
 from pathlib import Path
 
-import pytest
-
 from j2ee.web_xml_parser_cli import emit_faces_config, emit_spring_configs
 
 FIXTURES = Path(__file__).parent / "fixtures"

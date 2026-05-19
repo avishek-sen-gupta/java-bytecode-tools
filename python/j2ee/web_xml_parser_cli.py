@@ -1,7 +1,6 @@
 """parse-web-xml CLI — emit config file paths from web.xml."""
 
 import argparse
-import sys
 from pathlib import Path
 
 from j2ee.jspmap.web_xml_parser import parse_web_xml

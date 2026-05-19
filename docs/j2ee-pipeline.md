@@ -152,22 +152,22 @@ parse-spring-beans \
   --spring-config ServerWar/WEB-INF/applicationContext_bu.xml \
   > spring-beans-server.json
 
-# 7. Scan web-layer beans for implicit getBean() deps → enriched UnifiedBeans
-scan-getbean \
-  --beans spring-beans-web.json \
-  --source-root ClientWar/src \
-  > spring-beans-web-wired.json
-
-# 8. Scan server-layer beans for implicit getBean() deps → enriched UnifiedBeans
-scan-getbean \
-  --beans spring-beans-server.json \
-  --source-root ServerWar/src \
-  > spring-beans-server-wired.json
-
-# 9. Merge JSF + web-layer Spring beans into registry for jspmap
+# 7. First merge: combine JSF + web-layer Spring beans
 merge-beans \
   --jsf jsf-beans.json \
-  --spring spring-beans-web-wired.json \
+  --spring spring-beans-web.json \
+  > merged-pre-scan.json
+
+# 8. Scan merged beans for implicit getBean() deps → enriched UnifiedBeans
+scan-getbean \
+  --beans merged-pre-scan.json \
+  --source-root ClientWar/src \
+  > merged-scanned.json
+
+# 9. Second merge: layer implicit wiring back onto the pre-scan registry
+merge-beans \
+  --spring merged-pre-scan.json \
+  --spring merged-scanned.json \
   > unified-beans-web.json
 
 # 10. Generate JSP/EL calltree
@@ -177,4 +177,4 @@ jspmap \
   --jsp ClientWar/WEB-INF/views
 ```
 
-The outputs compose: `jsf-beans.json` identifies the JSF entry bean FQCN → `spring-beans-web-wired.json` shows which client-side Spring beans it calls via `getBean()` → `bridges.json` maps those to the server WAR ref → `spring-beans-server-wired.json` shows the full server-side wiring down to DAO. Only the web-layer beans are merged for `jspmap`; server-layer beans remain separate for cross-WAR analysis.
+The outputs compose: `jsf-beans.json` identifies the JSF entry bean FQCN → first `merge-beans` combines JSF + Spring beans so `scan-getbean` can scan all of them together → second `merge-beans` layers the discovered implicit wiring back in → `unified-beans-web.json` is the complete web-layer registry consumed by `jspmap`. Server-layer beans (`spring-beans-server.json`) remain separate for cross-WAR analysis via `bridges.json`.

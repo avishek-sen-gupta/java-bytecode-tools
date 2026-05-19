@@ -970,20 +970,17 @@ bridge-cross-war --proxies proxies.json --endpoints endpoints.json > bridges.jso
 parse-spring-beans --spring-config $APP/applicationContext_bu.xml \
   > spring-beans-server.json
 
-# Implicit getBean() deps (tree-sitter AST, no regex)
-scan-getbean --beans spring-beans-web.json --source-root ClientWar/src \
-  > spring-beans-web-wired.json
-scan-getbean --beans spring-beans-server.json --source-root ServerWar/src \
-  > spring-beans-server-wired.json
+# First merge: combine JSF + web-layer Spring beans
+merge-beans --jsf jsf-beans.json --spring spring-beans-web.json > merged-pre-scan.json
 
-# Merge JSF + web-layer Spring beans into registry for jspmap
-merge-beans \
-  --jsf jsf-beans.json \
-  --spring spring-beans-web-wired.json \
-  > unified-beans-web.json
+# Scan merged beans for implicit getBean() deps (tree-sitter AST, no regex)
+scan-getbean --beans merged-pre-scan.json --source-root ClientWar/src > merged-scanned.json
+
+# Second merge: layer implicit wiring back onto the pre-scan registry
+merge-beans --spring merged-pre-scan.json --spring merged-scanned.json > unified-beans-web.json
 ```
 
-The outputs compose: `jsf-beans.json` identifies the JSF entry bean → `spring-beans-web-wired.json` shows which client-side Spring beans it calls via `getBean()` → `bridges.json` maps those to server-WAR refs → `spring-beans-server-wired.json` shows full server-side wiring down to DAO. Only web-layer beans are merged for `jspmap`; server-layer beans remain separate.
+The outputs compose: first `merge-beans` combines JSF + web-layer Spring beans so `scan-getbean` can scan all of them together → second `merge-beans` layers the discovered implicit wiring back in → `unified-beans-web.json` is the complete web-layer registry consumed by `jspmap` → `bridges.json` maps client-side `getBean()` deps to server-WAR refs → `spring-beans-server.json` shows full server-side wiring down to DAO.
 
 ---
 

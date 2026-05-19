@@ -4,7 +4,6 @@ import argparse
 import json
 import re
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from j2ee.jspmap.jsf_bean_map import JsfBeanResolver
@@ -13,23 +12,10 @@ from j2ee.protocols import UnifiedBean, UnifiedBeans
 _STRING_RETURN_RE = re.compile(r"public\s+String\s+(\w+)\s*\(")
 
 
-def _local(tag: str) -> str:
-    return tag.split("}")[-1] if "}" in tag else tag
-
-
-def _child_text(elem: ET.Element, local_name: str) -> str:
-    return next(
-        (
-            (child.text or "").strip()
-            for child in elem
-            if _local(child.tag) == local_name
-        ),
-        "",
-    )
-
-
 def _load_ctags(ctags_path: Path) -> list[dict]:
-    return [t for t in json.loads(ctags_path.read_text()) if t.get("_type") == "tag"]
+    return [
+        t for t in json.loads(ctags_path.read_text()) if t.get("_type", "") == "tag"
+    ]
 
 
 def _fqcn_path_suffix(fqcn: str) -> str:
@@ -41,20 +27,18 @@ def _action_methods(fqcn: str, tags: list[dict]) -> list[str]:
     return [
         tag["name"].split(".")[-1]
         for tag in tags
-        if tag.get("kind") == "method"
-        and tag.get("access") == "public"
+        if tag.get("kind", "") == "method"
+        and tag.get("access", "") == "public"
         and tag.get("path", "").endswith(suffix)
         and _STRING_RETURN_RE.search(tag.get("pattern", ""))
     ]
 
 
 def _entry_points_for_bean(name: str, fqcn: str, tags: list[dict]) -> list[dict]:
-    methods = _action_methods(fqcn, tags)
-    if methods:
-        return [
-            {"method": method, "trigger": f"#{{{name}.{method}}}"} for method in methods
-        ]
-    return []
+    return [
+        {"method": method, "trigger": f"#{{{name}.{method}}}"}
+        for method in _action_methods(fqcn, tags)
+    ]
 
 
 def _bean_to_unified(name: str, info, tags: list[dict]) -> UnifiedBean:

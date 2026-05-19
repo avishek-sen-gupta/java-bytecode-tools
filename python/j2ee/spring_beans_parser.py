@@ -16,7 +16,7 @@ def _split_properties(properties: dict, autowire: str) -> tuple[dict, dict]:
     """
     wiring = {
         val["ref"]: {"source": "explicit", "via": f'<property ref="{val["ref"]}"/>'}
-        for name, val in properties.items()
+        for _name, val in properties.items()
         if "ref" in val
     }
     metadata = {name: val for name, val in properties.items() if "value" in val}
@@ -28,17 +28,19 @@ def _split_properties(properties: dict, autowire: str) -> tuple[dict, dict]:
 def parse_spring_beans(config_path: Path) -> dict:
     """Parse Spring XML at config_path and return UnifiedBeans dict."""
     beans = SpringBeanResolver().resolve(config_path)
-    result = {}
-    for name, info in beans.items():
-        wiring, metadata = _split_properties(info.properties, info.autowire)
-        result[name] = {
-            "fqcn": info.fqcn,
-            "scope": info.scope,
-            "framework": "spring",
-            "wiring": wiring,
-            "metadata": metadata,
+    return {
+        "beans": {
+            name: {
+                "fqcn": info.fqcn,
+                "scope": info.scope,
+                "framework": "spring",
+                "wiring": wiring,
+                "metadata": metadata,
+            }
+            for name, info in beans.items()
+            for wiring, metadata in [_split_properties(info.properties, info.autowire)]
         }
-    return {"beans": result}
+    }
 
 
 def main() -> None:

@@ -24,7 +24,7 @@ def extract_http_invokers(beans: dict) -> dict:
             }
             for name, info in beans.get("beans", {}).items()
             if _HTTP_INVOKER_CLASS in info.get("fqcn", "")
-            and info.get("metadata", {}).get("serviceInterface")
+            and info.get("metadata", {}).get("serviceInterface", {})
         }
     }
 

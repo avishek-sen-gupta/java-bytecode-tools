@@ -32,13 +32,13 @@ flowchart TD
     prc[parse-remoting-config]:::tool
     bcw[bridge-cross-war]:::tool
     sg_web[scan-getbean]:::tool
-    sg_srv[scan-getbean]:::tool
-    mb[merge-beans]:::tool
+    mb1["merge-beans (pass 1)"]:::tool
+    mb2["merge-beans (pass 2)"]:::tool
     pwx[parse-web-xml]:::tool
     jm[jspmap]:::tool
 
     %% ── Artifacts ────────────────────────────────────────────────────
-    entry_pts[("entry-points.json
+    entry_pts[("jsf-beans.json
 {beans}")]:::artifact
 
     sb_web_out[("spring-beans-web.json
@@ -56,7 +56,13 @@ flowchart TD
     bridges[("bridges.json
 {bridges}")]:::artifact
 
-    unified_beans[("unified-beans.json
+    merged_pre_scan[("merged-pre-scan.json
+{beans}")]:::artifact
+
+    merged_scanned[("merged-scanned.json
+{beans}")]:::artifact
+
+    unified_beans[("unified-beans-web.json
 {beans}")]:::artifact
 
     calltree[("calltree JSON
@@ -82,22 +88,23 @@ flowchart TD
     endpoints --> bcw
     bcw --> bridges
 
-    %% ── Edges: source scan (web) ─────────────────────────────────────
-    sb_web_out --> sg_web
-    java_src --> sg_web
-    sg_web --> mb
-
-    %% ── Edges: source scan (server) ──────────────────────────────────
+    %% ── Edges: server-layer beans ────────────────────────────────────
     appctx_srv --> psb_srv
     psb_srv --> sb_srv_out
-    sb_srv_out --> sg_srv
-    java_src --> sg_srv
-    %% ── Edges: JSP/EL calltree ───────────────────────────────────────
+
+    %% ── Edges: JSP/EL calltree (two-pass) ───────────────────────────
     webxml --> pwx
     pwx -.->|--faces| pfcfg
     pwx -.->|--spring| psb_web
-    entry_pts --> mb
-    mb --> unified_beans
+    entry_pts --> mb1
+    sb_web_out --> mb1
+    mb1 --> merged_pre_scan
+    merged_pre_scan --> sg_web
+    java_src --> sg_web
+    sg_web --> merged_scanned
+    merged_pre_scan --> mb2
+    merged_scanned --> mb2
+    mb2 --> unified_beans
     unified_beans --> jm
     cg --> jm
     jm --> calltree

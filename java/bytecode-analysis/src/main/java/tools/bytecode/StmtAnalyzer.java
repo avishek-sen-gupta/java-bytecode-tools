@@ -34,7 +34,7 @@ public final class StmtAnalyzer {
     return stmts.stream().mapToInt(this::stmtLine).max().orElse(-1);
   }
 
-  Optional<AbstractInvokeExpr> extractInvoke(Stmt stmt) {
+  public Optional<AbstractInvokeExpr> extractInvoke(Stmt stmt) {
     if (stmt instanceof JInvokeStmt) {
       return ((JInvokeStmt) stmt).getInvokeExpr();
     } else if (stmt instanceof JAssignStmt) {

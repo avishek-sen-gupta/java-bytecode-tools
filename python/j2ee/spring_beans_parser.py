@@ -15,7 +15,7 @@ def _split_properties(properties: dict, autowire: str) -> tuple[dict, dict]:
     metadata: {name: {value: ...}} for value properties, plus autowire if set
     """
     wiring = {
-        name: {"source": "explicit", "via": f'<property ref="{name}"/>'}
+        val["ref"]: {"source": "explicit", "via": f'<property ref="{val["ref"]}"/>'}
         for name, val in properties.items()
         if "ref" in val
     }

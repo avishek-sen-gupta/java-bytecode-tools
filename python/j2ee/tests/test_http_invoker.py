@@ -1,4 +1,4 @@
-"""TDD tests for U3 extract-http-invokers — filter spring-beans JSON to HttpInvoker proxies."""
+"""TDD tests for U3 extract-http-invokers — filter UnifiedBeans JSON to HttpInvoker proxies."""
 
 import json
 from pathlib import Path
@@ -6,6 +6,22 @@ from pathlib import Path
 from j2ee.http_invoker import extract_http_invokers
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _unified_beans(*bean_defs: tuple[str, dict]) -> dict:
+    """Build a UnifiedBeans dict from (name, {fqcn, metadata}) tuples."""
+    return {
+        "beans": {
+            name: {
+                "fqcn": defn["fqcn"],
+                "scope": defn.get("scope", "singleton"),
+                "framework": "spring",
+                "wiring": defn.get("wiring", {}),
+                "metadata": defn.get("metadata", {}),
+            }
+            for name, defn in bean_defs
+        }
+    }
 
 
 def _spring_beans_output() -> dict:
@@ -37,12 +53,12 @@ class TestExtractHttpInvokers:
         assert out["proxies"]["userService"]["url_tail"] == "userService"
 
     def test_url_tail_strips_placeholder_prefix(self):
-        beans = {
-            "beans": {
-                "gmService": {
-                    "class": "org.springframework.remoting.httpinvoker.HttpInvokerProxyFactoryBean",
-                    "scope": "singleton",
-                    "properties": {
+        beans = _unified_beans(
+            (
+                "gmService",
+                {
+                    "fqcn": "org.springframework.remoting.httpinvoker.HttpInvokerProxyFactoryBean",
+                    "metadata": {
                         "serviceUrl": {
                             "value": "${gm.serverName}/${contextPath}/remoting/gmService"
                         },
@@ -50,9 +66,9 @@ class TestExtractHttpInvokers:
                             "value": "com.example.ejb.gm.IGmServiceFacade"
                         },
                     },
-                }
-            }
-        }
+                },
+            )
+        )
         out = extract_http_invokers(beans)
         assert out["proxies"]["gmService"]["url_tail"] == "gmService"
 
@@ -63,3 +79,35 @@ class TestExtractHttpInvokers:
     def test_output_is_json_serialisable(self):
         out = extract_http_invokers(_spring_beans_output())
         assert "userService" in json.dumps(out)
+
+    def test_bean_without_service_interface_is_excluded(self):
+        beans = _unified_beans(
+            (
+                "partialService",
+                {
+                    "fqcn": "org.springframework.remoting.httpinvoker.HttpInvokerProxyFactoryBean",
+                    "metadata": {
+                        "serviceUrl": {"value": "${server}/remoting/partialService"},
+                    },
+                },
+            )
+        )
+        out = extract_http_invokers(beans)
+        assert "partialService" not in out["proxies"]
+
+    def test_does_not_mutate_input(self):
+        beans = _unified_beans(
+            (
+                "myService",
+                {
+                    "fqcn": "org.springframework.remoting.httpinvoker.HttpInvokerProxyFactoryBean",
+                    "metadata": {
+                        "serviceUrl": {"value": "${server}/remoting/myService"},
+                        "serviceInterface": {"value": "com.example.IMyService"},
+                    },
+                },
+            )
+        )
+        original = json.loads(json.dumps(beans))
+        extract_http_invokers(beans)
+        assert beans == original

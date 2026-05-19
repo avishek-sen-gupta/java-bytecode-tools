@@ -15,15 +15,16 @@ def _url_tail(service_url: str) -> str:
 
 
 def extract_http_invokers(beans: dict) -> dict:
-    """Filter spring-beans dict to HttpInvokerProxyFactoryBean entries."""
+    """Filter UnifiedBeans dict to HttpInvokerProxyFactoryBean entries."""
     return {
         "proxies": {
             name: {
-                "service_interface": info["properties"]["serviceInterface"]["value"],
-                "url_tail": _url_tail(info["properties"]["serviceUrl"]["value"]),
+                "service_interface": info["metadata"]["serviceInterface"]["value"],
+                "url_tail": _url_tail(info["metadata"]["serviceUrl"]["value"]),
             }
             for name, info in beans.get("beans", {}).items()
-            if info.get("class") == _HTTP_INVOKER_CLASS
+            if _HTTP_INVOKER_CLASS in info.get("fqcn", "")
+            and info.get("metadata", {}).get("serviceInterface")
         }
     }
 

@@ -10,26 +10,19 @@ flowchart TD
     classDef tool fill:#dbeafe,stroke:#1d4ed8,color:#1e3a5f
     classDef note fill:#fef9c3,stroke:#854d0e,color:#1f2937
 
-    %% ── Web-layer inputs ──────────────────────────────────────────────
+    %% ── Inputs ────────────────────────────────────────────────────────
     facescfg[(faces-config.xml)]:::artifact
     ctags[(ctags.json\noptional)]:::artifact
-    appctx_web[(applicationContext_http.xml\nweb layer)]:::artifact
-    webxml[(web.xml)]:::artifact
-    cg[(callgraph.json\nfrom buildcg)]:::artifact
-
-    %% ── Server-layer inputs ───────────────────────────────────────────
-    appctx_srv[(applicationContext_bu.xml\nserver layer)]:::artifact
+    webxml[(web.xml\nweb layer)]:::artifact
+    webxml_srv[(web.xml\nserver layer)]:::artifact
     remoting[(remoting-servlet.xml)]:::artifact
-
-    %% ── Source ────────────────────────────────────────────────────────
+    cg[(callgraph.json\nfrom buildcg)]:::artifact
     java_src_web[(Java source root\nweb layer)]:::artifact
     java_src_srv[(Java source root\nserver layer)]:::artifact
 
     %% ── Tools ────────────────────────────────────────────────────────
     pfcfg[parse-faces-config]:::tool
     pjn[parse-jsf-navigation]:::tool
-    psb_web[parse-spring-beans]:::tool
-    psb_srv[parse-spring-beans]:::tool
     ehi[extract-http-invokers]:::tool
     prc[parse-remoting-config]:::tool
     bcw[bridge-cross-war]:::tool
@@ -39,7 +32,25 @@ flowchart TD
     mb2["merge-beans (pass 2)"]:::tool
     mb_srv[merge-beans]:::tool
     pwx[parse-web-xml]:::tool
+    pwx_srv[parse-web-xml]:::tool
     jm[jspmap]:::tool
+
+    %% ── parse-spring-configs.sh (web) ────────────────────────────────
+    subgraph psc_web["parse-spring-configs.sh (web)"]
+        psb_web[parse-spring-beans]:::tool
+        mb_psc_web[merge-beans]:::tool
+        psb_web --> mb_psc_web
+    end
+
+    %% ── parse-spring-configs.sh (server) ─────────────────────────────
+    subgraph psc_srv["parse-spring-configs.sh (server)"]
+        psb_srv[parse-spring-beans]:::tool
+        mb_psc_srv[merge-beans]:::tool
+        psb_srv --> mb_psc_srv
+    end
+
+    style psc_web fill:transparent,stroke-dasharray:5 5,stroke:#6b7280
+    style psc_srv fill:transparent,stroke-dasharray:5 5,stroke:#6b7280
 
     %% ── Artifacts ────────────────────────────────────────────────────
     entry_pts[("jsf-beans.json
@@ -88,9 +99,11 @@ flowchart TD
     facescfg --> pjn
     pjn --> jsf_nav
 
-    %% ── Edges: web-layer Spring beans ────────────────────────────────
-    appctx_web --> psb_web
-    psb_web --> sb_web_out
+    %% ── Edges: web-layer Spring beans (via parse-spring-configs.sh) ──
+    webxml --> pwx
+    pwx -.->|--faces| pfcfg
+    pwx -.->|--spring| psb_web
+    mb_psc_web --> sb_web_out
     sb_web_out --> ehi
     ehi --> proxies
 
@@ -103,9 +116,10 @@ flowchart TD
     endpoints --> bcw
     bcw --> bridges
 
-    %% ── Edges: server-layer beans (scan + merge) ────────────────────
-    appctx_srv --> psb_srv
-    psb_srv --> sb_srv_out
+    %% ── Edges: server-layer beans (via parse-spring-configs.sh, scan + merge) ──
+    webxml_srv --> pwx_srv
+    pwx_srv -.->|--spring| psb_srv
+    mb_psc_srv --> sb_srv_out
     sb_srv_out --> sg_srv
     java_src_srv --> sg_srv
     sg_srv --> srv_scanned
@@ -114,9 +128,6 @@ flowchart TD
     mb_srv --> unified_srv
 
     %% ── Edges: JSP/EL calltree (two-pass) ───────────────────────────
-    webxml --> pwx
-    pwx -.->|--faces| pfcfg
-    pwx -.->|--spring| psb_web
     entry_pts --> mb1
     sb_web_out --> mb1
     mb1 --> merged_pre_scan

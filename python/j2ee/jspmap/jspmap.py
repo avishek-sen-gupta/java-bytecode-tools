@@ -102,14 +102,28 @@ def _candidate_names(member: str) -> list[str]:
 
 def _entry_sigs_for(
     action: ELAction, call_graph: dict[str, list[str]], fqcn: str
-) -> list[str]:
+) -> tuple[list[str], list[str]]:
+    """Return (direct_sigs, getter_sigs).
+
+    direct_sigs match the member name exactly — these are action methods and
+    warrant full calltree traversal.
+
+    getter_sigs match getX / isX conventions — these are property bindings and
+    should be recorded as method_call edges without recursive traversal.
+    """
     prefix = f"<{fqcn}:"
-    candidates = {f" {name}(" for name in _candidate_names(action.member)}
-    return [
+    names = _candidate_names(action.member)
+    direct_pat = f" {names[0]}("
+    getter_pats = {f" {names[1]}(", f" {names[2]}("}
+    direct_sigs = [
+        sig for sig in call_graph if sig.startswith(prefix) and direct_pat in sig
+    ]
+    getter_sigs = [
         sig
         for sig in call_graph
-        if sig.startswith(prefix) and any(c in sig for c in candidates)
+        if sig.startswith(prefix) and any(p in sig for p in getter_pats)
     ]
+    return direct_sigs, getter_sigs
 
 
 def _jsp_node_key(jsp: str) -> str:
@@ -170,7 +184,17 @@ def _graft_action(
     else:
         source_key = jsp_key
 
-    for sig in _entry_sigs_for(action, call_graph, bean.fqcn):
+    direct_sigs, getter_sigs = _entry_sigs_for(action, call_graph, bean.fqcn)
+
+    # Getter sigs are property bindings — record the edge but don't traverse the calltree.
+    for sig in getter_sigs:
+        if sig not in nodes:
+            nodes[sig] = {"node_type": "java_method", "methodSignature": sig}
+        calls.append(
+            {"from": source_key, "to": sig, "edge_info": {"edge_type": "method_call"}}
+        )
+
+    for sig in direct_sigs:
         calls.append(
             {"from": source_key, "to": sig, "edge_info": {"edge_type": "method_call"}}
         )

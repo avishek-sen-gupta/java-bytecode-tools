@@ -96,7 +96,8 @@ flowchart TD
 
     %% ── Edges: JSP/EL calltree ───────────────────────────────────────
     webxml --> pwx
-    pwx -.->|config paths| pfcfg
+    pwx -.->|--faces| pfcfg
+    pwx -.->|--spring| psb_web
     entry_pts --> mb
     mb --> unified_beans
     unified_beans --> jm

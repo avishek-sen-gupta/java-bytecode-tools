@@ -47,27 +47,41 @@ def _collect_getbean_args(
         _collect_getbean_args(child, source, seen, result)
 
 
-def scan_getbean(spring_beans: dict, source_root: Path) -> dict:
-    """Scan each Spring bean's source file for implicit getBean() dependencies.
+def _implicit_wiring(dep_names: list[str]) -> dict:
+    return {
+        name: {"source": "implicit", "via": f'getBean("{name}")'} for name in dep_names
+    }
+
+
+def _scan_bean(bean_info: dict, source_root: Path) -> dict:
+    fqcn = bean_info["fqcn"]
+    source_file = source_root / _fqcn_to_source_path(fqcn)
+    if not source_file.exists():
+        return bean_info
+    deps = _getbean_args(source_file.read_bytes())
+    return {
+        **bean_info,
+        "wiring": {**bean_info.get("wiring", {}), **_implicit_wiring(deps)},
+    }
+
+
+def scan_getbean(beans: dict, source_root: Path) -> dict:
+    """Scan each bean's source file for implicit getBean() dependencies.
 
     Args:
-        spring_beans: parse-spring-beans output {"beans": {"name": {"class": FQCN, ...}}}
-        source_root:  Java source root directory
+        beans:       UnifiedBeans input {"beans": {"name": {"fqcn": ..., "scope": ..., ...}}}
+        source_root: Java source root directory
 
     Returns:
-        {"implicit_deps": {"FQCN": ["dep1", "dep2", ...]}}
-        Classes whose source file is not found are omitted from the output.
+        UnifiedBeans output — same structure with wiring populated from getBean() calls.
+        Beans where no source file exists are passed through unchanged.
     """
-    implicit_deps: dict[str, list[str]] = {}
-    for info in spring_beans.get("beans", {}).values():
-        fqcn = info.get("class", "")
-        if not fqcn:
-            continue
-        source_file = source_root / _fqcn_to_source_path(fqcn)
-        if not source_file.exists():
-            continue
-        implicit_deps[fqcn] = _getbean_args(source_file.read_bytes())
-    return {"implicit_deps": implicit_deps}
+    return {
+        "beans": {
+            name: _scan_bean(info, source_root)
+            for name, info in beans.get("beans", {}).items()
+        }
+    }
 
 
 def main() -> None:
@@ -75,10 +89,10 @@ def main() -> None:
         description="Scan Spring bean source files for implicit getBean() dependencies."
     )
     parser.add_argument(
-        "--spring-beans",
+        "--beans",
         type=Path,
         required=True,
-        help="Path to parse-spring-beans JSON output",
+        help="Path to UnifiedBeans JSON input",
     )
     parser.add_argument(
         "--source-root", type=Path, required=True, help="Java source root directory"
@@ -88,8 +102,8 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    spring_beans = json.loads(args.spring_beans.read_text())
-    out = scan_getbean(spring_beans, args.source_root)
+    beans = json.loads(args.beans.read_text())
+    out = scan_getbean(beans, args.source_root)
     out_json = json.dumps(out, indent=2)
 
     if args.output:

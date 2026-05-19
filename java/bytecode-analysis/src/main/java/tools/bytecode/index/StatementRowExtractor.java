@@ -1,0 +1,176 @@
+package tools.bytecode.index;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import sootup.core.graph.BasicBlock;
+import sootup.core.graph.StmtGraph;
+import sootup.core.jimple.basic.Local;
+import sootup.core.jimple.common.stmt.*;
+import sootup.core.model.Body;
+import sootup.core.model.SootMethod;
+import sootup.core.types.ClassType;
+import tools.bytecode.JimpleStmtJsonSerializer;
+import tools.bytecode.StatementIdIndex;
+import tools.bytecode.StmtAnalyzer;
+
+public class StatementRowExtractor {
+
+  private static final ObjectMapper MAPPER = new ObjectMapper();
+
+  /** Columns: id, stmt_id, method_sig, ordinal, line, stmt_kind, jimple, ast, block_id */
+  public List<List<String>> statementRows(SootMethod method) {
+    if (!method.hasBody()) return List.of();
+    Body body = method.getBody();
+    StmtGraph<?> graph = body.getStmtGraph();
+    StatementIdIndex idIndex = StatementIdIndex.create(method);
+    JimpleStmtJsonSerializer serializer = new JimpleStmtJsonSerializer();
+    StmtAnalyzer stmtAnalyzer = new StmtAnalyzer();
+    String sig = method.getSignature().toString();
+    List<List<String>> rows = new ArrayList<>();
+    int ordinal = 0;
+
+    for (BasicBlock<?> block : graph.getBlocksSorted()) {
+      String blockLeaderId = null;
+      for (Stmt stmt : block.getStmts()) {
+        String stmtId = idIndex.globalId(stmt);
+        if (blockLeaderId == null) blockLeaderId = stmtId;
+        int line = stmtAnalyzer.stmtLine(stmt);
+        String kind = stmt.getClass().getSimpleName();
+        String jimple = stmt.toString();
+        String ast = serializeAst(serializer, stmt);
+        rows.add(
+            List.of(
+                UUID.randomUUID().toString(),
+                stmtId,
+                sig,
+                String.valueOf(ordinal++),
+                String.valueOf(line),
+                kind,
+                jimple,
+                ast,
+                blockLeaderId));
+      }
+    }
+    return rows;
+  }
+
+  /** Columns: id, method_sig, from_stmt_id, to_stmt_id, edge_kind */
+  public List<List<String>> cfgEdgeRows(SootMethod method) {
+    if (!method.hasBody()) return List.of();
+    Body body = method.getBody();
+    StmtGraph<?> graph = body.getStmtGraph();
+    StatementIdIndex idIndex = StatementIdIndex.create(method);
+    String sig = method.getSignature().toString();
+    List<List<String>> rows = new ArrayList<>();
+
+    for (BasicBlock<?> block : graph.getBlocksSorted()) {
+      Stmt tail = block.getTail();
+      List<? extends BasicBlock<?>> succs = block.getSuccessors();
+      boolean isBranch = tail instanceof JIfStmt && succs.size() == 2;
+
+      for (int i = 0; i < succs.size(); i++) {
+        BasicBlock<?> succ = succs.get(i);
+        String kind = isBranch ? (i == 0 ? "true_branch" : "false_branch") : "normal";
+        rows.add(
+            List.of(
+                UUID.randomUUID().toString(),
+                sig,
+                idIndex.globalId(tail),
+                idIndex.globalId(succ.getHead()),
+                kind));
+      }
+
+      // Exception edges from block's exceptional successors
+      @SuppressWarnings("unchecked")
+      Map<? extends ClassType, ? extends BasicBlock<?>> excSuccs =
+          (Map<? extends ClassType, ? extends BasicBlock<?>>) block.getExceptionalSuccessors();
+      excSuccs.forEach(
+          (ClassType exType, BasicBlock<?> handlerBlock) ->
+              rows.add(
+                  List.of(
+                      UUID.randomUUID().toString(),
+                      sig,
+                      idIndex.globalId(tail),
+                      idIndex.globalId(handlerBlock.getHead()),
+                      "exception")));
+    }
+    return rows;
+  }
+
+  /** Columns: id, method_sig, from_block_id, to_block_id, edge_kind */
+  public List<List<String>> basicBlockEdgeRows(SootMethod method) {
+    if (!method.hasBody()) return List.of();
+    Body body = method.getBody();
+    StmtGraph<?> graph = body.getStmtGraph();
+    StatementIdIndex idIndex = StatementIdIndex.create(method);
+    String sig = method.getSignature().toString();
+    List<List<String>> rows = new ArrayList<>();
+
+    for (BasicBlock<?> block : graph.getBlocksSorted()) {
+      String fromBlockId = idIndex.globalId(block.getHead());
+      Stmt tail = block.getTail();
+      List<? extends BasicBlock<?>> succs = block.getSuccessors();
+      boolean isBranch = tail instanceof JIfStmt && succs.size() == 2;
+
+      for (int i = 0; i < succs.size(); i++) {
+        BasicBlock<?> succ = succs.get(i);
+        String toBlockId = idIndex.globalId(succ.getHead());
+        String kind = isBranch ? (i == 0 ? "true_branch" : "false_branch") : "normal";
+        rows.add(List.of(UUID.randomUUID().toString(), sig, fromBlockId, toBlockId, kind));
+      }
+    }
+    return rows;
+  }
+
+  /** Columns: id, method_sig, local_name, local_type */
+  public List<List<String>> localRows(SootMethod method) {
+    if (!method.hasBody()) return List.of();
+    String sig = method.getSignature().toString();
+    return method.getBody().getLocals().stream()
+        .map(
+            (Local local) ->
+                List.of(
+                    UUID.randomUUID().toString(), sig, local.getName(), local.getType().toString()))
+        .collect(Collectors.toList());
+  }
+
+  /** Columns: id, method_sig, exception_type, begin_stmt_id, end_stmt_id, handler_stmt_id */
+  public List<List<String>> trapRows(SootMethod method) {
+    if (!method.hasBody()) return List.of();
+    Body body = method.getBody();
+    StmtGraph<?> graph = body.getStmtGraph();
+    StatementIdIndex idIndex = StatementIdIndex.create(method);
+    String sig = method.getSignature().toString();
+    List<List<String>> rows = new ArrayList<>();
+
+    for (BasicBlock<?> block : graph.getBlocksSorted()) {
+      @SuppressWarnings("unchecked")
+      Map<? extends ClassType, ? extends BasicBlock<?>> excSuccs =
+          (Map<? extends ClassType, ? extends BasicBlock<?>>) block.getExceptionalSuccessors();
+      excSuccs.forEach(
+          (ClassType exType, BasicBlock<?> handlerBlock) ->
+              rows.add(
+                  List.of(
+                      UUID.randomUUID().toString(),
+                      sig,
+                      exType.getFullyQualifiedName(),
+                      idIndex.globalId(block.getHead()),
+                      idIndex.globalId(block.getTail()),
+                      idIndex.globalId(handlerBlock.getHead()))));
+    }
+    return rows;
+  }
+
+  private String serializeAst(JimpleStmtJsonSerializer serializer, Stmt stmt) {
+    try {
+      Map<String, Object> ast = serializer.serialize(stmt);
+      return MAPPER.writeValueAsString(ast);
+    } catch (Exception e) {
+      return "{}";
+    }
+  }
+}

@@ -13,13 +13,13 @@ import sootup.core.jimple.common.expr.AbstractBinopExpr;
 import sootup.core.jimple.common.stmt.Stmt;
 
 /** Jackson-backed serializer for individual Jimple statements. */
-final class JimpleStmtJsonSerializer {
+public final class JimpleStmtJsonSerializer {
 
   private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
   private final ObjectMapper mapper;
 
-  JimpleStmtJsonSerializer() {
+  public JimpleStmtJsonSerializer() {
     mapper =
         new ObjectMapper()
             .enable(SerializationFeature.INDENT_OUTPUT)
@@ -31,7 +31,7 @@ final class JimpleStmtJsonSerializer {
     mapper.addMixIn(AbstractBinopExpr.class, AbstractBinopExprMixin.class);
   }
 
-  Map<String, Object> serialize(Stmt stmt) {
+  public Map<String, Object> serialize(Stmt stmt) {
     return mapper.convertValue(stmt, MAP_TYPE);
   }
 

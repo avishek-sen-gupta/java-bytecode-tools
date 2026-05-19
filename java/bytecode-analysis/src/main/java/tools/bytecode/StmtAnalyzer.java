@@ -9,7 +9,7 @@ import sootup.core.jimple.common.stmt.*;
 import sootup.core.jimple.javabytecode.stmt.JSwitchStmt;
 import sootup.core.model.Position;
 
-final class StmtAnalyzer {
+public final class StmtAnalyzer {
 
   static final String KEY_LINE = "line";
   static final String KEY_JIMPLE = "jimple";
@@ -18,7 +18,7 @@ final class StmtAnalyzer {
   static final String KEY_CALLS = "calls";
   static final String KEY_BRANCH = "branch";
 
-  int stmtLine(Stmt stmt) {
+  public int stmtLine(Stmt stmt) {
     StmtPositionInfo posInfo = stmt.getPositionInfo();
     if (posInfo == null) return -1;
     Position pos = posInfo.getStmtPosition();

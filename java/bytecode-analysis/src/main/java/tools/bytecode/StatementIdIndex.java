@@ -11,7 +11,7 @@ import sootup.core.model.SootMethod;
 /**
  * Assigns deterministic global stmt IDs for a method using canonical block/stmt traversal order.
  */
-final class StatementIdIndex {
+public final class StatementIdIndex {
 
   private final Map<Stmt, String> globalIds;
 
@@ -19,7 +19,7 @@ final class StatementIdIndex {
     this.globalIds = Collections.unmodifiableMap(globalIds);
   }
 
-  static StatementIdIndex create(SootMethod method) {
+  public static StatementIdIndex create(SootMethod method) {
     Body body = method.getBody();
     String methodSignature = method.getSignature().toString();
     Map<Stmt, String> ids = new LinkedHashMap<>();
@@ -33,11 +33,11 @@ final class StatementIdIndex {
     return new StatementIdIndex(ids);
   }
 
-  Map<Stmt, String> globalIds() {
+  public Map<Stmt, String> globalIds() {
     return globalIds;
   }
 
-  String globalId(Stmt stmt) {
+  public String globalId(Stmt stmt) {
     return globalIds.get(stmt);
   }
 }

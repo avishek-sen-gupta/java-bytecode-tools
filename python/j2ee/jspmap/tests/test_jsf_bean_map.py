@@ -4,8 +4,8 @@ import textwrap
 
 import pytest
 
-from jspmap.jsf_bean_map import JsfBeanResolver
-from jspmap.protocols import BeanInfo
+from j2ee.jspmap.jsf_bean_map import JsfBeanResolver
+from j2ee.jspmap.protocols import BeanInfo
 
 FACES_CONFIG_BASIC = textwrap.dedent("""\
     <?xml version="1.0"?>

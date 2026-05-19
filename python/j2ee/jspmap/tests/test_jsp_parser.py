@@ -2,7 +2,7 @@
 
 import textwrap
 import os
-from jspmap.jsp_parser import tokenize_el, classify_el, parse_jsps
+from j2ee.jspmap.jsp_parser import tokenize_el, classify_el, parse_jsps
 
 
 class TestTokenizeEl:

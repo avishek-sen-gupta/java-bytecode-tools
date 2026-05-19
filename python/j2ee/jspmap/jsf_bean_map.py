@@ -4,7 +4,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from jspmap.protocols import BeanInfo
+from j2ee.jspmap.protocols import BeanInfo
 
 
 def _local(tag: str) -> str:

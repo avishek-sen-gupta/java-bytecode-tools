@@ -5,10 +5,10 @@ import json
 import sys
 from pathlib import Path
 
-from jspmap.jsf_bean_map import JsfBeanResolver
-from jspmap.protocols import BeanInfo
-from jspmap.spring_bean_map import SpringBeanResolver
-from jspmap.web_xml_parser import parse_web_xml
+from j2ee.jspmap.jsf_bean_map import JsfBeanResolver
+from j2ee.jspmap.protocols import BeanInfo
+from j2ee.jspmap.spring_bean_map import SpringBeanResolver
+from j2ee.jspmap.web_xml_parser import parse_web_xml
 
 
 def merge_beans(

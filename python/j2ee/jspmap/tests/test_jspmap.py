@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from jspmap.jspmap import run
+from j2ee.jspmap.jspmap import run
 
 # Bean registry JSON — the format produced by bean-registry CLI
 BEAN_REGISTRY = {

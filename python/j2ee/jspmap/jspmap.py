@@ -9,8 +9,8 @@ from pathlib import Path
 
 from fw_calltree import build_graph as _calltree_build_graph
 from node_types import NodeType
-from jspmap.jsp_parser import ELAction, parse_jsps
-from jspmap.protocols import BeanInfo
+from j2ee.jspmap.jsp_parser import ELAction, parse_jsps
+from j2ee.jspmap.protocols import BeanInfo
 
 log = logging.getLogger(__name__)
 

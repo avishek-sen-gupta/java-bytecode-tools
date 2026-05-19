@@ -22,7 +22,7 @@ else
 fi
 
 section "Python unit tests"
-if (cd "$ROOT/python" && uv run pytest tests/ jspmap/tests/ -q); then
+if (cd "$ROOT/python" && uv run pytest tests/ j2ee/tests/ -q); then
   echo "  ✓ Python unit tests passed"
 else
   echo "  ✗ Python unit tests failed"

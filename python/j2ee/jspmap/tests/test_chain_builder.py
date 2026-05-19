@@ -3,7 +3,7 @@
 import copy
 import re
 
-from jspmap.chain_builder import ChainHop, build_chains
+from j2ee.jspmap.chain_builder import ChainHop, build_chains
 
 # Helpers — all sigs follow the Soot format <FQCN: returnType method(args)>
 DAO_PAT = re.compile(r"com\.example\.dao")

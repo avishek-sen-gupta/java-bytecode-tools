@@ -1,0 +1,4 @@
+{
+  "entry": "com.example.web.login.RememberMeLogin.CheckLogin",
+  "implicit_deps": ["userService", "authService"]
+}

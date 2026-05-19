@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 from collections import deque
 from pathlib import Path
 
-from jspmap.protocols import BeanInfo
+from j2ee.jspmap.protocols import BeanInfo
 
 
 def _local(tag: str) -> str:
@@ -45,6 +45,19 @@ def _collect_xml_paths(entry: Path) -> list[Path]:
     return result
 
 
+def _parse_properties(elem: ET.Element) -> dict[str, dict[str, str]]:
+    """Extract <property name="..." value="..."/> or <property name="..." ref="..."/> children."""
+    return {
+        child.get("name", ""): (
+            {"ref": ref}
+            if (ref := child.get("ref", ""))
+            else {"value": child.get("value", "")}
+        )
+        for child in elem
+        if _local(child.tag) == "property" and child.get("name", "")
+    }
+
+
 def _parse_spring_bean(elem: ET.Element) -> tuple[str, BeanInfo] | None:
     bean_id = elem.get("id", "")
     fqcn = elem.get("class", "")
@@ -62,7 +75,11 @@ def _parse_spring_bean(elem: ET.Element) -> tuple[str, BeanInfo] | None:
         )
         return None
     scope = elem.get("scope", "singleton")
-    return bean_id, BeanInfo(name=bean_id, fqcn=fqcn, scope=scope)
+    autowire = elem.get("autowire", "")
+    properties = _parse_properties(elem)
+    return bean_id, BeanInfo(
+        name=bean_id, fqcn=fqcn, scope=scope, properties=properties, autowire=autowire
+    )
 
 
 class SpringBeanResolver:

@@ -1,11 +1,55 @@
 """Thin query layer over the DuckDB program model index."""
 
+from enum import StrEnum
 from typing import TypedDict
 
 import duckdb
 
 
+class StmtKind(StrEnum):
+    ASSIGN = "JAssignStmt"
+    IF = "JIfStmt"
+    INVOKE = "JInvokeStmt"
+    RETURN = "JReturnStmt"
+    RETURN_VOID = "JReturnVoidStmt"
+    GOTO = "JGotoStmt"
+    SWITCH = "JSwitchStmt"
+    IDENTITY = "JIdentityStmt"
+    THROW = "JThrowStmt"
+    ENTER_MONITOR = "JEnterMonitorStmt"
+    EXIT_MONITOR = "JExitMonitorStmt"
+    NOP = "JNopStmt"
+
+
+class InvokeKind(StrEnum):
+    VIRTUAL = "virtual"
+    STATIC = "static"
+    INTERFACE = "interface"
+    SPECIAL = "special"
+    DYNAMIC = "dynamic"
+
+
+class EdgeKind(StrEnum):
+    NORMAL = "normal"
+    TRUE_BRANCH = "true_branch"
+    FALSE_BRANCH = "false_branch"
+    EXCEPTION = "exception"
+
+
+class Visibility(StrEnum):
+    PUBLIC = "public"
+    PROTECTED = "protected"
+    PRIVATE = "private"
+    PACKAGE = ""
+
+
+class Scope(StrEnum):
+    APP = "app"
+    DEP = "dep"
+
+
 class StatementRow(TypedDict):
+    # stmt_kind values: see StmtKind
     stmt_id: str
     method_sig: str
     ordinal: int
@@ -118,13 +162,33 @@ def subclasses_of(db: duckdb.DuckDBPyConnection, class_name: str) -> list[str]:
 def implementors_of(db: duckdb.DuckDBPyConnection, interface_name: str) -> list[str]:
     rows = db.execute(
         """
-        WITH RECURSIVE hier(class_name) AS (
-            SELECT class_name FROM class_interface WHERE interface_name = ?
-            UNION
-            SELECT c.class_name FROM clazz c JOIN hier h ON c.superclass = h.class_name
+        WITH RECURSIVE
+        -- Step 1: expand the full interface hierarchy (interface extends interface)
+        ifaces(name) AS (
+            SELECT ?
+            UNION ALL
+            SELECT ci.class_name
+            FROM class_interface ci
+            JOIN ifaces i ON ci.interface_name = i.name
+            JOIN clazz cl ON cl.class_name = ci.class_name AND cl.is_interface = true
+        ),
+        -- Step 2: collect classes that directly implement any interface in the set
+        direct_implementors(name) AS (
+            SELECT ci.class_name
+            FROM class_interface ci
+            JOIN ifaces i ON ci.interface_name = i.name
+            JOIN clazz cl ON cl.class_name = ci.class_name AND cl.is_interface = false
+        ),
+        -- Step 3: expand subclass hierarchy of those classes
+        all_classes(name) AS (
+            SELECT name FROM direct_implementors
+            UNION ALL
+            SELECT c.class_name
+            FROM clazz c
+            JOIN all_classes ac ON c.superclass = ac.name
         )
-        SELECT class_name FROM hier
-    """,
+        SELECT DISTINCT name FROM all_classes
+        """,
         [interface_name],
     ).fetchall()
     return [r[0] for r in rows]

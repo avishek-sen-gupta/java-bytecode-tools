@@ -33,3 +33,15 @@ def test_implementors_of_walkable_includes_dog(db):
 def test_subclasses_of_unknown_returns_empty(db):
     result = subclasses_of(db, "com.example.NoSuchClass")
     assert result == []
+
+
+def test_implementors_of_walkable_includes_robot_via_runnable(db):
+    """Robot implements Runnable which extends Walkable — multi-level interface chain."""
+    result = implementors_of(db, "com.example.Walkable")
+    assert "com.example.Robot" in result
+
+
+def test_implementors_of_walkable_excludes_interfaces(db):
+    """Runnable extends Walkable but is itself an interface — must not be in result."""
+    result = implementors_of(db, "com.example.Walkable")
+    assert "com.example.Runnable" not in result

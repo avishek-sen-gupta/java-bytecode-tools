@@ -39,27 +39,28 @@ def _copy_table(db: duckdb.DuckDBPyConnection, tsv_dir: Path, table: str) -> Non
         return
     if tsv.stat().st_size == 0:
         return
+    tsv_str = str(tsv)
+    if "'" in tsv_str:
+        raise ValueError(f"TSV path contains single quote: {tsv_str}")
     db.execute(
-        f"COPY {table} FROM '{tsv}' (DELIMITER '\t', HEADER FALSE, NULLSTR 'NULL')"
+        f"COPY {table} FROM '{tsv_str}' (DELIMITER '\t', HEADER FALSE, NULLSTR 'NULL')"
     )
+
+
+def _load_wave(db: duckdb.DuckDBPyConnection, tsv_dir: Path, tables: list[str]) -> None:
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        futures = [pool.submit(_copy_table, db, tsv_dir, t) for t in tables]
+        for f in concurrent.futures.as_completed(futures):
+            f.result()
 
 
 def load_all_tables(db: duckdb.DuckDBPyConnection, tsv_dir: Path) -> None:
     """Drop all tables, recreate schema, load TSVs in two parallel waves."""
     for table in reversed(TABLE_NAMES):
         db.execute(f"DROP TABLE IF EXISTS {table}")
-
     db.execute(CREATE_TABLES)
-
-    with concurrent.futures.ThreadPoolExecutor() as pool:
-        futures = [pool.submit(_copy_table, db, tsv_dir, t) for t in WAVE1]
-        for f in concurrent.futures.as_completed(futures):
-            f.result()
-
-    with concurrent.futures.ThreadPoolExecutor() as pool:
-        futures = [pool.submit(_copy_table, db, tsv_dir, t) for t in WAVE2]
-        for f in concurrent.futures.as_completed(futures):
-            f.result()
+    _load_wave(db, tsv_dir, WAVE1)
+    _load_wave(db, tsv_dir, WAVE2)
 
 
 def main() -> None:

@@ -19,29 +19,28 @@ def test_load_creates_all_tables():
     assert set(TABLE_NAMES) == tables
 
 
-def _fetchone_int(db: duckdb.DuckDBPyConnection, sql: str) -> int:
-    row = db.execute(sql).fetchone()
-    assert row is not None
+def _count(db: duckdb.DuckDBPyConnection, table: str) -> int:
+    row = db.execute(f"SELECT count(*) FROM {table}").fetchone() or (0,)
     return int(row[0])
 
 
 def test_clazz_row_count():
     db = duckdb.connect(":memory:")
     load_all_tables(db, FIXTURES)
-    assert _fetchone_int(db, "SELECT count(*) FROM clazz") == 3  # Animal, Dog, Walkable
+    assert _count(db, "clazz") == 5  # Animal, Dog, Walkable, Runnable, Robot
 
 
 def test_method_row_count():
     db = duckdb.connect(":memory:")
     load_all_tables(db, FIXTURES)
-    assert _fetchone_int(db, "SELECT count(*) FROM method") == 3
+    assert _count(db, "method") == 3
 
 
 def test_empty_tables_created():
     """Tables with empty fixture files must still exist."""
     db = duckdb.connect(":memory:")
     load_all_tables(db, FIXTURES)
-    assert _fetchone_int(db, "SELECT count(*) FROM trap") == 0
+    assert _count(db, "trap") == 0
 
 
 def test_idempotent_reload():
@@ -49,6 +48,4 @@ def test_idempotent_reload():
     db = duckdb.connect(":memory:")
     load_all_tables(db, FIXTURES)
     load_all_tables(db, FIXTURES)
-    assert (
-        _fetchone_int(db, "SELECT count(*) FROM clazz") == 3
-    )  # not 6 — idempotent (DROP + recreate)
+    assert _count(db, "clazz") == 5  # not 10 — idempotent (DROP + recreate)

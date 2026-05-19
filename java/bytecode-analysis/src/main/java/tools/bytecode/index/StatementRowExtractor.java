@@ -24,9 +24,12 @@ public class StatementRowExtractor {
   /** Columns: id, stmt_id, method_sig, ordinal, line, stmt_kind, jimple, ast, block_id */
   public List<List<String>> statementRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
+    return statementRows(method, StatementIdIndex.create(method));
+  }
+
+  private List<List<String>> statementRows(SootMethod method, StatementIdIndex idIndex) {
     Body body = method.getBody();
     StmtGraph<?> graph = body.getStmtGraph();
-    StatementIdIndex idIndex = StatementIdIndex.create(method);
     JimpleStmtJsonSerializer serializer = new JimpleStmtJsonSerializer();
     StmtAnalyzer stmtAnalyzer = new StmtAnalyzer();
     String sig = method.getSignature().toString();
@@ -61,9 +64,12 @@ public class StatementRowExtractor {
   /** Columns: id, method_sig, from_stmt_id, to_stmt_id, edge_kind */
   public List<List<String>> cfgEdgeRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
+    return cfgEdgeRows(method, StatementIdIndex.create(method));
+  }
+
+  private List<List<String>> cfgEdgeRows(SootMethod method, StatementIdIndex idIndex) {
     Body body = method.getBody();
     StmtGraph<?> graph = body.getStmtGraph();
-    StatementIdIndex idIndex = StatementIdIndex.create(method);
     String sig = method.getSignature().toString();
     List<List<String>> rows = new ArrayList<>();
 
@@ -85,18 +91,16 @@ public class StatementRowExtractor {
       }
 
       // Exception edges from block's exceptional successors
-      @SuppressWarnings("unchecked")
-      Map<? extends ClassType, ? extends BasicBlock<?>> excSuccs =
-          (Map<? extends ClassType, ? extends BasicBlock<?>>) block.getExceptionalSuccessors();
-      excSuccs.forEach(
-          (ClassType exType, BasicBlock<?> handlerBlock) ->
-              rows.add(
-                  List.of(
-                      UUID.randomUUID().toString(),
-                      sig,
-                      idIndex.globalId(tail),
-                      idIndex.globalId(handlerBlock.getHead()),
-                      "exception")));
+      exceptionalSuccessors(block)
+          .forEach(
+              (ClassType exType, BasicBlock<?> handlerBlock) ->
+                  rows.add(
+                      List.of(
+                          UUID.randomUUID().toString(),
+                          sig,
+                          idIndex.globalId(tail),
+                          idIndex.globalId(handlerBlock.getHead()),
+                          "exception")));
     }
     return rows;
   }
@@ -104,9 +108,12 @@ public class StatementRowExtractor {
   /** Columns: id, method_sig, from_block_id, to_block_id, edge_kind */
   public List<List<String>> basicBlockEdgeRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
+    return basicBlockEdgeRows(method, StatementIdIndex.create(method));
+  }
+
+  private List<List<String>> basicBlockEdgeRows(SootMethod method, StatementIdIndex idIndex) {
     Body body = method.getBody();
     StmtGraph<?> graph = body.getStmtGraph();
-    StatementIdIndex idIndex = StatementIdIndex.create(method);
     String sig = method.getSignature().toString();
     List<List<String>> rows = new ArrayList<>();
 
@@ -124,18 +131,16 @@ public class StatementRowExtractor {
       }
 
       // Exception edges between blocks (mirrors cfgEdgeRows exception handling)
-      @SuppressWarnings("unchecked")
-      Map<? extends ClassType, ? extends BasicBlock<?>> excSuccs =
-          (Map<? extends ClassType, ? extends BasicBlock<?>>) block.getExceptionalSuccessors();
-      excSuccs.forEach(
-          (ClassType exType, BasicBlock<?> handlerBlock) ->
-              rows.add(
-                  List.of(
-                      UUID.randomUUID().toString(),
-                      sig,
-                      fromBlockId,
-                      idIndex.globalId(handlerBlock.getHead()),
-                      "exception")));
+      exceptionalSuccessors(block)
+          .forEach(
+              (ClassType exType, BasicBlock<?> handlerBlock) ->
+                  rows.add(
+                      List.of(
+                          UUID.randomUUID().toString(),
+                          sig,
+                          fromBlockId,
+                          idIndex.globalId(handlerBlock.getHead()),
+                          "exception")));
     }
     return rows;
   }
@@ -162,28 +167,36 @@ public class StatementRowExtractor {
    */
   public List<List<String>> trapRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
+    return trapRows(method, StatementIdIndex.create(method));
+  }
+
+  private List<List<String>> trapRows(SootMethod method, StatementIdIndex idIndex) {
     Body body = method.getBody();
     StmtGraph<?> graph = body.getStmtGraph();
-    StatementIdIndex idIndex = StatementIdIndex.create(method);
     String sig = method.getSignature().toString();
     List<List<String>> rows = new ArrayList<>();
 
     for (BasicBlock<?> block : graph.getBlocksSorted()) {
-      @SuppressWarnings("unchecked")
-      Map<? extends ClassType, ? extends BasicBlock<?>> excSuccs =
-          (Map<? extends ClassType, ? extends BasicBlock<?>>) block.getExceptionalSuccessors();
-      excSuccs.forEach(
-          (ClassType exType, BasicBlock<?> handlerBlock) ->
-              rows.add(
-                  List.of(
-                      UUID.randomUUID().toString(),
-                      sig,
-                      exType.getFullyQualifiedName(),
-                      idIndex.globalId(block.getHead()),
-                      idIndex.globalId(block.getTail()),
-                      idIndex.globalId(handlerBlock.getHead()))));
+      exceptionalSuccessors(block)
+          .forEach(
+              (ClassType exType, BasicBlock<?> handlerBlock) ->
+                  rows.add(
+                      List.of(
+                          UUID.randomUUID().toString(),
+                          sig,
+                          exType.getFullyQualifiedName(),
+                          idIndex.globalId(block.getHead()),
+                          idIndex.globalId(block.getTail()),
+                          idIndex.globalId(handlerBlock.getHead()))));
     }
     return rows;
+  }
+
+  @SuppressWarnings("unchecked")
+  // SootUp 2.0 getExceptionalSuccessors() returns a raw Map; cast is safe — keys are always
+  // ClassType, values always BasicBlock
+  private Map<ClassType, ? extends BasicBlock<?>> exceptionalSuccessors(BasicBlock<?> block) {
+    return (Map<ClassType, ? extends BasicBlock<?>>) block.getExceptionalSuccessors();
   }
 
   private String serializeAst(JimpleStmtJsonSerializer serializer, Stmt stmt) {

@@ -17,6 +17,7 @@ import sootup.java.core.views.JavaView;
 class StatementRowExtractorTest {
 
   static SootMethod processOrder;
+  static StatementRowExtractor ex;
 
   @BeforeAll
   static void loadFixtures() {
@@ -33,11 +34,11 @@ class StatementRowExtractorTest {
             .filter(m -> m.getName().equals("processOrder"))
             .findFirst()
             .orElseThrow();
+    ex = new StatementRowExtractor();
   }
 
   @Test
   void stmtIdsFollowFormat() {
-    StatementRowExtractor ex = new StatementRowExtractor();
     List<List<String>> rows = ex.statementRows(processOrder);
     String sig = processOrder.getSignature().toString();
     rows.forEach(
@@ -49,14 +50,12 @@ class StatementRowExtractorTest {
 
   @Test
   void stmtRowsAreNonEmpty() {
-    StatementRowExtractor ex = new StatementRowExtractor();
     List<List<String>> rows = ex.statementRows(processOrder);
     assertFalse(rows.isEmpty());
   }
 
   @Test
   void stmtRowHasCorrectColumnCount() {
-    StatementRowExtractor ex = new StatementRowExtractor();
     List<List<String>> rows = ex.statementRows(processOrder);
     // id, stmt_id, method_sig, ordinal, line, stmt_kind, jimple, ast, block_id = 9 columns
     rows.forEach(row -> assertEquals(9, row.size(), "Expected 9 columns, got: " + row));
@@ -64,7 +63,6 @@ class StatementRowExtractorTest {
 
   @Test
   void stmtKindIsRecognizedJimpleType() {
-    StatementRowExtractor ex = new StatementRowExtractor();
     List<List<String>> rows = ex.statementRows(processOrder);
     List<String> validKinds =
         List.of(
@@ -85,7 +83,6 @@ class StatementRowExtractorTest {
 
   @Test
   void astColumnIsValidJson() {
-    StatementRowExtractor ex = new StatementRowExtractor();
     List<List<String>> rows = ex.statementRows(processOrder);
     rows.forEach(
         row -> {
@@ -99,7 +96,6 @@ class StatementRowExtractorTest {
 
   @Test
   void blockIdEqualsOwnStmtIdForBlockLeaders() {
-    StatementRowExtractor ex = new StatementRowExtractor();
     List<List<String>> rows = ex.statementRows(processOrder);
     // block_id must reference a stmt in same method
     String sig = processOrder.getSignature().toString();
@@ -114,14 +110,12 @@ class StatementRowExtractorTest {
 
   @Test
   void cfgEdgesAreNonEmpty() {
-    StatementRowExtractor ex = new StatementRowExtractor();
     List<List<String>> rows = ex.cfgEdgeRows(processOrder);
     assertFalse(rows.isEmpty());
   }
 
   @Test
   void cfgEdgeHasTrueFalseBranchForIf() {
-    StatementRowExtractor ex = new StatementRowExtractor();
     List<List<String>> rows = ex.cfgEdgeRows(processOrder);
     // processOrder has an if-stmt, so we expect true_branch and false_branch edges
     List<String> edgeKinds = rows.stream().map(r -> r.get(4)).collect(Collectors.toList());
@@ -131,7 +125,6 @@ class StatementRowExtractorTest {
 
   @Test
   void localRowsHaveCorrectMethodSig() {
-    StatementRowExtractor ex = new StatementRowExtractor();
     List<List<String>> rows = ex.localRows(processOrder);
     String sig = processOrder.getSignature().toString();
     rows.forEach(row -> assertEquals(sig, row.get(1)));
@@ -139,10 +132,9 @@ class StatementRowExtractorTest {
 
   @Test
   void stmtIdsDeterministicAcrossRuns() {
-    StatementRowExtractor ex1 = new StatementRowExtractor();
     StatementRowExtractor ex2 = new StatementRowExtractor();
     List<String> ids1 =
-        ex1.statementRows(processOrder).stream().map(r -> r.get(1)).collect(Collectors.toList());
+        ex.statementRows(processOrder).stream().map(r -> r.get(1)).collect(Collectors.toList());
     List<String> ids2 =
         ex2.statementRows(processOrder).stream().map(r -> r.get(1)).collect(Collectors.toList());
     assertEquals(ids1, ids2);
@@ -151,7 +143,6 @@ class StatementRowExtractorTest {
   // Fix 3: column count test for basicBlockEdgeRows
   @Test
   void basicBlockEdgeRowsHaveCorrectColumnCount() {
-    StatementRowExtractor ex = new StatementRowExtractor();
     List<List<String>> rows = ex.basicBlockEdgeRows(processOrder);
     assertFalse(rows.isEmpty(), "Expected at least one basic block edge");
     rows.forEach(row -> assertEquals(5, row.size(), "Expected 5 columns, got: " + row));
@@ -160,7 +151,6 @@ class StatementRowExtractorTest {
   // Fix 4: block leaders must have block_id == stmt_id
   @Test
   void blockLeaderHasBlockIdEqualToOwnStmtId() {
-    StatementRowExtractor ex = new StatementRowExtractor();
     List<List<String>> rows = ex.statementRows(processOrder);
     // Collect all distinct block_ids — these are the leader stmt_ids
     Set<String> leaderIds = rows.stream().map(r -> r.get(8)).collect(Collectors.toSet());
@@ -183,7 +173,6 @@ class StatementRowExtractorTest {
   // that processOrder (which has a body) returns non-empty results for all row types.
   @Test
   void methodWithBodyReturnsNonEmptyRowsForAllExtractors() {
-    StatementRowExtractor ex = new StatementRowExtractor();
     assertTrue(
         processOrder.hasBody(), "processOrder must have a body for this test to be meaningful");
     assertFalse(ex.statementRows(processOrder).isEmpty());
@@ -195,26 +184,13 @@ class StatementRowExtractorTest {
   @Test
   void trapRowsEmptyWhenMethodHasNoTryCatch() {
     // processOrder has no try-catch block, so no trap rows expected
-    StatementRowExtractor ex = new StatementRowExtractor();
     List<List<String>> rows = ex.trapRows(processOrder);
     assertTrue(rows.isEmpty(), "Expected no trap rows for method without try-catch");
   }
 
   @Test
-  void trapRowsHaveCorrectColumnCountIfPresent() {
-    // trapRows columns: id, method_sig, exception_type, begin_stmt_id, end_stmt_id, handler_stmt_id
-    // = 6
-    // processOrder has no try-catch, so this verifies the shape only when rows exist
-    StatementRowExtractor ex = new StatementRowExtractor();
-    List<List<String>> rows = ex.trapRows(processOrder);
-    // If rows existed (fixture without try-catch produces none), they should have 6 columns
-    rows.forEach(row -> assertEquals(6, row.size(), "Expected 6 columns in trap row, got: " + row));
-  }
-
-  @Test
   void cfgEdgesContainNoExceptionEdgesForMethodWithoutTryCatch() {
     // processOrder has no try-catch, so no 'exception' cfg edges expected
-    StatementRowExtractor ex = new StatementRowExtractor();
     List<String> edgeKinds =
         ex.cfgEdgeRows(processOrder).stream().map(r -> r.get(4)).collect(Collectors.toList());
     assertFalse(

@@ -17,14 +17,14 @@ def _jsf_bean(fqcn: str) -> dict:
 
 
 def _spring_bean(
-    fqcn: str, wiring: dict = {}, metadata: dict = {}
-) -> dict:  # noqa: B006
+    fqcn: str, wiring: dict | None = None, metadata: dict | None = None
+) -> dict:
     return {
         "fqcn": fqcn,
         "scope": "singleton",
         "framework": "spring",
-        "wiring": dict(wiring),
-        "metadata": dict(metadata),
+        "wiring": dict(wiring) if wiring is not None else {},
+        "metadata": dict(metadata) if metadata is not None else {},
     }
 
 
@@ -46,7 +46,7 @@ class TestMergeBeans:
         assert "loginBean" in out["beans"]
         assert "userService" in out["beans"]
 
-    def test_jsf_wins_on_name_conflict(self, capsys):
+    def test_jsf_wins_on_name_conflict(self):
         jsf = _ub({"svc": _jsf_bean("com.example.JsfSvc")})
         spring = _ub({"svc": _spring_bean("com.example.SpringSvc")})
         out = merge_beans([jsf, spring])
@@ -83,7 +83,7 @@ class TestMergeBeans:
         assert "depA" in out["beans"]["svc"]["wiring"]
         assert "depB" in out["beans"]["svc"]["wiring"]
 
-    def test_metadata_last_writer_wins(self, capsys):
+    def test_metadata_last_writer_wins(self):
         b1 = _ub(
             {
                 "svc": _spring_bean(

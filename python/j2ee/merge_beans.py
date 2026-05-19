@@ -48,7 +48,7 @@ def _merge_two_beans(name: str, existing: dict, incoming: dict) -> dict:
     return {**base, "wiring": merged_wiring, "metadata": merged_metadata}
 
 
-def merge_beans(inputs: list[dict], strategy: str = "jsf-first") -> dict:
+def merge_beans(inputs: list[dict]) -> dict:
     """Merge a list of UnifiedBeans dicts into one.
 
     Conflict resolution (strategy='jsf-first'):
@@ -80,11 +80,6 @@ def main() -> None:
         help="Spring UnifiedBeans JSON input (repeatable)",
     )
     parser.add_argument(
-        "--strategy",
-        default="jsf-first",
-        help="Conflict resolution strategy (default: jsf-first)",
-    )
-    parser.add_argument(
         "--output", type=Path, help="Write JSON to file (default: stdout)"
     )
     args = parser.parse_args()
@@ -95,7 +90,7 @@ def main() -> None:
     for path in args.spring:
         inputs.append(json.loads(path.read_text()))
 
-    out = merge_beans(inputs, strategy=args.strategy)
+    out = merge_beans(inputs)
     out_json = json.dumps(out, indent=2)
 
     if args.output:

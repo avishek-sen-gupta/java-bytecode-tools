@@ -25,15 +25,27 @@ class UnifiedBean(TypedDict):
 
 class UnifiedBeans(TypedDict):
     beans: dict[str, UnifiedBean]    # keyed by bean name
+
+class NavigationEntry(TypedDict):
+    from_view: str     # source JSP path; null for Struts (action-scoped)
+    from_action: str   # EL expression (JSF) or action class/path (Struts); null if absent
+    outcome: str       # e.g. "success", "failure"
+    to_view: str       # target JSP path
+
+class NavigationRules(TypedDict):
+    framework: str                    # "jsf" | "struts"
+    navigation: list[NavigationEntry]
 ```
 
 ### `metadata` contents by framework
 
 | Framework | Keys |
 |-----------|------|
-| `jsf` | `entry_points: list[{method, trigger}]`, `navigation: list[{outcome, to_view}]` |
+| `jsf` | `entry_points: list[{method, trigger}]` |
 | `spring` | scalar `<property>` values: `{name: {value: "..."}}` |
-| `struts` | _(future)_ `action`, `forward`, etc. |
+| `struts` | _(future)_ `action`, etc. |
+
+Navigation is **not** in `metadata` and **not** in `UnifiedBeans`. It is a completely separate artifact emitted by `parse-jsf-navigation` / `parse-struts-navigation`.
 
 ### Example
 
@@ -50,9 +62,6 @@ class UnifiedBeans(TypedDict):
       "metadata": {
         "entry_points": [
           {"method": "checkLogin", "trigger": "#{RememberMeLogin.checkLogin}"}
-        ],
-        "navigation": [
-          {"outcome": "success", "to_view": "/pages/home/index.jsp"}
         ]
       }
     },
@@ -112,6 +121,34 @@ fold in `getBean()` wiring discovered by `scan-getbean`.
 
 ### New tools
 
+#### `parse-jsf-navigation`
+
+**CLI:** `--faces-config PATH`
+
+Reads `faces-config.xml` and emits `NavigationRules`:
+
+```json
+{
+  "framework": "jsf",
+  "navigation": [
+    {
+      "from_view": "/pages/login/login.jsp",
+      "from_action": "#{RememberMeLogin.checkLogin}",
+      "outcome": "success",
+      "to_view": "/pages/home/index.jsp"
+    }
+  ]
+}
+```
+
+`from_action` is `null` when no `<from-action>` element is present in the navigation case.
+
+A future `parse-struts-navigation` emits the same `NavigationRules` shape with `framework: "struts"` and `from_view: null` (Struts forwards are always action-scoped, not view-scoped).
+
+The join to beans: parse `from_action` EL expression (`#{BeanName.method}`) to extract `BeanName`, look up in `UnifiedBeans.beans`. Done downstream when needed — not baked into either artifact.
+
+---
+
 #### `parse-web-xml`
 
 **CLI:** `--web-xml PATH [--faces | --spring]`
@@ -161,8 +198,7 @@ coexist on the same dep.
 #### `parse-faces-config`
 
 **Was:** `{entry_points: [...], navigation: [...]}`  
-**Now:** `UnifiedBeans` with `framework: "jsf"`. Navigation and entry points move into
-`metadata.navigation` and `metadata.entry_points` on each bean.
+**Now:** `UnifiedBeans` with `framework: "jsf"`. Entry points move into `metadata.entry_points` on each bean. Navigation is no longer emitted by this tool — use `parse-jsf-navigation` instead.
 
 #### `parse-spring-beans`
 
@@ -204,7 +240,8 @@ Filter condition: `info["metadata"].get("serviceInterface")` with class check vi
 ## TypedDict location
 
 All shared types live in `j2ee/protocols.py` (new file at package root, separate from
-`jspmap/protocols.py` which covers jspmap-internal types).
+`jspmap/protocols.py` which covers jspmap-internal types). This includes `WiringEntry`,
+`UnifiedBean`, `UnifiedBeans`, `NavigationEntry`, and `NavigationRules`.
 
 ---
 

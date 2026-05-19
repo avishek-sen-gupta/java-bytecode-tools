@@ -97,3 +97,93 @@ class TestOutputSchema:
         serialised = json.dumps(out)
         assert "entry_points" in serialised
         assert "navigation" in serialised
+
+
+def _write_source(root, fqcn: str, body: str) -> None:
+    parts = fqcn.split(".")
+    pkg_dir = root.joinpath(*parts[:-1])
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    (pkg_dir / f"{parts[-1]}.java").write_text(
+        f"package {'.'.join(parts[:-1])};\npublic class {parts[-1]} {{\n{body}\n}}"
+    )
+
+
+class TestMethodLevelEntryPoints:
+    def test_two_string_methods_produce_two_entry_points(self, tmp_path):
+        _write_source(
+            tmp_path,
+            "com.example.web.login.RememberMeLogin",
+            "public String checkLogin() { return null; }\n"
+            "public String logout() { return null; }",
+        )
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", tmp_path)
+        login_eps = [
+            ep for ep in out["entry_points"] if "RememberMeLogin" in ep["fqcn"]
+        ]
+        assert len(login_eps) == 2
+
+    def test_entry_point_method_field_populated(self, tmp_path):
+        _write_source(
+            tmp_path,
+            "com.example.web.login.RememberMeLogin",
+            "public String CheckLogin() {}",
+        )
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", tmp_path)
+        login_eps = [
+            ep for ep in out["entry_points"] if "RememberMeLogin" in ep["fqcn"]
+        ]
+        assert login_eps[0]["method"] == "CheckLogin"
+
+    def test_trigger_uses_el_expression_format(self, tmp_path):
+        _write_source(
+            tmp_path,
+            "com.example.web.login.RememberMeLogin",
+            "public String CheckLogin() {}",
+        )
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", tmp_path)
+        login_ep = next(
+            ep for ep in out["entry_points"] if ep.get("method") == "CheckLogin"
+        )
+        assert login_ep["trigger"] == "#{RememberMeLogin.CheckLogin}"
+
+    def test_non_string_methods_not_included(self, tmp_path):
+        _write_source(
+            tmp_path,
+            "com.example.web.login.RememberMeLogin",
+            "public void init() {}\npublic String checkLogin() {}",
+        )
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", tmp_path)
+        login_eps = [
+            ep for ep in out["entry_points"] if "RememberMeLogin" in ep["fqcn"]
+        ]
+        methods = {ep.get("method") for ep in login_eps}
+        assert "init" not in methods
+        assert "checkLogin" in methods
+
+    def test_no_source_root_gives_one_entry_per_bean(self):
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml")
+        fqcns = [ep["fqcn"] for ep in out["entry_points"]]
+        assert fqcns.count("com.example.web.login.RememberMeLogin") == 1
+
+    def test_missing_source_file_falls_back_to_bean_level(self, tmp_path):
+        # source_root given but file not present — no source for RememberMeLogin
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", tmp_path)
+        fqcns = [ep["fqcn"] for ep in out["entry_points"]]
+        assert fqcns.count("com.example.web.login.RememberMeLogin") == 1
+
+    def test_multiple_beans_with_sources_all_enumerated(self, tmp_path):
+        _write_source(
+            tmp_path,
+            "com.example.web.login.RememberMeLogin",
+            "public String CheckLogin() {}",
+        )
+        _write_source(
+            tmp_path,
+            "com.example.web.order.OrderAction",
+            "public String placeOrder() {}\npublic String cancelOrder() {}",
+        )
+        out = parse_faces_config(FIXTURES / "faces-config-basic.xml", tmp_path)
+        methods = {ep.get("method") for ep in out["entry_points"] if ep.get("method")}
+        assert "CheckLogin" in methods
+        assert "placeOrder" in methods
+        assert "cancelOrder" in methods

@@ -2,11 +2,14 @@
 
 import argparse
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from j2ee.jspmap.jsf_bean_map import JsfBeanResolver
+
+_ACTION_METHOD_RE = re.compile(r"public\s+String\s+(\w+)\s*\(")
 
 
 def _local(tag: str) -> str:
@@ -39,20 +42,54 @@ def _child_text(elem: ET.Element, local_name: str) -> str:
     )
 
 
-def parse_faces_config(config_path: Path) -> dict:
-    """Parse faces-config.xml and return the uniform entry_points + navigation schema."""
-    beans = JsfBeanResolver().resolve(config_path)
-    root = ET.parse(config_path).getroot()
-    navigation = _parse_navigation(root)
+def _source_file(fqcn: str, source_root: Path) -> Path:
+    return source_root / Path(fqcn.replace(".", "/") + ".java")
 
-    entry_points = [
+
+def _action_methods(fqcn: str, source_root: Path) -> list[str]:
+    src = _source_file(fqcn, source_root)
+    if not src.exists():
+        return []
+    return _ACTION_METHOD_RE.findall(src.read_text())
+
+
+def _entry_points_for_bean(name: str, info, source_root: Path) -> list[dict]:
+    methods = _action_methods(info.fqcn, source_root)
+    if methods:
+        return [
+            {
+                "bean_name": name,
+                "trigger": f"#{{{name}.{method}}}",
+                "method": method,
+                "fqcn": info.fqcn,
+                "scope": info.scope,
+                "framework": "jsf",
+            }
+            for method in methods
+        ]
+    return [
         {
             "bean_name": name,
             "fqcn": info.fqcn,
             "scope": info.scope,
             "framework": "jsf",
         }
+    ]
+
+
+def parse_faces_config(config_path: Path, source_root: Path = Path("")) -> dict:
+    """Parse faces-config.xml and return the uniform entry_points + navigation schema."""
+    beans = JsfBeanResolver().resolve(config_path)
+    root = ET.parse(config_path).getroot()
+    navigation = _parse_navigation(root)
+
+    effective_source_root = (
+        source_root if source_root.parts else Path("__nonexistent__")
+    )
+    entry_points = [
+        ep
         for name, info in beans.items()
+        for ep in _entry_points_for_bean(name, info, effective_source_root)
     ]
 
     return {"entry_points": entry_points, "navigation": navigation}
@@ -66,11 +103,17 @@ def main() -> None:
         "--faces-config", type=Path, required=True, help="Path to faces-config.xml"
     )
     parser.add_argument(
+        "--source-root",
+        type=Path,
+        default=Path(""),
+        help="Java source root for action-method enumeration (optional)",
+    )
+    parser.add_argument(
         "--output", type=Path, help="Write JSON to file (default: stdout)"
     )
     args = parser.parse_args()
 
-    out = parse_faces_config(args.faces_config)
+    out = parse_faces_config(args.faces_config, args.source_root)
     out_json = json.dumps(out, indent=2)
 
     if args.output:

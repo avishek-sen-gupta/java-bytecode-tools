@@ -192,6 +192,7 @@ public class UsageRowExtractor {
     if (expr instanceof JSpecialInvokeExpr) return "special";
     if (expr instanceof JStaticInvokeExpr) return "static";
     if (expr instanceof JDynamicInvokeExpr) return "dynamic";
-    return "virtual";
+    throw new IllegalArgumentException(
+        "Unknown invoke expression type: " + expr.getClass().getName());
   }
 }

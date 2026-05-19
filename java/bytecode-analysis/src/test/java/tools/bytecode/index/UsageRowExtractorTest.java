@@ -73,4 +73,44 @@ class UsageRowExtractorTest {
     // id, stmt_id, method_sig, field_sig, base_local = 5 columns
     rows.forEach(row -> assertEquals(5, row.size(), "field_read row: " + row));
   }
+
+  @Test
+  void invocationArgRowsNonEmptyForProcessOrder() {
+    UsageRowExtractor ex = new UsageRowExtractor();
+    // processOrder calls findById(id), transform(order), save(result) — all have args
+    List<List<String>> rows = ex.invocationArgRows(processOrder);
+    assertFalse(rows.isEmpty(), "processOrder invocations pass arguments");
+  }
+
+  @Test
+  void invocationArgRowHasCorrectColumnCount() {
+    UsageRowExtractor ex = new UsageRowExtractor();
+    List<List<String>> rows = ex.invocationArgRows(processOrder);
+    // id, stmt_id, position, arg_local, arg_type = 5 columns
+    rows.forEach(row -> assertEquals(5, row.size(), "invocation_arg row: " + row));
+  }
+
+  @Test
+  void fieldWriteRowsEmptyForProcessOrder() {
+    UsageRowExtractor ex = new UsageRowExtractor();
+    // processOrder reads the repo field but never writes an instance field
+    List<List<String>> rows = ex.fieldWriteRows(processOrder);
+    assertTrue(rows.isEmpty(), "processOrder has no instance field writes");
+  }
+
+  @Test
+  void staticFieldReadRowsEmptyForProcessOrder() {
+    UsageRowExtractor ex = new UsageRowExtractor();
+    // OrderService has no static field accesses
+    List<List<String>> rows = ex.staticFieldReadRows(processOrder);
+    assertTrue(rows.isEmpty(), "processOrder has no static field reads");
+  }
+
+  @Test
+  void staticFieldWriteRowsEmptyForProcessOrder() {
+    UsageRowExtractor ex = new UsageRowExtractor();
+    // OrderService has no static field writes
+    List<List<String>> rows = ex.staticFieldWriteRows(processOrder);
+    assertTrue(rows.isEmpty(), "processOrder has no static field writes");
+  }
 }

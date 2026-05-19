@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -145,5 +146,49 @@ class StatementRowExtractorTest {
     List<String> ids2 =
         ex2.statementRows(processOrder).stream().map(r -> r.get(1)).collect(Collectors.toList());
     assertEquals(ids1, ids2);
+  }
+
+  // Fix 3: column count test for basicBlockEdgeRows
+  @Test
+  void basicBlockEdgeRowsHaveCorrectColumnCount() {
+    StatementRowExtractor ex = new StatementRowExtractor();
+    List<List<String>> rows = ex.basicBlockEdgeRows(processOrder);
+    assertFalse(rows.isEmpty(), "Expected at least one basic block edge");
+    rows.forEach(row -> assertEquals(5, row.size(), "Expected 5 columns, got: " + row));
+  }
+
+  // Fix 4: block leaders must have block_id == stmt_id
+  @Test
+  void blockLeaderHasBlockIdEqualToOwnStmtId() {
+    StatementRowExtractor ex = new StatementRowExtractor();
+    List<List<String>> rows = ex.statementRows(processOrder);
+    // Collect all distinct block_ids — these are the leader stmt_ids
+    Set<String> leaderIds = rows.stream().map(r -> r.get(8)).collect(Collectors.toSet());
+    // For each leader, find the row where stmt_id == leaderId and assert block_id == stmt_id
+    for (String leaderId : leaderIds) {
+      rows.stream()
+          .filter(r -> r.get(1).equals(leaderId))
+          .findFirst()
+          .ifPresent(
+              leaderRow ->
+                  assertEquals(
+                      leaderRow.get(1),
+                      leaderRow.get(8),
+                      "Block leader row must have block_id == stmt_id"));
+    }
+  }
+
+  // Fix 5: concrete method must produce non-empty rows (guard against no-body regression)
+  // The fixture class OrderService has no abstract methods, so we verify the guard by confirming
+  // that processOrder (which has a body) returns non-empty results for all row types.
+  @Test
+  void methodWithBodyReturnsNonEmptyRowsForAllExtractors() {
+    StatementRowExtractor ex = new StatementRowExtractor();
+    assertTrue(
+        processOrder.hasBody(), "processOrder must have a body for this test to be meaningful");
+    assertFalse(ex.statementRows(processOrder).isEmpty());
+    assertFalse(ex.localRows(processOrder).isEmpty());
+    assertFalse(ex.cfgEdgeRows(processOrder).isEmpty());
+    assertFalse(ex.basicBlockEdgeRows(processOrder).isEmpty());
   }
 }

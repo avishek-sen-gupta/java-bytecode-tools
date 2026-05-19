@@ -122,6 +122,20 @@ public class StatementRowExtractor {
         String kind = isBranch ? (i == 0 ? "true_branch" : "false_branch") : "normal";
         rows.add(List.of(UUID.randomUUID().toString(), sig, fromBlockId, toBlockId, kind));
       }
+
+      // Exception edges between blocks (mirrors cfgEdgeRows exception handling)
+      @SuppressWarnings("unchecked")
+      Map<? extends ClassType, ? extends BasicBlock<?>> excSuccs =
+          (Map<? extends ClassType, ? extends BasicBlock<?>>) block.getExceptionalSuccessors();
+      excSuccs.forEach(
+          (ClassType exType, BasicBlock<?> handlerBlock) ->
+              rows.add(
+                  List.of(
+                      UUID.randomUUID().toString(),
+                      sig,
+                      fromBlockId,
+                      idIndex.globalId(handlerBlock.getHead()),
+                      "exception")));
     }
     return rows;
   }
@@ -138,7 +152,14 @@ public class StatementRowExtractor {
         .collect(Collectors.toList());
   }
 
-  /** Columns: id, method_sig, exception_type, begin_stmt_id, end_stmt_id, handler_stmt_id */
+  /**
+   * Columns: id, method_sig, exception_type, begin_stmt_id, end_stmt_id, handler_stmt_id
+   *
+   * <p>Note: SootUp 2.0's {@link Body} does not expose a {@code getTraps()} method. Trap boundaries
+   * are instead encoded in the block-level {@code getExceptionalSuccessors()} map. We use
+   * block.getHead() as begin_stmt_id and block.getTail() as end_stmt_id, which approximates the
+   * bytecode trap-table range at block granularity.
+   */
   public List<List<String>> trapRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
     Body body = method.getBody();

@@ -22,24 +22,32 @@ flowchart TD
     remoting[(remoting-servlet.xml)]:::artifact
 
     %% ── Source ────────────────────────────────────────────────────────
-    java_src[(Java source root)]:::artifact
+    java_src_web[(Java source root\nweb layer)]:::artifact
+    java_src_srv[(Java source root\nserver layer)]:::artifact
 
     %% ── Tools ────────────────────────────────────────────────────────
     pfcfg[parse-faces-config]:::tool
+    pjn[parse-jsf-navigation]:::tool
     psb_web[parse-spring-beans]:::tool
     psb_srv[parse-spring-beans]:::tool
     ehi[extract-http-invokers]:::tool
     prc[parse-remoting-config]:::tool
     bcw[bridge-cross-war]:::tool
     sg_web[scan-getbean]:::tool
+    sg_srv[scan-getbean]:::tool
     mb1["merge-beans (pass 1)"]:::tool
     mb2["merge-beans (pass 2)"]:::tool
+    mb_srv1["merge-beans (pass 1)"]:::tool
+    mb_srv2["merge-beans (pass 2)"]:::tool
     pwx[parse-web-xml]:::tool
     jm[jspmap]:::tool
 
     %% ── Artifacts ────────────────────────────────────────────────────
     entry_pts[("jsf-beans.json
 {beans}")]:::artifact
+
+    jsf_nav[("jsf-nav.json
+{framework, navigation}")]:::artifact
 
     sb_web_out[("spring-beans-web.json
 {beans}")]:::artifact
@@ -65,6 +73,15 @@ flowchart TD
     unified_beans[("unified-beans-web.json
 {beans}")]:::artifact
 
+    srv_pre_scan[("server-pre-scan.json
+{beans}")]:::artifact
+
+    srv_scanned[("server-scanned.json
+{beans}")]:::artifact
+
+    unified_srv[("unified-beans-server.json
+{beans}")]:::artifact
+
     calltree[("calltree JSON
 {nodes, calls, metadata}")]:::artifact
 
@@ -72,6 +89,8 @@ flowchart TD
     facescfg --> pfcfg
     ctags -.->|optional| pfcfg
     pfcfg --> entry_pts
+    facescfg --> pjn
+    pjn --> jsf_nav
 
     %% ── Edges: web-layer Spring beans ────────────────────────────────
     appctx_web --> psb_web
@@ -88,9 +107,17 @@ flowchart TD
     endpoints --> bcw
     bcw --> bridges
 
-    %% ── Edges: server-layer beans ────────────────────────────────────
+    %% ── Edges: server-layer beans (two-pass) ────────────────────────
     appctx_srv --> psb_srv
     psb_srv --> sb_srv_out
+    sb_srv_out --> mb_srv1
+    mb_srv1 --> srv_pre_scan
+    srv_pre_scan --> sg_srv
+    java_src_srv --> sg_srv
+    sg_srv --> srv_scanned
+    srv_pre_scan --> mb_srv2
+    srv_scanned --> mb_srv2
+    mb_srv2 --> unified_srv
 
     %% ── Edges: JSP/EL calltree (two-pass) ───────────────────────────
     webxml --> pwx
@@ -100,7 +127,7 @@ flowchart TD
     sb_web_out --> mb1
     mb1 --> merged_pre_scan
     merged_pre_scan --> sg_web
-    java_src --> sg_web
+    java_src_web --> sg_web
     sg_web --> merged_scanned
     merged_pre_scan --> mb2
     merged_scanned --> mb2
@@ -159,6 +186,23 @@ parse-spring-beans \
   --spring-config ServerWar/WEB-INF/applicationContext_bu.xml \
   > spring-beans-server.json
 
+# 6a. First server merge: wrap server beans for scanning
+merge-beans \
+  --spring spring-beans-server.json \
+  > server-pre-scan.json
+
+# 6b. Scan server beans for implicit getBean() deps
+scan-getbean \
+  --beans server-pre-scan.json \
+  --source-root ServerWar/src \
+  > server-scanned.json
+
+# 6c. Second server merge: layer implicit wiring back
+merge-beans \
+  --spring server-pre-scan.json \
+  --spring server-scanned.json \
+  > unified-beans-server.json
+
 # 7. First merge: combine JSF + web-layer Spring beans
 merge-beans \
   --jsf jsf-beans.json \
@@ -184,4 +228,4 @@ jspmap \
   --jsp ClientWar/WEB-INF/views
 ```
 
-The outputs compose: `jsf-beans.json` identifies the JSF entry bean FQCN → first `merge-beans` combines JSF + Spring beans so `scan-getbean` can scan all of them together → second `merge-beans` layers the discovered implicit wiring back in → `unified-beans-web.json` is the complete web-layer registry consumed by `jspmap`. Server-layer beans (`spring-beans-server.json`) remain separate for cross-WAR analysis via `bridges.json`.
+The outputs compose: `jsf-beans.json` identifies the JSF entry bean FQCN → first `merge-beans` combines JSF + Spring beans so `scan-getbean` can scan all of them together → second `merge-beans` layers the discovered implicit wiring back in → `unified-beans-web.json` is the complete web-layer registry consumed by `jspmap`. Server-layer beans go through the same two-pass scan-getbean flow → `unified-beans-server.json` is the enriched server registry for resolving cross-WAR `server_ref` entries from `bridges.json`.

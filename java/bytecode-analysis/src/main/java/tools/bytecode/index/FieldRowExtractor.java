@@ -18,7 +18,8 @@ public class FieldRowExtractor {
    * Columns: id, field_sig, class_name, field_name, field_type, is_static, visibility, scope
    * field_sig format: <ClassName: type fieldName>
    */
-  public List<String> fieldRow(SootField field, String className) {
+  public List<String> fieldRow(SootField field) {
+    String className = field.getDeclaringClassType().getFullyQualifiedName();
     Set<FieldModifier> mods = field.getModifiers();
     String fieldSig = "<" + className + ": " + field.getType() + " " + field.getName() + ">";
     return List.of(

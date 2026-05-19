@@ -269,6 +269,22 @@ flowchart LR
 |---|---|---|
 | `jacoco-coverage` | Parse JaCoCo XML and report uncovered lines | _(JaCoCo XML only)_ |
 
+#### J2EE Static Analysis
+
+Tools for building a static stack map of a J2EE application (JSF + Spring HttpInvoker) without running it. See [docs/j2ee-pipeline.md](docs/j2ee-pipeline.md) for the full dependency diagram and composition example.
+
+| Tool | Purpose | Consumes output of |
+|---|---|---|
+| `parse-faces-config` | Parse `faces-config.xml` → entry points (JSF managed beans + action methods) + navigation rules | _(XML + optional ctags JSON)_ |
+| `parse-spring-beans` | Parse `applicationContext_*.xml` (following `<import>`) → full bean map with properties | _(XML only)_ |
+| `extract-http-invokers` | Filter spring-beans to `HttpInvokerProxyFactoryBean` entries → URL tails + service interfaces | `parse-spring-beans` |
+| `parse-remoting-config` | Parse `remoting-servlet.xml` → URL tail → service interface + implementation ref | _(XML only)_ |
+| `bridge-cross-war` | Join client-side HttpInvoker proxies with server-side remoting endpoints on URL tail | `extract-http-invokers`, `parse-remoting-config` |
+| `scan-getbean` | Scan Spring bean source files for `getBean("literal")` calls (tree-sitter AST, no regex) | `parse-spring-beans` |
+| `merge-wiring` | Merge explicit XML wiring with implicit `getBean()` deps into a unified dependency map | `parse-spring-beans`, `scan-getbean` |
+| `bean-registry` | Merge JSF + Spring bean definitions from `web.xml` into a single registry | _(web.xml only)_ |
+| `jspmap` | Map JSP EL actions through the call graph | `buildcg`, `bean-registry` |
+
 ### Java Agent
 
 | Artifact | Entry point | Purpose |
@@ -914,6 +930,50 @@ All events are written to stderr, one per line, prefixed `[J]`:
 ```
 
 The `depth` field tracks call nesting. The optional `stk` field is an array of up to 12 frame strings.
+
+---
+
+## J2EE Static Analysis
+
+A suite of composable CLI tools that derive a full static stack map of a JSF + Spring HttpInvoker application — from JSP button click to DAO — without running the app. Each tool reads and writes JSON so they can be piped together.
+
+See **[docs/j2ee-pipeline.md](docs/j2ee-pipeline.md)** for the full dependency diagram, tool reference table, and end-to-end composition example.
+
+### Stack map in one pipeline
+
+```bash
+WEB=ClientWar/WEB-INF
+APP=ServerWar/WEB-INF
+
+# Entry points: which JSF managed beans handle which actions
+parse-faces-config --faces-config $WEB/faces-config.xml --ctags ctags.json \
+  > entry-points.json
+
+# Web-layer Spring beans + cross-WAR bridge
+parse-spring-beans --spring-config $WEB/applicationContext_http.xml \
+  > spring-beans-web.json
+extract-http-invokers --beans spring-beans-web.json > proxies.json
+parse-remoting-config --remoting-config $APP/remoting-servlet.xml > endpoints.json
+bridge-cross-war --proxies proxies.json --endpoints endpoints.json > bridges.json
+
+# Server-layer beans
+parse-spring-beans --spring-config $APP/applicationContext_bu.xml \
+  > spring-beans-server.json
+
+# Implicit getBean() deps (tree-sitter AST, no regex)
+scan-getbean --spring-beans spring-beans-web.json --source-root ClientWar/src \
+  > implicit-web.json
+scan-getbean --spring-beans spring-beans-server.json --source-root ServerWar/src \
+  > implicit-server.json
+
+# Unified wiring per layer
+merge-wiring --spring-beans spring-beans-web.json --implicit implicit-web.json \
+  > wiring-web.json
+merge-wiring --spring-beans spring-beans-server.json --implicit implicit-server.json \
+  > wiring-server.json
+```
+
+The outputs compose: `entry-points.json` identifies the entry bean → `wiring-web.json` shows which Spring beans it calls via `getBean()` → `bridges.json` maps those to server-WAR refs → `wiring-server.json` shows full server-side wiring down to DAO.
 
 ---
 

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from j2ee.jspmap.jspmap import run
+from j2ee.jspmap.jspmap import _candidate_names, run
 
 # UnifiedBeans JSON — the format produced by merge-beans / parse-faces-config
 BEAN_REGISTRY = {
@@ -225,6 +225,89 @@ class TestPatternFiltering:
         assert ENTRY_SIG in result["nodes"]
         assert SVC_SIG not in result["nodes"]
         assert DAO_SIG not in result["nodes"]
+
+
+class TestCandidateNames:
+    def test_includes_exact_name(self):
+        assert "submit" in _candidate_names("submit")
+
+    def test_includes_get_getter(self):
+        assert "getStatus" in _candidate_names("status")
+
+    def test_includes_is_getter(self):
+        assert "isEnabled" in _candidate_names("enabled")
+
+    def test_capitalises_first_letter(self):
+        names = _candidate_names("myProp")
+        assert "getMyProp" in names
+        assert "isMyProp" in names
+
+    def test_exact_name_unchanged(self):
+        assert "searchAsset" in _candidate_names("searchAsset")
+
+
+class TestGetterResolution:
+    def test_get_getter_produces_method_call_edge(self, tmp_path):
+        """#{bean.status} should resolve to getStatus() via getter convention."""
+        registry = {
+            "beans": {
+                "orderAction": {
+                    "fqcn": "com.example.web.OrderAction",
+                    "scope": "session",
+                    "framework": "jsf",
+                    "wiring": {},
+                    "metadata": {"entry_points": []},
+                }
+            }
+        }
+        cg = {"<com.example.web.OrderAction: java.lang.String getStatus()>": []}
+        jsp = tmp_path / "page.jsp"
+        jsp.write_text('<h:outputText value="#{orderAction.status}"/>')
+        reg_file = tmp_path / "registry.json"
+        reg_file.write_text(json.dumps(registry))
+        cg_file = tmp_path / "cg.json"
+        cg_file.write_text(json.dumps(cg))
+        result = run(jsps=tmp_path, bean_registry=reg_file, call_graph_path=cg_file)
+        getter_sig = "<com.example.web.OrderAction: java.lang.String getStatus()>"
+        assert getter_sig in result["nodes"]
+        mc_edges = [
+            c
+            for c in result["calls"]
+            if c.get("edge_info", {}).get("edge_type") == "method_call"
+            and c["to"] == getter_sig
+        ]
+        assert mc_edges, "expected a method_call edge to getStatus()"
+
+    def test_is_getter_produces_method_call_edge(self, tmp_path):
+        """#{bean.enabled} should resolve to isEnabled() via getter convention."""
+        registry = {
+            "beans": {
+                "orderAction": {
+                    "fqcn": "com.example.web.OrderAction",
+                    "scope": "session",
+                    "framework": "jsf",
+                    "wiring": {},
+                    "metadata": {"entry_points": []},
+                }
+            }
+        }
+        cg = {"<com.example.web.OrderAction: boolean isEnabled()>": []}
+        jsp = tmp_path / "page.jsp"
+        jsp.write_text('<h:commandButton rendered="#{orderAction.enabled}"/>')
+        reg_file = tmp_path / "registry.json"
+        reg_file.write_text(json.dumps(registry))
+        cg_file = tmp_path / "cg.json"
+        cg_file.write_text(json.dumps(cg))
+        result = run(jsps=tmp_path, bean_registry=reg_file, call_graph_path=cg_file)
+        getter_sig = "<com.example.web.OrderAction: boolean isEnabled()>"
+        assert getter_sig in result["nodes"]
+        mc_edges = [
+            c
+            for c in result["calls"]
+            if c.get("edge_info", {}).get("edge_type") == "method_call"
+            and c["to"] == getter_sig
+        ]
+        assert mc_edges, "expected a method_call edge to isEnabled()"
 
 
 class TestNoRegistry:

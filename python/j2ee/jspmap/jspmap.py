@@ -95,14 +95,20 @@ def _collect_jsp_set(jsps_root: Path, start: str) -> frozenset[str]:
 _DEFAULT_EXTENSIONS: list[str] = ["jsp", "jspf", "xhtml"]
 
 
+def _candidate_names(member: str) -> list[str]:
+    capitalised = member[0].upper() + member[1:]
+    return [member, f"get{capitalised}", f"is{capitalised}"]
+
+
 def _entry_sigs_for(
     action: ELAction, call_graph: dict[str, list[str]], fqcn: str
 ) -> list[str]:
     prefix = f"<{fqcn}:"
+    candidates = {f" {name}(" for name in _candidate_names(action.member)}
     return [
         sig
         for sig in call_graph
-        if sig.startswith(prefix) and f" {action.member}(" in sig
+        if sig.startswith(prefix) and any(c in sig for c in candidates)
     ]
 
 

@@ -33,14 +33,13 @@ flowchart TD
     bcw[bridge-cross-war]:::tool
     sg_web[scan-getbean]:::tool
     sg_srv[scan-getbean]:::tool
-    mw_web[merge-wiring]:::tool
-    mw_srv[merge-wiring]:::tool
-    br[bean-registry]:::tool
+    mb[merge-beans]:::tool
+    pwx[parse-web-xml]:::tool
     jm[jspmap]:::tool
 
     %% ── Artifacts ────────────────────────────────────────────────────
     entry_pts[("entry-points.json
-{entry_points, navigation}")]:::artifact
+{beans}")]:::artifact
 
     sb_web_out[("spring-beans-web.json
 {beans}")]:::artifact
@@ -57,19 +56,8 @@ flowchart TD
     bridges[("bridges.json
 {bridges}")]:::artifact
 
-    implicit_web[("implicit-web.json
-{implicit_deps: {FQCN: [...]}}")]:::artifact
-
-    implicit_srv[("implicit-server.json
-{implicit_deps: {FQCN: [...]}}")]:::artifact
-
-    wiring_web[("wiring-web.json
-{wiring}")]:::artifact
-
-    wiring_srv[("wiring-server.json
-{wiring}")]:::artifact
-
-    beanreg[("bean-registry.json")]:::artifact
+    unified_beans[("unified-beans.json
+{beans}")]:::artifact
 
     calltree[("calltree JSON
 {nodes, calls, metadata}")]:::artifact
@@ -97,28 +85,21 @@ flowchart TD
     %% ── Edges: source scan (web) ─────────────────────────────────────
     sb_web_out --> sg_web
     java_src --> sg_web
-    sg_web --> implicit_web
+    sg_web --> mb
 
     %% ── Edges: source scan (server) ──────────────────────────────────
     appctx_srv --> psb_srv
     psb_srv --> sb_srv_out
     sb_srv_out --> sg_srv
     java_src --> sg_srv
-    sg_srv --> implicit_srv
-
-    %% ── Edges: merge wiring ──────────────────────────────────────────
-    sb_web_out --> mw_web
-    implicit_web --> mw_web
-    mw_web --> wiring_web
-
-    sb_srv_out --> mw_srv
-    implicit_srv --> mw_srv
-    mw_srv --> wiring_srv
+    sg_srv --> mb
 
     %% ── Edges: JSP/EL calltree ───────────────────────────────────────
-    webxml --> br
-    br --> beanreg
-    beanreg --> jm
+    webxml --> pwx
+    pwx -.->|config paths| pfcfg
+    entry_pts --> mb
+    mb --> unified_beans
+    unified_beans --> jm
     cg --> jm
     jm --> calltree
 ```
@@ -127,28 +108,33 @@ flowchart TD
 
 | Tool | CLI | Input | Output |
 |---|---|---|---|
-| `parse-faces-config` | `--faces-config` `--ctags` (opt) | `faces-config.xml`, ctags JSON | `{entry_points, navigation}` |
-| `parse-spring-beans` | `--spring-config` | `applicationContext_*.xml` | `{beans: {name: {class, scope, properties, autowire}}}` |
+| `parse-faces-config` | `--faces-config` `--ctags` (opt) | `faces-config.xml`, ctags JSON | UnifiedBeans `{beans}` with `metadata.entry_points` |
+| `parse-jsf-navigation` | `--faces-config` | `faces-config.xml` | `{framework:"jsf", navigation:[{from, outcome, to_view}]}` |
+| `parse-spring-beans` | `--spring-config` | `applicationContext_*.xml` | UnifiedBeans `{beans}` with explicit wiring from `<property ref>` |
 | `extract-http-invokers` | stdin / `--beans` | spring-beans JSON | `{proxies: {name: {service_interface, url_tail}}}` |
 | `parse-remoting-config` | `--remoting-config` | `remoting-servlet.xml` | `{endpoints: {url_tail: {service_interface, ref}}}` |
 | `bridge-cross-war` | `--proxies` `--endpoints` | proxies JSON + endpoints JSON | `{bridges: {url_tail: {service_interface, url_tail, server_ref}}}` |
-| `scan-getbean` | `--spring-beans` `--source-root` | spring-beans JSON + Java source | `{implicit_deps: {FQCN: [dep, ...]}}` |
-| `merge-wiring` | `--spring-beans` `--implicit` | spring-beans JSON + scan-getbean JSON | `{wiring: {FQCN: {deps: {name: {source, via}}}}}` |
-| `bean-registry` | `--web-xml` | `web.xml` | bean registry JSON |
-| `jspmap` | `--bean-registry` `--call-graph` `--jsp` | bean registry + callgraph + JSP | flat `{nodes, calls, metadata}` |
+| `scan-getbean` | `--beans` `--source-root` | UnifiedBeans JSON + Java source | UnifiedBeans `{beans}` with implicit wiring from `getBean()` calls |
+| `merge-beans` | `--jsf` `--spring` (repeatable) | UnifiedBeans inputs | Merged UnifiedBeans `{beans}` (JSF-first conflict resolution) |
+| `parse-web-xml` | `--web-xml (--faces\|--spring)` | `web.xml` | Config file path(s) — one per line for `--spring` |
+| `jspmap` | `--beans` `--call-graph` `--jsp` | UnifiedBeans + callgraph + JSP dir | flat `{nodes, calls, metadata}` |
 
 ## Composition Example
 
 ```bash
-# 1. Parse web-layer entry points (with action-method enumeration from ctags)
-parse-faces-config \
-  --faces-config ClientWar/WEB-INF/faces-config.xml \
-  --ctags ctags.json \
-  > entry-points.json
+# 0. Get config paths from web.xml
+FACES_CFG=$(parse-web-xml --web-xml ClientWar/WEB-INF/web.xml --faces)
+SPRING_CFG=$(parse-web-xml --web-xml ClientWar/WEB-INF/web.xml --spring)
 
-# 2. Parse web-layer Spring beans
+# 1. Parse web-layer entry points (JSF managed beans → UnifiedBeans)
+parse-faces-config \
+  --faces-config "$FACES_CFG" \
+  --ctags ctags.json \
+  > jsf-beans.json
+
+# 2. Parse web-layer Spring beans → UnifiedBeans
 parse-spring-beans \
-  --spring-config ClientWar/WEB-INF/applicationContext_http.xml \
+  --spring-config "$SPRING_CFG" \
   > spring-beans-web.json
 
 # 3. Extract HttpInvoker proxies (client side)
@@ -162,33 +148,34 @@ parse-remoting-config \
 # 5. Bridge the two WARs on service interface + URL tail
 bridge-cross-war --proxies proxies.json --endpoints endpoints.json > bridges.json
 
-# 6. Parse server-layer Spring beans
+# 6. Parse server-layer Spring beans → UnifiedBeans
 parse-spring-beans \
   --spring-config ServerWar/WEB-INF/applicationContext_bu.xml \
   > spring-beans-server.json
 
-# 7. Scan web-layer beans for implicit getBean() deps
+# 7. Scan web-layer beans for implicit getBean() deps → enriched UnifiedBeans
 scan-getbean \
-  --spring-beans spring-beans-web.json \
+  --beans spring-beans-web.json \
   --source-root ClientWar/src \
-  > implicit-web.json
+  > spring-beans-web-wired.json
 
-# 8. Scan server-layer beans for implicit getBean() deps
+# 8. Scan server-layer beans for implicit getBean() deps → enriched UnifiedBeans
 scan-getbean \
-  --spring-beans spring-beans-server.json \
+  --beans spring-beans-server.json \
   --source-root ServerWar/src \
-  > implicit-server.json
+  > spring-beans-server-wired.json
 
-# 9. Merge explicit + implicit wiring per layer
-merge-wiring \
-  --spring-beans spring-beans-web.json \
-  --implicit implicit-web.json \
-  > wiring-web.json
+# 9. Merge JSF + Spring UnifiedBeans into one registry
+merge-beans \
+  --jsf jsf-beans.json \
+  --spring spring-beans-web-wired.json \
+  > unified-beans.json
 
-merge-wiring \
-  --spring-beans spring-beans-server.json \
-  --implicit implicit-server.json \
-  > wiring-server.json
+# 10. Generate JSP/EL calltree
+jspmap \
+  --beans unified-beans.json \
+  --call-graph callgraph.json \
+  --jsp ClientWar/WEB-INF/views
 ```
 
-The outputs compose: `entry-points.json` gives the JSF managed bean FQCN → `wiring-web.json` shows which Spring beans it calls via `getBean()` → `bridges.json` maps those to the server WAR ref → `wiring-server.json` shows the full server-side wiring down to DAO.
+The outputs compose: jsf-beans.json identifies the JSF entry bean FQCN → spring-beans-web-wired.json shows which Spring beans it calls via getBean() → bridges.json maps those to the server WAR ref → spring-beans-server-wired.json shows the full server-side wiring down to DAO. merge-beans combines these into a single unified registry that jspmap consumes to trace JSP EL actions through the call graph.

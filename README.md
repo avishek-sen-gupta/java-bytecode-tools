@@ -235,8 +235,7 @@ flowchart LR
 |---|---|---|
 | `fw-calltree` | Forward call tree (methods only) from a named entry point | `buildcg` |
 | `rev-calltree` | Backward BFS — all call chains that reach a target method | `buildcg` |
-| `bean-registry` | Merge JSF/Spring bean definitions into a single registry | _(web.xml only)_ |
-| `jspmap` | Map JSP EL actions through the call graph | `buildcg`, `bean-registry` |
+| `jspmap` | Map JSP EL actions through the call graph | `buildcg`, `merge-beans` |
 
 #### CFG post-processing
 | Tool | Purpose | Consumes output of |
@@ -275,15 +274,16 @@ Tools for building a static stack map of a J2EE application (JSF + Spring HttpIn
 
 | Tool | Purpose | Consumes output of |
 |---|---|---|
-| `parse-faces-config` | Parse `faces-config.xml` → entry points (JSF managed beans + action methods) + navigation rules | _(XML + optional ctags JSON)_ |
-| `parse-spring-beans` | Parse `applicationContext_*.xml` (following `<import>`) → full bean map with properties | _(XML only)_ |
+| `parse-faces-config` | Parse `faces-config.xml` → JSF managed beans in UnifiedBeans format (fqcn, scope, entry-point metadata) | _(XML + optional ctags JSON)_ |
+| `parse-jsf-navigation` | Parse `faces-config.xml` → navigation rules `{from, outcome, to_view}` | _(XML only)_ |
+| `parse-spring-beans` | Parse `applicationContext_*.xml` (following `<import>`) → UnifiedBeans with explicit wiring from `<property ref>` | _(XML only)_ |
 | `extract-http-invokers` | Filter spring-beans to `HttpInvokerProxyFactoryBean` entries → URL tails + service interfaces | `parse-spring-beans` |
 | `parse-remoting-config` | Parse `remoting-servlet.xml` → URL tail → service interface + implementation ref | _(XML only)_ |
 | `bridge-cross-war` | Join client-side HttpInvoker proxies with server-side remoting endpoints on URL tail | `extract-http-invokers`, `parse-remoting-config` |
-| `scan-getbean` | Scan Spring bean source files for `getBean("literal")` calls (tree-sitter AST, no regex) | `parse-spring-beans` |
-| `merge-wiring` | Merge explicit XML wiring with implicit `getBean()` deps into a unified dependency map | `parse-spring-beans`, `scan-getbean` |
-| `bean-registry` | Merge JSF + Spring bean definitions from `web.xml` into a single registry | _(web.xml only)_ |
-| `jspmap` | Map JSP EL actions through the call graph | `buildcg`, `bean-registry` |
+| `scan-getbean` | Scan Spring bean source files for `getBean("literal")` calls (tree-sitter AST, no regex) → UnifiedBeans with implicit wiring | `parse-spring-beans` or `parse-faces-config` |
+| `merge-beans` | Merge multiple UnifiedBeans inputs (JSF + Spring) with JSF-first conflict resolution | `parse-faces-config`, `scan-getbean` |
+| `parse-web-xml` | Extract `faces-config.xml` or Spring config paths declared in `web.xml` | _(web.xml only)_ |
+| `jspmap` | Map JSP EL actions through the call graph | `buildcg`, `merge-beans` |
 
 ### Java Agent
 
@@ -749,15 +749,25 @@ scripts/bytecode.sh --prefix com.example. "$CP" dump com.example.app.OrderServic
 
 ## JSP/EL Analysis
 
-`bean-registry` merges JSF and Spring bean definitions into a single JSON registry. `jspmap` maps JSP EL actions through the call graph, consuming the bean registry and emitting the same flat `{nodes, calls, metadata}` schema as `fw-calltree` and `rev-calltree`.
+`merge-beans` combines JSF and Spring bean definitions into a unified registry. `jspmap` maps JSP EL actions through the call graph, consuming the unified beans and emitting the same flat `{nodes, calls, metadata}` schema as `fw-calltree` and `rev-calltree`.
 
 ```bash
-uv --directory python run bean-registry \
-  --web-xml /path/to/web.xml \
-  --output beans.json
+uv --directory python run parse-faces-config \
+  --faces-config /path/to/faces-config.xml \
+  > jsf-beans.json
+
+uv --directory python run scan-getbean \
+  --beans spring-beans.json \
+  --source-root /path/to/src \
+  > spring-beans-wired.json
+
+uv --directory python run merge-beans \
+  --jsf jsf-beans.json \
+  --spring spring-beans-wired.json \
+  --output unified-beans.json
 
 uv --directory python run jspmap \
-  --bean-registry beans.json \
+  --beans unified-beans.json \
   --call-graph callgraph.json \
   --jsp /path/to/views \
   | uv --directory python run calltree-print
@@ -947,7 +957,7 @@ APP=ServerWar/WEB-INF
 
 # Entry points: which JSF managed beans handle which actions
 parse-faces-config --faces-config $WEB/faces-config.xml --ctags ctags.json \
-  > entry-points.json
+  > jsf-beans.json
 
 # Web-layer Spring beans + cross-WAR bridge
 parse-spring-beans --spring-config $WEB/applicationContext_http.xml \
@@ -961,19 +971,19 @@ parse-spring-beans --spring-config $APP/applicationContext_bu.xml \
   > spring-beans-server.json
 
 # Implicit getBean() deps (tree-sitter AST, no regex)
-scan-getbean --spring-beans spring-beans-web.json --source-root ClientWar/src \
-  > implicit-web.json
-scan-getbean --spring-beans spring-beans-server.json --source-root ServerWar/src \
-  > implicit-server.json
+scan-getbean --beans spring-beans-web.json --source-root ClientWar/src \
+  > spring-beans-web-wired.json
+scan-getbean --beans spring-beans-server.json --source-root ServerWar/src \
+  > spring-beans-server-wired.json
 
-# Unified wiring per layer
-merge-wiring --spring-beans spring-beans-web.json --implicit implicit-web.json \
-  > wiring-web.json
-merge-wiring --spring-beans spring-beans-server.json --implicit implicit-server.json \
-  > wiring-server.json
+# Merge JSF + Spring UnifiedBeans into one registry
+merge-beans \
+  --jsf jsf-beans.json \
+  --spring spring-beans-web-wired.json \
+  > unified-beans.json
 ```
 
-The outputs compose: `entry-points.json` identifies the entry bean → `wiring-web.json` shows which Spring beans it calls via `getBean()` → `bridges.json` maps those to server-WAR refs → `wiring-server.json` shows full server-side wiring down to DAO.
+The outputs compose: `jsf-beans.json` identifies the JSF entry bean → `spring-beans-web-wired.json` shows which Spring beans it calls via `getBean()` → `bridges.json` maps those to server-WAR refs → `spring-beans-server-wired.json` shows full server-side wiring down to DAO.
 
 ---
 

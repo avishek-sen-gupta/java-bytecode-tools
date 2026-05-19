@@ -1,6 +1,8 @@
 fileignoreconfig:
   - filename: python/uv.lock
-    checksum: fa61ad38191fb7aa65437a45de29d577a869be18f93589783d9032e31d81f2a0
+    checksum: 2fca241cfa9848cb9b477528a22b89abf6a735cf9a30971356a6249d88787ee6
+  - filename: python/j2ee/index/schema.sql
+    checksum: c977f290903996d48aa95829c3d26284bc9ebf32153e89edd1e0d5f8676314fe
   - filename: test-fixtures/tests/test_dump.sh
     checksum: 81f753579431efde73740067912475aa1c3450fce405dd341c3feb2036121390
   - filename: test-fixtures/lib-test.sh

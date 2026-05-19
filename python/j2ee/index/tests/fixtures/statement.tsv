@@ -1,0 +1,3 @@
+00000000-0000-0000-0000-000000000050	<com.example.Dog: void speak()>#s0	<com.example.Dog: void speak()>	0	10	JIdentityStmt	this := @this: com.example.Dog	{"type":"JIdentityStmt"}	<com.example.Dog: void speak()>#s0
+00000000-0000-0000-0000-000000000051	<com.example.Dog: void speak()>#s1	<com.example.Dog: void speak()>	1	11	JAssignStmt	$r0 = "Woof"	{"type":"JAssignStmt"}	<com.example.Dog: void speak()>#s0
+00000000-0000-0000-0000-000000000052	<com.example.Dog: void speak()>#s2	<com.example.Dog: void speak()>	2	12	JReturnVoidStmt	return	{"type":"JReturnVoidStmt"}	<com.example.Dog: void speak()>#s0

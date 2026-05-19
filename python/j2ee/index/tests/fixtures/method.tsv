@@ -1,0 +1,3 @@
+00000000-0000-0000-0000-000000000020	<com.example.Animal: void speak()>	com.example.Animal	speak	void	false	true	false	public	app
+00000000-0000-0000-0000-000000000021	<com.example.Dog: void speak()>	com.example.Dog	speak	void	false	false	false	public	app
+00000000-0000-0000-0000-000000000022	<com.example.Dog: void walk()>	com.example.Dog	walk	void	false	false	false	public	app

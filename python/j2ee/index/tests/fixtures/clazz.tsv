@@ -1,0 +1,3 @@
+00000000-0000-0000-0000-000000000001	com.example.Animal	java.lang.Object	false	true	false	app
+00000000-0000-0000-0000-000000000002	com.example.Dog	com.example.Animal	false	false	false	app
+00000000-0000-0000-0000-000000000003	com.example.Walkable		true	false	false	app

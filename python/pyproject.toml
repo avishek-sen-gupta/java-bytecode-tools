@@ -3,7 +3,7 @@ name = "bytecode-tools"
 version = "0.1.0"
 description = "Visualization and post-processing for bytecode trace output"
 requires-python = ">=3.13"
-dependencies = ["beautifulsoup4>=4.12", "tree-sitter>=0.24", "tree-sitter-java>=0.23"]
+dependencies = ["beautifulsoup4>=4.12", "tree-sitter>=0.24", "tree-sitter-java>=0.23", "duckdb>=1.0"]
 
 [dependency-groups]
 dev = ["black>=25.1", "pytest>=8.0"]
@@ -38,6 +38,7 @@ prolog-runner = "prolog_runner:main"
 ftrace-src-flat-paths = "ftrace_src_flat_paths:main"
 jacoco-coverage = "jacoco_coverage:main"
 ftrace-reaching-conditions2 = "reaching_conditions2:main"
+build-index-db = "j2ee.index.build_index_db:main"
 
 [build-system]
 requires = ["hatchling"]

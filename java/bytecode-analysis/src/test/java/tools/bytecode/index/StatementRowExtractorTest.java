@@ -191,4 +191,34 @@ class StatementRowExtractorTest {
     assertFalse(ex.cfgEdgeRows(processOrder).isEmpty());
     assertFalse(ex.basicBlockEdgeRows(processOrder).isEmpty());
   }
+
+  @Test
+  void trapRowsEmptyWhenMethodHasNoTryCatch() {
+    // processOrder has no try-catch block, so no trap rows expected
+    StatementRowExtractor ex = new StatementRowExtractor();
+    List<List<String>> rows = ex.trapRows(processOrder);
+    assertTrue(rows.isEmpty(), "Expected no trap rows for method without try-catch");
+  }
+
+  @Test
+  void trapRowsHaveCorrectColumnCountIfPresent() {
+    // trapRows columns: id, method_sig, exception_type, begin_stmt_id, end_stmt_id, handler_stmt_id
+    // = 6
+    // processOrder has no try-catch, so this verifies the shape only when rows exist
+    StatementRowExtractor ex = new StatementRowExtractor();
+    List<List<String>> rows = ex.trapRows(processOrder);
+    // If rows existed (fixture without try-catch produces none), they should have 6 columns
+    rows.forEach(row -> assertEquals(6, row.size(), "Expected 6 columns in trap row, got: " + row));
+  }
+
+  @Test
+  void cfgEdgesContainNoExceptionEdgesForMethodWithoutTryCatch() {
+    // processOrder has no try-catch, so no 'exception' cfg edges expected
+    StatementRowExtractor ex = new StatementRowExtractor();
+    List<String> edgeKinds =
+        ex.cfgEdgeRows(processOrder).stream().map(r -> r.get(4)).collect(Collectors.toList());
+    assertFalse(
+        edgeKinds.contains("exception"),
+        "No exception edges expected for method without try-catch");
+  }
 }

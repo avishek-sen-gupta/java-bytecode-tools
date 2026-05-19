@@ -21,11 +21,16 @@ public class UsageRowExtractor {
 
   private final StmtAnalyzer stmtAnalyzer = new StmtAnalyzer();
 
+  private record MethodCtx(StatementIdIndex idIndex, String sig) {}
+
+  private MethodCtx methodCtx(SootMethod method) {
+    return new MethodCtx(StatementIdIndex.create(method), method.getSignature().toString());
+  }
+
   /** Columns: id, stmt_id, method_sig, invoke_kind, target_sig */
   public List<List<String>> invocationRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
-    StatementIdIndex idIndex = StatementIdIndex.create(method);
-    String sig = method.getSignature().toString();
+    MethodCtx ctx = methodCtx(method);
     List<List<String>> rows = new ArrayList<>();
 
     forEachStmt(
@@ -37,8 +42,8 @@ public class UsageRowExtractor {
                   rows.add(
                       List.of(
                           UUID.randomUUID().toString(),
-                          idIndex.globalId(stmt),
-                          sig,
+                          ctx.idIndex().globalId(stmt),
+                          ctx.sig(),
                           invokeKind(expr),
                           expr.getMethodSignature().toString())));
         });
@@ -48,7 +53,7 @@ public class UsageRowExtractor {
   /** Columns: id, stmt_id, position, arg_local, arg_type */
   public List<List<String>> invocationArgRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
-    StatementIdIndex idIndex = StatementIdIndex.create(method);
+    MethodCtx ctx = methodCtx(method);
     List<List<String>> rows = new ArrayList<>();
 
     forEachStmt(
@@ -63,7 +68,7 @@ public class UsageRowExtractor {
                   rows.add(
                       List.of(
                           UUID.randomUUID().toString(),
-                          idIndex.globalId(stmt),
+                          ctx.idIndex().globalId(stmt),
                           String.valueOf(i),
                           arg.toString(),
                           arg.getType().toString()));
@@ -76,8 +81,7 @@ public class UsageRowExtractor {
   /** Columns: id, stmt_id, method_sig, field_sig, base_local */
   public List<List<String>> fieldReadRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
-    StatementIdIndex idIndex = StatementIdIndex.create(method);
-    String sig = method.getSignature().toString();
+    MethodCtx ctx = methodCtx(method);
     List<List<String>> rows = new ArrayList<>();
 
     forEachStmt(
@@ -89,8 +93,8 @@ public class UsageRowExtractor {
               rows.add(
                   List.of(
                       UUID.randomUUID().toString(),
-                      idIndex.globalId(stmt),
-                      sig,
+                      ctx.idIndex().globalId(stmt),
+                      ctx.sig(),
                       ref.getFieldSignature().toString(),
                       ref.getBase().toString()));
             }
@@ -102,8 +106,7 @@ public class UsageRowExtractor {
   /** Columns: id, stmt_id, method_sig, field_sig, base_local, rhs_local */
   public List<List<String>> fieldWriteRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
-    StatementIdIndex idIndex = StatementIdIndex.create(method);
-    String sig = method.getSignature().toString();
+    MethodCtx ctx = methodCtx(method);
     List<List<String>> rows = new ArrayList<>();
 
     forEachStmt(
@@ -115,8 +118,8 @@ public class UsageRowExtractor {
               rows.add(
                   List.of(
                       UUID.randomUUID().toString(),
-                      idIndex.globalId(stmt),
-                      sig,
+                      ctx.idIndex().globalId(stmt),
+                      ctx.sig(),
                       ref.getFieldSignature().toString(),
                       ref.getBase().toString(),
                       assignStmt.getRightOp().toString()));
@@ -129,8 +132,7 @@ public class UsageRowExtractor {
   /** Columns: id, stmt_id, method_sig, field_sig */
   public List<List<String>> staticFieldReadRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
-    StatementIdIndex idIndex = StatementIdIndex.create(method);
-    String sig = method.getSignature().toString();
+    MethodCtx ctx = methodCtx(method);
     List<List<String>> rows = new ArrayList<>();
 
     forEachStmt(
@@ -142,8 +144,8 @@ public class UsageRowExtractor {
               rows.add(
                   List.of(
                       UUID.randomUUID().toString(),
-                      idIndex.globalId(stmt),
-                      sig,
+                      ctx.idIndex().globalId(stmt),
+                      ctx.sig(),
                       ref.getFieldSignature().toString()));
             }
           }
@@ -154,8 +156,7 @@ public class UsageRowExtractor {
   /** Columns: id, stmt_id, method_sig, field_sig, rhs_local */
   public List<List<String>> staticFieldWriteRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
-    StatementIdIndex idIndex = StatementIdIndex.create(method);
-    String sig = method.getSignature().toString();
+    MethodCtx ctx = methodCtx(method);
     List<List<String>> rows = new ArrayList<>();
 
     forEachStmt(
@@ -167,8 +168,8 @@ public class UsageRowExtractor {
               rows.add(
                   List.of(
                       UUID.randomUUID().toString(),
-                      idIndex.globalId(stmt),
-                      sig,
+                      ctx.idIndex().globalId(stmt),
+                      ctx.sig(),
                       ref.getFieldSignature().toString(),
                       assignStmt.getRightOp().toString()));
             }

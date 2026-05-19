@@ -15,7 +15,9 @@ import sootup.java.core.views.JavaView;
 
 class UsageRowExtractorTest {
 
+  static UsageRowExtractor ex;
   static SootMethod processOrder;
+  static SootMethod constructor;
 
   @BeforeAll
   static void loadFixtures() {
@@ -32,18 +34,22 @@ class UsageRowExtractorTest {
             .filter(m -> m.getName().equals("processOrder"))
             .findFirst()
             .orElseThrow();
+    constructor =
+        orderService.getMethods().stream()
+            .filter(m -> m.getName().equals("<init>"))
+            .findFirst()
+            .orElseThrow();
+    ex = new UsageRowExtractor();
   }
 
   @Test
-  void invocationRowsNonEmptyForProcessOrder() {
-    UsageRowExtractor ex = new UsageRowExtractor();
+  void invocationRowsHasExactlyThreeForProcessOrder() {
     List<List<String>> rows = ex.invocationRows(processOrder);
-    assertFalse(rows.isEmpty(), "processOrder calls repo.findById, repo.save, transform");
+    assertEquals(3, rows.size(), "processOrder has 3 invocations: findById, transform, save");
   }
 
   @Test
   void invocationRowHasCorrectColumnCount() {
-    UsageRowExtractor ex = new UsageRowExtractor();
     List<List<String>> rows = ex.invocationRows(processOrder);
     // id, stmt_id, method_sig, invoke_kind, target_sig = 5 columns
     rows.forEach(row -> assertEquals(5, row.size(), "invocation row: " + row));
@@ -51,7 +57,6 @@ class UsageRowExtractorTest {
 
   @Test
   void invocationKindIsRecognized() {
-    UsageRowExtractor ex = new UsageRowExtractor();
     List<List<String>> rows = ex.invocationRows(processOrder);
     Set<String> valid = Set.of("virtual", "static", "interface", "special", "dynamic");
     rows.forEach(
@@ -60,7 +65,6 @@ class UsageRowExtractorTest {
 
   @Test
   void fieldReadRowsNonEmptyForProcessOrder() {
-    UsageRowExtractor ex = new UsageRowExtractor();
     List<List<String>> rows = ex.fieldReadRows(processOrder);
     // processOrder reads the 'repo' field
     assertFalse(rows.isEmpty(), "processOrder reads repo field");
@@ -68,7 +72,6 @@ class UsageRowExtractorTest {
 
   @Test
   void fieldReadRowHasCorrectColumnCount() {
-    UsageRowExtractor ex = new UsageRowExtractor();
     List<List<String>> rows = ex.fieldReadRows(processOrder);
     // id, stmt_id, method_sig, field_sig, base_local = 5 columns
     rows.forEach(row -> assertEquals(5, row.size(), "field_read row: " + row));
@@ -76,7 +79,6 @@ class UsageRowExtractorTest {
 
   @Test
   void invocationArgRowsNonEmptyForProcessOrder() {
-    UsageRowExtractor ex = new UsageRowExtractor();
     // processOrder calls findById(id), transform(order), save(result) — all have args
     List<List<String>> rows = ex.invocationArgRows(processOrder);
     assertFalse(rows.isEmpty(), "processOrder invocations pass arguments");
@@ -84,7 +86,6 @@ class UsageRowExtractorTest {
 
   @Test
   void invocationArgRowHasCorrectColumnCount() {
-    UsageRowExtractor ex = new UsageRowExtractor();
     List<List<String>> rows = ex.invocationArgRows(processOrder);
     // id, stmt_id, position, arg_local, arg_type = 5 columns
     rows.forEach(row -> assertEquals(5, row.size(), "invocation_arg row: " + row));
@@ -92,24 +93,34 @@ class UsageRowExtractorTest {
 
   @Test
   void fieldWriteRowsEmptyForProcessOrder() {
-    UsageRowExtractor ex = new UsageRowExtractor();
     // processOrder reads the repo field but never writes an instance field
     List<List<String>> rows = ex.fieldWriteRows(processOrder);
     assertTrue(rows.isEmpty(), "processOrder has no instance field writes");
   }
 
   @Test
+  void fieldWriteRowsNonEmptyForConstructor() {
+    List<List<String>> rows = ex.fieldWriteRows(constructor);
+    assertFalse(rows.isEmpty(), "constructor writes this.repo = repo");
+  }
+
+  @Test
+  void fieldWriteRowHasCorrectColumnCount() {
+    List<List<String>> rows = ex.fieldWriteRows(constructor);
+    // id, stmt_id, method_sig, field_sig, base_local, rhs_local = 6 columns
+    rows.forEach(row -> assertEquals(6, row.size(), "field_write row: " + row));
+  }
+
+  @Test
   void staticFieldReadRowsEmptyForProcessOrder() {
-    UsageRowExtractor ex = new UsageRowExtractor();
-    // OrderService has no static field accesses
+    // OrderService has no static fields; this test confirms the method handles that gracefully
     List<List<String>> rows = ex.staticFieldReadRows(processOrder);
     assertTrue(rows.isEmpty(), "processOrder has no static field reads");
   }
 
   @Test
   void staticFieldWriteRowsEmptyForProcessOrder() {
-    UsageRowExtractor ex = new UsageRowExtractor();
-    // OrderService has no static field writes
+    // OrderService has no static fields; this test confirms the method handles that gracefully
     List<List<String>> rows = ex.staticFieldWriteRows(processOrder);
     assertTrue(rows.isEmpty(), "processOrder has no static field writes");
   }

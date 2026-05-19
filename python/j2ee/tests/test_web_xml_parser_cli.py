@@ -20,7 +20,7 @@ class TestEmitFacesConfig:
             "</web-app>"
         )
         result = emit_faces_config(web_xml)
-        assert "faces-config.xml" in result
+        assert Path(result).name == "faces-config.xml"
 
     def test_returns_empty_string_when_absent(self, tmp_path):
         web_xml = tmp_path / "web.xml"
@@ -42,7 +42,7 @@ class TestEmitSpringConfigs:
             "</web-app>"
         )
         result = emit_spring_configs(web_xml)
-        assert "applicationContext.xml" in result
+        assert Path(result).name == "applicationContext.xml"
 
     def test_returns_empty_string_when_absent(self, tmp_path):
         web_xml = tmp_path / "web.xml"
@@ -62,5 +62,5 @@ class TestEmitSpringConfigs:
             "</context-param></web-app>"
         )
         result = emit_spring_configs(web_xml)
-        lines = [l for l in result.splitlines() if l.strip()]
+        lines = [line for line in result.splitlines() if line.strip()]
         assert len(lines) == 2

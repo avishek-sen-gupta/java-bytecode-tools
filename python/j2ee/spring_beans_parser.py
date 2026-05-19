@@ -1,4 +1,4 @@
-"""parse-spring-beans CLI — parse Spring applicationContext XML into a JSON bean map."""
+"""parse-spring-beans CLI — parse Spring applicationContext XML into UnifiedBeans JSON."""
 
 import argparse
 import json
@@ -8,25 +8,42 @@ from pathlib import Path
 from j2ee.jspmap.spring_bean_map import SpringBeanResolver
 
 
-def parse_spring_beans(config_path: Path) -> dict:
-    """Parse Spring XML at config_path and return the output schema dict."""
-    beans = SpringBeanResolver().resolve(config_path)
-    return {
-        "beans": {
-            name: {
-                "class": info.fqcn,
-                "scope": info.scope,
-                "properties": info.properties,
-                **({"autowire": info.autowire} if info.autowire else {}),
-            }
-            for name, info in beans.items()
-        }
+def _split_properties(properties: dict, autowire: str) -> tuple[dict, dict]:
+    """Split BeanInfo.properties into (wiring, metadata).
+
+    wiring:   {name: {source, via}} for ref properties
+    metadata: {name: {value: ...}} for value properties, plus autowire if set
+    """
+    wiring = {
+        name: {"source": "explicit", "via": f'<property ref="{name}"/>'}
+        for name, val in properties.items()
+        if "ref" in val
     }
+    metadata = {name: val for name, val in properties.items() if "value" in val}
+    if autowire:
+        metadata["autowire"] = autowire
+    return wiring, metadata
+
+
+def parse_spring_beans(config_path: Path) -> dict:
+    """Parse Spring XML at config_path and return UnifiedBeans dict."""
+    beans = SpringBeanResolver().resolve(config_path)
+    result = {}
+    for name, info in beans.items():
+        wiring, metadata = _split_properties(info.properties, info.autowire)
+        result[name] = {
+            "fqcn": info.fqcn,
+            "scope": info.scope,
+            "framework": "spring",
+            "wiring": wiring,
+            "metadata": metadata,
+        }
+    return {"beans": result}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Parse Spring applicationContext XML into a JSON bean map."
+        description="Parse Spring applicationContext XML into UnifiedBeans JSON."
     )
     parser.add_argument(
         "--spring-config", type=Path, required=True, help="Entry Spring XML file"

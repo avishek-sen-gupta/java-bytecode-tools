@@ -295,11 +295,11 @@ def main() -> None:
         help="Root directory of JSP files",
     )
     parser.add_argument(
-        "--bean-registry",
+        "--beans",
         required=True,
         type=Path,
         dest="bean_registry",
-        help="Bean registry JSON from bean-registry CLI (or - for stdin)",
+        help="UnifiedBeans JSON from merge-beans (or - for stdin)",
     )
     parser.add_argument(
         "--call-graph",

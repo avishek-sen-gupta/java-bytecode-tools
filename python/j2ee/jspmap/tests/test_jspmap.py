@@ -6,22 +6,16 @@ import pytest
 
 from j2ee.jspmap.jspmap import run
 
-# Bean registry JSON — the format produced by bean-registry CLI
+# UnifiedBeans JSON — the format produced by merge-beans / parse-faces-config
 BEAN_REGISTRY = {
     "beans": {
         "orderAction": {
             "fqcn": "com.example.web.OrderAction",
             "scope": "session",
-            "source": "jsf",
+            "framework": "jsf",
+            "wiring": {},
+            "metadata": {"entry_points": []},
         }
-    },
-    "metadata": {
-        "tool": "bean-registry",
-        "web_xml": "WEB-INF/web.xml",
-        "jsf_count": 1,
-        "spring_count": 0,
-        "collision_count": 0,
-        "collisions": [],
     },
 }
 

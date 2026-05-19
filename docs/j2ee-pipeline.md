@@ -227,7 +227,7 @@ merge-beans \
 jspmap \
   --beans unified-beans-web.json \
   --call-graph callgraph.json \
-  --jsp ClientWar/WEB-INF/views
+  --jsp-dir ClientWar/WEB-INF/views
 ```
 
 The outputs compose: `jsf-beans.json` identifies the JSF entry bean FQCN → first `merge-beans` combines JSF + Spring beans so `scan-getbean` can scan all of them together → second `merge-beans` layers the discovered implicit wiring back in → `unified-beans-web.json` is the complete web-layer registry consumed by `jspmap`. Server-layer beans go through the same two-pass scan-getbean flow → `unified-beans-server.json` is the enriched server registry for resolving cross-WAR `server_ref` entries from `bridges.json`.

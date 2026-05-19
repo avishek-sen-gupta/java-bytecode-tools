@@ -37,8 +37,7 @@ flowchart TD
     sg_srv[scan-getbean]:::tool
     mb1["merge-beans (pass 1)"]:::tool
     mb2["merge-beans (pass 2)"]:::tool
-    mb_srv1["merge-beans (pass 1)"]:::tool
-    mb_srv2["merge-beans (pass 2)"]:::tool
+    mb_srv[merge-beans]:::tool
     pwx[parse-web-xml]:::tool
     jm[jspmap]:::tool
 
@@ -73,9 +72,6 @@ flowchart TD
     unified_beans[("unified-beans-web.json
 {beans}")]:::artifact
 
-    srv_pre_scan[("server-pre-scan.json
-{beans}")]:::artifact
-
     srv_scanned[("server-scanned.json
 {beans}")]:::artifact
 
@@ -107,17 +103,15 @@ flowchart TD
     endpoints --> bcw
     bcw --> bridges
 
-    %% ── Edges: server-layer beans (two-pass) ────────────────────────
+    %% ── Edges: server-layer beans (scan + merge) ────────────────────
     appctx_srv --> psb_srv
     psb_srv --> sb_srv_out
-    sb_srv_out --> mb_srv1
-    mb_srv1 --> srv_pre_scan
-    srv_pre_scan --> sg_srv
+    sb_srv_out --> sg_srv
     java_src_srv --> sg_srv
     sg_srv --> srv_scanned
-    srv_pre_scan --> mb_srv2
-    srv_scanned --> mb_srv2
-    mb_srv2 --> unified_srv
+    sb_srv_out --> mb_srv
+    srv_scanned --> mb_srv
+    mb_srv --> unified_srv
 
     %% ── Edges: JSP/EL calltree (two-pass) ───────────────────────────
     webxml --> pwx
@@ -186,20 +180,15 @@ parse-spring-beans \
   --spring-config ServerWar/WEB-INF/applicationContext_bu.xml \
   > spring-beans-server.json
 
-# 6a. First server merge: wrap server beans for scanning
-merge-beans \
-  --spring spring-beans-server.json \
-  > server-pre-scan.json
-
-# 6b. Scan server beans for implicit getBean() deps
+# 6a. Scan server beans for implicit getBean() deps
 scan-getbean \
-  --beans server-pre-scan.json \
+  --beans spring-beans-server.json \
   --source-root ServerWar/src \
   > server-scanned.json
 
-# 6c. Second server merge: layer implicit wiring back
+# 6b. Merge original + scanned to layer implicit wiring back
 merge-beans \
-  --spring server-pre-scan.json \
+  --spring spring-beans-server.json \
   --spring server-scanned.json \
   > unified-beans-server.json
 

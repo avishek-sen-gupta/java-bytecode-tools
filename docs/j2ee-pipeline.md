@@ -92,8 +92,6 @@ flowchart TD
     psb_srv --> sb_srv_out
     sb_srv_out --> sg_srv
     java_src --> sg_srv
-    sg_srv --> mb
-
     %% ── Edges: JSP/EL calltree ───────────────────────────────────────
     webxml --> pwx
     pwx -.->|--faces| pfcfg
@@ -166,18 +164,17 @@ scan-getbean \
   --source-root ServerWar/src \
   > spring-beans-server-wired.json
 
-# 9. Merge JSF + Spring UnifiedBeans (both layers) into one registry
+# 9. Merge JSF + web-layer Spring beans into registry for jspmap
 merge-beans \
   --jsf jsf-beans.json \
   --spring spring-beans-web-wired.json \
-  --spring spring-beans-server-wired.json \
-  > unified-beans.json
+  > unified-beans-web.json
 
 # 10. Generate JSP/EL calltree
 jspmap \
-  --beans unified-beans.json \
+  --beans unified-beans-web.json \
   --call-graph callgraph.json \
   --jsp ClientWar/WEB-INF/views
 ```
 
-The outputs compose: jsf-beans.json identifies the JSF entry bean FQCN → spring-beans-web-wired.json shows which Spring beans it calls via getBean() → bridges.json maps those to the server WAR ref → spring-beans-server-wired.json shows the full server-side wiring down to DAO. merge-beans combines these into a single unified registry that jspmap consumes to trace JSP EL actions through the call graph.
+The outputs compose: `jsf-beans.json` identifies the JSF entry bean FQCN → `spring-beans-web-wired.json` shows which client-side Spring beans it calls via `getBean()` → `bridges.json` maps those to the server WAR ref → `spring-beans-server-wired.json` shows the full server-side wiring down to DAO. Only the web-layer beans are merged for `jspmap`; server-layer beans remain separate for cross-WAR analysis.

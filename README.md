@@ -976,15 +976,14 @@ scan-getbean --beans spring-beans-web.json --source-root ClientWar/src \
 scan-getbean --beans spring-beans-server.json --source-root ServerWar/src \
   > spring-beans-server-wired.json
 
-# Merge JSF + Spring UnifiedBeans (both layers) into one registry
+# Merge JSF + web-layer Spring beans into registry for jspmap
 merge-beans \
   --jsf jsf-beans.json \
   --spring spring-beans-web-wired.json \
-  --spring spring-beans-server-wired.json \
-  > unified-beans.json
+  > unified-beans-web.json
 ```
 
-The outputs compose: `jsf-beans.json` identifies the JSF entry bean → `spring-beans-web-wired.json` shows which Spring beans it calls via `getBean()` → `bridges.json` maps those to server-WAR refs → `spring-beans-server-wired.json` shows full server-side wiring down to DAO.
+The outputs compose: `jsf-beans.json` identifies the JSF entry bean → `spring-beans-web-wired.json` shows which client-side Spring beans it calls via `getBean()` → `bridges.json` maps those to server-WAR refs → `spring-beans-server-wired.json` shows full server-side wiring down to DAO. Only web-layer beans are merged for `jspmap`; server-layer beans remain separate.
 
 ---
 

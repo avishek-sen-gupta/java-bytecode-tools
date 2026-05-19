@@ -960,15 +960,15 @@ parse-faces-config --faces-config $WEB/faces-config.xml --ctags ctags.json \
   > jsf-beans.json
 
 # Web-layer Spring beans + cross-WAR bridge
-parse-spring-beans --spring-config $WEB/applicationContext_http.xml \
-  > spring-beans-web.json
+parse-web-xml --web-xml $WEB/web.xml --spring | parse-spring-configs.sh > spring-beans-web.json
 extract-http-invokers --beans spring-beans-web.json > proxies.json
 parse-remoting-config --remoting-config $APP/remoting-servlet.xml > endpoints.json
 bridge-cross-war --proxies proxies.json --endpoints endpoints.json > bridges.json
 
-# Server-layer beans
-parse-spring-beans --spring-config $APP/applicationContext_bu.xml \
-  > spring-beans-server.json
+# Server-layer beans (scan for implicit getBean() deps + merge)
+parse-web-xml --web-xml $APP/web.xml --spring | parse-spring-configs.sh > spring-beans-server.json
+scan-getbean --beans spring-beans-server.json --source-root ServerWar/src > server-scanned.json
+merge-beans --spring spring-beans-server.json --spring server-scanned.json > unified-beans-server.json
 
 # First merge: combine JSF + web-layer Spring beans
 merge-beans --jsf jsf-beans.json --spring spring-beans-web.json > merged-pre-scan.json
@@ -980,7 +980,7 @@ scan-getbean --beans merged-pre-scan.json --source-root ClientWar/src > merged-s
 merge-beans --spring merged-pre-scan.json --spring merged-scanned.json > unified-beans-web.json
 ```
 
-The outputs compose: first `merge-beans` combines JSF + web-layer Spring beans so `scan-getbean` can scan all of them together → second `merge-beans` layers the discovered implicit wiring back in → `unified-beans-web.json` is the complete web-layer registry consumed by `jspmap` → `bridges.json` maps client-side `getBean()` deps to server-WAR refs → `spring-beans-server.json` shows full server-side wiring down to DAO.
+The outputs compose: first `merge-beans` combines JSF + web-layer Spring beans so `scan-getbean` can scan all of them together → second `merge-beans` layers the discovered implicit wiring back in → `unified-beans-web.json` is the complete web-layer registry consumed by `jspmap` → `bridges.json` maps client-side `getBean()` deps to server-WAR refs → `unified-beans-server.json` shows full server-side wiring (including implicit `getBean()` deps) down to DAO.
 
 ---
 

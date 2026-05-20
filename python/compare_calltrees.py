@@ -14,10 +14,16 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 
-def run_tool(cmd: list[str]) -> dict[str, Any]:
+class _CalltreeResult(TypedDict):
+    nodes: dict[str, object]
+    calls: list[dict[str, str]]
+    metadata: dict[str, str]
+
+
+def run_tool(cmd: list[str]) -> _CalltreeResult:
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         print(f"ERROR running {cmd[0]}:\n{result.stderr}", file=sys.stderr)

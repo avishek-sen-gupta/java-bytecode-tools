@@ -14,9 +14,10 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 
-def run_tool(cmd: list[str]) -> dict:
+def run_tool(cmd: list[str]) -> dict[str, Any]:
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         print(f"ERROR running {cmd[0]}:\n{result.stderr}", file=sys.stderr)
@@ -70,13 +71,13 @@ def main() -> None:
     print(f"\n{'='*60}")
     print(f"Entry: {args.cls}.{args.method}")
     print(f"{'='*60}")
-    print(f"\nNODES")
+    print("\nNODES")
     print(f"  fw-calltree  : {len(fw_nodes):>6}")
     print(f"  db-calltree  : {len(db_nodes):>6}")
     print(f"  common       : {len(common_nodes):>6}")
     print(f"  only in fw   : {len(only_fw):>6}")
     print(f"  only in db   : {len(only_db):>6}")
-    print(f"\nEDGES")
+    print("\nEDGES")
     print(f"  fw-calltree  : {len(fw_edges):>6}")
     print(f"  db-calltree  : {len(db_edges):>6}")
     print(f"  common       : {len(common_edges):>6}")
@@ -84,11 +85,11 @@ def main() -> None:
     print(f"  only in db   : {len(only_db_edges):>6}")
 
     if only_fw:
-        print(f"\nSAMPLE nodes only in fw-calltree (up to 10):")
+        print("\nSAMPLE nodes only in fw-calltree (up to 10):")
         for n in sorted(only_fw)[:10]:
             print(f"  {n}")
     if only_db:
-        print(f"\nSAMPLE nodes only in db-fw-calltree (up to 10):")
+        print("\nSAMPLE nodes only in db-fw-calltree (up to 10):")
         for n in sorted(only_db)[:10]:
             print(f"  {n}")
 

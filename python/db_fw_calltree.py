@@ -12,8 +12,6 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any
-
 import duckdb
 
 from fw_calltree import build_graph
@@ -64,8 +62,8 @@ def main() -> None:
         )
 
     pat = re.compile("|".join(args.patterns or [".*"]))
-    nodes: dict[str, Any] = {}
-    calls: list[Any] = []
+    nodes = {}
+    calls = []
     stats: dict[str, int] = {"visited": 0, "max_depth": 0}
 
     depth_msg = f" (max depth: {args.max_depth})" if args.max_depth else ""

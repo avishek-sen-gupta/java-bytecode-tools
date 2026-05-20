@@ -40,6 +40,7 @@ jacoco-coverage = "jacoco_coverage:main"
 ftrace-reaching-conditions2 = "reaching_conditions2:main"
 build-index-db = "j2ee.index.build_index_db:main"
 index-sanity-check = "j2ee.index.sanity_check:main"
+db-fw-calltree = "db_fw_calltree:main"
 
 [build-system]
 requires = ["hatchling"]

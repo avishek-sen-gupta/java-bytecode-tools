@@ -91,12 +91,12 @@ def main() -> None:
     print(f"  only in db   : {len(only_db_edges):>6}")
 
     if only_fw:
-        print("\nSAMPLE nodes only in fw-calltree (up to 10):")
-        for n in sorted(only_fw)[:10]:
+        print(f"\nNodes only in fw-calltree ({len(only_fw)}):")
+        for n in sorted(only_fw):
             print(f"  {n}")
     if only_db:
-        print("\nSAMPLE nodes only in db-fw-calltree (up to 10):")
-        for n in sorted(only_db)[:10]:
+        print(f"\nNodes only in db-fw-calltree ({len(only_db)}):")
+        for n in sorted(only_db):
             print(f"  {n}")
 
 

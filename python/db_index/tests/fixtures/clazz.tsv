@@ -1,5 +1,5 @@
 00000000-0000-0000-0000-000000000001	com.example.Animal	java.lang.Object	false	true	false	app
 00000000-0000-0000-0000-000000000002	com.example.Dog	com.example.Animal	false	false	false	app
-00000000-0000-0000-0000-000000000003	com.example.Walkable		true	false	false	app
-00000000-0000-0000-0000-000000000004	com.example.Runnable		true	false	false	app
+00000000-0000-0000-0000-000000000003	com.example.Walkable	java.lang.Object	true	false	false	app
+00000000-0000-0000-0000-000000000004	com.example.Runnable	java.lang.Object	true	false	false	app
 00000000-0000-0000-0000-000000000005	com.example.Robot	java.lang.Object	false	false	false	app

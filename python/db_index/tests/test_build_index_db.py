@@ -1,7 +1,7 @@
 from pathlib import Path
 import duckdb
 
-from j2ee.index.build_index_db import load_all_tables, TABLE_NAMES, WAVE1, WAVE2
+from db_index.build_index_db import load_all_tables, TABLE_NAMES, WAVE1, WAVE2
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

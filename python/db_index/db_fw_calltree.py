@@ -15,7 +15,7 @@ from pathlib import Path
 import duckdb
 
 from fw_calltree import build_graph
-from j2ee.index.calltree_loader import load_callees, load_callsites, load_method_lines
+from db_index.calltree_loader import load_callees, load_callsites, load_method_lines
 
 _MAX_RECURSION_DEPTH = 10_000
 

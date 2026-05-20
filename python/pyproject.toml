@@ -38,10 +38,10 @@ prolog-runner = "prolog_runner:main"
 ftrace-src-flat-paths = "ftrace_src_flat_paths:main"
 jacoco-coverage = "jacoco_coverage:main"
 ftrace-reaching-conditions2 = "reaching_conditions2:main"
-build-index-db = "j2ee.index.build_index_db:main"
-index-sanity-check = "j2ee.index.sanity_check:main"
-db-fw-calltree = "db_fw_calltree:main"
-compare-calltrees = "compare_calltrees:main"
+build-index-db = "db_index.build_index_db:main"
+index-sanity-check = "db_index.sanity_check:main"
+db-fw-calltree = "db_index.db_fw_calltree:main"
+compare-calltrees = "db_index.compare_calltrees:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -2,8 +2,8 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from j2ee.index.build_index_db import load_all_tables
-from j2ee.index.index_db import subclasses_of, implementors_of
+from db_index.build_index_db import load_all_tables
+from db_index.index_db import subclasses_of, implementors_of
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

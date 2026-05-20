@@ -6,7 +6,7 @@ from pathlib import Path
 
 import duckdb
 
-from j2ee.index._schema import CREATE_TABLES
+from db_index._schema import CREATE_TABLES
 
 TABLE_NAMES = [
     "clazz",

@@ -69,7 +69,7 @@ public class MethodRowExtractor {
     if (MethodModifier.isPublic(mods)) return "public";
     if (MethodModifier.isProtected(mods)) return "protected";
     if (MethodModifier.isPrivate(mods)) return "private";
-    return "";
+    return "package";
   }
 
   private String scope(String className) {

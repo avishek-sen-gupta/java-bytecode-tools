@@ -20,7 +20,8 @@ public class ClassRowExtractor {
   /** Columns: id, class_name, superclass, is_interface, is_abstract, is_enum, scope */
   public List<String> clazzRow(SootClass cls) {
     String className = cls.getType().getFullyQualifiedName();
-    String superclass = cls.getSuperclass().map(ClassType::getFullyQualifiedName).orElse("");
+    String superclass =
+        cls.getSuperclass().map(ClassType::getFullyQualifiedName).orElse("java.lang.Object");
     return List.of(
         UUID.randomUUID().toString(),
         className,

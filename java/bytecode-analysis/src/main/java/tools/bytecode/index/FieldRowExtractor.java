@@ -37,7 +37,7 @@ public class FieldRowExtractor {
     if (FieldModifier.isPublic(mods)) return "public";
     if (FieldModifier.isProtected(mods)) return "protected";
     if (FieldModifier.isPrivate(mods)) return "private";
-    return "";
+    return "package";
   }
 
   private String scope(String className) {

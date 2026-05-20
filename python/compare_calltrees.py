@@ -1,0 +1,97 @@
+# python/compare_calltrees.py
+"""
+compare-calltrees — run fw-calltree and db-fw-calltree on the same entry point
+and print a node/edge diff summary.
+
+Usage:
+  compare-calltrees --callgraph PATH --db PATH
+                    --class FQCN --method METHOD
+                    [--pattern REGEX]... [--max-depth N]
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+def run_tool(cmd: list[str]) -> dict:
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        print(f"ERROR running {cmd[0]}:\n{result.stderr}", file=sys.stderr)
+        sys.exit(1)
+    return json.loads(result.stdout)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--callgraph", required=True, type=Path)
+    parser.add_argument("--db", required=True, type=Path)
+    parser.add_argument("--class", dest="cls", required=True)
+    parser.add_argument("--method", required=True)
+    parser.add_argument("--pattern", action="append", dest="patterns", default=[])
+    parser.add_argument("--max-depth", type=int, default=0)
+    args = parser.parse_args()
+
+    common_args = [
+        "--class",
+        args.cls,
+        "--method",
+        args.method,
+        *(["--max-depth", str(args.max_depth)] if args.max_depth else []),
+        *[a for p in args.patterns for a in ("--pattern", p)],
+    ]
+
+    print("=== Running fw-calltree ===", file=sys.stderr)
+    fw_out = run_tool(
+        ["uv", "run", "fw-calltree", "--callgraph", str(args.callgraph)] + common_args
+    )
+
+    print("=== Running db-fw-calltree ===", file=sys.stderr)
+    db_out = run_tool(
+        ["uv", "run", "db-fw-calltree", "--db", str(args.db)] + common_args
+    )
+
+    fw_nodes = set(fw_out["nodes"])
+    db_nodes = set(db_out["nodes"])
+    common_nodes = fw_nodes & db_nodes
+    only_fw = fw_nodes - db_nodes
+    only_db = db_nodes - fw_nodes
+
+    fw_edges = {(c["from"], c["to"]) for c in fw_out["calls"]}
+    db_edges = {(c["from"], c["to"]) for c in db_out["calls"]}
+    common_edges = fw_edges & db_edges
+    only_fw_edges = fw_edges - db_edges
+    only_db_edges = db_edges - fw_edges
+
+    print(f"\n{'='*60}")
+    print(f"Entry: {args.cls}.{args.method}")
+    print(f"{'='*60}")
+    print(f"\nNODES")
+    print(f"  fw-calltree  : {len(fw_nodes):>6}")
+    print(f"  db-calltree  : {len(db_nodes):>6}")
+    print(f"  common       : {len(common_nodes):>6}")
+    print(f"  only in fw   : {len(only_fw):>6}")
+    print(f"  only in db   : {len(only_db):>6}")
+    print(f"\nEDGES")
+    print(f"  fw-calltree  : {len(fw_edges):>6}")
+    print(f"  db-calltree  : {len(db_edges):>6}")
+    print(f"  common       : {len(common_edges):>6}")
+    print(f"  only in fw   : {len(only_fw_edges):>6}")
+    print(f"  only in db   : {len(only_db_edges):>6}")
+
+    if only_fw:
+        print(f"\nSAMPLE nodes only in fw-calltree (up to 10):")
+        for n in sorted(only_fw)[:10]:
+            print(f"  {n}")
+    if only_db:
+        print(f"\nSAMPLE nodes only in db-fw-calltree (up to 10):")
+        for n in sorted(only_db)[:10]:
+            print(f"  {n}")
+
+
+if __name__ == "__main__":
+    main()

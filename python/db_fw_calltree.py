@@ -12,14 +12,18 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 import duckdb
 
 from fw_calltree import build_graph
 from j2ee.index.calltree_loader import load_callees, load_callsites, load_method_lines
 
+_MAX_RECURSION_DEPTH = 10_000
+
 
 def main() -> None:
+    sys.setrecursionlimit(_MAX_RECURSION_DEPTH)
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -60,15 +64,14 @@ def main() -> None:
         )
 
     pat = re.compile("|".join(args.patterns or [".*"]))
-    nodes: dict = {}
-    calls: list = []
-    stats: dict = {"visited": 0, "max_depth": 0}
+    nodes: dict[str, Any] = {}
+    calls: list[Any] = []
+    stats: dict[str, int] = {"visited": 0, "max_depth": 0}
 
     depth_msg = f" (max depth: {args.max_depth})" if args.max_depth else ""
     print(
         f"[db-fw-calltree] starting DFS from {entries[0]}{depth_msg}", file=sys.stderr
     )
-    sys.setrecursionlimit(10000)
     found = build_graph(
         entries[0],
         cg,

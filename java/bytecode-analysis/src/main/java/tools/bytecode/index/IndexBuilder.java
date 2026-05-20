@@ -147,9 +147,9 @@ public class IndexBuilder {
             sfReadWriter,
             sfWriteWriter);
     log.info(
-        "[index] Extraction done in {}s. Flushing TSVs...",
+        "[index] Extraction done in {}s. Closing TSVs...",
         String.format("%.1f", (System.currentTimeMillis() - t1) / 1000.0));
-    writers.forEach(TsvTableWriter::flush);
+    writers.forEach(TsvTableWriter::close);
     log.info("[index] Done. TSVs written to {}", outputDir);
   }
 

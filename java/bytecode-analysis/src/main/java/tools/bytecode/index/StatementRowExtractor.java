@@ -23,6 +23,7 @@ public class StatementRowExtractor {
 
   private static final Logger log = LoggerFactory.getLogger(StatementRowExtractor.class);
   private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final JimpleStmtJsonSerializer SERIALIZER = new JimpleStmtJsonSerializer();
 
   /** Columns: id, stmt_id, method_sig, ordinal, line, stmt_kind, jimple, ast, block_id */
   public List<List<String>> statementRows(SootMethod method) {
@@ -33,7 +34,6 @@ public class StatementRowExtractor {
   private List<List<String>> statementRows(SootMethod method, StatementIdIndex idIndex) {
     Body body = method.getBody();
     StmtGraph<?> graph = body.getStmtGraph();
-    JimpleStmtJsonSerializer serializer = new JimpleStmtJsonSerializer();
     StmtAnalyzer stmtAnalyzer = new StmtAnalyzer();
     String sig = method.getSignature().toString();
     List<List<String>> rows = new ArrayList<>();
@@ -47,7 +47,7 @@ public class StatementRowExtractor {
         int line = stmtAnalyzer.stmtLine(stmt);
         String kind = stmt.getClass().getSimpleName();
         String jimple = stmt.toString();
-        String ast = serializeAst(serializer, stmt);
+        String ast = serializeAst(SERIALIZER, stmt);
         rows.add(
             List.of(
                 UUID.randomUUID().toString(),

@@ -40,7 +40,7 @@ class TsvTableWriterTest {
             "false",
             "private",
             "dep"));
-    writer.flush();
+    writer.close();
 
     List<String> lines = Files.readAllLines(tmp.resolve("method.tsv"));
     assertEquals(2, lines.size());
@@ -60,7 +60,7 @@ class TsvTableWriterTest {
             "false",
             "false",
             "app"));
-    writer.flush();
+    writer.close();
 
     String line = Files.readAllLines(tmp.resolve("clazz.tsv")).get(0);
     // tab inside value must be escaped as \t literal (two chars: backslash + t)
@@ -78,7 +78,7 @@ class TsvTableWriterTest {
           Thread.ofVirtual().start(() -> writer.addRow(List.of("id-" + idx, "value-" + idx))));
     }
     for (Thread t : threads) t.join();
-    writer.flush();
+    writer.close();
 
     List<String> lines = Files.readAllLines(tmp.resolve("concurrent.tsv"));
     assertEquals(n, lines.size());

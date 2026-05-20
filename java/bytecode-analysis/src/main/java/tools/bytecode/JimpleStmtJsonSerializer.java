@@ -17,19 +17,18 @@ public final class JimpleStmtJsonSerializer {
 
   private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
-  private final ObjectMapper mapper;
+  private static final ObjectMapper mapper;
 
-  public JimpleStmtJsonSerializer() {
-    mapper =
-        new ObjectMapper()
-            .enable(SerializationFeature.INDENT_OUTPUT)
-            .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
+  static {
+    mapper = new ObjectMapper().disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
     mapper.registerModule(new Jdk8Module());
     mapper.addMixIn(Value.class, ValueMixin.class);
     mapper.addMixIn(Stmt.class, StmtMixin.class);
     mapper.addMixIn(Local.class, LocalMixin.class);
     mapper.addMixIn(AbstractBinopExpr.class, AbstractBinopExprMixin.class);
   }
+
+  public JimpleStmtJsonSerializer() {}
 
   public Map<String, Object> serialize(Stmt stmt) {
     return mapper.convertValue(stmt, MAP_TYPE);

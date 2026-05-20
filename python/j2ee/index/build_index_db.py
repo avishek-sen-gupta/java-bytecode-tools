@@ -43,7 +43,7 @@ def _copy_table(db: duckdb.DuckDBPyConnection, tsv_dir: Path, table: str) -> Non
     if "'" in tsv_str:
         raise ValueError(f"TSV path contains single quote: {tsv_str}")
     db.execute(
-        f"COPY {table} FROM '{tsv_str}' (DELIMITER '\t', HEADER FALSE, NULLSTR 'NULL')"
+        f"COPY {table} FROM '{tsv_str}' (DELIMITER '\t', HEADER FALSE, NULLSTR 'NULL', QUOTE '')"
     )
 
 

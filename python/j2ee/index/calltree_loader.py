@@ -28,7 +28,7 @@ def load_callsites(db: duckdb.DuckDBPyConnection) -> dict[str, dict[str, int]]:
     return dict(result)
 
 
-def load_method_lines(db: duckdb.DuckDBPyConnection) -> dict[str, dict]:
+def load_method_lines(db: duckdb.DuckDBPyConnection) -> dict[str, dict[str, int]]:
     """Return {method_sig: {lineStart, lineEnd}} derived from statement line ranges."""
     rows = db.execute("""
         SELECT method_sig, MIN(line) AS line_start, MAX(line) AS line_end

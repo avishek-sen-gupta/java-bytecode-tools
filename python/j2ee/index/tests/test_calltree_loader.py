@@ -14,7 +14,8 @@ PRINTLN = "<java.io.PrintStream: void println(java.lang.String)>"
 def db():
     conn = duckdb.connect(":memory:")
     load_all_tables(conn, FIXTURES)
-    return conn
+    yield conn
+    conn.close()
 
 
 def test_load_callees_dog_speak_calls_println(db):

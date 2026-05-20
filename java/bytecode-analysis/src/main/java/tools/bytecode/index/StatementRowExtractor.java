@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import sootup.core.graph.BasicBlock;
 import sootup.core.graph.StmtGraph;
 import sootup.core.jimple.basic.Local;
@@ -19,6 +21,7 @@ import tools.bytecode.StmtAnalyzer;
 
 public class StatementRowExtractor {
 
+  private static final Logger log = LoggerFactory.getLogger(StatementRowExtractor.class);
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
   /** Columns: id, stmt_id, method_sig, ordinal, line, stmt_kind, jimple, ast, block_id */
@@ -78,29 +81,30 @@ public class StatementRowExtractor {
       List<? extends BasicBlock<?>> succs = block.getSuccessors();
       boolean isBranch = tail instanceof JIfStmt && succs.size() == 2;
 
+      String tailId = idIndex.globalId(tail);
       for (int i = 0; i < succs.size(); i++) {
         BasicBlock<?> succ = succs.get(i);
+        String succHeadId = idIndex.globalId(succ.getHead());
+        if (tailId == null || succHeadId == null) {
+          log.warn("[cfg_edge] skipping edge with unmapped stmt in {}", sig);
+          continue;
+        }
         String kind = isBranch ? (i == 0 ? "true_branch" : "false_branch") : "normal";
-        rows.add(
-            List.of(
-                UUID.randomUUID().toString(),
-                sig,
-                idIndex.globalId(tail),
-                idIndex.globalId(succ.getHead()),
-                kind));
+        rows.add(List.of(UUID.randomUUID().toString(), sig, tailId, succHeadId, kind));
       }
 
       // Exception edges from block's exceptional successors
       exceptionalSuccessors(block)
           .forEach(
-              (ClassType exType, BasicBlock<?> handlerBlock) ->
-                  rows.add(
-                      List.of(
-                          UUID.randomUUID().toString(),
-                          sig,
-                          idIndex.globalId(tail),
-                          idIndex.globalId(handlerBlock.getHead()),
-                          "exception")));
+              (ClassType exType, BasicBlock<?> handlerBlock) -> {
+                String handlerHeadId = idIndex.globalId(handlerBlock.getHead());
+                if (tailId == null || handlerHeadId == null) {
+                  log.warn("[cfg_edge] skipping exception edge with unmapped stmt in {}", sig);
+                  return;
+                }
+                rows.add(
+                    List.of(UUID.randomUUID().toString(), sig, tailId, handlerHeadId, "exception"));
+              });
     }
     return rows;
   }
@@ -126,6 +130,10 @@ public class StatementRowExtractor {
       for (int i = 0; i < succs.size(); i++) {
         BasicBlock<?> succ = succs.get(i);
         String toBlockId = idIndex.globalId(succ.getHead());
+        if (fromBlockId == null || toBlockId == null) {
+          log.warn("[bb_edge] skipping edge with unmapped stmt in {}", sig);
+          continue;
+        }
         String kind = isBranch ? (i == 0 ? "true_branch" : "false_branch") : "normal";
         rows.add(List.of(UUID.randomUUID().toString(), sig, fromBlockId, toBlockId, kind));
       }
@@ -133,14 +141,16 @@ public class StatementRowExtractor {
       // Exception edges between blocks (mirrors cfgEdgeRows exception handling)
       exceptionalSuccessors(block)
           .forEach(
-              (ClassType exType, BasicBlock<?> handlerBlock) ->
-                  rows.add(
-                      List.of(
-                          UUID.randomUUID().toString(),
-                          sig,
-                          fromBlockId,
-                          idIndex.globalId(handlerBlock.getHead()),
-                          "exception")));
+              (ClassType exType, BasicBlock<?> handlerBlock) -> {
+                String toBlockId = idIndex.globalId(handlerBlock.getHead());
+                if (fromBlockId == null || toBlockId == null) {
+                  log.warn("[bb_edge] skipping exception edge with unmapped stmt in {}", sig);
+                  return;
+                }
+                rows.add(
+                    List.of(
+                        UUID.randomUUID().toString(), sig, fromBlockId, toBlockId, "exception"));
+              });
     }
     return rows;
   }
@@ -177,17 +187,25 @@ public class StatementRowExtractor {
     List<List<String>> rows = new ArrayList<>();
 
     for (BasicBlock<?> block : graph.getBlocksSorted()) {
+      String beginId = idIndex.globalId(block.getHead());
+      String endId = idIndex.globalId(block.getTail());
       exceptionalSuccessors(block)
           .forEach(
-              (ClassType exType, BasicBlock<?> handlerBlock) ->
-                  rows.add(
-                      List.of(
-                          UUID.randomUUID().toString(),
-                          sig,
-                          exType.getFullyQualifiedName(),
-                          idIndex.globalId(block.getHead()),
-                          idIndex.globalId(block.getTail()),
-                          idIndex.globalId(handlerBlock.getHead()))));
+              (ClassType exType, BasicBlock<?> handlerBlock) -> {
+                String handlerId = idIndex.globalId(handlerBlock.getHead());
+                if (beginId == null || endId == null || handlerId == null) {
+                  log.warn("[trap] skipping trap with unmapped stmt in {}", sig);
+                  return;
+                }
+                rows.add(
+                    List.of(
+                        UUID.randomUUID().toString(),
+                        sig,
+                        exType.getFullyQualifiedName(),
+                        beginId,
+                        endId,
+                        handlerId));
+              });
     }
     return rows;
   }

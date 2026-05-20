@@ -4,7 +4,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import sootup.core.inputlocation.AnalysisInputLocation;
 import sootup.java.bytecode.frontend.inputlocation.JavaClassPathAnalysisInputLocation;
 import sootup.java.core.views.JavaView;
@@ -14,6 +17,8 @@ import sootup.java.core.views.JavaView;
  * extractors, and flushes 18 TSV files.
  */
 public class IndexBuilder {
+
+  private static final Logger log = LoggerFactory.getLogger(IndexBuilder.class);
 
   /**
    * Build the index.
@@ -27,17 +32,28 @@ public class IndexBuilder {
       throws Exception {
     outputDir.toFile().mkdirs();
 
+    log.info("[index] Building view from {} input(s)...", inputs.size());
+    long t0 = System.currentTimeMillis();
     JavaView appView = buildView(inputs, List.of());
     Set<String> appClassNames =
         appView
             .getClasses()
             .map(c -> c.getType().getFullyQualifiedName())
             .collect(Collectors.toSet());
+    log.info(
+        "[index] View ready: {} app classes in {}ms",
+        appClassNames.size(),
+        System.currentTimeMillis() - t0);
 
     JavaView fullView = dependencies.isEmpty() ? appView : buildView(inputs, dependencies);
 
     boolean appOnly = "app".equalsIgnoreCase(scope);
     Set<String> targetClasses = appOnly ? appClassNames : null;
+    int totalClasses =
+        targetClasses != null ? targetClasses.size() : (int) fullView.getClasses().count();
+    log.info("[index] Extracting rows for {} classes (scope={})...", totalClasses, scope);
+    long t1 = System.currentTimeMillis();
+    AtomicInteger classCount = new AtomicInteger(0);
 
     TsvTableWriter clazzWriter = new TsvTableWriter(outputDir, "clazz");
     TsvTableWriter classInterfWriter = new TsvTableWriter(outputDir, "class_interface");
@@ -71,6 +87,14 @@ public class IndexBuilder {
             cls -> {
               String className = cls.getType().getFullyQualifiedName();
               if (targetClasses != null && !targetClasses.contains(className)) return;
+              int done = classCount.incrementAndGet();
+              if (done % 100 == 0 || done == totalClasses) {
+                log.info(
+                    "[index] {}/{} classes processed ({} elapsed)",
+                    done,
+                    totalClasses,
+                    String.format("%.1fs", (System.currentTimeMillis() - t1) / 1000.0));
+              }
 
               clazzWriter.addRow(classEx.clazzRow(cls));
               classEx.classInterfaceRows(cls).forEach(classInterfWriter::addRow);
@@ -122,7 +146,11 @@ public class IndexBuilder {
             fieldWriteWriter,
             sfReadWriter,
             sfWriteWriter);
+    log.info(
+        "[index] Extraction done in {}s. Flushing TSVs...",
+        String.format("%.1f", (System.currentTimeMillis() - t1) / 1000.0));
     writers.forEach(TsvTableWriter::flush);
+    log.info("[index] Done. TSVs written to {}", outputDir);
   }
 
   private JavaView buildView(List<String> appJars, List<String> depJars) {

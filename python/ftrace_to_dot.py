@@ -45,7 +45,7 @@ def find_block_for_line(blocks: list[dict], line: int) -> str:
 
 
 _BRANCH_COLORS: dict[str, str] = {"T": "#28a745", "F": "#dc3545"}
-_CALL_EDGE_STYLE: str = 'color="#e05050", style=bold, penwidth=1.5'
+_CALL_EDGE_STYLE: str = 'color="#e07800", style=bold, penwidth=1.5'
 
 
 def _sanitize_id(s: str) -> str:

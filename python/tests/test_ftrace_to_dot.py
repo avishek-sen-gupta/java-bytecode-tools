@@ -326,7 +326,7 @@ class TestRenderMethodWithChildren:
 
         _, cross, _, _ = render_method(self._parent(self._ref_child()), 0)
         assert len(cross) == 1
-        assert "#e05050" in cross[0]
+        assert "#e07800" in cross[0]
 
     def test_ref_child_cross_edge_from_call_site_block(self):
         from ftrace_to_dot import render_method
@@ -419,7 +419,7 @@ class TestBuildDot:
         dot = build_dot(self._root())
         # Cross edge must appear after all subgraph declarations
         last_subgraph_pos = dot.rfind("subgraph")
-        cross_edge_pos = dot.find("#e05050")
+        cross_edge_pos = dot.find("#e07800")
         assert cross_edge_pos > last_subgraph_pos
 
     def test_does_not_mutate_input(self):

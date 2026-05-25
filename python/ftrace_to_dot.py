@@ -6,12 +6,18 @@ Pipeline:
   ftrace-to-dot --input out.json        # DOT to stdout
 """
 
+import re
+
 from ftrace_types import short_class
 
 
 def short_label(node: dict) -> str:
     """Return 'ShortClass.method' label for a method node."""
     return short_class(node.get("class", "?")) + "." + node.get("method", "?")
+
+
+def _escape(s: str) -> str:
+    return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
 def block_label(block: dict) -> str:
@@ -33,7 +39,3 @@ def find_block_for_line(blocks: list[dict], line: int) -> str:
         ),
         "",
     )
-
-
-def _escape(s: str) -> str:
-    return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")

@@ -72,8 +72,8 @@ assert_json_contains "$TMPDIR_TEST/rev.json" \
 assert_json_contains "$TMPDIR_TEST/rev.json" \
     'has("nodes")' "rev-calltree: response has nodes"
 
-# /ddg-var
-curl -sf -X POST "$BASE/ddg-var" \
+# /ddg-local-var-scoped
+curl -sf -X POST "$BASE/ddg-local-var-scoped" \
     -H 'Content-Type: application/json' \
     -d '{
       "entry_class": "com.example.app.VarReassignService",
@@ -83,9 +83,9 @@ curl -sf -X POST "$BASE/ddg-var" \
     }' \
     -o "$TMPDIR_TEST/ddg.json"
 assert_json_contains "$TMPDIR_TEST/ddg.json" \
-    'has("nodes")' "ddg-var: response has nodes"
+    'has("nodes")' "ddg-local-var-scoped: response has nodes"
 assert_json_contains "$TMPDIR_TEST/ddg.json" \
-    'has("edges")' "ddg-var: response has edges"
+    'has("edges")' "ddg-local-var-scoped: response has edges"
 
 # /reaching-conditions
 curl -sf -X POST "$BASE/reaching-conditions" \

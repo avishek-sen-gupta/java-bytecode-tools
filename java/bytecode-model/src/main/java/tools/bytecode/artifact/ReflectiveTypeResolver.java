@@ -43,7 +43,7 @@ public class ReflectiveTypeResolver {
               .toList();
 
       return new MethodTypes(returnType, paramTypes);
-    } catch (ReflectiveOperationException | NoClassDefFoundError e) {
+    } catch (ReflectiveOperationException | NoClassDefFoundError | TypeNotPresentException e) {
       log.warn(
           "Generic type info unavailable for {}.{}({}): {}",
           className,

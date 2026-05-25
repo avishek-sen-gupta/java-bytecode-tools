@@ -84,6 +84,57 @@ public class UsagesBuilder {
     return Map.of("usages", usages, "metadata", metadata);
   }
 
+  public Map<String, Object> buildForMethod(String className, String methodName) {
+    List<Map<String, Object>> usages = new ArrayList<>();
+
+    tracer
+        .getProjectClasses()
+        .forEach(
+            cls ->
+                cls.getMethods().stream()
+                    .filter(SootMethod::hasBody)
+                    .forEach(
+                        method -> {
+                          String callerSig = method.getSignature().toString();
+                          String callerClass =
+                              method.getDeclaringClassType().getFullyQualifiedName();
+                          String callerMethod = method.getName();
+
+                          method
+                              .getBody()
+                              .getStmtGraph()
+                              .getNodes()
+                              .forEach(
+                                  stmt -> {
+                                    int line = analyzer.stmtLine(stmt);
+                                    analyzer
+                                        .extractInvoke(stmt)
+                                        .ifPresent(
+                                            invoke -> {
+                                              var sig = invoke.getMethodSignature();
+                                              if (sig.getDeclClassType()
+                                                      .getFullyQualifiedName()
+                                                      .equals(className)
+                                                  && sig.getName().equals(methodName)) {
+                                                usages.add(
+                                                    entry(
+                                                        callerClass,
+                                                        callerMethod,
+                                                        callerSig,
+                                                        line,
+                                                        "invoke"));
+                                              }
+                                            });
+                                  });
+                        }));
+
+    Map<String, Object> metadata = new LinkedHashMap<>();
+    metadata.put("tool", "usages");
+    metadata.put("class", className);
+    metadata.put("method", methodName);
+    return Map.of("usages", usages, "metadata", metadata);
+  }
+
   private boolean fieldMatches(FieldSignature sig, String className, String fieldName) {
     return sig.getDeclClassType().getFullyQualifiedName().equals(className)
         && sig.getName().equals(fieldName);

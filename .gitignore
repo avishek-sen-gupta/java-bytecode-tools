@@ -11,11 +11,13 @@ build/
 .idea/
 
 # Java / Maven
+target/
 java/target/
 java/bytecode-model/target/
 java/bytecode-analysis/target/
 java/bytecode-el/target/
 java/bytecode-cli/target/
+java/bytecode-api/target/
 java/per-test-jacoco/target/
 java/dependency-reduced-pom.xml
 
@@ -37,6 +39,9 @@ java/bytecode-el/.settings/
 java/bytecode-cli/.classpath
 java/bytecode-cli/.project
 java/bytecode-cli/.settings/
+java/bytecode-api/.classpath
+java/bytecode-api/.project
+java/bytecode-api/.settings/
 java/per-test-jacoco/.classpath
 java/per-test-jacoco/.project
 java/per-test-jacoco/.settings/

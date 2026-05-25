@@ -85,8 +85,8 @@ scripts/bytecode.sh --prefix com.example. "$CP" \
   --from com.example.app.OrderService --from-method processOrder \
   --cfg-output forward.json \
   --stmt-ast-output forward-stmts.json
-uv --directory python run ftrace-expand-refs --input forward.json \
-  | uv --directory python run ftrace-inter-slice --to com.example.app.JdbcOrderRepository \
+uv --directory python run xtrace-slice --expand-refs --to com.example.app.JdbcOrderRepository \
+  --input forward.json \
   | uv --directory python run ftrace-semantic \
   | uv --directory python run ftrace-semantic-to-dot --output trace.svg
 ```
@@ -128,9 +128,7 @@ flowchart LR
     jspmap[jspmap]:::entry
     beansjson[(bean registry JSON)]:::artifact
 
-    inter[ftrace-inter-slice]:::entry
-    intra[ftrace-intra-slice]:::entry
-    expand[ftrace-expand-refs]:::entry
+    xslice[xtrace-slice]:::entry
     sem[ftrace-semantic]:::entry
 
     cpview[calltree-print]:::view
@@ -155,13 +153,9 @@ flowchart LR
     jsp --> jspmap
 
     xtrace --> trace
-    trace --> expand
-    expand --> expanded[(expanded trace JSON)]:::artifact
-    expanded --> inter
-    expanded --> intra
-    expanded --> sem
-    inter --> sem
-    intra --> sem
+    trace --> xslice
+    xslice --> sliced[(sliced trace JSON)]:::artifact
+    sliced --> sem
     sem --> semantic
     semantic --> semdot
     semantic --> validate
@@ -169,8 +163,7 @@ flowchart LR
     flatpaths[ftrace-src-flat-paths]:::view
     flatpathsjson[(flat paths JSON<br/>steps + branchOutcome)]:::artifact
 
-    inter --> flatpaths
-    intra --> flatpaths
+    xslice --> flatpaths
     src --> flatpaths
     flatpaths --> flatpathsjson
 
@@ -241,11 +234,9 @@ flowchart LR
 #### CFG post-processing
 | Tool | Purpose | Consumes output of |
 |---|---|---|
-| `ftrace-expand-refs` | Expand `ref` nodes with full method bodies from `refIndex` | `xtrace` |
-| `ftrace-inter-slice` | Interprocedural CFG slice (from/to class or line) | `ftrace-expand-refs` |
-| `ftrace-intra-slice` | Intraprocedural CFG slice between two source lines | `ftrace-expand-refs` |
-| `ftrace-semantic` | Build semantic graph from an expanded trace | `ftrace-expand-refs`, `ftrace-inter-slice` |
-| `ftrace-src-flat-paths` | Enumerate all execution paths with source text and branch outcomes | `ftrace-inter-slice` / `ftrace-intra-slice` |
+| `xtrace-slice` | Expand ref nodes (`--expand-refs`), inter-slice to `--from`/`--to` class, or intra-slice between source lines (`--from C --to C --from-line N --to-line M`) | `xtrace` |
+| `ftrace-semantic` | Build semantic graph from a sliced/expanded trace | `xtrace-slice` |
+| `ftrace-src-flat-paths` | Enumerate all execution paths with source text and branch outcomes | `xtrace-slice` |
 | `ftrace-validate` | Validate semantic graph output | `ftrace-semantic` |
 
 #### Rendering and printing
@@ -261,7 +252,7 @@ flowchart LR
 | Tool | Purpose | Consumes output of |
 |---|---|---|
 | `ast-emit` | Extract AST facts from Java source files | `fw-calltree` / `rev-calltree` / `jspmap` (flat graph) |
-| `prolog-emit` | Emit CFG, DDG, and AST as a Prolog fact base | `ftrace-expand-refs`, `ddg-inter-cfg`, `ast-emit` |
+| `prolog-emit` | Emit CFG, DDG, and AST as a Prolog fact base | `xtrace-slice`, `ddg-inter-cfg`, `ast-emit` |
 | `prolog-runner` | Execute Prolog micro-pass pipeline over a fact base | `prolog-emit` |
 
 #### Utilities
@@ -417,10 +408,14 @@ scripts/bytecode.sh --prefix com.example. "$CP" \
 
 All post-processing Python tools compose as Unix filters — they read stdin when `--input` is omitted and write stdout when `--output` is omitted. `xtrace` itself is file-based and must run first.
 
-#### Inter-procedural slice
+#### `xtrace-slice` — slice and expand in one tool
+
+`xtrace-slice` consolidates ref expansion, inter-procedural slicing, and intra-procedural slicing into a single command. Operations execute in this order: `--expand-refs` → navigate to `--from` subtree → prune/slice to `--to`.
+
+**Inter-procedural slice:**
 
 ```bash
-uv --directory python run ftrace-inter-slice \
+uv --directory python run xtrace-slice \
   --input forward.json \
   --to com.example.app.JdbcOrderRepository \
   --output slice.json
@@ -428,37 +423,31 @@ uv --directory python run ftrace-inter-slice \
 
 Slice modes:
 
-- `--from CLASS [--from-line N]`: subtree rooted at that method
+- `--from CLASS [--from-line N]`: subtree rooted at that class/method
 - `--to CLASS [--to-line N]`: paths from root that reach the target
 - `--from ... --to ...`: find the `--from` subtree, then prune to paths reaching `--to`
+- `--from C --to C --from-line N --to-line M`: intra-procedural slice within one class between two source lines
+
+**Expand ref nodes** (pass `--expand-refs`):
+
+Replaces `ref: true` leaves with full method bodies from `refIndex`. Avoids cyclic expansion. **Pass `--expand-refs` before using `--to-line`** — ref nodes in the raw `xtrace` output have `lineStart: null`, so `--to-line` matching fails on unexpanded traces.
+
+```bash
+# Expand refs only (no slice)
+uv --directory python run xtrace-slice --expand-refs --input forward.json --output expanded.json
+
+# Expand refs + inter-slice in one step
+uv --directory python run xtrace-slice --expand-refs \
+  --to com.example.app.JdbcOrderRepository \
+  --input forward.json --output slice.json
+```
 
 The output has the same envelope shape as `xtrace` output, with `refIndex` reduced to only the signatures still referenced.
-
-#### Intra-procedural CFG slice
-
-`ftrace-intra-slice` slices a single method's CFG to blocks on the path between two source lines (blocks forward-reachable from `--from-line` intersected with blocks backward-reachable from `--to-line`):
-
-```bash
-uv --directory python run ftrace-intra-slice \
-  --input forward.json \
-  --class com.example.app.OrderService \
-  --from-line 17 \
-  --to-line 23 \
-  --output intra.json
-```
-
-#### Expand ref nodes
-
-```bash
-uv --directory python run ftrace-expand-refs --input forward.json --output expanded.json
-```
-
-Replaces `ref: true` leaves with full method bodies from `refIndex`. Accepts raw `xtrace` envelopes; avoids cyclic expansion. **Run `ftrace-expand-refs` before `ftrace-inter-slice`** — ref nodes in the raw xtrace output have `lineStart: null`, so `--to-line` matching fails on unexpanded traces.
 
 #### Build a semantic graph and render SVG
 
 ```bash
-uv --directory python run ftrace-semantic --input expanded.json --output semantic.json
+uv --directory python run ftrace-semantic --input slice.json --output semantic.json
 uv --directory python run ftrace-semantic-to-dot --input semantic.json --output trace.svg
 ```
 
@@ -478,15 +467,16 @@ scripts/bytecode.sh --prefix com.example. "$CP" \
   --from com.example.app.OrderService --from-line 17 \
   --cfg-output forward.json \
   --stmt-ast-output forward-stmts.json
-uv --directory python run ftrace-expand-refs --input forward.json \
-  | uv --directory python run ftrace-inter-slice --to com.example.app.JdbcOrderRepository \
+uv --directory python run xtrace-slice --expand-refs \
+  --to com.example.app.JdbcOrderRepository \
+  --input forward.json \
   | uv --directory python run ftrace-semantic \
   | uv --directory python run ftrace-semantic-to-dot --output trace.svg
 ```
 
 ### 6. Flat Execution Paths
 
-`ftrace-src-flat-paths` enumerates all source-to-sink execution paths through a sliced CFG, producing source-enriched step sequences with branch outcome indicators. Consumes `ftrace-inter-slice` or `ftrace-intra-slice` output and requires Java source files for source-line text.
+`ftrace-src-flat-paths` enumerates all source-to-sink execution paths through a sliced CFG, producing source-enriched step sequences with branch outcome indicators. Consumes `xtrace-slice` output and requires Java source files for source-line text.
 
 ```bash
 uv --directory python run ftrace-src-flat-paths \
@@ -1052,21 +1042,22 @@ uv --directory python run fw-calltree \
   | uv --directory python run calltree-print
 
 # CFG post-processing steps
-uv --directory python run ftrace-expand-refs   --input forward.json --output expanded.json
-uv --directory python run ftrace-inter-slice   --input expanded.json --to com.example.app.JdbcOrderRepository --output slice.json
-uv --directory python run ftrace-intra-slice   --input expanded.json --class com.example.app.OrderService --from-line 17 --to-line 23 --output intra.json
-uv --directory python run ftrace-semantic      --input expanded.json --output semantic.json
+uv --directory python run xtrace-slice         --expand-refs --input forward.json --output expanded.json
+uv --directory python run xtrace-slice         --input expanded.json --to com.example.app.JdbcOrderRepository --output slice.json
+uv --directory python run xtrace-slice         --input forward.json --from com.example.app.OrderService --to com.example.app.OrderService --from-line 17 --to-line 23 --output intra.json
+uv --directory python run ftrace-semantic      --input slice.json --output semantic.json
 uv --directory python run ftrace-semantic-to-dot --input semantic.json --output trace.svg
 uv --directory python run ftrace-validate      --input semantic.json
-uv --directory python run ftrace-src-flat-paths --source-root /path/to/project --input sliced.json --output paths.json
+uv --directory python run ftrace-src-flat-paths --source-root /path/to/project --input slice.json --output paths.json
 uv --directory python run frames-print         --input backward.json
 
 # Full CFG pipeline
 scripts/bytecode.sh --prefix com.example. "$CP" \
   xtrace --call-graph callgraph.json --from com.example.app.OrderService --from-line 17 \
   --cfg-output forward.json --stmt-ast-output forward-stmts.json
-uv --directory python run ftrace-expand-refs --input forward.json \
-  | uv --directory python run ftrace-inter-slice --to com.example.app.JdbcOrderRepository \
+uv --directory python run xtrace-slice --expand-refs \
+  --to com.example.app.JdbcOrderRepository \
+  --input forward.json \
   | uv --directory python run ftrace-semantic \
   | uv --directory python run ftrace-semantic-to-dot --output trace.svg
 

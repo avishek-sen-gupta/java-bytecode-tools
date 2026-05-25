@@ -10,8 +10,7 @@ dev = ["black>=25.1", "pytest>=8.0"]
 
 [project.scripts]
 ftrace-semantic-to-dot = "ftrace_semantic_to_dot:main"
-ftrace-inter-slice = "ftrace_inter_slice:main"
-ftrace-expand-refs = "ftrace_expand_refs:main"
+xtrace-slice = "xtrace_slice:main"
 ftrace-semantic = "ftrace_semantic:main"
 ftrace-validate = "ftrace_validate:main"
 rev-calltree = "rev_calltree:main"
@@ -22,7 +21,6 @@ reindex = "reindex:main"
 calltree-to-dot = "calltree_to_dot:main"
 calltree-print = "calltree_print:main"
 ddg-format = "ddg_format:main"
-ftrace-intra-slice = "ftrace_intra_slice:main"
 parse-spring-beans = "j2ee.spring_beans_parser:main"
 parse-faces-config = "j2ee.faces_config_parser:main"
 parse-jsf-navigation = "j2ee.jsf_navigation_parser:main"

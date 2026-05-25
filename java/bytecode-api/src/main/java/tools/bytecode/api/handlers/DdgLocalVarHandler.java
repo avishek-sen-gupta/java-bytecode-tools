@@ -6,6 +6,8 @@ import io.javalin.http.Handler;
 import java.util.List;
 import java.util.Map;
 import org.jetbrains.annotations.NotNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.bytecode.BidirectionalCallTreeBuilder;
 import tools.bytecode.DdgInterCfgArtifactBuilder;
 import tools.bytecode.DdgSliceBuilder;
@@ -14,6 +16,8 @@ import tools.bytecode.api.AnalysisContext;
 import tools.bytecode.artifact.ReflectiveTypeResolver;
 
 public class DdgLocalVarHandler implements Handler {
+
+  private static final Logger log = LoggerFactory.getLogger(DdgLocalVarHandler.class);
 
   record DdgLocalVarRequest(
       @JsonProperty("seed_method") String seedMethod,
@@ -39,6 +43,14 @@ public class DdgLocalVarHandler implements Handler {
       ctx.status(400).json(Map.of("error", "local_var is required"));
       return;
     }
+    log.info(
+        "[ddg-local-var] seed={} local_var={} max_depth={} max_chains={} unbounded={}",
+        req.seedMethod(),
+        req.localVar(),
+        req.maxDepth(),
+        req.maxChains(),
+        req.unbounded());
+
     var tracer = context.tracer();
     FieldDepEnricher enricher =
         req.unbounded()
@@ -46,11 +58,29 @@ public class DdgLocalVarHandler implements Handler {
             : null;
     ReflectiveTypeResolver typeResolver =
         HandlerUtils.buildTypeResolver(tracer.getClasspath(), getClass().getClassLoader());
+
+    long t0 = System.currentTimeMillis();
     var callTree =
         new BidirectionalCallTreeBuilder(tracer)
             .build(req.seedMethod(), req.maxDepth(), req.maxChains());
+    @SuppressWarnings("unchecked")
+    int nodeCount = ((Map<?, ?>) callTree.get("nodes")).size();
+    @SuppressWarnings("unchecked")
+    int callCount = ((List<?>) callTree.get("calls")).size();
+    log.info(
+        "[ddg-local-var] calltree done in {}ms: {} nodes, {} calls",
+        System.currentTimeMillis() - t0,
+        nodeCount,
+        callCount);
+
+    long t1 = System.currentTimeMillis();
     var artifact = new DdgInterCfgArtifactBuilder(tracer, enricher, typeResolver).build(callTree);
+    log.info("[ddg-local-var] ddg-inter-cfg done in {}ms", System.currentTimeMillis() - t1);
+
+    long t2 = System.currentTimeMillis();
     var slice = new DdgSliceBuilder().build(artifact, req.seedMethod(), req.localVar());
+    log.info("[ddg-local-var] slice done in {}ms", System.currentTimeMillis() - t2);
+
     ctx.json(
         Map.of(
             "nodes", slice.getOrDefault("nodes", List.of()),

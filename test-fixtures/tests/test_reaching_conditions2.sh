@@ -19,9 +19,10 @@ run_xtrace "$OUT/rc2-branch-trace.json" "$OUT/rc2-branch-sidecar.json" \
   --from "$FIXTURE_CLASS" --from-method branchThenSink \
   2>/dev/null
 
-$UV ftrace-intra-slice \
+$UV xtrace-slice \
   --input "$OUT/rc2-branch-trace.json" \
-  --class "$FIXTURE_CLASS" \
+  --from "$FIXTURE_CLASS" \
+  --to "$FIXTURE_CLASS" \
   --from-line "$BRANCH_START" \
   --to-line "$BRANCH_SINK" \
   --output "$OUT/rc2-branch-slice.json"
@@ -62,9 +63,10 @@ run_xtrace "$OUT/rc2-field-trace.json" "$OUT/rc2-field-sidecar.json" \
   --from "$FIXTURE_CLASS" --from-method fieldAccess \
   2>/dev/null
 
-$UV ftrace-intra-slice \
+$UV xtrace-slice \
   --input "$OUT/rc2-field-trace.json" \
-  --class "$FIXTURE_CLASS" \
+  --from "$FIXTURE_CLASS" \
+  --to "$FIXTURE_CLASS" \
   --from-line "$FIELD_START" \
   --to-line "$FIELD_SINK" \
   --output "$OUT/rc2-field-slice.json"

@@ -3,7 +3,7 @@
 # Entry point: OrderService.processOrder
 #
 # Tools exercised (18):
-#   buildcg, dump, xtrace, ftrace-expand-refs, ftrace-inter-slice,
+#   buildcg, dump, xtrace, xtrace-slice,
 #   ftrace-semantic, ftrace-validate, ftrace-semantic-to-dot,
 #   rev-calltree, frames-print, calltree-to-dot (backward + forward),
 #   fw-calltree, calltree-print, ddg-inter-cfg, ddg-slice,
@@ -42,20 +42,21 @@ assert_json_field "$OUT/fp-xtrace.json" '.trace.method' "$ENTRY_METHOD" \
 assert_json_contains "$OUT/fp-xtrace.json" '.trace.children | length > 0' \
     "xtrace: has callees"
 
-$UV ftrace-expand-refs --input "$OUT/fp-xtrace.json" \
+$UV xtrace-slice --expand-refs \
+  --input "$OUT/fp-xtrace.json" \
   --output "$OUT/fp-expanded.json"
 
 assert_json_contains "$OUT/fp-expanded.json" '.trace.blocks | length > 0' \
-    "ftrace-expand-refs: blocks present"
+    "xtrace-slice --expand-refs: blocks present"
 
-$UV ftrace-inter-slice --input "$OUT/fp-expanded.json" \
-  --from "$ENTRY_CLASS" \
+$UV xtrace-slice --from "$ENTRY_CLASS" \
+  --input "$OUT/fp-expanded.json" \
   --output "$OUT/fp-sliced.json"
 
 assert_json_contains "$OUT/fp-sliced.json" '.trace | has("method")' \
-    "ftrace-inter-slice: trace has method"
+    "xtrace-slice --from: trace has method"
 assert_json_contains "$OUT/fp-sliced.json" '.refIndex | type == "object"' \
-    "ftrace-inter-slice: refIndex present"
+    "xtrace-slice --from: refIndex present"
 
 $UV ftrace-semantic --input "$OUT/fp-sliced.json" \
   --output "$OUT/fp-semantic.json"

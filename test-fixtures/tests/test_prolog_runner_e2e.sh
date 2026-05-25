@@ -22,18 +22,16 @@ run_xtrace "$OUT/pr-xtrace.json" "$OUT/pr-xtrace.stmt-ast.json" \
 assert_file_contains "$OUT/pr-xtrace.json" "trace" \
     "xtrace: generated trace"
 
-$UV ftrace-inter-slice --input "$OUT/pr-xtrace.json" \
+$UV xtrace-slice --expand-refs \
   --from "$ENTRY_CLASS" \
-  --output "$OUT/pr-sliced.json"
-
-assert_file_contains "$OUT/pr-sliced.json" "trace" \
-    "ftrace-inter-slice: generated slice"
-
-$UV ftrace-expand-refs --input "$OUT/pr-sliced.json" \
+  --input "$OUT/pr-xtrace.json" \
   --output "$OUT/pr-expanded.json"
 
+assert_file_contains "$OUT/pr-expanded.json" "trace" \
+    "xtrace-slice: generated expanded slice"
+
 assert_file_contains "$OUT/pr-expanded.json" "blocks" \
-    "ftrace-expand-refs: expanded refs"
+    "xtrace-slice: expanded refs"
 
 $UV fw-calltree \
   --callgraph "$OUT/callgraph.json" \

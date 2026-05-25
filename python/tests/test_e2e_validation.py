@@ -210,7 +210,7 @@ def test_ftrace_slice_output_flows_directly_into_ftrace_semantic():
             [
                 sys.executable,
                 "-m",
-                "ftrace_inter_slice",
+                "xtrace_slice",
                 "--input",
                 str(xtrace_file),
                 "--to",
@@ -222,7 +222,7 @@ def test_ftrace_slice_output_flows_directly_into_ftrace_semantic():
             capture_output=True,
             text=True,
         )
-        assert result.returncode == 0, f"ftrace-inter-slice failed: {result.stderr}"
+        assert result.returncode == 0, f"xtrace-slice failed: {result.stderr}"
 
         sliced = json.loads(slice_file.read_text())
         assert "trace" in sliced

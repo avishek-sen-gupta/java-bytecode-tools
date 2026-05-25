@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
-# Test: ftrace-expand-refs + ftrace-inter-slice pipeline (expand-first order).
+# Test: xtrace-slice pipeline (expand-refs + from/to inter-slice + to-line).
 source "$(cd "$(dirname "$0")/.." && pwd)/lib-test.sh"
 setup; load_line_numbers
 
-echo "ftrace-expand-refs + ftrace-inter-slice pipeline"
+echo "xtrace-slice pipeline"
 
 # Generate a trace that has refs
 run_xtrace "$OUT/complex.json" "$OUT/complex.stmt-ast.json" \
   --call-graph "$OUT/callgraph.json" \
   --from com.example.app.ComplexService --from-method entryMethod \
-  
 
-# Expand refs first (correct order: expand before slice)
-$UV ftrace-expand-refs --input "$OUT/complex.json" \
+
+# Expand refs (replaces ftrace-expand-refs)
+$UV xtrace-slice --expand-refs \
+  --input "$OUT/complex.json" \
   --output "$OUT/expanded.json"
 
-# Slice out handleException from expanded trace
-$UV ftrace-inter-slice --input "$OUT/expanded.json" \
+# Slice out handleException from expanded trace (replaces ftrace-inter-slice)
+$UV xtrace-slice --input "$OUT/expanded.json" \
   --from com.example.app.ExceptionService \
   --output "$OUT/sliced.json"
 
@@ -36,7 +37,7 @@ assert_json_contains "$OUT/sliced.json" \
     "RuntimeException handler has 4 blocks (no normal-flow leakage)"
 
 # --to only: prune from trace root to target class
-$UV ftrace-inter-slice --input "$OUT/expanded.json" \
+$UV xtrace-slice --input "$OUT/expanded.json" \
   --to com.example.app.ExceptionService \
   --output "$OUT/sliced-to.json"
 
@@ -61,7 +62,7 @@ assert_json_contains "$OUT/sliced-to.json" \
     "--to: refIndex present"
 
 # --from + --to: find subtree at --from, prune to paths reaching --to
-$UV ftrace-inter-slice --input "$OUT/expanded.json" \
+$UV xtrace-slice --input "$OUT/expanded.json" \
   --from com.example.app.ComplexService \
   --to com.example.app.ExceptionService \
   --output "$OUT/sliced-from-to.json"
@@ -94,10 +95,9 @@ $UV ftrace-semantic-to-dot --input "$OUT/sliced-semantic.json" --output "$OUT/sl
 assert_file_contains "$OUT/sliced-pipeline.dot" "digraph" \
     "sliced DOT output is a digraph"
 
-# Fully piped: cat | expand-refs | slice | semantic | to-dot (all stdin/stdout)
+# Fully piped: cat | xtrace-slice --expand-refs | semantic | to-dot (all stdin/stdout)
 cat "$OUT/complex.json" \
-  | $UV ftrace-expand-refs \
-  | $UV ftrace-inter-slice --from com.example.app.ExceptionService \
+  | $UV xtrace-slice --expand-refs --from com.example.app.ExceptionService \
   | $UV ftrace-semantic \
   | $UV ftrace-semantic-to-dot > "$OUT/piped.dot"
 
@@ -113,8 +113,7 @@ run_xtrace "$OUT/e2e-piped-trace.json" "$OUT/e2e-piped.stmt-ast.json" \
   --from com.example.app.ComplexService --from-method entryMethod
 
 cat "$OUT/e2e-piped-trace.json" \
-  | $UV ftrace-expand-refs \
-  | $UV ftrace-inter-slice --from com.example.app.ExceptionService \
+  | $UV xtrace-slice --expand-refs --from com.example.app.ExceptionService \
   | $UV ftrace-semantic \
   | $UV ftrace-semantic-to-dot > "$OUT/e2e-piped.dot"
 
@@ -136,7 +135,7 @@ run_xtrace "$OUT/ctrl-trace.json" "$OUT/ctrl-trace.stmt-ast.json" \
     --from com.example.app.OrderController --from-method handleGet
 
 # Verify that --to-line fails on the raw trace (ref node has null lineStart/lineEnd)
-if $UV ftrace-inter-slice --input "$OUT/ctrl-trace.json" \
+if $UV xtrace-slice --input "$OUT/ctrl-trace.json" \
        --to com.example.app.OrderService \
        --to-line "$PROCESS_LINE" \
        --output /dev/null 2>/dev/null; then
@@ -145,13 +144,11 @@ else
     pass "--to-line on raw trace fails for ref node with null line info"
 fi
 
-# Expand refs first, then slice with --to-line
-$UV ftrace-expand-refs --input "$OUT/ctrl-trace.json" \
-    --output "$OUT/ctrl-expanded.json"
-
-$UV ftrace-inter-slice --input "$OUT/ctrl-expanded.json" \
+# Expand refs first, then slice with --to-line (single xtrace-slice call)
+$UV xtrace-slice --expand-refs \
     --to com.example.app.OrderService \
     --to-line "$PROCESS_LINE" \
+    --input "$OUT/ctrl-trace.json" \
     --output "$OUT/ctrl-sliced-toline.json"
 
 assert_json_contains "$OUT/ctrl-sliced-toline.json" \
@@ -166,14 +163,13 @@ assert_json_contains "$OUT/ctrl-sliced-toline.json" \
     ".sliceParams.toLine == $PROCESS_LINE" \
     "expand-first: sliceParams.toLine recorded correctly"
 
-# Piped: xtrace | expand-refs | inter-slice (recommended order)
+# Piped: xtrace | xtrace-slice --expand-refs --to (recommended order)
 run_xtrace "$OUT/ctrl-piped-trace.json" "$OUT/ctrl-piped-trace.stmt-ast.json" \
     --call-graph "$OUT/callgraph.json" \
     --from com.example.app.OrderController --from-method handleGet
 
 cat "$OUT/ctrl-piped-trace.json" \
-  | $UV ftrace-expand-refs \
-  | $UV ftrace-inter-slice \
+  | $UV xtrace-slice --expand-refs \
       --to com.example.app.OrderService \
       --to-line "$PROCESS_LINE" \
       --output "$OUT/ctrl-piped-toline.json"

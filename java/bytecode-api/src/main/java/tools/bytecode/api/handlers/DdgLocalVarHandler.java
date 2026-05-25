@@ -29,11 +29,11 @@ public class DdgLocalVarHandler implements Handler {
   @Override
   public void handle(@NotNull Context ctx) throws Exception {
     DdgLocalVarRequest req = ctx.bodyAsClass(DdgLocalVarRequest.class);
-    if (req.seedMethod() == null) {
+    if (req.seedMethod() == null || req.seedMethod().isBlank()) {
       ctx.status(400).json(Map.of("error", "seed_method is required"));
       return;
     }
-    if (req.localVar() == null) {
+    if (req.localVar() == null || req.localVar().isBlank()) {
       ctx.status(400).json(Map.of("error", "local_var is required"));
       return;
     }

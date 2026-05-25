@@ -58,4 +58,55 @@ class DdgLocalVarScopedHandlerTest {
                   .code());
         });
   }
+
+  @Test
+  void ddg_local_var_scoped_missing_entry_method_returns_400() {
+    JavalinTest.test(
+        app(),
+        (server, client) -> {
+          assertEquals(
+              400,
+              client
+                  .post(
+                      "/ddg-local-var-scoped",
+                      """
+{"entry_class":"com.example.app.VarReassignService","seed_method":"sig","local_var":"value"}
+""")
+                  .code());
+        });
+  }
+
+  @Test
+  void ddg_local_var_scoped_missing_seed_method_returns_400() {
+    JavalinTest.test(
+        app(),
+        (server, client) -> {
+          assertEquals(
+              400,
+              client
+                  .post(
+                      "/ddg-local-var-scoped",
+                      """
+{"entry_class":"com.example.app.VarReassignService","entry_method":"sanitize","local_var":"value"}
+""")
+                  .code());
+        });
+  }
+
+  @Test
+  void ddg_local_var_scoped_missing_local_var_returns_400() {
+    JavalinTest.test(
+        app(),
+        (server, client) -> {
+          assertEquals(
+              400,
+              client
+                  .post(
+                      "/ddg-local-var-scoped",
+                      """
+{"entry_class":"com.example.app.VarReassignService","entry_method":"sanitize","seed_method":"sig"}
+""")
+                  .code());
+        });
+  }
 }

@@ -22,6 +22,7 @@ public class BytecodeTracer {
   private static final Logger log = LoggerFactory.getLogger(BytecodeTracer.class);
 
   private final JavaView view;
+  private final String classpath;
   private final String projectPrefix;
   private final Path callGraphCache;
   private final StmtAnalyzer stmtAnalyzer;
@@ -32,6 +33,7 @@ public class BytecodeTracer {
 
   public BytecodeTracer(String classpath, String prefix, Path callGraphCache) {
     this.view = buildView(classpath);
+    this.classpath = classpath;
     this.projectPrefix = prefix;
     this.callGraphCache = callGraphCache;
     this.stmtAnalyzer = new StmtAnalyzer();
@@ -43,6 +45,10 @@ public class BytecodeTracer {
 
   public StmtAnalyzer getStmtAnalyzer() {
     return stmtAnalyzer;
+  }
+
+  public String getClasspath() {
+    return classpath;
   }
 
   private static JavaView buildView(String classpath) {

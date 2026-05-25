@@ -3,13 +3,19 @@ package tools.bytecode.api.handlers;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.jetbrains.annotations.NotNull;
 import tools.bytecode.DdgInterCfgArtifactBuilder;
 import tools.bytecode.DdgSliceBuilder;
+import tools.bytecode.FieldDepEnricher;
 import tools.bytecode.ForwardCallTreeBuilder;
 import tools.bytecode.api.AnalysisContext;
+import tools.bytecode.artifact.ReflectiveTypeResolver;
 
 public class DdgVarHandler implements Handler {
 
@@ -24,6 +30,22 @@ public class DdgVarHandler implements Handler {
 
   public DdgVarHandler(AnalysisContext context) {
     this.context = context;
+  }
+
+  private ReflectiveTypeResolver buildTypeResolver(String classpath) throws Exception {
+    URL[] urls =
+        Arrays.stream(classpath.split(":"))
+            .filter(p -> !p.isBlank())
+            .map(
+                p -> {
+                  try {
+                    return Paths.get(p).toUri().toURL();
+                  } catch (Exception e) {
+                    throw new RuntimeException(e);
+                  }
+                })
+            .toArray(URL[]::new);
+    return new ReflectiveTypeResolver(new URLClassLoader(urls, getClass().getClassLoader()));
   }
 
   @Override
@@ -46,9 +68,14 @@ public class DdgVarHandler implements Handler {
       return;
     }
     var tracer = context.tracer();
+    FieldDepEnricher enricher =
+        req.unbounded()
+            ? new FieldDepEnricher((mA, lA, mB, lB) -> true, tracer::resolveMethod)
+            : null;
+    ReflectiveTypeResolver typeResolver = buildTypeResolver(tracer.getClasspath());
     var callTree =
         new ForwardCallTreeBuilder(tracer).build(req.entryClass(), req.entryMethod(), List.of(), 0);
-    var artifact = new DdgInterCfgArtifactBuilder(tracer).build(callTree);
+    var artifact = new DdgInterCfgArtifactBuilder(tracer, enricher, typeResolver).build(callTree);
     var slice = new DdgSliceBuilder().build(artifact, req.seedMethod(), req.localVar());
     ctx.json(
         Map.of(

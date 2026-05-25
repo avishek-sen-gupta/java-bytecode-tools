@@ -10,7 +10,7 @@ source "$SCRIPT_DIR/lib-terminology.sh"
 scan_file_contents() {
   local commits count=0
   echo -e "  ${DIM}Searching commits for pattern matches...${RESET}" >&2
-  commits=$(git log --all --regexp-ignore-case -G "$PATTERN" --pretty=format:"%H" -- 2>/dev/null | sort -u)
+  commits=$(git log --all --regexp-ignore-case --perl-regexp -G "$PATTERN" --pretty=format:"%H" -- 2>/dev/null | sort -u)
   [ -z "$commits" ] && { echo -e "  ${DIM}No matches in file contents.${RESET}" >&2; return 1; }
 
   local num_commits

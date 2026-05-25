@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans
+         http://www.springframework.org/schema/beans/spring-beans.xsd">
+
+    <bean id="userService"
+          class="org.springframework.remoting.httpinvoker.HttpInvokerProxyFactoryBean"
+          lazy-init="true">
+        <property name="serviceUrl" value="${um.serverName}/app/remoting/userService"/>
+        <property name="serviceInterface" value="com.example.ejb.um.IUserServiceFacade"/>
+        <property name="httpInvokerRequestExecutor" ref="httpParamObject"/>
+    </bean>
+
+    <bean id="httpParamObject"
+          class="org.springframework.remoting.httpinvoker.CommonsHttpInvokerRequestExecutor">
+        <property name="timeout" value="30000"/>
+    </bean>
+
+</beans>

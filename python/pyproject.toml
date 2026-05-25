@@ -43,6 +43,8 @@ index-sanity-check = "db_index.sanity_check:main"
 db-fw-calltree = "db_index.db_fw_calltree:main"
 compare-calltrees = "db_index.compare_calltrees:main"
 ftrace-to-dot = "ftrace_to_dot:main"
+ftrace-semantic2 = "ftrace_semantic2:main"
+ftrace-semantic2-to-dot = "ftrace_semantic2_to_dot:main"
 
 [build-system]
 requires = ["hatchling"]

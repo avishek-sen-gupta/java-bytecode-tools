@@ -107,6 +107,7 @@ def render_method(node: dict, counter: int) -> tuple[list[str], list[str], str, 
 
     blocks = node.get("blocks", [])
     cf_edges = node.get("edges", [])
+    children = node.get("children", [])
     cls_short = short_class(node.get("class", "?"))
     method_name = node.get("method", "?")
     line_start = node.get("lineStart", "?")
@@ -132,7 +133,7 @@ def render_method(node: dict, counter: int) -> tuple[list[str], list[str], str, 
     all_cross_edges: list[str] = []
     next_counter = counter + 1
 
-    for child in node.get("children", []):
+    for child in children:
         child_counter = next_counter
         child_lines, child_cross, child_entry_nid, next_counter = render_method(
             child, child_counter
@@ -140,7 +141,7 @@ def render_method(node: dict, counter: int) -> tuple[list[str], list[str], str, 
         all_child_lines.extend(child_lines)
         all_cross_edges.extend(child_cross)
 
-        call_site_line = child.get("callSiteLine") or -1
+        call_site_line = child.get("callSiteLine", -1)
         src_block_id = (
             find_block_for_line(blocks, call_site_line) if call_site_line > 0 else ""
         )

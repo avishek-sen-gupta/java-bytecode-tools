@@ -30,6 +30,8 @@ def _adjacency(edges: list[RawBlockEdge]) -> dict[str, list[str]]:
     """Build block ID → [successor block IDs] adjacency list."""
     adj: dict[str, list[str]] = {}
     for edge in edges:
+        if edge.get("kind") == "drilldown":
+            continue
         adj.setdefault(edge["fromBlock"], []).append(edge["toBlock"])
     return adj
 

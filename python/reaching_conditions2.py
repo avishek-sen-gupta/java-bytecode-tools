@@ -15,7 +15,11 @@ from ftrace_types import RawBlock, RawBlockEdge
 
 def build_edge_label_index(edges: list[RawBlockEdge]) -> dict[tuple[str, str], str]:
     """Build {(fromBlock, toBlock): label} index. Label is "T", "F", or "" for unlabeled."""
-    return {(e["fromBlock"], e["toBlock"]): e.get("label", "") for e in edges}
+    return {
+        (e["fromBlock"], e["toBlock"]): e.get("label", "")
+        for e in edges
+        if e.get("kind") != "drilldown"
+    }
 
 
 def build_block_index(blocks: list[RawBlock]) -> dict[str, dict]:

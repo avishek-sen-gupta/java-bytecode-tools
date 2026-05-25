@@ -435,7 +435,8 @@ def _resolve_edge_triples(
     return [
         _build_resolved(e)
         for e in raw_edges
-        if block_last.get(e["fromBlock"], "")
+        if "toBlock" in e
+        and block_last.get(e["fromBlock"], "")
         and block_first.get(e["toBlock"], "")
         and block_last.get(e["fromBlock"], "") != block_first.get(e["toBlock"], "")
     ]

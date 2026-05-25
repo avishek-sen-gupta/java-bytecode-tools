@@ -355,6 +355,7 @@ def _walk_cfg_trace(
             edge_type=_label_to_edge_type(edge.get("label", "")),
         )
         for edge in trace.get("edges", [])
+        if edge.get("kind") != "drilldown"
     ]
 
     traps = [

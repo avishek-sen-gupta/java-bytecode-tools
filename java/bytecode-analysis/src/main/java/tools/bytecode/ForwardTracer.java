@@ -43,6 +43,8 @@ public class ForwardTracer {
   static final String F_FROM_LINE = "fromLine";
   static final String F_TRACE = "trace";
   static final String F_REF_INDEX = "refIndex";
+  static final String F_KIND = "kind";
+  static final String F_TO_SIGNATURE = "toSignature";
 
   /**
    * Extract the fully qualified class name from a SootUp signature like {@code <com.example.Foo:
@@ -173,6 +175,24 @@ public class ForwardTracer {
     return node;
   }
 
+  /** Return the ID of the first block whose stmts contain {@code line}, or {@code ""}. */
+  @SuppressWarnings("unchecked")
+  static String findBlockForLine(List<Map<String, Object>> blocks, int line) {
+    return blocks.stream()
+        .filter(
+            b ->
+                ((List<Map<String, Object>>) b.getOrDefault("stmts", List.of()))
+                    .stream().anyMatch(s -> Objects.equals(s.get("line"), line)))
+        .map(b -> (String) b.get("id"))
+        .findFirst()
+        .orElse("");
+  }
+
+  /** Return the ID of the first block, or {@code ""} if the list is empty. */
+  static String firstBlockId(List<Map<String, Object>> blocks) {
+    return blocks.isEmpty() ? "" : (String) blocks.get(0).get("id");
+  }
+
   /**
    * Resolve the source line where a caller invokes a callee. Builds a lightweight CallFrame for the
    * callee (no body needed) and delegates to {@link BytecodeTracer#findCallSiteLine}.
@@ -206,8 +226,13 @@ public class ForwardTracer {
     node.put(F_SOURCE_TRACE, frame.sourceTrace());
 
     Map<String, Object> blockInfo = buildBlockTrace(method);
-    node.put(F_BLOCKS, blockInfo.get("blocks"));
-    node.put(F_EDGES, blockInfo.get("edges"));
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> blocks = (List<Map<String, Object>>) blockInfo.get("blocks");
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> edges =
+        new ArrayList<>((List<Map<String, Object>>) blockInfo.get("edges"));
+    node.put(F_BLOCKS, blocks);
+    node.put(F_EDGES, edges);
     node.put(F_TRAPS, blockInfo.get("traps"));
 
     List<DiscoveryResult.CalleeEntry> callees = discovery.calleeMap().getOrDefault(sig, List.of());
@@ -215,6 +240,12 @@ public class ForwardTracer {
     for (DiscoveryResult.CalleeEntry entry : callees) {
       int csLine = resolveCallSiteLine(frame, entry.signature());
       children.add(buildChildNode(entry.signature(), entry.classification(), csLine));
+      String srcBlock = findBlockForLine(blocks, csLine);
+      Map<String, Object> drilldown = new LinkedHashMap<>();
+      drilldown.put("fromBlock", srcBlock.isEmpty() ? firstBlockId(blocks) : srcBlock);
+      drilldown.put(F_TO_SIGNATURE, entry.signature());
+      drilldown.put(F_KIND, "drilldown");
+      edges.add(drilldown);
     }
     node.put(F_CHILDREN, children);
 

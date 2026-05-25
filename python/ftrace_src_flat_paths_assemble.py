@@ -20,7 +20,7 @@ def _build_edge_label_index(
     return {
         (e["fromBlock"], e["toBlock"]): _LABEL_MAP[e["label"]]
         for e in edges
-        if "label" in e
+        if "label" in e and e.get("kind") != "drilldown"
     }
 
 

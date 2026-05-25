@@ -249,4 +249,46 @@ class ForwardTracerTest {
       }
     }
   }
+
+  @Nested
+  class FindBlockForLine {
+
+    private Map<String, Object> block(String id, int... lines) {
+      List<Map<String, Object>> stmts =
+          java.util.Arrays.stream(lines).mapToObj(l -> Map.<String, Object>of("line", l)).toList();
+      return Map.of("id", id, "stmts", stmts);
+    }
+
+    @Test
+    void returnsBlockIdWhenLinePresent() {
+      List<Map<String, Object>> blocks = List.of(block("B0", 10, 11), block("B1", 20, 21));
+      assertEquals("B1", ForwardTracer.findBlockForLine(blocks, 21));
+    }
+
+    @Test
+    void returnsEmptyStringWhenNoMatch() {
+      List<Map<String, Object>> blocks = List.of(block("B0", 10));
+      assertEquals("", ForwardTracer.findBlockForLine(blocks, 99));
+    }
+
+    @Test
+    void returnsEmptyStringForEmptyList() {
+      assertEquals("", ForwardTracer.findBlockForLine(List.of(), 5));
+    }
+  }
+
+  @Nested
+  class FirstBlockId {
+
+    @Test
+    void returnsFirstBlockId() {
+      List<Map<String, Object>> blocks = List.of(Map.of("id", "B0"), Map.of("id", "B1"));
+      assertEquals("B0", ForwardTracer.firstBlockId(blocks));
+    }
+
+    @Test
+    void returnsEmptyStringForEmptyList() {
+      assertEquals("", ForwardTracer.firstBlockId(List.of()));
+    }
+  }
 }

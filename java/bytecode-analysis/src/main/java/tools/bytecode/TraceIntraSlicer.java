@@ -44,8 +44,10 @@ public class TraceIntraSlicer {
     if (startBlocks.isEmpty()) startBlocks = Set.of(firstBlockId(blocks));
     if (endBlocks.isEmpty()) endBlocks = Set.of(lastBlockId(blocks));
 
-    Set<String> forward = forwardReachable(startBlocks, edges);
-    Set<String> backward = backwardReachable(endBlocks, edges);
+    List<Map<String, Object>> cfEdges =
+        edges.stream().filter(e -> !"drilldown".equals(e.get("kind"))).toList();
+    Set<String> forward = forwardReachable(startBlocks, cfEdges);
+    Set<String> backward = backwardReachable(endBlocks, cfEdges);
     Set<String> keep = new HashSet<>(forward);
     keep.retainAll(backward);
     if (keep.isEmpty()) keep.addAll(startBlocks);
@@ -56,7 +58,11 @@ public class TraceIntraSlicer {
     List<Map<String, Object>> filteredEdges =
         edges.stream()
             .filter(
-                e -> finalKeep.contains(e.get("fromBlock")) && finalKeep.contains(e.get("toBlock")))
+                e ->
+                    "drilldown".equals(e.get("kind"))
+                        ? finalKeep.contains(e.get("fromBlock"))
+                        : finalKeep.contains(e.get("fromBlock"))
+                            && finalKeep.contains(e.get("toBlock")))
             .toList();
 
     Map<String, Object> result = new LinkedHashMap<>(node);

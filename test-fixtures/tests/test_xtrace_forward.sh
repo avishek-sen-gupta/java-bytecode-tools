@@ -29,7 +29,15 @@ assert_json_contains "$OUT/forward.json" \
     "root node has CFG edges"
 
 assert_json_contains "$OUT/forward.json" \
-    '.trace.edges | all(has("fromBlock") and has("toBlock"))' \
-    "edges have fromBlock and toBlock"
+    '.trace.edges | all(has("fromBlock"))' \
+    "edges have fromBlock"
+
+assert_json_contains "$OUT/forward.json" \
+    '.trace.edges | any(has("toBlock"))' \
+    "edges include CF edges with toBlock"
+
+assert_json_contains "$OUT/forward.json" \
+    '.trace.edges | any(.kind == "drilldown" and has("toSignature"))' \
+    "edges include drilldown edges with toSignature"
 
 report

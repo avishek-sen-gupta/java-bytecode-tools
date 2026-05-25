@@ -126,7 +126,9 @@ def intra_slice(cfg: MethodCFG, from_line: int, to_line: int) -> MethodCFG:
     to_line's block.
     """
     blocks: list[RawBlock] = cfg.get("blocks", [])
-    edges: list[RawBlockEdge] = cfg.get("edges", [])
+    edges: list[RawBlockEdge] = [
+        e for e in cfg.get("edges", []) if e.get("kind") != "drilldown"
+    ]
 
     from_blocks = blocks_containing_line(blocks, from_line)
     to_blocks = blocks_containing_line(blocks, to_line)

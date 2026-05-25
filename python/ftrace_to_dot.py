@@ -80,7 +80,7 @@ def _render_cf_edges(edges: list[dict], counter: int) -> list[str]:
             )
         return f"    {src} -> {dst};"
 
-    return [_render_one(e) for e in edges]
+    return [_render_one(e) for e in edges if e.get("kind") != "drilldown"]
 
 
 def _render_ref_leaf(node: dict, counter: int) -> tuple[list[str], str, int]:

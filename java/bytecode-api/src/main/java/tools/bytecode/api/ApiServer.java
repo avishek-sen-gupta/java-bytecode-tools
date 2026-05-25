@@ -33,7 +33,7 @@ public class ApiServer implements Runnable {
         .post("/ftrace", new FtraceHandler(context))
         .post("/fw-calltree", new FwCallTreeHandler(context))
         .post("/rev-calltree", new RevCallTreeHandler(context))
-        .post("/ddg-var", new DdgVarHandler(context))
+        .post("/ddg-local-var-scoped", new DdgLocalVarScopedHandler(context))
         .post("/reaching-conditions", new ReachingConditionsHandler(context))
         .post("/usages", new UsagesHandler(context));
   }

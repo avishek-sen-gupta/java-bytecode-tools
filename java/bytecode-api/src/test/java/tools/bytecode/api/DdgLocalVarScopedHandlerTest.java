@@ -9,7 +9,7 @@ import java.nio.file.Paths;
 import org.junit.jupiter.api.Test;
 import tools.bytecode.BytecodeTracer;
 
-class DdgVarHandlerTest {
+class DdgLocalVarScopedHandlerTest {
 
   private static final String CP =
       Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
@@ -19,13 +19,13 @@ class DdgVarHandlerTest {
   }
 
   @Test
-  void ddg_var_returns_nodes_and_edges() {
+  void ddg_local_var_scoped_returns_nodes_and_edges() {
     JavalinTest.test(
         app(),
         (server, client) -> {
           var response =
               client.post(
-                  "/ddg-var",
+                  "/ddg-local-var-scoped",
                   """
 {
   "entry_class": "com.example.app.VarReassignService",
@@ -43,7 +43,7 @@ class DdgVarHandlerTest {
   }
 
   @Test
-  void ddg_var_missing_entry_class_returns_400() {
+  void ddg_local_var_scoped_missing_entry_class_returns_400() {
     JavalinTest.test(
         app(),
         (server, client) -> {
@@ -51,9 +51,9 @@ class DdgVarHandlerTest {
               400,
               client
                   .post(
-                      "/ddg-var",
+                      "/ddg-local-var-scoped",
                       """
-                      {"entry_method":"processOrder","seed_method":"sig","local_var":"x"}
+                      {"entry_method":"sanitize","seed_method":"sig","local_var":"value"}
                       """)
                   .code());
         });

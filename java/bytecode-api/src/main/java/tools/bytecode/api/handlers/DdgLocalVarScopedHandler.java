@@ -17,9 +17,9 @@ import tools.bytecode.ForwardCallTreeBuilder;
 import tools.bytecode.api.AnalysisContext;
 import tools.bytecode.artifact.ReflectiveTypeResolver;
 
-public class DdgVarHandler implements Handler {
+public class DdgLocalVarScopedHandler implements Handler {
 
-  record DdgVarRequest(
+  record DdgLocalVarScopedRequest(
       @JsonProperty("entry_class") String entryClass,
       @JsonProperty("entry_method") String entryMethod,
       @JsonProperty("seed_method") String seedMethod,
@@ -28,7 +28,7 @@ public class DdgVarHandler implements Handler {
 
   private final AnalysisContext context;
 
-  public DdgVarHandler(AnalysisContext context) {
+  public DdgLocalVarScopedHandler(AnalysisContext context) {
     this.context = context;
   }
 
@@ -50,7 +50,7 @@ public class DdgVarHandler implements Handler {
 
   @Override
   public void handle(@NotNull Context ctx) throws Exception {
-    DdgVarRequest req = ctx.bodyAsClass(DdgVarRequest.class);
+    DdgLocalVarScopedRequest req = ctx.bodyAsClass(DdgLocalVarScopedRequest.class);
     if (req.entryClass() == null) {
       ctx.status(400).json(Map.of("error", "entry_class is required"));
       return;

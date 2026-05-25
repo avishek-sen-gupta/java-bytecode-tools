@@ -41,6 +41,28 @@ class DdgLocalVarHandlerTest {
   }
 
   @Test
+  void ddg_local_var_with_unbounded_returns_nodes_and_edges() {
+    JavalinTest.test(
+        app(),
+        (server, client) -> {
+          var response =
+              client.post(
+                  "/ddg-local-var",
+                  """
+{
+  "seed_method": "<com.example.app.VarReassignService: java.lang.String sanitize(java.lang.String)>",
+  "local_var": "value",
+  "unbounded": true
+}
+""");
+          assertEquals(200, response.code());
+          JsonNode json = ApiServer.MAPPER.readTree(response.body().string());
+          assertTrue(json.has("nodes"), "response must have nodes");
+          assertTrue(json.has("edges"), "response must have edges");
+        });
+  }
+
+  @Test
   void missing_seed_method_returns_400() {
     JavalinTest.test(
         app(),

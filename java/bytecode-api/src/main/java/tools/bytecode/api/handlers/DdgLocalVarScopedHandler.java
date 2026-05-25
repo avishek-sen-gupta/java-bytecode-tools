@@ -3,10 +3,6 @@ package tools.bytecode.api.handlers;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
-import java.net.URL;
-import java.net.URLClassLoader;
-import java.nio.file.Paths;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.jetbrains.annotations.NotNull;
@@ -30,22 +26,6 @@ public class DdgLocalVarScopedHandler implements Handler {
 
   public DdgLocalVarScopedHandler(AnalysisContext context) {
     this.context = context;
-  }
-
-  private ReflectiveTypeResolver buildTypeResolver(String classpath) throws Exception {
-    URL[] urls =
-        Arrays.stream(classpath.split(":"))
-            .filter(p -> !p.isBlank())
-            .map(
-                p -> {
-                  try {
-                    return Paths.get(p).toUri().toURL();
-                  } catch (Exception e) {
-                    throw new RuntimeException(e);
-                  }
-                })
-            .toArray(URL[]::new);
-    return new ReflectiveTypeResolver(new URLClassLoader(urls, getClass().getClassLoader()));
   }
 
   @Override
@@ -72,7 +52,8 @@ public class DdgLocalVarScopedHandler implements Handler {
         req.unbounded()
             ? new FieldDepEnricher((mA, lA, mB, lB) -> true, tracer::resolveMethod)
             : null;
-    ReflectiveTypeResolver typeResolver = buildTypeResolver(tracer.getClasspath());
+    ReflectiveTypeResolver typeResolver =
+        HandlerUtils.buildTypeResolver(tracer.getClasspath(), getClass().getClassLoader());
     var callTree =
         new ForwardCallTreeBuilder(tracer).build(req.entryClass(), req.entryMethod(), List.of(), 0);
     var artifact = new DdgInterCfgArtifactBuilder(tracer, enricher, typeResolver).build(callTree);

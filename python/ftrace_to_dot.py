@@ -84,7 +84,7 @@ def _render_ref_leaf(node: dict, counter: int) -> tuple[list[str], str, int]:
 
     Returns: (dot_lines, node_id, next_counter)
     """
-    sig = node.get("methodSignature") or (
+    sig = node.get("methodSignature", "") or (
         node.get("class", "") + "_" + node.get("method", str(counter))
     )
     nid = f"ref_{counter}_{_sanitize_id(sig)}"

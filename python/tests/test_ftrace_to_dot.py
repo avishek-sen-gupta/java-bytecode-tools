@@ -417,10 +417,10 @@ class TestBuildDot:
         from ftrace_to_dot import build_dot
 
         dot = build_dot(self._root())
-        # Cross edge must appear after all subgraphs (outside any subgraph block)
-        last_brace = dot.rfind("}")
+        # Cross edge must appear after all subgraph declarations
+        last_subgraph_pos = dot.rfind("subgraph")
         cross_edge_pos = dot.find("#e05050")
-        assert cross_edge_pos < last_brace
+        assert cross_edge_pos > last_subgraph_pos
 
     def test_does_not_mutate_input(self):
         from ftrace_to_dot import build_dot

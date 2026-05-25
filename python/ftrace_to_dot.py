@@ -200,10 +200,13 @@ def main() -> None:
     fmt.add_argument("--png", action="store_true", help="Render to PNG via dot -Tpng")
     args = parser.parse_args()
 
-    data = (
-        json.loads(Path(args.input).read_text()) if args.input else json.load(sys.stdin)
-    )
-    dot = build_dot(data["trace"])
+    raw = Path(args.input).read_text() if args.input else sys.stdin.read()
+    data = json.loads(raw)
+    trace = data.get("trace", {})
+    if not trace:
+        print("error: input JSON has no 'trace' field", file=sys.stderr)
+        sys.exit(1)
+    dot = build_dot(trace)
 
     use_svg = args.svg
     use_png = args.png
@@ -230,7 +233,10 @@ def main() -> None:
         text=(fmt_flag == "-Tsvg"),
     )
     if result.returncode != 0:
-        print(result.stderr, file=sys.stderr)
+        stderr_text = (
+            result.stderr if isinstance(result.stderr, str) else result.stderr.decode()
+        )
+        sys.stderr.write(stderr_text)
         sys.exit(result.returncode)
     if not args.output:
         if fmt_flag == "-Tsvg":

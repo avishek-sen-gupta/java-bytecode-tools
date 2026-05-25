@@ -40,11 +40,6 @@ public class FtraceHandler implements Handler {
       ctx.status(400).json(Map.of("error", "from_method or from_line is required"));
       return;
     }
-    if (req.toLine() != null && req.toClass() != null) {
-      ctx.status(400).json(Map.of("error", "to_line and to_class are mutually exclusive"));
-      return;
-    }
-
     var tracer = context.tracer();
     var ft = new ForwardTracer(tracer);
     var artifacts =
@@ -57,9 +52,10 @@ public class FtraceHandler implements Handler {
     if (req.toClass() != null) {
       envelope = new TraceInterSlicer().slice(envelope, req.toClass(), 0);
     }
-    if (req.toLine() != null && req.fromLine() != null) {
-      envelope =
-          new TraceIntraSlicer().slice(envelope, req.fromClass(), req.fromLine(), req.toLine());
+    if (req.toLine() != null) {
+      String targetClass = req.toClass() != null ? req.toClass() : req.fromClass();
+      int fromLine = req.fromLine() != null ? req.fromLine() : 0;
+      envelope = new TraceIntraSlicer().slice(envelope, targetClass, fromLine, req.toLine());
     }
     if (req.expandRefs()) {
       envelope = new TraceRefExpander().expand(envelope);

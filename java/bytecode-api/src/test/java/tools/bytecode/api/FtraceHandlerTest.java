@@ -57,6 +57,25 @@ class FtraceHandlerTest {
   }
 
   @Test
+  void ftrace_to_class_and_to_line_combined_returns_200() {
+    JavalinTest.test(
+        app(),
+        (server, client) -> {
+          var response =
+              client.post(
+                  "/ftrace",
+                  """
+{"from_class":"com.example.app.OrderService","from_method":"processOrder",\
+"to_class":"com.example.app.OrderService","to_line":23}
+""");
+          assertEquals(200, response.code());
+          JsonNode json = ApiServer.MAPPER.readTree(response.body().string());
+          assertTrue(json.has("trace"));
+          assertEquals("com.example.app.OrderService", json.get("trace").get("class").asText());
+        });
+  }
+
+  @Test
   void ftrace_missing_from_class_returns_400() {
     JavalinTest.test(
         app(),

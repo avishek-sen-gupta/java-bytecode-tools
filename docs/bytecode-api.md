@@ -57,8 +57,8 @@ expansion.
 | `from_class` | string | yes | Fully-qualified class name |
 | `from_method` | string | one of | Simple method name (alternative to `from_line`) |
 | `from_line` | int | one of | Source line identifying the entry method |
-| `to_class` | string | no | Inter-slice: extract subtree rooted at first node matching this class. Mutually exclusive with `to_line`. |
-| `to_line` | int | no | Intra-slice: trim entry method's CFG to blocks in `[from_line, to_line]`. Requires `from_line`. Mutually exclusive with `to_class`. |
+| `to_class` | string | no | Inter-slice: extract subtree rooted at first node matching this class. |
+| `to_line` | int | no | Intra-slice: trim the target method's CFG to blocks up to this line. Without `to_class`, trims the entry method (requires `from_line` for range start). With `to_class`, trims that class's method from its first block to `to_line`. |
 | `expand_refs` | bool | no | Inline all `ref: true` nodes from `refIndex`. Response `refIndex` will be empty. Default: `false`. |
 
 **Response:**
@@ -109,6 +109,11 @@ curl -X POST http://localhost:8080/ftrace \
 curl -X POST http://localhost:8080/ftrace \
   -H 'Content-Type: application/json' \
   -d '{"from_class":"com.example.OrderService","from_method":"processOrder","to_class":"com.example.PaymentService"}'
+
+# Inter+intra-slice: subtree at PaymentService, trimmed to line 45 within it
+curl -X POST http://localhost:8080/ftrace \
+  -H 'Content-Type: application/json' \
+  -d '{"from_class":"com.example.OrderService","from_method":"processOrder","to_class":"com.example.PaymentService","to_line":45}'
 
 # Expand refs inline
 curl -X POST http://localhost:8080/ftrace \

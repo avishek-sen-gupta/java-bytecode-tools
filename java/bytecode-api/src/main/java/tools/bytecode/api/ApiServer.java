@@ -34,7 +34,8 @@ public class ApiServer implements Runnable {
         .post("/fw-calltree", new FwCallTreeHandler(context))
         .post("/rev-calltree", new RevCallTreeHandler(context))
         .post("/ddg-var", new DdgVarHandler(context))
-        .post("/reaching-conditions", new ReachingConditionsHandler(context));
+        .post("/reaching-conditions", new ReachingConditionsHandler(context))
+        .post("/usages", new UsagesHandler(context));
   }
 
   @Override

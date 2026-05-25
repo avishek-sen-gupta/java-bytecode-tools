@@ -6,9 +6,12 @@ Pipeline:
   ftrace-to-dot --input out.json        # DOT to stdout
 """
 
+import logging
 import re
 
 from ftrace_types import short_class
+
+_log = logging.getLogger(__name__)
 
 
 def _escape(s: str) -> str:
@@ -200,13 +203,26 @@ def main() -> None:
     fmt.add_argument("--png", action="store_true", help="Render to PNG via dot -Tpng")
     args = parser.parse_args()
 
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
+
+    src = args.input or "stdin"
+    _log.info("Reading trace from %s", src)
     raw = Path(args.input).read_text() if args.input else sys.stdin.read()
     data = json.loads(raw)
     trace = data.get("trace", {})
     if not trace:
-        print("error: input JSON has no 'trace' field", file=sys.stderr)
+        _log.error("input JSON has no 'trace' field")
         sys.exit(1)
+
+    _log.info(
+        "Building DOT for %s.%s (%d block(s), %d child(ren))",
+        trace.get("class", "?"),
+        trace.get("method", "?"),
+        len(trace.get("blocks", [])),
+        len(trace.get("children", [])),
+    )
     dot = build_dot(trace)
+    _log.info("DOT graph: %d line(s)", dot.count("\n"))
 
     use_svg = args.svg
     use_png = args.png
@@ -218,14 +234,17 @@ def main() -> None:
     if not use_svg and not use_png:
         if args.output:
             args.output.write_text(dot)
+            _log.info("Wrote DOT to %s", args.output)
         else:
             print(dot, end="")
         return
 
     fmt_flag = "-Tsvg" if use_svg else "-Tpng"
+    fmt_name = "SVG" if use_svg else "PNG"
     cmd = ["dot", fmt_flag]
     if args.output:
         cmd += ["-o", str(args.output)]
+    _log.info("Rendering %s via dot", fmt_name)
     result = subprocess.run(
         cmd,
         input=dot,
@@ -238,11 +257,12 @@ def main() -> None:
         )
         sys.stderr.write(stderr_text)
         sys.exit(result.returncode)
-    if not args.output:
-        if fmt_flag == "-Tsvg":
-            print(result.stdout, end="")
-        else:
-            sys.stdout.buffer.write(result.stdout)
+    if args.output:
+        _log.info("Wrote %s to %s", fmt_name, args.output)
+    elif fmt_flag == "-Tsvg":
+        print(result.stdout, end="")
+    else:
+        sys.stdout.buffer.write(result.stdout)
 
 
 if __name__ == "__main__":

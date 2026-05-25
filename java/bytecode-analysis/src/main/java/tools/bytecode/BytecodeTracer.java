@@ -141,6 +141,7 @@ public class BytecodeTracer {
           .distinct()
           .toList();
     } catch (Exception e) {
+      log.warn("computeCallees: could not resolve callees for {}: {}", methodSig, e.getMessage());
       return List.of();
     }
   }

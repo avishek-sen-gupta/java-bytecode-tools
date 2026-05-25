@@ -21,6 +21,15 @@ class BytecodeTracerComputeCalleesTest {
     assertTrue(
         callees.stream().anyMatch(s -> s.contains("findById")),
         "expected a callee containing findById, got: " + callees);
+    // processOrder calls: repo.findById, repo.save, transform (plus possibly java.lang.Object init
+    // etc.)
+    assertTrue(
+        callees.size() >= 3,
+        "processOrder must produce at least 3 callee entries (findById, save, transform), got: "
+            + callees);
+    assertTrue(
+        callees.stream().anyMatch(s -> s.contains("save")),
+        "expected a callee containing save, got: " + callees);
   }
 
   @Test

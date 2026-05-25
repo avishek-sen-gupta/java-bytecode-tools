@@ -1,0 +1,82 @@
+package tools.bytecode;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.file.Paths;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+class UsagesBuilderTest {
+
+  private static final String CP =
+      Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
+
+  @Nested
+  class FieldMode {
+
+    private static UsagesBuilder builder;
+
+    @BeforeAll
+    static void setUp() {
+      builder = new UsagesBuilder(new BytecodeTracer(CP, "com.example.app", null));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void findsFieldReadAndWriteUsages() {
+      Map<String, Object> result = builder.buildForField("com.example.app.OrderService", "repo");
+
+      List<Map<String, Object>> usages = (List<Map<String, Object>>) result.get("usages");
+      assertFalse(usages.isEmpty(), "should find at least one usage");
+
+      // constructor writes to repo
+      assertTrue(
+          usages.stream().anyMatch(u -> "write".equals(u.get("kind"))),
+          "should have at least one write");
+
+      // processOrder and orderExists read repo
+      assertTrue(
+          usages.stream().anyMatch(u -> "read".equals(u.get("kind"))),
+          "should have at least one read");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void usageRecordHasRequiredFields() {
+      Map<String, Object> result = builder.buildForField("com.example.app.OrderService", "repo");
+
+      List<Map<String, Object>> usages = (List<Map<String, Object>>) result.get("usages");
+      Map<String, Object> first = usages.get(0);
+
+      assertTrue(first.containsKey("class"), "must have class");
+      assertTrue(first.containsKey("method"), "must have method");
+      assertTrue(first.containsKey("method_signature"), "must have method_signature");
+      assertTrue(first.containsKey("line"), "must have line");
+      assertTrue(first.containsKey("kind"), "must have kind");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void returnsEmptyUsagesForUnknownField() {
+      Map<String, Object> result =
+          builder.buildForField("com.example.app.OrderService", "nonExistentField");
+
+      List<Map<String, Object>> usages = (List<Map<String, Object>>) result.get("usages");
+      assertTrue(usages.isEmpty(), "unknown field should yield no usages");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void metadataContainsToolClassAndField() {
+      Map<String, Object> result = builder.buildForField("com.example.app.OrderService", "repo");
+
+      Map<String, Object> metadata = (Map<String, Object>) result.get("metadata");
+      assertEquals("usages", metadata.get("tool"));
+      assertEquals("com.example.app.OrderService", metadata.get("class"));
+      assertEquals("repo", metadata.get("field"));
+    }
+  }
+}

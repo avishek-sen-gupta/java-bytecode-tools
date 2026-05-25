@@ -70,3 +70,74 @@ class TestFindBlockForLine:
         from ftrace_to_dot import find_block_for_line
 
         assert find_block_for_line([], 18) == ""
+
+
+class TestNodeId:
+    def test_produces_stable_id(self):
+        from ftrace_to_dot import _node_id
+
+        assert _node_id(3, "B0") == "b_3_B0"
+
+    def test_sanitizes_special_chars(self):
+        from ftrace_to_dot import _node_id
+
+        assert _node_id(0, "B-0") == "b_0_B_0"
+
+
+class TestRenderBlock:
+    def test_plain_block_uses_box_shape(self):
+        from ftrace_to_dot import _render_block
+
+        block = {"id": "B0", "stmts": [{"line": 10, "text": "x = 1"}]}
+        line = _render_block(block, 0)
+        assert "shape=box" in line
+        assert "b_0_B0" in line
+
+    def test_branch_block_uses_diamond_shape(self):
+        from ftrace_to_dot import _render_block
+
+        block = {
+            "id": "B0",
+            "stmts": [{"line": 10, "text": "if x"}],
+            "branchCondition": "x > 0",
+        }
+        line = _render_block(block, 0)
+        assert "shape=diamond" in line
+
+    def test_does_not_mutate_input(self):
+        from ftrace_to_dot import _render_block
+
+        block = {"id": "B0", "stmts": [{"line": 1, "text": "x"}]}
+        original = dict(block)
+        _render_block(block, 0)
+        assert block == original
+
+
+class TestRenderCfEdges:
+    def test_true_branch_edge_is_green(self):
+        from ftrace_to_dot import _render_cf_edges
+
+        edges = [{"fromBlock": "B0", "toBlock": "B1", "label": "T"}]
+        lines = _render_cf_edges(edges, 0)
+        assert len(lines) == 1
+        assert "#28a745" in lines[0]
+        assert 'label="T"' in lines[0]
+
+    def test_false_branch_edge_is_red(self):
+        from ftrace_to_dot import _render_cf_edges
+
+        edges = [{"fromBlock": "B0", "toBlock": "B1", "label": "F"}]
+        lines = _render_cf_edges(edges, 0)
+        assert "#dc3545" in lines[0]
+
+    def test_unconditional_edge_has_no_label(self):
+        from ftrace_to_dot import _render_cf_edges
+
+        edges = [{"fromBlock": "B0", "toBlock": "B1"}]
+        lines = _render_cf_edges(edges, 0)
+        assert "label" not in lines[0]
+
+    def test_returns_empty_list_for_no_edges(self):
+        from ftrace_to_dot import _render_cf_edges
+
+        assert _render_cf_edges([], 0) == []

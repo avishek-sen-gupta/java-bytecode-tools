@@ -17,6 +17,7 @@
         <module>bytecode-analysis</module>
         <module>bytecode-el</module>
         <module>bytecode-cli</module>
+        <module>bytecode-api</module>
         <module>per-test-jacoco</module>
         <module>catch-recorder</module>
     </modules>

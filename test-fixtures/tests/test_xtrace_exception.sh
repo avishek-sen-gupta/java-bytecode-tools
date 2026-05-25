@@ -48,10 +48,15 @@ assert_json_contains "$OUT/exception.json" \
     '.trace.traps[] | select(.type | contains("Throwable")) | .handlerBlocks | index("B13")' \
     "B13 (inlined finally) in Throwable handlerBlocks"
 
-# B0 (entry block L6) should be in a trap's coveredBlocks
+# B0 is the method preamble (before the try body) and must NOT be in any trap's coveredBlocks
 assert_json_contains "$OUT/exception.json" \
-    '[.trace.traps[].coveredBlocks[] | select(. == "B0")] | length > 0' \
-    "B0 (entry block) in coveredBlocks via gap-fill"
+    '[.trace.traps[].coveredBlocks[] | select(. == "B0")] | length == 0' \
+    "B0 (pre-try preamble) must not be in any coveredBlocks"
+
+# B1 is the first block of the try body (JIfStmt i<=0) and must be in every trap's coveredBlocks
+assert_json_contains "$OUT/exception.json" \
+    '[.trace.traps[] | select(.coveredBlocks | contains(["B1"]))] | length == 2' \
+    "B1 (first try block) in coveredBlocks of both traps"
 
 # Pipeline: raw → semantic → dot
 $UV ftrace-semantic --input "$OUT/exception.json" --output "$OUT/exception-semantic.json" 2>/dev/null

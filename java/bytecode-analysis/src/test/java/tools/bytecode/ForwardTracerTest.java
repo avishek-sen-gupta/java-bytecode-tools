@@ -3,8 +3,10 @@ package tools.bytecode;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Paths;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -223,6 +225,32 @@ class ForwardTracerTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void coveredBlocksIncludesFirstTryBlockAndExcludesPreTryPreamble() {
+      // B0 is the method preamble (loads parameter i) — it precedes the try body and must NOT
+      // be in coveredBlocks for any trap.
+      // B1 is the first block of the try body (JIfStmt i<=0) — it must be in coveredBlocks.
+      ForwardTracer ft =
+          new ForwardTracer(
+              new BytecodeTracer(
+                  Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
+                  "com.example.app",
+                  null));
+      Map<String, Object> result = ft.buildBlockTrace(handleExceptionMethod);
+      List<Map<String, Object>> traps = (List<Map<String, Object>>) result.get("traps");
+      assertFalse(traps.isEmpty(), "should have traps");
+      for (Map<String, Object> trap : traps) {
+        List<String> covered = (List<String>) trap.get("coveredBlocks");
+        assertFalse(
+            covered.contains("B0"),
+            "pre-try preamble B0 must not be in covered for trap: " + trap.get("type"));
+        assertTrue(
+            covered.contains("B1"),
+            "first try block B1 must be in covered for trap: " + trap.get("type"));
+      }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void trapEdgesHaveValidBlockIds() {
       ForwardTracer ft =
           new ForwardTracer(
@@ -289,6 +317,79 @@ class ForwardTracerTest {
     @Test
     void returnsEmptyStringForEmptyList() {
       assertEquals("", ForwardTracer.firstBlockId(List.of()));
+    }
+  }
+
+  @Nested
+  class FillCoverageGaps {
+
+    // B0 → B1 → B2 where B1 and B2 are explicitly covered (try body),
+    // but B0 is the method preamble before the try block.
+    // B0 has no predecessors (method entry) but must NOT be added.
+    @Test
+    void doesNotAddEntryBlockThatPrecedesTryBody() {
+      Map<String, List<String>> succMap =
+          Map.of(
+              "B0", List.of("B1"),
+              "B1", List.of("B2"));
+      Map<String, Set<String>> predMap = tracer.buildPredecessorMap(succMap);
+      Set<String> covered = new LinkedHashSet<>(Set.of("B1", "B2"));
+      Set<String> handlerEntries = Set.of();
+
+      Set<String> result = tracer.fillCoverageGaps(covered, succMap, predMap, handlerEntries);
+
+      assertFalse(result.contains("B0"), "entry block before try body must not be added");
+      assertTrue(result.contains("B1"));
+      assertTrue(result.contains("B2"));
+    }
+
+    // B0 → B1 → B2 → B3 where B1 and B3 are covered but B2 (intermediate) is missing.
+    // The forward+backward intersection must fill in B2.
+    @Test
+    void fillsGapBlockWithinTryBody() {
+      Map<String, List<String>> succMap =
+          Map.of(
+              "B0", List.of("B1"),
+              "B1", List.of("B2"),
+              "B2", List.of("B3"));
+      Map<String, Set<String>> predMap = tracer.buildPredecessorMap(succMap);
+      Set<String> covered = new LinkedHashSet<>(Set.of("B1", "B3"));
+      Set<String> handlerEntries = Set.of();
+
+      Set<String> result = tracer.fillCoverageGaps(covered, succMap, predMap, handlerEntries);
+
+      assertTrue(result.contains("B2"), "intermediate gap block must be filled");
+      assertFalse(result.contains("B0"), "entry block before try body must not be added");
+    }
+
+    // Handler entries must never be added even if they are forward+backward reachable.
+    @Test
+    void doesNotAddHandlerEntries() {
+      Map<String, List<String>> succMap =
+          Map.of(
+              "B1", List.of("B2"),
+              "B2", List.of("B3"),
+              "H0", List.of("B3"));
+      Map<String, Set<String>> predMap = tracer.buildPredecessorMap(succMap);
+      Set<String> covered = new LinkedHashSet<>(Set.of("B1", "B2", "B3"));
+      Set<String> handlerEntries = Set.of("H0");
+
+      Set<String> result = tracer.fillCoverageGaps(covered, succMap, predMap, handlerEntries);
+
+      assertFalse(result.contains("H0"), "handler entry must never be added to covered");
+    }
+
+    // Original covered set is preserved unchanged.
+    @Test
+    void preservesOriginalCoveredBlocks() {
+      Map<String, List<String>> succMap = Map.of("B0", List.of("B1"));
+      Map<String, Set<String>> predMap = tracer.buildPredecessorMap(succMap);
+      Set<String> covered = new LinkedHashSet<>(Set.of("B0", "B1"));
+      Set<String> handlerEntries = Set.of();
+
+      Set<String> result = tracer.fillCoverageGaps(covered, succMap, predMap, handlerEntries);
+
+      assertTrue(result.containsAll(covered), "all originally covered blocks must remain");
     }
   }
 }

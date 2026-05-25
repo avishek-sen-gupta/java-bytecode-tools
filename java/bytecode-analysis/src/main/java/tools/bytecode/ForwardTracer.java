@@ -12,6 +12,7 @@ import sootup.core.jimple.common.stmt.*;
 import sootup.core.jimple.javabytecode.stmt.JSwitchStmt;
 import sootup.core.model.Body;
 import sootup.core.model.SootMethod;
+import sootup.core.types.ClassType;
 import sootup.java.core.JavaSootClass;
 
 /**
@@ -447,40 +448,41 @@ public class ForwardTracer {
         }
       }
 
-      // Collect exceptional successors into centralized traps list and emit trap edges
-      stmtGraph
-          .exceptionalSuccessors(block.getTail())
-          .forEach(
-              (type, succStmt) -> {
-                BasicBlock<?> succBlock = stmtGraph.getBlockOf(succStmt);
-                if (succBlock != null) {
-                  String succId = stmtToBlockId.get(succBlock.getHead());
-                  if (succId != null) {
-                    String trapKey = succId + ":" + type;
-                    Map<String, Object> trap =
-                        trapsMap.computeIfAbsent(
-                            trapKey,
-                            k -> {
-                              Map<String, Object> m = new LinkedHashMap<>();
-                              m.put("handler", succId);
-                              m.put("type", type.toString());
-                              m.put("coveredBlocks", new ArrayList<String>());
-                              return m;
-                            });
-                    @SuppressWarnings("unchecked")
-                    List<String> covered = (List<String>) trap.get("coveredBlocks");
-                    covered.add(blockId);
+      // Collect exceptional successors into centralized traps list and emit trap edges.
+      // Use block.getExceptionalSuccessors() (block-level, matches JVM exception table) rather
+      // than stmtGraph.exceptionalSuccessors(block.getTail()) (tail-stmt only) so blocks whose
+      // tail is a non-throwing statement (e.g. JIfStmt) are still correctly detected as covered.
+      @SuppressWarnings("unchecked")
+      Map<ClassType, ? extends BasicBlock<?>> exceptSucc =
+          (Map<ClassType, ? extends BasicBlock<?>>) block.getExceptionalSuccessors();
+      exceptSucc.forEach(
+          (type, succBlock) -> {
+            String succId = stmtToBlockId.get(succBlock.getHead());
+            if (succId != null) {
+              String trapKey = succId + ":" + type;
+              Map<String, Object> trap =
+                  trapsMap.computeIfAbsent(
+                      trapKey,
+                      k -> {
+                        Map<String, Object> m = new LinkedHashMap<>();
+                        m.put("handler", succId);
+                        m.put("type", type.toString());
+                        m.put("coveredBlocks", new ArrayList<String>());
+                        return m;
+                      });
+              @SuppressWarnings("unchecked")
+              List<String> covered = (List<String>) trap.get("coveredBlocks");
+              covered.add(blockId);
 
-                    // Emit trap edge so intra-slice BFS can reach handler blocks
-                    Map<String, Object> trapEdge = new LinkedHashMap<>();
-                    trapEdge.put("fromBlock", blockId);
-                    trapEdge.put("toBlock", succId);
-                    trapEdge.put("kind", "trap");
-                    trapEdge.put("trapType", type.toString());
-                    edgeList.add(trapEdge);
-                  }
-                }
-              });
+              // Emit trap edge so intra-slice BFS can reach handler blocks
+              Map<String, Object> trapEdge = new LinkedHashMap<>();
+              trapEdge.put("fromBlock", blockId);
+              trapEdge.put("toBlock", succId);
+              trapEdge.put("kind", "trap");
+              trapEdge.put("trapType", type.toString());
+              edgeList.add(trapEdge);
+            }
+          });
 
       // Branch condition from tail statement
       Stmt tail = block.getTail();
@@ -663,19 +665,6 @@ public class ForwardTracer {
     for (String block : forwardReachable) {
       if (backwardReachable.contains(block) && !handlerEntries.contains(block)) {
         result.add(block);
-      }
-    }
-
-    // Entry blocks (no predecessors) that flow directly into a covered block
-    for (Map.Entry<String, List<String>> entry : succMap.entrySet()) {
-      String block = entry.getKey();
-      if (result.contains(block) || handlerEntries.contains(block)) continue;
-      if (predMap.containsKey(block)) continue; // has predecessors — not an entry block
-      for (String succ : entry.getValue()) {
-        if (result.contains(succ)) {
-          result.add(block);
-          break;
-        }
       }
     }
 

@@ -190,7 +190,10 @@ class CoverageGapFillTest {
 
     @Test
     void entryBlockWithCoveredSuccessor() {
-      // ENTRY→A→B, covered={A,B}, ENTRY has no predecessors → ENTRY filled
+      // ENTRY→A→B, covered={A,B}, ENTRY has no predecessors.
+      // ENTRY precedes the try body and must NOT be added — it is only
+      // backward-reachable (can reach covered A), not forward-reachable
+      // (no covered block reaches ENTRY). The intersection correctly excludes it.
       Map<String, List<String>> succ = new LinkedHashMap<>();
       succ.put("ENTRY", List.of("A"));
       succ.put("A", List.of("B"));
@@ -199,7 +202,7 @@ class CoverageGapFillTest {
 
       Set<String> covered = new LinkedHashSet<>(List.of("A", "B"));
       var result = tracer.fillCoverageGaps(covered, succ, pred, Set.of());
-      assertTrue(result.contains("ENTRY"), "entry block should be filled");
+      assertFalse(result.contains("ENTRY"), "entry block before try body must not be added");
     }
 
     @Test

@@ -122,6 +122,7 @@ class TestRenderCfEdges:
         assert len(lines) == 1
         assert "#28a745" in lines[0]
         assert 'label="T"' in lines[0]
+        assert "penwidth=3.0" in lines[0]
 
     def test_false_branch_edge_is_red(self):
         from ftrace_to_dot import _render_cf_edges
@@ -129,6 +130,7 @@ class TestRenderCfEdges:
         edges = [{"fromBlock": "B0", "toBlock": "B1", "label": "F"}]
         lines = _render_cf_edges(edges, 0)
         assert "#dc3545" in lines[0]
+        assert "penwidth=3.0" in lines[0]
 
     def test_unconditional_edge_has_no_label(self):
         from ftrace_to_dot import _render_cf_edges
@@ -326,7 +328,7 @@ class TestRenderMethodWithChildren:
 
         _, cross, _, _ = render_method(self._parent(self._ref_child()), 0)
         assert len(cross) == 1
-        assert "#e07800" in cross[0]
+        assert "#7952b3" in cross[0]
 
     def test_ref_child_cross_edge_from_call_site_block(self):
         from ftrace_to_dot import render_method
@@ -419,7 +421,7 @@ class TestBuildDot:
         dot = build_dot(self._root())
         # Cross edge must appear after all subgraph declarations
         last_subgraph_pos = dot.rfind("subgraph")
-        cross_edge_pos = dot.find("#e07800")
+        cross_edge_pos = dot.find("#7952b3")
         assert cross_edge_pos > last_subgraph_pos
 
     def test_does_not_mutate_input(self):

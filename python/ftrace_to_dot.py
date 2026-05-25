@@ -45,7 +45,7 @@ def find_block_for_line(blocks: list[dict], line: int) -> str:
 
 
 _BRANCH_COLORS: dict[str, str] = {"T": "#28a745", "F": "#dc3545"}
-_CALL_EDGE_STYLE: str = 'color="#e07800", style=bold, penwidth=1.5'
+_CALL_EDGE_STYLE: str = 'color="#7952b3", style=bold, penwidth=1.5'
 
 
 def _sanitize_id(s: str) -> str:
@@ -75,7 +75,7 @@ def _render_cf_edges(edges: list[dict], counter: int) -> list[str]:
             color = _BRANCH_COLORS[label]
             return (
                 f"    {src} -> {dst} "
-                f'[label="{label}", color="{color}", fontcolor="{color}"];'
+                f'[label="{label}", color="{color}", fontcolor="{color}", penwidth=3.0];'
             )
         return f"    {src} -> {dst};"
 

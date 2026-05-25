@@ -164,3 +164,18 @@ def render_method(node: dict, counter: int) -> tuple[list[str], list[str], str, 
         entry_block_nid,
         next_counter,
     )
+
+
+def build_dot(root: dict) -> str:
+    """Build a complete DOT string from a raw /ftrace trace root node."""
+    header = [
+        "digraph ftrace {",
+        "  rankdir=TB;",
+        "  compound=true;",
+        '  node [fontname="Helvetica", fontsize=10];',
+        '  edge [fontname="Helvetica", fontsize=9];',
+        "",
+    ]
+    lines, cross_edges, _, _ = render_method(root, 0)
+    footer = ["  // call edges", *cross_edges, "}"]
+    return "\n".join([*header, *lines, *footer])

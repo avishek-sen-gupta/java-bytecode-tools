@@ -373,3 +373,61 @@ class TestRenderMethodWithChildren:
         original = copy.deepcopy(parent)
         render_method(parent, 0)
         assert parent == original
+
+
+class TestBuildDot:
+    def _root(self) -> dict:
+        return {
+            "class": "com.example.OrderService",
+            "method": "processOrder",
+            "lineStart": 18,
+            "lineEnd": 30,
+            "blocks": [{"id": "B0", "stmts": [{"line": 18, "text": "x = 1"}]}],
+            "edges": [],
+            "traps": [],
+            "children": [
+                {
+                    "class": "com.example.PaymentService",
+                    "method": "charge",
+                    "ref": True,
+                    "callSiteLine": 18,
+                }
+            ],
+        }
+
+    def test_starts_with_digraph(self):
+        from ftrace_to_dot import build_dot
+
+        dot = build_dot(self._root())
+        assert dot.startswith("digraph ftrace {")
+
+    def test_ends_with_closing_brace(self):
+        from ftrace_to_dot import build_dot
+
+        dot = build_dot(self._root())
+        assert dot.strip().endswith("}")
+
+    def test_contains_compound_true(self):
+        from ftrace_to_dot import build_dot
+
+        dot = build_dot(self._root())
+        assert "compound=true" in dot
+
+    def test_cross_edges_at_top_level(self):
+        from ftrace_to_dot import build_dot
+
+        dot = build_dot(self._root())
+        # Cross edge must appear after all subgraphs (outside any subgraph block)
+        last_brace = dot.rfind("}")
+        cross_edge_pos = dot.find("#e05050")
+        assert cross_edge_pos < last_brace
+
+    def test_does_not_mutate_input(self):
+        from ftrace_to_dot import build_dot
+
+        import copy
+
+        root = self._root()
+        original = copy.deepcopy(root)
+        build_dot(root)
+        assert root == original

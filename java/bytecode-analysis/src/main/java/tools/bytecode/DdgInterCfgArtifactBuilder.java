@@ -89,9 +89,7 @@ public class DdgInterCfgArtifactBuilder {
         new DdgInterCfgMethodGraphBuilder(tracer.getStmtAnalyzer());
     for (String sig : nodes.keySet()) {
       SootMethod method = tracer.resolveMethod(sig);
-      if (!method.hasBody()) {
-        throw new IllegalArgumentException("Resolved method has no body: " + sig);
-      }
+      if (!method.hasBody()) continue; // interface / abstract — no DDG nodes to emit
       DdgInterCfgMethodGraphBuilder.MethodDdgPayload payload = methodBuilder.build(method, sig);
       ddgNodes.addAll(payload.nodes());
       ddgEdges.addAll(payload.edges());

@@ -171,10 +171,11 @@ class DdgInterCfgArtifactBuilderTest {
   }
 
   @Test
-  void rejectsResolvedMethodWithoutBody() {
-    IllegalArgumentException ex =
-        assertThrows(
-            IllegalArgumentException.class,
+  void silentlySkipsResolvedMethodWithoutBody() {
+    // A node whose method resolves but has no body (interface/abstract) must be silently skipped.
+    // The artifact must still be returned, just without DDG nodes for the bodiless method.
+    Artifact artifact =
+        assertDoesNotThrow(
             () ->
                 new DdgInterCfgArtifactBuilder(tracer)
                     .build(
@@ -183,8 +184,39 @@ class DdgInterCfgArtifactBuilderTest {
                             Map.of(
                                 REPO_FIND_BY_ID_SIG,
                                 Map.of("methodSignature", REPO_FIND_BY_ID_SIG)))));
-    assertTrue(ex.getMessage().contains("has no body"), ex.getMessage());
-    assertTrue(ex.getMessage().contains(REPO_FIND_BY_ID_SIG), ex.getMessage());
+    assertTrue(
+        artifact.ddg().nodes().stream().noneMatch(n -> n.method().equals(REPO_FIND_BY_ID_SIG)),
+        "Bodiless interface method must produce no DDG nodes");
+  }
+
+  @Test
+  void skipsInterfaceMethodsWithNoBody() {
+    // OrderRepository is an interface — findById has no body.
+    // The builder must skip it silently rather than throw.
+    Map<String, Object> input =
+        Map.of(
+            "nodes",
+            Map.of(
+                PROCESS_ORDER_SIG,
+                Map.of(
+                    "class", "com.example.app.OrderService",
+                    "method", "processOrder",
+                    "methodSignature", PROCESS_ORDER_SIG),
+                REPO_FIND_BY_ID_SIG,
+                Map.of(
+                    "class", "com.example.app.OrderRepository",
+                    "method", "findById",
+                    "methodSignature", REPO_FIND_BY_ID_SIG)),
+            "calls",
+            List.of(Map.of("from", PROCESS_ORDER_SIG, "to", REPO_FIND_BY_ID_SIG)),
+            "metadata",
+            Map.of("root", PROCESS_ORDER_SIG));
+
+    Artifact artifact =
+        assertDoesNotThrow(() -> new DdgInterCfgArtifactBuilder(tracer).build(input));
+    assertTrue(
+        artifact.ddg().nodes().stream().anyMatch(n -> n.method().equals(PROCESS_ORDER_SIG)),
+        "DDG should contain nodes from the concrete method");
   }
 
   @Test

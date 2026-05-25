@@ -17,7 +17,6 @@
         <module>bytecode-analysis</module>
         <module>bytecode-el</module>
         <module>bytecode-cli</module>
-        <module>bytecode-api</module>
         <module>per-test-jacoco</module>
         <module>catch-recorder</module>
     </modules>
@@ -27,7 +26,6 @@
         <maven.compiler.target>21</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <sootup.version>2.0.0</sootup.version>
-        <javalin.version>6.3.0</javalin.version>
     </properties>
 
     <dependencyManagement>
@@ -79,18 +77,6 @@
                 <groupId>org.soot-oss</groupId>
                 <artifactId>sootup.qilin</artifactId>
                 <version>${sootup.version}</version>
-            </dependency>
-
-            <!-- Javalin -->
-            <dependency>
-                <groupId>io.javalin</groupId>
-                <artifactId>javalin</artifactId>
-                <version>${javalin.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>io.javalin</groupId>
-                <artifactId>javalin-testtools</artifactId>
-                <version>${javalin.version}</version>
             </dependency>
 
             <!-- Other -->

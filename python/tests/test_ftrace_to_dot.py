@@ -175,6 +175,16 @@ class TestRenderRefLeaf:
         _, _, next_counter = _render_ref_leaf(node, 7)
         assert next_counter == 8
 
+    def test_does_not_mutate_input(self):
+        from ftrace_to_dot import _render_ref_leaf
+
+        import copy
+
+        node = {"class": "com.example.X", "method": "m", "ref": True}
+        original = copy.deepcopy(node)
+        _render_ref_leaf(node, 0)
+        assert node == original
+
 
 class TestRenderMethodSingleNoChildren:
     def _method(self) -> dict:

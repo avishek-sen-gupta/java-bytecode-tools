@@ -84,7 +84,9 @@ def _render_ref_leaf(node: dict, counter: int) -> tuple[list[str], str, int]:
 
     Returns: (dot_lines, node_id, next_counter)
     """
-    sig = node.get("methodSignature") or node.get("method", str(counter))
+    sig = node.get("methodSignature") or (
+        node.get("class", "") + "_" + node.get("method", str(counter))
+    )
     nid = f"ref_{counter}_{_sanitize_id(sig)}"
     label = _escape(short_label(node)) + r"\n(ref)"
     line = (
@@ -105,7 +107,6 @@ def render_method(node: dict, counter: int) -> tuple[list[str], list[str], str, 
 
     blocks = node.get("blocks", [])
     cf_edges = node.get("edges", [])
-    children = node.get("children", [])
     cls_short = short_class(node.get("class", "?"))
     method_name = node.get("method", "?")
     line_start = node.get("lineStart", "?")

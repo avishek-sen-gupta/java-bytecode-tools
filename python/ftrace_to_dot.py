@@ -77,3 +77,54 @@ def _render_cf_edges(edges: list[dict], counter: int) -> list[str]:
         return f"    {src} -> {dst};"
 
     return [_render_one(e) for e in edges]
+
+
+def _render_ref_leaf(node: dict, counter: int) -> tuple[list[str], str, int]:
+    """Render a ref leaf node as a grey dashed box.
+
+    Returns: (dot_lines, node_id, next_counter)
+    """
+    sig = node.get("methodSignature") or node.get("method", str(counter))
+    nid = f"ref_{counter}_{_sanitize_id(sig)}"
+    label = _escape(short_label(node)) + r"\n(ref)"
+    line = (
+        f'  {nid} [label="{label}", shape=box, fillcolor="#e8e8e8", '
+        f'style="filled,rounded,dashed", color="#999999"];'
+    )
+    return [line], nid, counter + 1
+
+
+def render_method(node: dict, counter: int) -> tuple[list[str], list[str], str, int]:
+    """Recursively render a method node.
+
+    Returns: (dot_lines, cross_edges, entry_node_id, next_counter)
+    """
+    if node.get("ref"):
+        leaf_lines, leaf_nid, next_counter = _render_ref_leaf(node, counter)
+        return leaf_lines, [], leaf_nid, next_counter
+
+    blocks = node.get("blocks", [])
+    cf_edges = node.get("edges", [])
+    children = node.get("children", [])
+    cls_short = short_class(node.get("class", "?"))
+    method_name = node.get("method", "?")
+    line_start = node.get("lineStart", "?")
+    line_end = node.get("lineEnd", "?")
+
+    cluster_id = f"cluster_{counter}"
+    entry_block_nid = (
+        _node_id(counter, blocks[0]["id"]) if blocks else f"b_{counter}_empty"
+    )
+
+    subgraph_lines = [
+        f"  subgraph {cluster_id} {{",
+        f'    label="{_escape(cls_short)}.{_escape(method_name)} [{line_start}-{line_end}]";',
+        '    style="rounded,filled"; fillcolor="#f0f0f0"; color="#4a86c8";',
+        "",
+        *[_render_block(b, counter) for b in blocks],
+        *_render_cf_edges(cf_edges, counter),
+        "  }",
+        "",
+    ]
+
+    return [*subgraph_lines], [], entry_block_nid, counter + 1

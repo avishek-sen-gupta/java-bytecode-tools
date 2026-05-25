@@ -128,4 +128,38 @@ def render_method(node: dict, counter: int) -> tuple[list[str], list[str], str, 
         "",
     ]
 
-    return [*subgraph_lines], [], entry_block_nid, counter + 1
+    all_child_lines: list[str] = []
+    all_cross_edges: list[str] = []
+    next_counter = counter + 1
+
+    for child in node.get("children", []):
+        child_counter = next_counter
+        child_lines, child_cross, child_entry_nid, next_counter = render_method(
+            child, child_counter
+        )
+        all_child_lines.extend(child_lines)
+        all_cross_edges.extend(child_cross)
+
+        call_site_line = child.get("callSiteLine") or -1
+        src_block_id = (
+            find_block_for_line(blocks, call_site_line) if call_site_line > 0 else ""
+        )
+        src_nid = _node_id(counter, src_block_id) if src_block_id else entry_block_nid
+
+        if child.get("ref"):
+            all_cross_edges.append(
+                f"  {src_nid} -> {child_entry_nid} [{_CALL_EDGE_STYLE}];"
+            )
+        else:
+            child_cluster_id = f"cluster_{child_counter}"
+            all_cross_edges.append(
+                f"  {src_nid} -> {child_entry_nid} "
+                f'[{_CALL_EDGE_STYLE}, ltail="{cluster_id}", lhead="{child_cluster_id}"];'
+            )
+
+    return (
+        [*subgraph_lines, *all_child_lines],
+        all_cross_edges,
+        entry_block_nid,
+        next_counter,
+    )

@@ -274,3 +274,102 @@ class TestRenderMethodSingleNoChildren:
         original = copy.deepcopy(node)
         render_method(node, 0)
         assert node == original
+
+
+class TestRenderMethodWithChildren:
+    def _parent(self, child: dict) -> dict:
+        return {
+            "class": "com.example.OrderService",
+            "method": "processOrder",
+            "lineStart": 18,
+            "lineEnd": 30,
+            "blocks": [
+                {"id": "B0", "stmts": [{"line": 22, "text": "charge(x)"}]},
+            ],
+            "edges": [],
+            "traps": [],
+            "children": [child],
+        }
+
+    def _ref_child(self) -> dict:
+        return {
+            "class": "com.example.PaymentService",
+            "method": "charge",
+            "methodSignature": "<com.example.PaymentService: void charge()>",
+            "callSiteLine": 22,
+            "ref": True,
+        }
+
+    def _concrete_child(self) -> dict:
+        return {
+            "class": "com.example.InventoryService",
+            "method": "reserve",
+            "lineStart": 40,
+            "lineEnd": 50,
+            "callSiteLine": 22,
+            "blocks": [{"id": "B0", "stmts": [{"line": 40, "text": "reserve()"}]}],
+            "edges": [],
+            "traps": [],
+            "children": [],
+        }
+
+    def test_ref_child_rendered_as_leaf(self):
+        from ftrace_to_dot import render_method
+
+        lines, cross, _, _ = render_method(self._parent(self._ref_child()), 0)
+        full = "\n".join(lines)
+        assert "(ref)" in full
+        assert "PaymentService.charge" in full
+
+    def test_ref_child_has_cross_edge(self):
+        from ftrace_to_dot import render_method
+
+        _, cross, _, _ = render_method(self._parent(self._ref_child()), 0)
+        assert len(cross) == 1
+        assert "#e05050" in cross[0]
+
+    def test_ref_child_cross_edge_from_call_site_block(self):
+        from ftrace_to_dot import render_method
+
+        # Parent B0 contains line 22 (callSiteLine) → source of cross edge
+        _, cross, _, _ = render_method(self._parent(self._ref_child()), 0)
+        assert "b_0_B0" in cross[0]  # source is parent's B0
+
+    def test_concrete_child_rendered_as_cluster(self):
+        from ftrace_to_dot import render_method
+
+        lines, _, _, _ = render_method(self._parent(self._concrete_child()), 0)
+        full = "\n".join(lines)
+        assert "subgraph cluster_1" in full
+        assert "InventoryService.reserve" in full
+
+    def test_concrete_child_cross_edge_uses_lhead_ltail(self):
+        from ftrace_to_dot import render_method
+
+        _, cross, _, _ = render_method(self._parent(self._concrete_child()), 0)
+        assert any("lhead" in e and "ltail" in e for e in cross)
+
+    def test_counter_advances_past_children(self):
+        from ftrace_to_dot import render_method
+
+        _, _, _, next_c = render_method(self._parent(self._concrete_child()), 0)
+        assert next_c == 2  # parent=0, child=1
+
+    def test_call_site_fallback_to_entry_block(self):
+        from ftrace_to_dot import render_method
+
+        # child with callSiteLine not matching any block
+        child = dict(self._ref_child())
+        child["callSiteLine"] = 999
+        _, cross, _, _ = render_method(self._parent(child), 0)
+        # Falls back to entry block of parent (b_0_B0)
+        assert "b_0_B0" in cross[0]
+
+    def test_does_not_mutate_input(self):
+        from ftrace_to_dot import render_method
+        import copy
+
+        parent = self._parent(self._concrete_child())
+        original = copy.deepcopy(parent)
+        render_method(parent, 0)
+        assert parent == original

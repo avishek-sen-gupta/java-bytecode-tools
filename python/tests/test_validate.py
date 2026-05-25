@@ -295,6 +295,43 @@ class TestCheckBranchEdges:
             if v["kind"] == ViolationKind.NON_BRANCH_EDGE_VIOLATION
         ] == []
 
+    def test_trap_edge_on_branch_node_not_reported(self):
+        """Trap edges must not count toward the branch edge invariant."""
+        from ftrace_validate import validate_method
+
+        m = _make_method(
+            nodes=[_node("n0", NodeKind.BRANCH), _node("n1"), _node("n2"), _node("n3")],
+            edges=[
+                {"from": "n0", "to": "n1", "branch": "T"},
+                {"from": "n0", "to": "n2", "branch": "F"},
+                {"from": "n0", "to": "n3", "kind": "trap"},
+            ],
+            entry_node_id="n0",
+        )
+        assert [
+            v
+            for v in validate_method(m)
+            if v["kind"] == ViolationKind.BRANCH_EDGE_VIOLATION
+        ] == []
+
+    def test_trap_edge_on_plain_node_not_reported(self):
+        """Trap edges on plain nodes must not trigger non-branch violations."""
+        from ftrace_validate import validate_method
+
+        m = _make_method(
+            nodes=[_node("n0"), _node("n1"), _node("n2")],
+            edges=[
+                {"from": "n0", "to": "n1"},
+                {"from": "n0", "to": "n2", "kind": "trap"},
+            ],
+            entry_node_id="n0",
+        )
+        assert [
+            v
+            for v in validate_method(m)
+            if v["kind"] == ViolationKind.NON_BRANCH_EDGE_VIOLATION
+        ] == []
+
 
 class TestCheckLeafFields:
     def test_leaf_node_with_no_graph_fields_valid(self):

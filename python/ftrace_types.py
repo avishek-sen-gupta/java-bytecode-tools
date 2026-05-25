@@ -370,6 +370,20 @@ class MethodSemanticCFG(_MethodSemanticCFGRequired, total=False):
     children: list["MethodSemanticCFG"]
 
 
+class FlatSemanticGraph(TypedDict):
+    """Flat semantic graph produced by ftrace_semantic2.
+
+    Single-level — no children. Drilldown edges connect call-site nodes
+    to ref nodes that represent callees.
+    """
+
+    nodes: list[SemanticNode]
+    edges: list[SemanticEdge]
+    clusters: list[SemanticCluster]
+    exceptionEdges: list[ExceptionEdge]
+    entryNodeId: str
+
+
 class SlicedTrace(TypedDict):
     """Output of ftrace-slice: a sliced subtree plus a ref index for expansion.
 

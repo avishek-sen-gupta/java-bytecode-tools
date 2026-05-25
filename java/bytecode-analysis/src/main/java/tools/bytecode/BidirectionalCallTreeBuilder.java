@@ -15,15 +15,20 @@ public class BidirectionalCallTreeBuilder {
     this.tracer = tracer;
   }
 
-  @SuppressWarnings("unchecked")
   public Map<String, Object> build(String seedMethodSig) {
+    return build(seedMethodSig, 0, 0);
+  }
+
+  @SuppressWarnings("unchecked")
+  public Map<String, Object> build(String seedMethodSig, int maxDepth, int maxChains) {
     String seedClass = extractClassName(seedMethodSig);
     String seedMethod = extractMethodName(seedMethodSig);
 
     Map<String, Object> rev =
-        new ReverseCallTreeBuilder(tracer).build(seedClass, seedMethod, null, 0, 0, 0);
+        new ReverseCallTreeBuilder(tracer)
+            .build(seedClass, seedMethod, null, maxDepth, maxChains, 0);
     Map<String, Object> fw =
-        new ForwardCallTreeBuilder(tracer).build(seedClass, seedMethod, List.of(), 0);
+        new ForwardCallTreeBuilder(tracer).build(seedClass, seedMethod, List.of(), maxDepth);
 
     Map<String, Object> nodes = new LinkedHashMap<>();
     nodes.putAll((Map<String, Object>) rev.get("nodes"));

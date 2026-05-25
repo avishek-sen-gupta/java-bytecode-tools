@@ -18,7 +18,9 @@ public class DdgLocalVarHandler implements Handler {
   record DdgLocalVarRequest(
       @JsonProperty("seed_method") String seedMethod,
       @JsonProperty("local_var") String localVar,
-      @JsonProperty("unbounded") boolean unbounded) {}
+      @JsonProperty("unbounded") boolean unbounded,
+      @JsonProperty("max_depth") int maxDepth,
+      @JsonProperty("max_chains") int maxChains) {}
 
   private final AnalysisContext context;
 
@@ -44,7 +46,9 @@ public class DdgLocalVarHandler implements Handler {
             : null;
     ReflectiveTypeResolver typeResolver =
         HandlerUtils.buildTypeResolver(tracer.getClasspath(), getClass().getClassLoader());
-    var callTree = new BidirectionalCallTreeBuilder(tracer).build(req.seedMethod());
+    var callTree =
+        new BidirectionalCallTreeBuilder(tracer)
+            .build(req.seedMethod(), req.maxDepth(), req.maxChains());
     var artifact = new DdgInterCfgArtifactBuilder(tracer, enricher, typeResolver).build(callTree);
     var slice = new DdgSliceBuilder().build(artifact, req.seedMethod(), req.localVar());
     ctx.json(

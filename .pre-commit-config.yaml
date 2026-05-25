@@ -60,7 +60,7 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
-  # Terminology guard — blocks forbidden project/client terms
+  # Terminology guard — blocks forbidden project/client terms in staged diffs
   - repo: local
     hooks:
       - id: terminology-guard
@@ -68,3 +68,13 @@ repos:
         entry: precommit-scripts/check-terminology
         language: script
         types: [text]
+
+  # Terminology guard — blocks forbidden terms in commit messages
+  - repo: local
+    hooks:
+      - id: terminology-commit-msg
+        name: Terminology Guard (commit message)
+        entry: precommit-scripts/check-commit-msg
+        language: script
+        stages: [commit-msg]
+        always_run: true

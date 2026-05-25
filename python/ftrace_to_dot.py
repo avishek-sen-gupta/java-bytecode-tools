@@ -179,3 +179,65 @@ def build_dot(root: dict) -> str:
     lines, cross_edges, _, _ = render_method(root, 0)
     footer = ["  // call edges", *cross_edges, "}"]
     return "\n".join([*header, *lines, *footer])
+
+
+def main() -> None:
+    import argparse
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(
+        description="Render raw /ftrace API JSON as Graphviz DOT or SVG/PNG."
+    )
+    parser.add_argument("--input", type=Path, help="Input JSON file (default: stdin)")
+    parser.add_argument(
+        "-o", "--output", type=Path, help="Output file (default: stdout as DOT)"
+    )
+    fmt = parser.add_mutually_exclusive_group()
+    fmt.add_argument("--svg", action="store_true", help="Render to SVG via dot -Tsvg")
+    fmt.add_argument("--png", action="store_true", help="Render to PNG via dot -Tpng")
+    args = parser.parse_args()
+
+    data = (
+        json.loads(Path(args.input).read_text()) if args.input else json.load(sys.stdin)
+    )
+    dot = build_dot(data["trace"])
+
+    use_svg = args.svg
+    use_png = args.png
+    if args.output and not use_svg and not use_png:
+        ext = args.output.suffix.lower()
+        use_svg = ext == ".svg"
+        use_png = ext == ".png"
+
+    if not use_svg and not use_png:
+        if args.output:
+            args.output.write_text(dot)
+        else:
+            print(dot, end="")
+        return
+
+    fmt_flag = "-Tsvg" if use_svg else "-Tpng"
+    cmd = ["dot", fmt_flag]
+    if args.output:
+        cmd += ["-o", str(args.output)]
+    result = subprocess.run(
+        cmd,
+        input=dot,
+        capture_output=True,
+        text=(fmt_flag == "-Tsvg"),
+    )
+    if result.returncode != 0:
+        print(result.stderr, file=sys.stderr)
+        sys.exit(result.returncode)
+    if not args.output:
+        if fmt_flag == "-Tsvg":
+            print(result.stdout, end="")
+        else:
+            sys.stdout.buffer.write(result.stdout)
+
+
+if __name__ == "__main__":
+    main()

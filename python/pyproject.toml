@@ -42,6 +42,7 @@ build-index-db = "db_index.build_index_db:main"
 index-sanity-check = "db_index.sanity_check:main"
 db-fw-calltree = "db_index.db_fw_calltree:main"
 compare-calltrees = "db_index.compare_calltrees:main"
+ftrace-to-dot = "ftrace_to_dot:main"
 
 [build-system]
 requires = ["hatchling"]

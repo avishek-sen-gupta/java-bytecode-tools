@@ -51,7 +51,8 @@ public class UsagesBuilder {
                                       usages.add(
                                           entry(
                                               callerClass, callerMethod, callerSig, line, "write"));
-                                    } else if (assignStmt.getLeftOp() instanceof JStaticFieldRef ref
+                                    }
+                                    if (assignStmt.getLeftOp() instanceof JStaticFieldRef ref
                                         && fieldMatches(
                                             ref.getFieldSignature(), className, fieldName)) {
                                       usages.add(
@@ -65,8 +66,8 @@ public class UsagesBuilder {
                                       usages.add(
                                           entry(
                                               callerClass, callerMethod, callerSig, line, "read"));
-                                    } else if (assignStmt.getRightOp()
-                                            instanceof JStaticFieldRef ref
+                                    }
+                                    if (assignStmt.getRightOp() instanceof JStaticFieldRef ref
                                         && fieldMatches(
                                             ref.getFieldSignature(), className, fieldName)) {
                                       usages.add(

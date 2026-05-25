@@ -49,6 +49,7 @@ class UsagesBuilderTest {
       Map<String, Object> result = builder.buildForField("com.example.app.OrderService", "repo");
 
       List<Map<String, Object>> usages = (List<Map<String, Object>>) result.get("usages");
+      assertFalse(usages.isEmpty(), "expected at least one usage for field lookup");
       Map<String, Object> first = usages.get(0);
 
       assertTrue(first.containsKey("class"), "must have class");

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.*;
+import java.util.function.Function;
 import sootup.core.graph.BasicBlock;
 import sootup.core.graph.StmtGraph;
 import sootup.core.jimple.common.expr.AbstractInvokeExpr;
@@ -71,7 +72,7 @@ public class ForwardTracer {
    */
   DiscoveryResult discoverReachable(
       String rootSig,
-      Map<String, List<String>> callGraph,
+      Function<String, List<String>> calleeProvider,
       Set<String> knownSignatures,
       FilterConfig filter) {
     Set<String> normalMethods = new LinkedHashSet<>();
@@ -81,7 +82,7 @@ public class ForwardTracer {
 
     discoverDFS(
         rootSig,
-        callGraph,
+        calleeProvider,
         knownSignatures,
         filter,
         pathAncestors,
@@ -94,7 +95,7 @@ public class ForwardTracer {
 
   private void discoverDFS(
       String sig,
-      Map<String, List<String>> callGraph,
+      Function<String, List<String>> calleeProvider,
       Set<String> knownSignatures,
       FilterConfig filter,
       Set<String> pathAncestors,
@@ -107,7 +108,7 @@ public class ForwardTracer {
     normalMethods.add(sig);
     pathAncestors.add(sig);
 
-    List<String> callees = callGraph.getOrDefault(sig, List.of());
+    List<String> callees = calleeProvider.apply(sig);
     List<DiscoveryResult.CalleeEntry> entries = new ArrayList<>();
     for (String calleeSig : callees) {
       Classification classification =
@@ -116,7 +117,7 @@ public class ForwardTracer {
       if (classification == Classification.NORMAL) {
         discoverDFS(
             calleeSig,
-            callGraph,
+            calleeProvider,
             knownSignatures,
             filter,
             pathAncestors,
@@ -234,14 +235,18 @@ public class ForwardTracer {
     this.stmtAnalyzer = null;
   }
 
+  @SuppressWarnings("unchecked")
   public Map<String, Object> traceForward(String fromClass, String fromMethod, FilterConfig filter)
       throws IOException {
-    return traceForwardArtifacts(fromClass, fromMethod, filter).cfg();
+    return (Map<String, Object>)
+        traceForwardArtifacts(fromClass, fromMethod, filter).cfg().get(F_TRACE);
   }
 
+  @SuppressWarnings("unchecked")
   public Map<String, Object> traceForward(String fromClass, int fromLine, FilterConfig filter)
       throws IOException {
-    return traceForwardArtifacts(fromClass, fromLine, filter).cfg();
+    return (Map<String, Object>)
+        traceForwardArtifacts(fromClass, fromLine, filter).cfg().get(F_TRACE);
   }
 
   public TraceArtifacts traceForwardArtifacts(
@@ -271,13 +276,22 @@ public class ForwardTracer {
     }
     System.err.println("Methods: " + sigToMethod.size());
 
-    // Load call graph
-    Map<String, List<String>> callerToCallees = loadForwardCallGraph();
+    // Build calleeProvider — either from file or on-demand via SootUp.
+    // knownSignatures is always sigToMethod.keySet() (all project methods with bodies),
+    // not cg.keySet() (callers only), so leaf methods are not mis-classified as FILTERED.
+    Function<String, List<String>> calleeProvider;
+    if (tracer.getCallGraphCache() != null) {
+      Map<String, List<String>> cg = loadForwardCallGraph();
+      calleeProvider = sig -> cg.getOrDefault(sig, List.of());
+    } else {
+      calleeProvider = tracer::computeCallees;
+    }
+    Set<String> knownSignatures = sigToMethod.keySet();
 
     // Pass 1 — Discover
     System.err.println("Discovering reachable methods from " + entrySig + "...");
     DiscoveryResult discovery =
-        discoverReachable(entrySig, callerToCallees, sigToMethod.keySet(), filter);
+        discoverReachable(entrySig, calleeProvider, knownSignatures, filter);
     System.err.println("Discovered: " + discovery.normalMethods().size() + " methods");
 
     // Pass 2 — Build root

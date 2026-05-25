@@ -28,7 +28,6 @@ class BidirectionalCallTreeBuilderTest {
   private static Map<String, Object> result;
 
   @BeforeAll
-  @SuppressWarnings("unchecked")
   static void buildOnce() {
     var tracer = new BytecodeTracer(CP, "com.example.app", null);
     result = new BidirectionalCallTreeBuilder(tracer).build(SEED_SIG);

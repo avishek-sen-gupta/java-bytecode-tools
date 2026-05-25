@@ -37,7 +37,11 @@ assert_json_contains "$OUT/forward.json" \
     "edges include CF edges with toBlock"
 
 assert_json_contains "$OUT/forward.json" \
-    '.trace.edges | any(.kind == "drilldown" and has("toSignature"))' \
-    "edges include drilldown edges with toSignature"
+    '.trace.edges | any(.kind == "drilldown" and has("toBlock"))' \
+    "edges include drilldown edges with toBlock"
+
+assert_json_contains "$OUT/forward.json" \
+    '.trace.blocks | any(.kind == "drilldown")' \
+    "blocks include drilldown ref nodes"
 
 report

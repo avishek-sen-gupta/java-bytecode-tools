@@ -44,7 +44,6 @@ public class ForwardTracer {
   static final String F_TRACE = "trace";
   static final String F_REF_INDEX = "refIndex";
   static final String F_KIND = "kind";
-  static final String F_TO_SIGNATURE = "toSignature";
 
   /**
    * Extract the fully qualified class name from a SootUp signature like {@code <com.example.Foo:
@@ -227,7 +226,8 @@ public class ForwardTracer {
 
     Map<String, Object> blockInfo = buildBlockTrace(method);
     @SuppressWarnings("unchecked")
-    List<Map<String, Object>> blocks = (List<Map<String, Object>>) blockInfo.get("blocks");
+    List<Map<String, Object>> blocks =
+        new ArrayList<>((List<Map<String, Object>>) blockInfo.get("blocks"));
     @SuppressWarnings("unchecked")
     List<Map<String, Object>> edges =
         new ArrayList<>((List<Map<String, Object>>) blockInfo.get("edges"));
@@ -237,13 +237,25 @@ public class ForwardTracer {
 
     List<DiscoveryResult.CalleeEntry> callees = discovery.calleeMap().getOrDefault(sig, List.of());
     List<Map<String, Object>> children = new ArrayList<>();
-    for (DiscoveryResult.CalleeEntry entry : callees) {
+    for (int i = 0; i < callees.size(); i++) {
+      DiscoveryResult.CalleeEntry entry = callees.get(i);
       int csLine = resolveCallSiteLine(frame, entry.signature());
       children.add(buildChildNode(entry.signature(), entry.classification(), csLine));
+
+      String refBlockId = "R" + i;
+      Map<String, Object> refBlock = new LinkedHashMap<>();
+      refBlock.put("id", refBlockId);
+      refBlock.put(F_METHOD_SIGNATURE, entry.signature());
+      refBlock.put(F_CLASS, extractClassName(entry.signature()));
+      refBlock.put(F_METHOD, extractMethodName(entry.signature()));
+      refBlock.put(F_KIND, "drilldown");
+      refBlock.put("stmts", List.of());
+      blocks.add(refBlock);
+
       String srcBlock = findBlockForLine(blocks, csLine);
       Map<String, Object> drilldown = new LinkedHashMap<>();
       drilldown.put("fromBlock", srcBlock.isEmpty() ? firstBlockId(blocks) : srcBlock);
-      drilldown.put(F_TO_SIGNATURE, entry.signature());
+      drilldown.put("toBlock", refBlockId);
       drilldown.put(F_KIND, "drilldown");
       edges.add(drilldown);
     }

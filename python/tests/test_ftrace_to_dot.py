@@ -329,6 +329,7 @@ class TestRenderMethodWithChildren:
         _, cross, _, _ = render_method(self._parent(self._ref_child()), 0)
         assert len(cross) == 1
         assert "#7952b3" in cross[0]
+        assert "dashed" in cross[0]
 
     def test_ref_child_cross_edge_from_call_site_block(self):
         from ftrace_to_dot import render_method

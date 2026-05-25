@@ -46,6 +46,7 @@ def find_block_for_line(blocks: list[dict], line: int) -> str:
 
 _BRANCH_COLORS: dict[str, str] = {"T": "#28a745", "F": "#dc3545"}
 _CALL_EDGE_STYLE: str = 'color="#7952b3", style=bold, penwidth=1.5'
+_REF_CALL_EDGE_STYLE: str = 'color="#7952b3", style=dashed, penwidth=1.5'
 
 
 def _sanitize_id(s: str) -> str:
@@ -152,7 +153,7 @@ def render_method(node: dict, counter: int) -> tuple[list[str], list[str], str, 
 
         if child.get("ref"):
             all_cross_edges.append(
-                f"  {src_nid} -> {child_entry_nid} [{_CALL_EDGE_STYLE}];"
+                f"  {src_nid} -> {child_entry_nid} [{_REF_CALL_EDGE_STYLE}];"
             )
         else:
             child_cluster_id = f"cluster_{child_counter}"

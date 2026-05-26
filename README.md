@@ -97,7 +97,7 @@ There are three main artifact families:
 
 - `buildcg` produces the call-graph JSON that feeds all method-level tools
 - `xtrace` produces a CFG-rich trace envelope that feeds the slicing/semantic pipeline
-- `fw-calltree`, `rev-calltree`, and `jspmap` all converge on the same flat `{nodes, calls, metadata}` schema for printing and rendering
+- `calltree` and `jspmap` all converge on the same flat `{nodes, calls, metadata}` schema for printing and rendering
 
 ```mermaid
 flowchart LR
@@ -122,8 +122,7 @@ flowchart LR
     flat[(flat graph JSON<br/>nodes + calls + metadata)]:::artifact
     semantic[(semantic graph JSON)]:::artifact
 
-    fw[fw-calltree]:::entry
-    rev[rev-calltree]:::entry
+    calltree[calltree]:::entry
     beanreg[bean-registry]:::entry
     jspmap[jspmap]:::entry
     beansjson[(bean registry JSON)]:::artifact
@@ -144,8 +143,7 @@ flowchart LR
     dump --> ranges
     buildcg --> cg
     cg --> xtrace
-    cg --> fw
-    cg --> rev
+    cg --> calltree
     cg --> jspmap
     webxml --> beanreg
     beanreg --> beansjson
@@ -167,8 +165,7 @@ flowchart LR
     src --> flatpaths
     flatpaths --> flatpathsjson
 
-    fw --> flat
-    rev --> flat
+    calltree --> flat
     jspmap --> flat
     flat --> cpview
     flat --> fpview
@@ -218,7 +215,7 @@ flowchart LR
 | `dump` | Inspect a class: method names and source line ranges | _(classpath only)_ |
 | `xtrace` | Forward trace from an entry point; produces CFG-rich trace envelope + statement AST sidecar | `buildcg` |
 | `reaching-conditions` | Enumerate paths to a sink line with accumulated branch conditions | _(classpath only)_ |
-| `ddg-inter-cfg` | Build interprocedural data dependency graph (DDG) artifact | `fw-calltree` / `rev-calltree` / `jspmap` (flat graph) |
+| `ddg-inter-cfg` | Build interprocedural data dependency graph (DDG) artifact | `calltree` / `jspmap` (flat graph) |
 | `ddg-slice` | Backward data dependency slice from a seed variable | `ddg-inter-cfg` |
 | `build-index` | Serialize SootUp program model to 18 TSV files for DuckDB ingestion | _(classpath only)_ |
 
@@ -227,8 +224,7 @@ flowchart LR
 #### Analysis
 | Tool | Purpose | Consumes output of |
 |---|---|---|
-| `fw-calltree` | Forward call tree (methods only) from a named entry point | `buildcg` |
-| `rev-calltree` | Backward BFS — all call chains that reach a target method | `buildcg` |
+| `calltree` | Forward (`--from-class`/`--from-method`), backward (`--to-class`/`--to-method`), or bidirectional call tree traversal | `buildcg` |
 | `jspmap` | Map JSP EL actions through the call graph | `buildcg`, `merge-beans` |
 
 #### CFG post-processing
@@ -243,15 +239,15 @@ flowchart LR
 | Tool | Purpose | Consumes output of |
 |---|---|---|
 | `ftrace-semantic-to-dot` | Render semantic graph to DOT/SVG | `ftrace-semantic` |
-| `calltree-print` | Print flat call tree as ASCII | `fw-calltree` / `rev-calltree` / `jspmap` |
-| `calltree-to-dot` | Render flat call tree to DOT/SVG | `fw-calltree` / `rev-calltree` / `jspmap` |
-| `frames-print` | Print backward trace chains | `rev-calltree` |
+| `calltree-print` | Print flat call tree as ASCII | `calltree` / `jspmap` |
+| `calltree-to-dot` | Render flat call tree to DOT/SVG | `calltree` / `jspmap` |
+| `frames-print` | Print backward trace chains | `calltree` (backward mode) |
 | `ddg-format` | Render DDG slice as ASCII tree, SVG, or DOT | `ddg-slice` |
 
 #### Prolog / inference
 | Tool | Purpose | Consumes output of |
 |---|---|---|
-| `ast-emit` | Extract AST facts from Java source files | `fw-calltree` / `rev-calltree` / `jspmap` (flat graph) |
+| `ast-emit` | Extract AST facts from Java source files | `calltree` / `jspmap` (flat graph) |
 | `prolog-emit` | Emit CFG, DDG, and AST as a Prolog fact base | `xtrace-slice`, `ddg-inter-cfg`, `ast-emit` |
 | `prolog-runner` | Execute Prolog micro-pass pipeline over a fact base | `prolog-emit` |
 
@@ -268,8 +264,8 @@ Two-step pipeline: `build-index` (Java) serializes the SootUp program model to T
 |------|---------|-------------------|
 | `build-index-db` | Load 18 TSV files into a DuckDB database (two parallel waves) | `build-index` |
 | `index-sanity-check` | Print row counts for key tables — quick load validation | `build-index-db` |
-| `db-fw-calltree` | DB-backed forward call tree; same `{nodes, calls, metadata}` schema as `fw-calltree` | `build-index-db` |
-| `compare-calltrees` | Run both `fw-calltree` and `db-fw-calltree`, print node/edge diff | `buildcg`, `build-index-db` |
+| `db-fw-calltree` | DB-backed forward call tree; same `{nodes, calls, metadata}` schema as `calltree` | `build-index-db` |
+| `compare-calltrees` | Run both `calltree` and `db-fw-calltree`, print node/edge diff | `buildcg`, `build-index-db` |
 
 #### J2EE Static Analysis
 
@@ -333,7 +329,7 @@ scripts/bytecode.sh --prefix com.example. "$CP" \
   dump com.example.app.OrderService --output order-service.json
 ```
 
-The `lineStart` and `lineEnd` values are how `xtrace` and `rev-calltree` identify methods when you use `--from-line` or `--to-line`.
+The `lineStart` and `lineEnd` values are how `xtrace` identifies methods when you use `--from-line`.
 
 ### 3. Forward Trace from an Entry Point (xtrace)
 
@@ -513,13 +509,13 @@ Branch steps include `branchOutcome` (`"True"` or `"False"`); non-branch steps d
 
 ## Call Tree (Methods Only)
 
-`fw-calltree` walks the call graph from a named entry point and emits a flat `{nodes, calls, metadata}` graph of all transitively reachable methods — method nodes and caller→callee edges only, no CFG blocks. Use this when you want a clean "what does this method call?" diagram.
+`calltree` walks the call graph from a named entry point and emits a flat `{nodes, calls, metadata}` graph of all transitively reachable methods — method nodes and caller→callee edges only, no CFG blocks. Use this when you want a clean "what does this method call?" diagram.
 
 ```bash
-uv --directory python run fw-calltree \
+uv --directory python run calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
   > calltree.json
 ```
@@ -536,49 +532,49 @@ uv --directory python run calltree-print --input calltree.json
 uv --directory python run calltree-to-dot --input calltree.json --svg -o calltree.svg
 
 # Piped — ASCII tree
-uv --directory python run fw-calltree \
+uv --directory python run calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
   | uv --directory python run calltree-print
 
 # Piped — SVG
-uv --directory python run fw-calltree \
+uv --directory python run calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
   | uv --directory python run calltree-to-dot --svg -o calltree.svg
 ```
 
-> **Note:** Do not pipe `fw-calltree` output through `ftrace-semantic`. That pipeline is for CFG-level (`xtrace`) output.
+> **Note:** Do not pipe `calltree` output through `ftrace-semantic`. That pipeline is for CFG-level (`xtrace`) output.
 
 ---
 
 ## Backward Trace
 
-`rev-calltree` performs a backward BFS over the call graph and finds all call chains that reach a target method.
+`calltree` with `--to-class`/`--to-method` performs a backward BFS over the call graph and finds all call chains that reach a target method.
 
 ```bash
-uv --directory python run rev-calltree \
-  --call-graph callgraph.json \
+uv --directory python run calltree \
+  --callgraph callgraph.json \
   --to-class com.example.app.JdbcOrderRepository \
-  --to-line 7 \
+  --to-method findById \
   > backward.json
 
 uv --directory python run frames-print < backward.json
 ```
 
-Constrain to a known entry point:
+Constrain to a known entry point (bidirectional):
 
 ```bash
-uv --directory python run rev-calltree \
-  --call-graph callgraph.json \
+uv --directory python run calltree \
+  --callgraph callgraph.json \
   --from-class com.example.app.OrderController \
-  --from-line 15 \
+  --from-method handleGet \
   --to-class com.example.app.JdbcOrderRepository \
-  --to-line 7
+  --to-method findById
 ```
 
 Finds all chains from the `--from-class` method down to the `--to-class` method. Both forms emit the same flat `{nodes, calls, metadata}` schema. `--max-depth` caps backward BFS depth; `--max-chains` caps the number of returned chains (default: 50).
@@ -587,17 +583,17 @@ Finds all chains from the `--from-class` method down to the `--to-class` method.
 
 ## Backward Data Dependency Slice
 
-`ddg-inter-cfg` enriches a `fw-calltree` artifact with per-method data dependency graphs (DDGs) and CFG edges. `ddg-slice` then performs an interprocedural backward slice: given a seed method and a local variable, it walks DDG edges backward and crosses method boundaries via parameter identity statements and return values.
+`ddg-inter-cfg` enriches a `calltree` artifact with per-method data dependency graphs (DDGs) and CFG edges. `ddg-slice` then performs an interprocedural backward slice: given a seed method and a local variable, it walks DDG edges backward and crosses method boundaries via parameter identity statements and return values.
 
 `--local-var` accepts bare Java names (`exportData`) or exact SSA-renamed Jimple names (`exportData#0`).
 
 ### 1. Build the DDG Artifact
 
 ```bash
-uv --directory python run fw-calltree \
+uv --directory python run calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderController \
-  --method handleGet \
+  --from-class com.example.app.OrderController \
+  --from-method handleGet \
   --pattern 'com\.example' \
   | scripts/bytecode.sh --prefix com.example. "$CP" ddg-inter-cfg \
   > ddg-artifact.json
@@ -751,7 +747,7 @@ scripts/bytecode.sh --prefix com.example. "$CP" dump com.example.app.OrderServic
 
 ## JSP/EL Analysis
 
-`merge-beans` combines JSF and Spring bean definitions into a unified registry. `jspmap` maps JSP EL actions through the call graph, consuming the unified beans and emitting the same flat `{nodes, calls, metadata}` schema as `fw-calltree` and `rev-calltree`.
+`merge-beans` combines JSF and Spring bean definitions into a unified registry. `jspmap` maps JSP EL actions through the call graph, consuming the unified beans and emitting the same flat `{nodes, calls, metadata}` schema as `calltree`.
 
 ```bash
 uv --directory python run parse-faces-config \
@@ -1028,16 +1024,16 @@ scripts/bytecode.sh --prefix com.example. "$CP" \
   --cfg-output forward.json --stmt-ast-output forward-stmts.json
 
 # Backward trace
-uv --directory python run rev-calltree \
-  --call-graph callgraph.json --to-class com.example.app.JdbcOrderRepository --to-line 7
+uv --directory python run calltree \
+  --callgraph callgraph.json --to-class com.example.app.JdbcOrderRepository --to-method findById
 
 # Call tree (methods only)
-uv --directory python run fw-calltree \
-  --callgraph callgraph.json --class com.example.app.OrderService --method processOrder \
+uv --directory python run calltree \
+  --callgraph callgraph.json --from-class com.example.app.OrderService --from-method processOrder \
   --pattern 'com\.example' \
   | uv --directory python run calltree-to-dot --svg -o calltree.svg
-uv --directory python run fw-calltree \
-  --callgraph callgraph.json --class com.example.app.OrderService --method processOrder \
+uv --directory python run calltree \
+  --callgraph callgraph.json --from-class com.example.app.OrderService --from-method processOrder \
   --pattern 'com\.example' \
   | uv --directory python run calltree-print
 
@@ -1066,8 +1062,8 @@ scripts/bytecode.sh --prefix com.example. "$CP" \
   reaching-conditions --from com.example.app.OrderService --method processOrder --to-line 42
 
 # Backward data dependency slice (piped)
-uv --directory python run fw-calltree \
-  --callgraph callgraph.json --class com.example.app.OrderController --method handleGet \
+uv --directory python run calltree \
+  --callgraph callgraph.json --from-class com.example.app.OrderController --from-method handleGet \
   --pattern 'com\.example' \
   | scripts/bytecode.sh --prefix com.example. "$CP" ddg-inter-cfg \
   | scripts/bytecode.sh --prefix com.example. "$CP" ddg-slice \

@@ -77,23 +77,20 @@ def collect_reachable(root_sig: str, ref_index: dict[str, MethodCFG]) -> frozens
     """BFS from root_sig through ref=True children present in ref_index.
 
     Returns frozenset of all visited signatures (including root).
-    Stops at children not in ref_index (external methods).
+    Stops at children absent from ref_index (external methods).
     """
-
-    def _bfs(queue: list[str], visited: frozenset[str]) -> frozenset[str]:
-        if not queue:
-            return visited
-        head, *tail = queue
-        if head in visited:
-            return _bfs(tail, visited)
-        entry = ref_index.get(head, {})
+    visited: set[str] = set()
+    queue = [root_sig]
+    while queue:
+        sig = queue.pop()
+        if sig in visited:
+            continue
+        entry = ref_index.get(sig, {})
         if not entry:
-            return _bfs(tail, visited)
-        new_visited = visited | {head}
-        new_children = _ref_children_in_index(entry, ref_index)
-        return _bfs(tail + new_children, new_visited)
-
-    return _bfs([root_sig], frozenset())
+            continue
+        visited.add(sig)
+        queue.extend(_ref_children_in_index(entry, ref_index))
+    return frozenset(visited)
 
 
 def build_envelope(

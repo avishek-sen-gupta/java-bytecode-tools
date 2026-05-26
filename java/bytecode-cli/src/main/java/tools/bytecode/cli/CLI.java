@@ -15,7 +15,7 @@ import picocli.CommandLine.*;
       "            Without it, every class visible on the classpath is analyzed.",
       "  classpath Colon-separated compiled .class directories or jars.",
       "",
-      "Subcommands: buildcg  dump  xtrace  ddg-inter-cfg  ddg-slice",
+      "Subcommands: buildcg  dump  xtrace  cfg-index  ddg-inter-cfg  ddg-slice",
       "",
       "JSON-producing commands write to stdout by default; use --output <file> to write a file.",
       "Exception: xtrace requires --cfg-output and --stmt-ast-output and does not emit JSON to"

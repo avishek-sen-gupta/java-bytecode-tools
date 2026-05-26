@@ -4,6 +4,10 @@ All tests use synthetic MethodCFG dicts — no file I/O.
 """
 
 import copy
+import json
+import sys
+
+import pytest
 
 from cfg_root import (
     build_envelope,
@@ -200,3 +204,31 @@ def test_collect_reachable_does_not_mutate_input():
     ref_index = copy.deepcopy(REF_INDEX)
     collect_reachable(SIG_A, ref_index)
     assert ref_index == REF_INDEX
+
+
+# ---------------------------------------------------------------------------
+# main() CLI tests
+# ---------------------------------------------------------------------------
+
+
+def test_root_not_found_exits(tmp_path, monkeypatch):
+    input_file = tmp_path / "index.json"
+    input_file.write_text(json.dumps({"refIndex": {}}))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "cfg-root",
+            "--input",
+            str(input_file),
+            "--from",
+            "com.example.Missing",
+            "--from-method",
+            "gone",
+        ],
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        from cfg_root import main
+
+        main()
+    assert exc_info.value.code == 1

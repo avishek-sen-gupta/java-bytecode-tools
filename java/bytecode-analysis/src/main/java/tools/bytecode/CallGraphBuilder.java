@@ -158,12 +158,11 @@ public class CallGraphBuilder {
                                       .filter(l -> l > 0)
                                       .max()
                                       .orElse(-1);
-                              if (minL > 0 && maxL > 0) {
-                                methodLines.put(mSig, new MethodLineRange(minL, maxL));
-                              }
-
-                              if (MethodModifier.isBridge(method.getModifiers())) {
+                              boolean isBridge = MethodModifier.isBridge(method.getModifiers());
+                              if (isBridge) {
                                 bridgeSigs.add(mSig);
+                              } else if (minL > 0 && maxL > 0) {
+                                methodLines.put(mSig, new MethodLineRange(minL, maxL));
                               }
 
                               for (Stmt stmt : stmts) {

@@ -108,7 +108,6 @@ flowchart LR
     subgraph inputs["Inputs"]
         cp[(classpath)]:::artifact
         jsp[(JSP files)]:::artifact
-        webxml[(web.xml)]:::artifact
         src[(Java source)]:::artifact
     end
 
@@ -123,9 +122,7 @@ flowchart LR
     semantic[(semantic graph JSON)]:::artifact
 
     calltree[calltree]:::entry
-    beanreg[bean-registry]:::entry
     jspmap[jspmap]:::entry
-    beansjson[(bean registry JSON)]:::artifact
 
     xslice[xtrace-slice]:::entry
     sem[ftrace-semantic]:::entry
@@ -145,9 +142,6 @@ flowchart LR
     cg --> xtrace
     cg --> calltree
     cg --> jspmap
-    webxml --> beanreg
-    beanreg --> beansjson
-    beansjson --> jspmap
     jsp --> jspmap
 
     xtrace --> trace

@@ -232,6 +232,50 @@ public class ForwardTracer {
     return refIndex;
   }
 
+  /**
+   * Build a statement-level AST sidecar for all methods in {@code sigToMethod}.
+   *
+   * <p>For every statement in every method body, serializes the Jimple AST using {@link
+   * JimpleStmtJsonSerializer} and emits an entry keyed by the global statement ID. Each entry
+   * contains: {@code stmtKind} (simple class name), {@code jimple} (string representation), {@code
+   * ast} (structured AST map), {@code sourceNames} (local → source name), {@code methodSignature},
+   * and {@code line}.
+   *
+   * <p>The returned map is suitable for writing as the {@code --stmt-ast-output} sidecar, which
+   * consumers such as {@code reaching-conditions2} join with the CFG JSON using {@code stmtId} as
+   * the key.
+   *
+   * @param sigToMethod all project methods indexed by signature
+   * @return map from global stmtId to statement AST entry
+   */
+  public Map<String, Object> buildStmtAstSidecar(Map<String, SootMethod> sigToMethod) {
+    JimpleStmtJsonSerializer serializer = new JimpleStmtJsonSerializer();
+    Map<String, Object> sidecar = new LinkedHashMap<>();
+
+    for (Map.Entry<String, SootMethod> entry : sigToMethod.entrySet()) {
+      String sig = entry.getKey();
+      SootMethod method = entry.getValue();
+      StatementIdIndex idIndex = StatementIdIndex.create(method);
+
+      for (Stmt stmt : method.getBody().getStmts()) {
+        String stmtId = idIndex.globalId(stmt);
+        Map<String, Object> ast = serializer.serialize(stmt);
+        Map<String, String> sourceNames = serializer.collectSourceNames(ast);
+
+        Map<String, Object> stmtEntry = new LinkedHashMap<>();
+        stmtEntry.put("stmtKind", stmt.getClass().getSimpleName());
+        stmtEntry.put("jimple", stmt.toString());
+        stmtEntry.put("ast", ast);
+        stmtEntry.put("sourceNames", sourceNames);
+        stmtEntry.put("methodSignature", sig);
+        stmtEntry.put("line", stmtAnalyzer.stmtLine(stmt));
+
+        sidecar.put(stmtId, stmtEntry);
+      }
+    }
+    return sidecar;
+  }
+
   private final BytecodeTracer tracer;
   private final StmtAnalyzer stmtAnalyzer;
 

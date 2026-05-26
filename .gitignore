@@ -58,6 +58,7 @@ logging-agent/.settings/
 .DS_Store
 
 # Claude Code
+.playwright-mcp/
 .claude/*
 !.claude/skills/
 !.claude/core/

@@ -5,10 +5,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import sootup.core.model.SootMethod;
-import sootup.java.core.JavaSootClass;
 import tools.bytecode.BytecodeTracer;
 import tools.bytecode.ForwardTracer;
 
@@ -57,14 +57,11 @@ class CfgIndexCommand extends BaseCommand {
   }
 
   private Map<String, SootMethod> indexProjectMethods(BytecodeTracer tracer) {
-    Map<String, SootMethod> sigToMethod = new LinkedHashMap<>();
-    for (JavaSootClass cls : tracer.getProjectClasses()) {
-      for (SootMethod method : cls.getMethods()) {
-        if (method.hasBody()) {
-          sigToMethod.put(method.getSignature().toString(), method);
-        }
-      }
-    }
-    return sigToMethod;
+    return tracer.getProjectClasses().stream()
+        .flatMap(cls -> cls.getMethods().stream())
+        .filter(SootMethod::hasBody)
+        .collect(
+            Collectors.toMap(
+                m -> m.getSignature().toString(), m -> m, (a, b) -> a, LinkedHashMap::new));
   }
 }

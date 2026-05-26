@@ -69,12 +69,17 @@ class JacksonJimpleSerializationExperimentTest {
 
   @Test
   void serializingWholeMethodBodyPullsInCyclicCfgGraph() {
-    ObjectMapper mapper = configuredMapper();
+    var body = processOrderMethod.getBody();
+    // Verify the method has branch points (if-stmts) — these create shared merge nodes
+    // in the CFG object graph (diamond pattern), causing Jackson to recurse through
+    // successors/predecessors cyclically until it hits the nesting depth limit.
+    boolean hasBranch = body.getStmtGraph().getNodes().stream().anyMatch(JIfStmt.class::isInstance);
+    assertTrue(
+        hasBranch, "processOrder must contain if-statements to create a cyclic CFG object graph");
 
+    ObjectMapper mapper = configuredMapper();
     JsonMappingException error =
-        assertThrows(
-            JsonMappingException.class,
-            () -> mapper.writeValueAsString(processOrderMethod.getBody()));
+        assertThrows(JsonMappingException.class, () -> mapper.writeValueAsString(body));
     assertTrue(error.getMessage().contains("Document nesting depth"));
   }
 

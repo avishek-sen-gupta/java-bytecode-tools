@@ -83,14 +83,17 @@ class TestRenderDotFlat:
         assert "dashed" in dot
 
     def test_roots_get_distinct_shape(self):
-        from calltree_to_dot import render_dot, find_roots
+        from calltree_to_dot import render_dot, find_roots, _sanitize_id
 
-        # SIG_A has no incoming edges → root
+        # SIG_A has no incoming edges → root; SIG_B is a callee → non-root
         nodes = frozenset({SIG_A, SIG_B})
         calls = [{"from": SIG_A, "to": SIG_B}]
         roots = find_roots(nodes, calls)
-        assert SIG_A in roots
-        assert SIG_B not in roots
+        edges = frozenset({(SIG_A, SIG_B)})
+        label_map = {SIG_A: "A.foo", SIG_B: "B.bar"}
+        dot = render_dot(nodes, edges, frozenset(), label_map, roots)
+        assert f'{_sanitize_id(SIG_A)} [label="A.foo" shape=ellipse]' in dot
+        assert f'{_sanitize_id(SIG_B)} [label="B.bar" shape=box]' in dot
 
 
 # ---------------------------------------------------------------------------

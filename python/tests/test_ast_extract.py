@@ -381,10 +381,15 @@ class TestExtractAst:
         assert len(result.classes) == 0
 
     def test_no_infinite_loop_on_circular_refs(self):
-        """If A references B and B references A, closure terminates."""
-        calltree = self._calltree_for("com.example.TypeRefs")
+        """CircularA references CircularB and CircularB references CircularA.
+        Closure must terminate and include exactly both classes — no infinite expansion.
+        """
+        calltree = self._calltree_for("com.example.CircularA")
         result = extract_ast(calltree, FIXTURES)
-        assert isinstance(result, AstOutput)
+        class_names = {c.class_name for c in result.classes}
+        assert "com.example.CircularA" in class_names
+        assert "com.example.CircularB" in class_names
+        assert result.metadata.total_classes == 2
 
     def test_import_based_resolution(self):
         """Type names are resolved using import declarations for FQCN mapping."""

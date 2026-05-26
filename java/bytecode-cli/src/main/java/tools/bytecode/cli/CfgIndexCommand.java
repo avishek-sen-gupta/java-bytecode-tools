@@ -72,7 +72,7 @@ class CfgIndexCommand extends BaseCommand {
           "[cfg-index] Done: " + refIndex.size() + " method CFGs in " + elapsed + "s");
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());
-      System.exit(1);
+      throw new RuntimeException(e.getMessage(), e);
     }
   }
 

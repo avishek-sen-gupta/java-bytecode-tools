@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -17,34 +18,30 @@ class CfgIndexCommandIntegrationTest {
   static final String ORDER_SERVICE_SIG =
       "<com.example.app.OrderService: java.lang.String processOrder(int)>";
 
+  @TempDir static Path sharedDir;
+
   @TempDir Path outputDir;
+
+  @BeforeAll
+  static void buildCallGraph() {
+    int exit =
+        new CommandLine(new CLI())
+            .execute(
+                "--prefix",
+                "com.example.app",
+                Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
+                "buildcg",
+                "--output",
+                sharedDir.resolve("callgraph.json").toString());
+    assertEquals(0, exit, "buildcg must succeed before cfg-index tests can run");
+  }
 
   private Path fixtureClasses() {
     return Paths.get("../../test-fixtures/classes").toAbsolutePath();
   }
 
-  /**
-   * Resolve the pre-built callgraph from the main worktree. Falls back to the local test-fixtures
-   * target if it happens to exist (e.g., after running E2E tests in the worktree).
-   */
   private Path resolveCallGraph() {
-    Path local = Paths.get("../../test-fixtures/target/callgraph.json").toAbsolutePath();
-    if (Files.exists(local)) {
-      return local;
-    }
-    // Main worktree's pre-built artifact (always present after any E2E run on main)
-    Path mainWorktree =
-        Paths.get(
-                "../../test-fixtures/classes/../../../java-bytecode-tools/test-fixtures/target/callgraph.json")
-            .toAbsolutePath();
-    if (Files.exists(mainWorktree)) {
-      return mainWorktree;
-    }
-    // Fallback: well-known absolute path used by CI / local dev
-    return Paths.get(
-            System.getProperty("user.home"),
-            "code/java-bytecode-tools/test-fixtures/target/callgraph.json")
-        .toAbsolutePath();
+    return sharedDir.resolve("callgraph.json");
   }
 
   private int runCfgIndex(Path cgPath, Path cfgOutput) {

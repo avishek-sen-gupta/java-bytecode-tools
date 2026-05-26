@@ -96,7 +96,7 @@ uv --directory python run xtrace-slice --expand-refs --to com.example.app.JdbcOr
 There are three main artifact families:
 
 - `buildcg` produces the call-graph JSON that feeds all method-level tools
-- `xtrace` produces a CFG-rich trace envelope that feeds the slicing/semantic pipeline
+- `xtrace` (entry-point trace) or `cfg-index` + `cfg-root` (whole-program index → rooted envelope) produce the CFG-rich trace envelope that feeds the slicing/semantic pipeline
 - `calltree` and `jspmap` all converge on the same flat `{nodes, calls, metadata}` schema for printing and rendering
 
 ```mermaid
@@ -113,9 +113,12 @@ flowchart LR
     dump[dump]:::entry
     buildcg[buildcg]:::entry
     xtrace[xtrace]:::entry
+    cfgindex[cfg-index]:::entry
+    cfgroot[cfg-root]:::entry
 
     ranges[(method ranges JSON)]:::artifact
     cg[(call graph JSON)]:::artifact
+    cfgindexout[(cfg-index JSON<br/>refIndex)]:::artifact
     trace[(trace envelope JSON<br/>trace + refIndex)]:::artifact
     flat[(flat graph JSON<br/>nodes + calls + metadata)]:::artifact
     semantic[(semantic graph JSON)]:::artifact
@@ -134,13 +137,18 @@ flowchart LR
     cp --> dump
     cp --> buildcg
     cp --> xtrace
+    cp --> cfgindex
 
     dump --> ranges
     buildcg --> cg
     cg --> xtrace
     cg --> calltree
+    cg --> cfgindex
 
     xtrace --> trace
+    cfgindex --> cfgindexout
+    cfgindexout --> cfgroot
+    cfgroot --> trace
     trace --> xslice
     xslice --> sliced[(sliced trace JSON)]:::artifact
     sliced --> sem
@@ -203,6 +211,7 @@ flowchart LR
 | `buildcg` | Build whole-program call graph from `.class` files | _(classpath only)_ |
 | `dump` | Inspect a class: method names and source line ranges | _(classpath only)_ |
 | `xtrace` | Forward trace from an entry point; produces CFG-rich trace envelope + statement AST sidecar | `buildcg` |
+| `cfg-index` | Whole-program CFG dump — full `MethodCFG` for every project method, no entry point; output feeds `cfg-root` | `buildcg` |
 | `reaching-conditions` | Enumerate paths to a sink line with accumulated branch conditions | _(classpath only)_ |
 | `ddg-inter-cfg` | Build interprocedural data dependency graph (DDG) artifact | `calltree` / `jspmap` (flat graph) |
 | `ddg-slice` | Backward data dependency slice from a seed variable | `ddg-inter-cfg` |
@@ -219,7 +228,8 @@ flowchart LR
 #### CFG post-processing
 | Tool | Purpose | Consumes output of |
 |---|---|---|
-| `xtrace-slice` | Expand ref nodes (`--expand-refs`), inter-slice to `--from`/`--to` class, or intra-slice between source lines (`--from C --to C --from-line N --to-line M`) | `xtrace` |
+| `cfg-root` | Pick a root method from a `cfg-index` flat dump and produce a rooted `{ trace, refIndex }` envelope for `xtrace-slice` | `cfg-index` |
+| `xtrace-slice` | Expand ref nodes (`--expand-refs`), inter-slice to `--from`/`--to` class, or intra-slice between source lines (`--from C --to C --from-line N --to-line M`) | `xtrace` or `cfg-root` |
 | `ftrace-semantic` | Build semantic graph from a sliced/expanded trace | `xtrace-slice` |
 | `ftrace-src-flat-paths` | Enumerate all execution paths with source text and branch outcomes | `xtrace-slice` |
 | `ftrace-validate` | Validate semantic graph output | `ftrace-semantic` |

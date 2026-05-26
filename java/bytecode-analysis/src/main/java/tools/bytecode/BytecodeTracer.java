@@ -126,12 +126,6 @@ public class BytecodeTracer {
     return lineMapReporter.dumpLineMap(className);
   }
 
-  public List<Map<String, Object>> extractReachingConditions(
-      String className, String methodName, int sinkLine) {
-    return new ReachingConditionsExtractor(view, methodResolver, stmtAnalyzer)
-        .extract(className, methodName, sinkLine);
-  }
-
   /**
    * Returns the method signatures of all direct callees of the given method, computed on-demand by
    * scanning the method body. Returns empty list if the method is not found, has no body, or throws

@@ -18,7 +18,7 @@ def _edge(from_block: str, to_block: str, label: str = "") -> dict:
 
 class TestBuildEdgeLabelIndex:
     def test_labeled_edge(self):
-        from reaching_conditions2 import build_edge_label_index
+        from reaching_conditions import build_edge_label_index
 
         edges = [_edge("b0", "b1", "T"), _edge("b0", "b2", "F")]
         idx = build_edge_label_index(edges)
@@ -26,18 +26,18 @@ class TestBuildEdgeLabelIndex:
         assert idx[("b0", "b2")] == "F"
 
     def test_unlabeled_edge_stored_as_empty_string(self):
-        from reaching_conditions2 import build_edge_label_index
+        from reaching_conditions import build_edge_label_index
 
         idx = build_edge_label_index([_edge("b0", "b1")])
         assert idx[("b0", "b1")] == ""
 
     def test_empty_edges(self):
-        from reaching_conditions2 import build_edge_label_index
+        from reaching_conditions import build_edge_label_index
 
         assert build_edge_label_index([]) == {}
 
     def test_does_not_mutate_input(self):
-        from reaching_conditions2 import build_edge_label_index
+        from reaching_conditions import build_edge_label_index
 
         edges = [_edge("b0", "b1", "T")]
         original = copy.deepcopy(edges)
@@ -47,7 +47,7 @@ class TestBuildEdgeLabelIndex:
 
 class TestBuildBlockIndex:
     def test_indexes_by_id(self):
-        from reaching_conditions2 import build_block_index
+        from reaching_conditions import build_block_index
 
         blocks = [_block("b0", ["s0"]), _block("b1", ["s1"])]
         idx = build_block_index(blocks)
@@ -55,12 +55,12 @@ class TestBuildBlockIndex:
         assert idx["b1"]["id"] == "b1"
 
     def test_empty_blocks(self):
-        from reaching_conditions2 import build_block_index
+        from reaching_conditions import build_block_index
 
         assert build_block_index([]) == {}
 
     def test_does_not_mutate_input(self):
-        from reaching_conditions2 import build_block_index
+        from reaching_conditions import build_block_index
 
         blocks = [_block("b0", ["s0"])]
         original = copy.deepcopy(blocks)
@@ -70,7 +70,7 @@ class TestBuildBlockIndex:
 
 class TestExtractClassFromMethodSig:
     def test_extracts_fqcn(self):
-        from reaching_conditions2 import extract_class_from_method_sig
+        from reaching_conditions import extract_class_from_method_sig
 
         result = extract_class_from_method_sig(
             "<com.example.app.MyService: void doThing()>"
@@ -78,7 +78,7 @@ class TestExtractClassFromMethodSig:
         assert result == "com.example.app.MyService"
 
     def test_short_class(self):
-        from reaching_conditions2 import extract_class_from_method_sig
+        from reaching_conditions import extract_class_from_method_sig
 
         result = extract_class_from_method_sig("<Foo: int bar()>")
         assert result == "Foo"
@@ -86,19 +86,19 @@ class TestExtractClassFromMethodSig:
 
 class TestRenderConditionExpr:
     def test_renders_local_op1_and_int_op2(self):
-        from reaching_conditions2 import render_condition_expr
+        from reaching_conditions import render_condition_expr
 
         condition = {"op1": {"name": "x"}, "op2": {"value": 0}, "symbol": " != "}
         assert render_condition_expr(condition) == "x != 0"
 
     def test_renders_two_locals(self):
-        from reaching_conditions2 import render_condition_expr
+        from reaching_conditions import render_condition_expr
 
         condition = {"op1": {"name": "a"}, "op2": {"name": "b"}, "symbol": " > "}
         assert render_condition_expr(condition) == "a > b"
 
     def test_symbol_with_spaces_preserved(self):
-        from reaching_conditions2 import render_condition_expr
+        from reaching_conditions import render_condition_expr
 
         condition = {"op1": {"name": "flag"}, "op2": {"value": 1}, "symbol": " == "}
         assert render_condition_expr(condition) == "flag == 1"
@@ -106,7 +106,7 @@ class TestRenderConditionExpr:
 
 class TestRenderFieldAccessJimple:
     def test_renders_field_access(self):
-        from reaching_conditions2 import render_field_access_jimple
+        from reaching_conditions import render_field_access_jimple
 
         right_op = {
             "base": {"name": "obj"},
@@ -119,7 +119,7 @@ class TestRenderFieldAccessJimple:
         assert render_field_access_jimple(right_op) == "obj.<com.example.Foo: int bar>"
 
     def test_renders_stack_variable_base(self):
-        from reaching_conditions2 import render_field_access_jimple
+        from reaching_conditions import render_field_access_jimple
 
         right_op = {
             "base": {"name": "$stack3"},
@@ -137,7 +137,7 @@ class TestRenderFieldAccessJimple:
 
 class TestRenderInvokeJimple:
     def test_renders_virtual_call_no_params(self):
-        from reaching_conditions2 import render_invoke_jimple
+        from reaching_conditions import render_invoke_jimple
 
         invoke_expr = {
             "base": {"name": "svc"},
@@ -153,7 +153,7 @@ class TestRenderInvokeJimple:
         )
 
     def test_renders_virtual_call_void_return_type(self):
-        from reaching_conditions2 import render_invoke_jimple
+        from reaching_conditions import render_invoke_jimple
 
         invoke_expr = {
             "base": {"name": "out"},
@@ -170,7 +170,7 @@ class TestRenderInvokeJimple:
         )
 
     def test_renders_virtual_call_with_params(self):
-        from reaching_conditions2 import render_invoke_jimple
+        from reaching_conditions import render_invoke_jimple
 
         invoke_expr = {
             "base": {"name": "repo"},
@@ -261,7 +261,7 @@ def _invoke_ast(
 
 class TestConditionsForStmt:
     def test_explicit_condition_true_branch(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JIfStmt", _if_ast("x"))
         result = conditions_for_stmt(ir_entry, "b0", "b1", {("b0", "b1"): "T"})
@@ -276,28 +276,28 @@ class TestConditionsForStmt:
         assert cond["line"] == 10
 
     def test_explicit_condition_false_branch(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JIfStmt", _if_ast("flag"))
         result = conditions_for_stmt(ir_entry, "b0", "b2", {("b0", "b2"): "F"})
         assert result[0]["polarity"] == "false"
 
     def test_explicit_condition_unlabeled_edge_skipped(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JIfStmt", _if_ast("x"))
         result = conditions_for_stmt(ir_entry, "b0", "b1", {("b0", "b1"): ""})
         assert result == []
 
     def test_explicit_condition_last_block_skipped(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JIfStmt", _if_ast("x"))
         result = conditions_for_stmt(ir_entry, "b0", "", {})
         assert result == []
 
     def test_implicit_null_field_read(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JAssignStmt", _field_ast("obj"))
         result = conditions_for_stmt(ir_entry, "b0", "", {})
@@ -310,14 +310,14 @@ class TestConditionsForStmt:
         assert cond["sourceName"] == "obj"
 
     def test_implicit_null_skips_this_base(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JAssignStmt", _field_ast("this"))
         result = conditions_for_stmt(ir_entry, "b0", "", {})
         assert result == []
 
     def test_implicit_null_virtual_invoke_assign(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JAssignStmt", _invoke_ast("svc"))
         result = conditions_for_stmt(ir_entry, "b0", "", {})
@@ -329,7 +329,7 @@ class TestConditionsForStmt:
         assert cond["source"] == "svc"
 
     def test_implicit_null_virtual_invoke_stmt(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JInvokeStmt", _invoke_ast("svc"))
         result = conditions_for_stmt(ir_entry, "b0", "", {})
@@ -337,21 +337,21 @@ class TestConditionsForStmt:
         assert result[0]["type"] == "implicit_null"
 
     def test_implicit_null_skips_this_invoke(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JInvokeStmt", _invoke_ast("this"))
         result = conditions_for_stmt(ir_entry, "b0", "", {})
         assert result == []
 
     def test_implicit_null_skips_init_invoke(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JInvokeStmt", _invoke_ast("obj", method_name="<init>"))
         result = conditions_for_stmt(ir_entry, "b0", "", {})
         assert result == []
 
     def test_sourcename_resolved_when_present(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JIfStmt", _if_ast("$stack3"), source_names={"$stack3": "count"})
         result = conditions_for_stmt(ir_entry, "b0", "b1", {("b0", "b1"): "T"})
@@ -359,21 +359,21 @@ class TestConditionsForStmt:
         assert result[0]["source"] == "$stack3"
 
     def test_sourcename_falls_back_to_jimple_name(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JIfStmt", _if_ast("$stack5"), source_names={})
         result = conditions_for_stmt(ir_entry, "b0", "b1", {("b0", "b1"): "T"})
         assert result[0]["sourceName"] == "$stack5"
 
     def test_non_if_non_assign_stmt_returns_empty(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JGotoStmt", {})
         result = conditions_for_stmt(ir_entry, "b0", "b1", {("b0", "b1"): "T"})
         assert result == []
 
     def test_does_not_mutate_input(self):
-        from reaching_conditions2 import conditions_for_stmt
+        from reaching_conditions import conditions_for_stmt
 
         ir_entry = _ir("JIfStmt", _if_ast("x"))
         original = copy.deepcopy(ir_entry)
@@ -384,7 +384,7 @@ class TestConditionsForStmt:
 
 class TestConditionsForPath:
     def test_explicit_condition_on_t_edge(self):
-        from reaching_conditions2 import (
+        from reaching_conditions import (
             build_block_index,
             build_edge_label_index,
             conditions_for_path,
@@ -407,7 +407,7 @@ class TestConditionsForPath:
         assert result[0]["polarity"] == "true"
 
     def test_skips_stmt_without_stmtid(self):
-        from reaching_conditions2 import (
+        from reaching_conditions import (
             build_block_index,
             conditions_for_path,
         )
@@ -417,7 +417,7 @@ class TestConditionsForPath:
         assert result == []
 
     def test_skips_stmt_not_in_sidecar(self):
-        from reaching_conditions2 import (
+        from reaching_conditions import (
             build_block_index,
             conditions_for_path,
         )
@@ -427,7 +427,7 @@ class TestConditionsForPath:
         assert result == []
 
     def test_does_not_mutate_input(self):
-        from reaching_conditions2 import (
+        from reaching_conditions import (
             build_block_index,
             conditions_for_path,
         )
@@ -444,7 +444,7 @@ class TestConditionsForPath:
 
 class TestExtractConditions:
     def test_two_paths_from_branch(self):
-        from reaching_conditions2 import extract_conditions
+        from reaching_conditions import extract_conditions
 
         # CFG: b0 (JIfStmt) → b1 (T) or b2 (F), both → b3 (sink)
         cfg_artifact = {
@@ -478,7 +478,7 @@ class TestExtractConditions:
         assert polarities == {"true", "false"}
 
     def test_no_paths_returns_empty_list(self):
-        from reaching_conditions2 import extract_conditions
+        from reaching_conditions import extract_conditions
 
         cfg_artifact = {
             "sliceParams": {"fromLine": 1, "toLine": 99},
@@ -491,7 +491,7 @@ class TestExtractConditions:
         assert result == []
 
     def test_does_not_mutate_input(self):
-        from reaching_conditions2 import extract_conditions
+        from reaching_conditions import extract_conditions
 
         cfg_artifact = {
             "sliceParams": {"fromLine": 1, "toLine": 5},

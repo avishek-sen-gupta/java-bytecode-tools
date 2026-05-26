@@ -85,16 +85,16 @@ assert_file_contains "$OUT/fp-trace.dot" "processOrder" \
 echo ""
 echo "Phase 3: Backward trace pipeline"
 
-$UV rev-calltree \
-  --call-graph "$OUT/callgraph.json" \
+$UV calltree \
+  --callgraph "$OUT/callgraph.json" \
   --to-class "$TARGET_CLASS" \
-  --to-line "$FIND_BY_ID_LINE" \
+  --to-method findById \
   > "$OUT/fp-rev-calltree.json"
 
 assert_json_contains "$OUT/fp-rev-calltree.json" '.nodes | length > 0' \
-    "rev-calltree: nodes present"
+    "calltree: nodes present"
 assert_json_contains "$OUT/fp-rev-calltree.json" '.calls | length > 0' \
-    "rev-calltree: calls present"
+    "calltree: calls present"
 
 $UV frames-print --input "$OUT/fp-rev-calltree.json" \
   --output "$OUT/fp-frames.txt"
@@ -115,17 +115,17 @@ assert_file_contains "$OUT/fp-backward.dot" "digraph" \
 echo ""
 echo "Phase 4: Forward call tree pipeline"
 
-$UV fw-calltree \
+$UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --class "$ENTRY_CLASS" \
-  --method "$ENTRY_METHOD" \
+  --from-class "$ENTRY_CLASS" \
+  --from-method "$ENTRY_METHOD" \
   --pattern 'com\.example' \
   --output "$OUT/fp-fw-calltree.json"
 
 assert_json_contains "$OUT/fp-fw-calltree.json" '.nodes | length > 0' \
-    "fw-calltree: nodes present"
+    "calltree: nodes present"
 assert_json_contains "$OUT/fp-fw-calltree.json" '.calls | length > 0' \
-    "fw-calltree: calls present"
+    "calltree: calls present"
 
 $UV calltree-print --input "$OUT/fp-fw-calltree.json" \
   > "$OUT/fp-calltree-ascii.txt"

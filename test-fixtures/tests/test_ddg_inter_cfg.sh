@@ -4,10 +4,10 @@ setup; load_line_numbers
 
 echo "ddg-inter-cfg stdin -> stdout"
 
-$UV fw-calltree \
+$UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg 2>/dev/null | tee "$OUT/ddg-inter-cfg.json" > /dev/null
 
@@ -38,10 +38,10 @@ assert_json_contains "$OUT/ddg-inter-cfg.json" \
 echo ""
 echo "ddg-inter-cfg --input/--output"
 
-$UV fw-calltree \
+$UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
   > "$OUT/fw-calltree.json"
 

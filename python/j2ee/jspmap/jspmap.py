@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 
-from fw_calltree import build_graph as _calltree_build_graph
+from calltree import build_graph as _calltree_build_graph
 from node_types import NodeType
 from j2ee.jspmap.jsp_parser import ELAction, parse_jsps
 from j2ee.jspmap.protocols import BeanInfo

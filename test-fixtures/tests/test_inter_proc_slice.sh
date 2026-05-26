@@ -9,10 +9,10 @@ echo "inter-procedural backward slice through OrderService.processOrder()"
 echo "  (tests pre-computed PARAM and RETURN edges in DDG)"
 
 # Build calltree rooted at OrderService.processOrder
-$UV fw-calltree \
+$UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg 2>/dev/null \
   | tee "$OUT/inter-proc-ddg.json" > /dev/null

@@ -5,10 +5,10 @@ setup; load_line_numbers
 
 echo "rev-calltree --to-class (backward trace)"
 
-$UV rev-calltree \
-  --call-graph "$OUT/callgraph.json" \
+$UV calltree \
+  --callgraph "$OUT/callgraph.json" \
   --to-class com.example.app.JdbcOrderRepository \
-  --to-line "$FIND_BY_ID_LINE" \
+  --to-method findById \
   2>/dev/null | tee "$OUT/backward-chains.json" > /dev/null
 
 assert_json_contains "$OUT/backward-chains.json" \
@@ -20,8 +20,8 @@ assert_json_contains "$OUT/backward-chains.json" \
     "calls present"
 
 assert_json_contains "$OUT/backward-chains.json" \
-    '.metadata.tool == "rev-calltree"' \
-    "metadata.tool is rev-calltree"
+    '.metadata.tool == "calltree"' \
+    "metadata.tool is calltree"
 
 assert_json_contains "$OUT/backward-chains.json" \
     '.metadata.toClass == "com.example.app.JdbcOrderRepository"' \
@@ -34,10 +34,10 @@ assert_json_contains "$OUT/backward-chains.json" \
 echo ""
 echo "rev-calltree bridge deduplication (covariant return type)"
 
-$UV rev-calltree \
-  --call-graph "$OUT/callgraph.json" \
+$UV calltree \
+  --callgraph "$OUT/callgraph.json" \
   --to-class com.example.app.CovConcreteDao \
-  --to-line "$COV_LOOKUP_LINE" \
+  --to-method lookup \
   2>/dev/null | tee "$OUT/backward-cov.json" > /dev/null
 
 assert_json_contains "$OUT/backward-cov.json" \

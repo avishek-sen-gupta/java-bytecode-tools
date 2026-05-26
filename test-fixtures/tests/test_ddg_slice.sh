@@ -6,10 +6,10 @@ METHOD="<com.example.app.OrderService: java.lang.String processOrder(int)>"
 
 echo "ddg-slice stdin -> stdout pipeline"
 
-$UV fw-calltree \
+$UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg 2>/dev/null \
   | $B ddg-slice \
@@ -44,10 +44,10 @@ assert_json_contains "$OUT/ddg-slice.json" \
 echo ""
 echo "ddg-slice --input/--output file mode"
 
-$UV fw-calltree \
+$UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg 2>/dev/null > "$OUT/ddg-inter-cfg.json"
 

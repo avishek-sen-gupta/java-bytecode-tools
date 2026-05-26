@@ -5,12 +5,12 @@ setup; load_line_numbers
 
 echo "rev-calltree --from-class --to-class (bidirectional)"
 
-$UV rev-calltree \
-  --call-graph "$OUT/callgraph.json" \
+$UV calltree \
+  --callgraph "$OUT/callgraph.json" \
   --from-class com.example.app.OrderController \
-  --from-line "$HANDLE_GET_LINE" \
+  --from-method handleGet \
   --to-class com.example.app.JdbcOrderRepository \
-  --to-line "$FIND_BY_ID_LINE" \
+  --to-method findById \
   2>/dev/null | tee "$OUT/bidirectional.json" > /dev/null
 
 assert_json_contains "$OUT/bidirectional.json" \

@@ -33,15 +33,15 @@ assert_file_contains "$OUT/pr-expanded.json" "trace" \
 assert_file_contains "$OUT/pr-expanded.json" "blocks" \
     "xtrace-slice: expanded refs"
 
-$UV fw-calltree \
+$UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --class "$ENTRY_CLASS" \
-  --method "$ENTRY_METHOD" \
+  --from-class "$ENTRY_CLASS" \
+  --from-method "$ENTRY_METHOD" \
   --pattern 'com\.example' \
   --output "$OUT/pr-fw-calltree.json"
 
 assert_file_contains "$OUT/pr-fw-calltree.json" "nodes" \
-    "fw-calltree: generated calltree"
+    "calltree: generated calltree"
 
 cat "$OUT/pr-fw-calltree.json" \
   | $B ddg-inter-cfg 2>/dev/null > "$OUT/pr-ddg-artifact.json"

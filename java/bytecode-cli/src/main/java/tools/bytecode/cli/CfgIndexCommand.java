@@ -36,20 +36,27 @@ class CfgIndexCommand extends BaseCommand {
   @Override
   public void run() {
     try {
+      long startMs = System.currentTimeMillis();
+
+      System.err.println("[cfg-index] Loading project classes...");
       BytecodeTracer tracer = new BytecodeTracer(parent.classpath, parent.prefix, callGraphFile);
       Map<String, SootMethod> sigToMethod = indexProjectMethods(tracer);
-      System.err.println("Methods: " + sigToMethod.size());
+      System.err.println("[cfg-index] Found " + sigToMethod.size() + " methods with bodies");
 
       ForwardTracer forwardTracer = new ForwardTracer(tracer);
       Function<String, List<String>> calleeProvider = forwardTracer.buildCalleeProvider();
 
+      System.err.println(
+          "[cfg-index] Building CFG index for " + sigToMethod.size() + " methods...");
       Map<String, Object> refIndex = forwardTracer.buildAllCFGs(sigToMethod, calleeProvider);
 
       Map<String, Object> envelope = new LinkedHashMap<>();
       envelope.put("refIndex", refIndex);
 
       writeJson(cfgOutput, envelope, "CFG index output");
-      System.err.println("Done: " + refIndex.size() + " method CFGs");
+      long elapsed = (System.currentTimeMillis() - startMs) / 1000;
+      System.err.println(
+          "[cfg-index] Done: " + refIndex.size() + " method CFGs in " + elapsed + "s");
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());
       System.exit(1);

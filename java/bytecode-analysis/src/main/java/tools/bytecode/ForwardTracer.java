@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import sootup.core.graph.BasicBlock;
@@ -281,7 +282,9 @@ public class ForwardTracer {
   public Map<String, Object> buildAllCFGs(
       Map<String, SootMethod> sigToMethod, Function<String, List<String>> calleeProvider) {
     Set<String> knownSignatures = sigToMethod.keySet();
+    int total = sigToMethod.size();
 
+    System.err.println("[cfg-index] Building callee map for " + total + " methods...");
     Map<String, List<DiscoveryResult.CalleeEntry>> calleeMap =
         sigToMethod.keySet().stream()
             .collect(
@@ -303,8 +306,18 @@ public class ForwardTracer {
     DiscoveryResult discovery =
         new DiscoveryResult(new LinkedHashSet<>(sigToMethod.keySet()), calleeMap);
 
+    System.err.println("[cfg-index] Building CFG bodies...");
+    AtomicInteger counter = new AtomicInteger(0);
     Map<String, Object> refIndex =
         sigToMethod.keySet().stream()
+            .peek(
+                sig -> {
+                  int n = counter.incrementAndGet();
+                  if (n % 50 == 0 || n == total) {
+                    System.err.printf(
+                        "[cfg-index]   %d/%d (%.0f%%)%n", n, total, 100.0 * n / total);
+                  }
+                })
             .collect(
                 Collectors.toMap(
                     sig -> sig,

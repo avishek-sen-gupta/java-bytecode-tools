@@ -287,8 +287,9 @@ public class ForwardTracer {
         }
         StatementIdIndex idIndex = StatementIdIndex.create(method);
 
-        for (Stmt stmt : method.getBody().getStmts()) {
-          String stmtId = idIndex.globalId(stmt);
+        for (Map.Entry<Stmt, String> stmtEntry : idIndex.globalIds().entrySet()) {
+          Stmt stmt = stmtEntry.getKey();
+          String stmtId = stmtEntry.getValue();
           Map<String, Object> ast = serializer.serialize(stmt);
           Map<String, String> sourceNames = serializer.collectSourceNames(ast);
 

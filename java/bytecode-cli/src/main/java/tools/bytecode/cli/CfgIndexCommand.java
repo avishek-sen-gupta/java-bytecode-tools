@@ -53,23 +53,14 @@ class CfgIndexCommand extends BaseCommand {
       ForwardTracer forwardTracer = new ForwardTracer(tracer);
       Function<String, List<String>> calleeProvider = forwardTracer.buildCalleeProvider();
 
-      System.err.println(
-          "[cfg-index] Building CFG index for " + sigToMethod.size() + " methods...");
-      Map<String, Object> refIndex = forwardTracer.buildAllCFGs(sigToMethod, calleeProvider);
-
-      Map<String, Object> envelope = new LinkedHashMap<>();
-      envelope.put("refIndex", refIndex);
-
-      writeJson(cfgOutput, envelope, "CFG index output");
+      forwardTracer.writeCfgIndex(sigToMethod, calleeProvider, cfgOutput);
 
       if (stmtAstOutput != null) {
         forwardTracer.writeStmtAstSidecar(sigToMethod, stmtAstOutput);
-        System.err.println("[cfg-index] Wrote stmt-ast sidecar to " + stmtAstOutput);
       }
 
       long elapsed = (System.currentTimeMillis() - startMs) / 1000;
-      System.err.println(
-          "[cfg-index] Done: " + refIndex.size() + " method CFGs in " + elapsed + "s");
+      System.err.println("[cfg-index] Total time: " + elapsed + "s");
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());
       throw new RuntimeException(e.getMessage(), e);

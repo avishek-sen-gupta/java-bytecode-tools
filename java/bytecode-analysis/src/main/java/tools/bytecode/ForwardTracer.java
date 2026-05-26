@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import sootup.core.graph.BasicBlock;
@@ -188,8 +187,20 @@ public class ForwardTracer {
    * @param calleeProvider maps a signature to its list of callee signatures
    * @return map from signature to MethodCFG suitable for the refIndex envelope
    */
-  public Map<String, Object> buildAllCFGs(
-      Map<String, SootMethod> sigToMethod, Function<String, List<String>> calleeProvider) {
+  /**
+   * Build all per-method CFGs and stream the {@code {"refIndex": {...}}} envelope directly to
+   * {@code output}, writing each method entry as soon as it is built to avoid accumulating the
+   * entire index in heap.
+   *
+   * @param sigToMethod all project methods indexed by signature
+   * @param calleeProvider maps a signature to its list of callee signatures
+   * @param output path to write the CFG index JSON envelope
+   */
+  public void writeCfgIndex(
+      Map<String, SootMethod> sigToMethod,
+      Function<String, List<String>> calleeProvider,
+      Path output)
+      throws IOException {
     Set<String> knownSignatures = sigToMethod.keySet();
     int total = sigToMethod.size();
 
@@ -215,23 +226,26 @@ public class ForwardTracer {
     DiscoveryResult discovery =
         new DiscoveryResult(new LinkedHashSet<>(sigToMethod.keySet()), calleeMap);
 
-    int threads = Runtime.getRuntime().availableProcessors();
-    System.err.println("[cfg-index] Building CFG bodies (" + threads + " threads)...");
-    AtomicInteger counter = new AtomicInteger(0);
-    Map<String, Object> refIndex =
-        sigToMethod.keySet().parallelStream()
-            .peek(
-                sig -> {
-                  int n = counter.incrementAndGet();
-                  if (n % 50 == 0 || n == total) {
-                    System.err.printf(
-                        "[cfg-index]   %d/%d (%.0f%%)%n", n, total, 100.0 * n / total);
-                  }
-                })
-            .collect(
-                Collectors.toConcurrentMap(
-                    sig -> sig, sig -> buildMethodCFG(sig, sigToMethod, discovery)));
-    return refIndex;
+    ObjectMapper om = new ObjectMapper();
+    System.err.println(
+        "[cfg-index] Building and streaming CFG bodies for " + total + " methods...");
+    int count = 0;
+    try (JsonGenerator gen =
+        om.createGenerator(output.toFile(), com.fasterxml.jackson.core.JsonEncoding.UTF8)) {
+      gen.writeStartObject();
+      gen.writeObjectFieldStart("refIndex");
+      for (String sig : sigToMethod.keySet()) {
+        count++;
+        if (count % 50 == 0 || count == total) {
+          System.err.printf("[cfg-index]   %d/%d (%.0f%%)%n", count, total, 100.0 * count / total);
+        }
+        Map<String, Object> body = buildMethodCFG(sig, sigToMethod, discovery);
+        gen.writeObjectField(sig, body);
+      }
+      gen.writeEndObject();
+      gen.writeEndObject();
+    }
+    System.err.println("[cfg-index] CFG index done: " + count + " methods written to " + output);
   }
 
   /**

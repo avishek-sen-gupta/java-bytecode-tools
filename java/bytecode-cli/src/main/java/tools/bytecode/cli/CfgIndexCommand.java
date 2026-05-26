@@ -63,8 +63,8 @@ class CfgIndexCommand extends BaseCommand {
       writeJson(cfgOutput, envelope, "CFG index output");
 
       if (stmtAstOutput != null) {
-        Map<String, Object> sidecar = forwardTracer.buildStmtAstSidecar(sigToMethod);
-        writeJson(stmtAstOutput, sidecar, "stmt-ast sidecar output");
+        forwardTracer.writeStmtAstSidecar(sigToMethod, stmtAstOutput);
+        System.err.println("[cfg-index] Wrote stmt-ast sidecar to " + stmtAstOutput);
       }
 
       long elapsed = (System.currentTimeMillis() - startMs) / 1000;

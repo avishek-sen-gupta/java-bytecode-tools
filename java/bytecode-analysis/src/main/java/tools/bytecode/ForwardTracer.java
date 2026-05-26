@@ -1,8 +1,10 @@
 package tools.bytecode;
 
+import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -246,43 +248,50 @@ public class ForwardTracer {
    * the key.
    *
    * @param sigToMethod all project methods indexed by signature
-   * @return map from global stmtId to statement AST entry
+   * @param output path to write the sidecar JSON; streamed incrementally to avoid OOM
    */
-  public Map<String, Object> buildStmtAstSidecar(Map<String, SootMethod> sigToMethod) {
+  public void writeStmtAstSidecar(Map<String, SootMethod> sigToMethod, Path output)
+      throws IOException {
     JimpleStmtJsonSerializer serializer = new JimpleStmtJsonSerializer();
-    Map<String, Object> sidecar = new LinkedHashMap<>();
+    ObjectMapper om = new ObjectMapper();
     int total = sigToMethod.size();
     int methodCount = 0;
+    int stmtCount = 0;
 
     System.err.println("[cfg-index] Building stmt-ast sidecar for " + total + " methods...");
-    for (Map.Entry<String, SootMethod> entry : sigToMethod.entrySet()) {
-      String sig = entry.getKey();
-      SootMethod method = entry.getValue();
-      methodCount++;
-      if (methodCount % 50 == 0 || methodCount == total) {
-        System.err.printf(
-            "[cfg-index]   stmt-ast %d/%d (%.0f%%)%n",
-            methodCount, total, 100.0 * methodCount / total);
+    try (JsonGenerator gen =
+        om.createGenerator(output.toFile(), com.fasterxml.jackson.core.JsonEncoding.UTF8)) {
+      gen.writeStartObject();
+      for (Map.Entry<String, SootMethod> entry : sigToMethod.entrySet()) {
+        String sig = entry.getKey();
+        SootMethod method = entry.getValue();
+        methodCount++;
+        if (methodCount % 50 == 0 || methodCount == total) {
+          System.err.printf(
+              "[cfg-index]   stmt-ast %d/%d (%.0f%%, %d stmts so far)%n",
+              methodCount, total, 100.0 * methodCount / total, stmtCount);
+        }
+        StatementIdIndex idIndex = StatementIdIndex.create(method);
+
+        for (Stmt stmt : method.getBody().getStmts()) {
+          String stmtId = idIndex.globalId(stmt);
+          Map<String, Object> ast = serializer.serialize(stmt);
+          Map<String, String> sourceNames = serializer.collectSourceNames(ast);
+
+          gen.writeObjectFieldStart(stmtId);
+          gen.writeStringField("stmtKind", stmt.getClass().getSimpleName());
+          gen.writeStringField("jimple", stmt.toString());
+          gen.writeObjectField("ast", ast);
+          gen.writeObjectField("sourceNames", sourceNames);
+          gen.writeStringField("methodSignature", sig);
+          gen.writeNumberField("line", stmtAnalyzer.stmtLine(stmt));
+          gen.writeEndObject();
+          stmtCount++;
+        }
       }
-      StatementIdIndex idIndex = StatementIdIndex.create(method);
-
-      for (Stmt stmt : method.getBody().getStmts()) {
-        String stmtId = idIndex.globalId(stmt);
-        Map<String, Object> ast = serializer.serialize(stmt);
-        Map<String, String> sourceNames = serializer.collectSourceNames(ast);
-
-        Map<String, Object> stmtEntry = new LinkedHashMap<>();
-        stmtEntry.put("stmtKind", stmt.getClass().getSimpleName());
-        stmtEntry.put("jimple", stmt.toString());
-        stmtEntry.put("ast", ast);
-        stmtEntry.put("sourceNames", sourceNames);
-        stmtEntry.put("methodSignature", sig);
-        stmtEntry.put("line", stmtAnalyzer.stmtLine(stmt));
-
-        sidecar.put(stmtId, stmtEntry);
-      }
+      gen.writeEndObject();
     }
-    return sidecar;
+    System.err.printf("[cfg-index] stmt-ast sidecar done: %d stmts%n", stmtCount);
   }
 
   private final BytecodeTracer tracer;

@@ -105,21 +105,23 @@ public class CallGraphBuilder {
         cg.getMethodSignatures().size(),
         cg.callCount());
 
-    Map<String, List<String>> result = new LinkedHashMap<>();
-    for (MethodSignature callerSig : cg.getMethodSignatures()) {
-      String callerStr = callerSig.toString();
-      if (!projectSigs.contains(callerStr)) continue;
-      List<String> callees =
-          cg.callsFrom(callerSig).stream()
-              .map(call -> call.getTargetMethodSignature().toString())
-              .filter(projectSigs::contains)
-              .distinct()
-              .collect(Collectors.toList());
-      if (!callees.isEmpty()) {
-        result.put(callerStr, callees);
-      }
-    }
-    return result;
+    return cg.getMethodSignatures().stream()
+        .filter(sig -> projectSigs.contains(sig.toString()))
+        .flatMap(
+            sig -> {
+              List<String> callees =
+                  cg.callsFrom(sig).stream()
+                      .map(call -> call.getTargetMethodSignature().toString())
+                      .filter(projectSigs::contains)
+                      .distinct()
+                      .collect(Collectors.toList());
+              return callees.isEmpty()
+                  ? java.util.stream.Stream.empty()
+                  : java.util.stream.Stream.of(Map.entry(sig.toString(), callees));
+            })
+        .collect(
+            Collectors.toMap(
+                Map.Entry::getKey, Map.Entry::getValue, (a, b) -> a, LinkedHashMap::new));
   }
 
   /**
@@ -151,7 +153,11 @@ public class CallGraphBuilder {
                                       .min()
                                       .orElse(-1);
                               int maxL =
-                                  stmts.stream().mapToInt(stmtAnalyzer::stmtLine).max().orElse(-1);
+                                  stmts.stream()
+                                      .mapToInt(stmtAnalyzer::stmtLine)
+                                      .filter(l -> l > 0)
+                                      .max()
+                                      .orElse(-1);
                               if (minL > 0 && maxL > 0) {
                                 methodLines.put(mSig, new MethodLineRange(minL, maxL));
                               }

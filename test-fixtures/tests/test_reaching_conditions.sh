@@ -39,29 +39,27 @@ $UV reaching-conditions \
 assert_json_field "$OUT/rc-branch.json" 'length' '2' \
   "branchThenSink produces two paths"
 
+# Both paths share the same branch condition (Jimple negates x > 0 to x <= 0 for the if-goto)
 assert_json_contains "$OUT/rc-branch.json" \
-  '.[0] | has("path_index")' \
-  "path has path_index field"
+  '[.[].conditions[] | select(.type == "explicit") | .jimple] | all(. == "x <= 0")' \
+  "explicit condition jimple is 'x <= 0'"
 
 assert_json_contains "$OUT/rc-branch.json" \
-  '.[0] | has("conditions")' \
-  "path has conditions field"
+  '[.[].conditions[] | select(.type == "explicit") | .source] | all(. == "x")' \
+  "explicit condition source is 'x'"
 
 assert_json_contains "$OUT/rc-branch.json" \
-  '[.[].conditions[] | select(.type == "explicit")] | length >= 2' \
-  "diamond paths have explicit conditions"
+  '[.[].conditions[] | select(.type == "explicit") | .class] | all(. == "com.example.app.ReachingConditionsFixture")' \
+  "explicit condition class is ReachingConditionsFixture"
 
+assert_json_contains "$OUT/rc-branch.json" \
+  '[.[].conditions[] | select(.type == "explicit") | .line] | all(. == 20)' \
+  "explicit condition is at line 20"
+
+# The two paths take opposite branches
 assert_json_contains "$OUT/rc-branch.json" \
   '[.[].conditions[] | select(.type == "explicit") | .polarity] | (contains(["true"]) and contains(["false"]))' \
-  "diamond paths have opposite polarities"
-
-assert_json_contains "$OUT/rc-branch.json" \
-  '.[0].conditions[] | select(.type == "explicit") | (has("jimple") and has("source"))' \
-  "explicit condition has jimple and source"
-
-assert_json_contains "$OUT/rc-branch.json" \
-  '[.[].conditions[] | select(.type == "explicit") | .line] | all(. > 0)' \
-  "explicit condition line numbers are positive"
+  "two paths have opposite polarities"
 
 # ── linear CFG with field dereference (fieldAccess) ─────────────────────────
 
@@ -89,19 +87,23 @@ assert_json_field "$OUT/rc-field.json" 'length' '1' \
   "fieldAccess produces one path"
 
 assert_json_contains "$OUT/rc-field.json" \
-  '[.[].conditions[] | select(.type == "implicit_null")] | length >= 1' \
-  "fieldAccess has implicit_null condition"
+  '.[0].conditions[0].type == "implicit_null"' \
+  "condition is implicit_null"
 
 assert_json_contains "$OUT/rc-field.json" \
-  '.[0].conditions[] | select(.type == "implicit_null") | .polarity == "not_null"' \
-  "implicit_null condition has not_null polarity"
+  '.[0].conditions[0].polarity == "not_null"' \
+  "implicit_null polarity is not_null"
 
 assert_json_contains "$OUT/rc-field.json" \
-  '.[0].conditions[] | select(.type == "implicit_null") | (has("jimple") and has("source"))' \
-  "implicit_null condition has jimple and source"
+  '.[0].conditions[0].jimple | contains("OrderRepository") and contains("findById")' \
+  "implicit_null jimple references OrderRepository.findById"
 
 assert_json_contains "$OUT/rc-field.json" \
-  '[.[].conditions[] | select(.type == "implicit_null") | .line] | all(. > 0)' \
-  "implicit_null condition line numbers are positive"
+  '.[0].conditions[0].class == "com.example.app.ReachingConditionsFixture"' \
+  "implicit_null class is ReachingConditionsFixture"
+
+assert_json_contains "$OUT/rc-field.json" \
+  '.[0].conditions[0].line == 32' \
+  "implicit_null is at line 32"
 
 report

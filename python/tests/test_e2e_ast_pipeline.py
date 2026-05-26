@@ -117,6 +117,10 @@ class TestE2eAstPipeline:
         fact_base = extract_combined(_minimal_cfg_json(), _minimal_ddg_json(), ast_json)
         prolog_text = render_fact_base(fact_base)
 
+        assert re.search(
+            r"ast_node\(", prolog_text
+        ), "prolog text must contain ast_node facts"
+
         # All ast_node facts should have positive line numbers
         for match in re.finditer(
             r"ast_node\((\w+), '[^']+', \w*, (\d+), (\d+)\)\.", prolog_text

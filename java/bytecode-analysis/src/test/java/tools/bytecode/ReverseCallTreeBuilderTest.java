@@ -35,12 +35,14 @@ class ReverseCallTreeBuilderTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void build_returns_empty_calls_for_unreachable_target() {
+  void build_returns_empty_calls_when_no_callers_found() {
     var tracer = new BytecodeTracer(CP, "com.example.app", null);
     var builder = new ReverseCallTreeBuilder(tracer);
     Map<String, Object> result =
         builder.build("com.example.app.OrderController", "handleGet", null, 0, 5, 20);
+    var calls = (java.util.List<Map<String, Object>>) result.get("calls");
+    assertTrue(calls.isEmpty(), "calls must be empty when target has no callers");
     Map<String, Object> nodes = (Map<String, Object>) result.get("nodes");
-    assertFalse(nodes.isEmpty());
+    assertFalse(nodes.isEmpty(), "nodes must contain at least the target method");
   }
 }

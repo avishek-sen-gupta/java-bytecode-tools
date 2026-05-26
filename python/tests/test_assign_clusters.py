@@ -42,6 +42,14 @@ class TestAssignTrapClusters:
         # B5 is handler for trap 0, should not be covered by trap 1
         assert result["B5"] == {"kind": ClusterRole.HANDLER, "trapIndex": 0}
         assert result["B6"] == {"kind": ClusterRole.HANDLER, "trapIndex": 0}
+        assert result.get("B5") != {
+            "kind": ClusterRole.TRY,
+            "trapIndex": 1,
+        }, "B5 must not be assigned as TRY for trap 1 (it is a handler block)"
+        assert result.get("B6") != {
+            "kind": ClusterRole.TRY,
+            "trapIndex": 1,
+        }, "B6 must not be assigned as TRY for trap 1 (it is a handler block)"
 
     def test_empty_traps(self):
         from ftrace_semantic import assign_trap_clusters

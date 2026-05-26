@@ -39,7 +39,7 @@ class TestResolvePass:
         resolved = resolve_passes(PASSES, selected=())
         assert resolved == PASSES
 
-    def test_resolve_subset_preserves_order(self):
+    def test_resolve_subset_returns_topological_dependency_order(self):
         resolved = resolve_passes(
             PASSES, selected=("boxing-eliminate", "type-simplify")
         )

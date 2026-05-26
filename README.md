@@ -107,7 +107,6 @@ flowchart LR
 
     subgraph inputs["Inputs"]
         cp[(classpath)]:::artifact
-        jsp[(JSP files)]:::artifact
         src[(Java source)]:::artifact
     end
 
@@ -142,7 +141,6 @@ flowchart LR
     cg --> xtrace
     cg --> calltree
     cg --> jspmap
-    jsp --> jspmap
 
     xtrace --> trace
     trace --> xslice

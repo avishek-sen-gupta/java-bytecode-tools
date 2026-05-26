@@ -38,6 +38,7 @@ class TestBuildClassFileMap:
         (pkg_dir / "Outer.java").write_text("class Outer { class Inner {} }")
         result = build_class_file_map((tmp_path,))
         assert result["com.example.Outer"] == pkg_dir / "Outer.java"
+        assert result["com.example.Outer$Inner"] == pkg_dir / "Outer.java"
 
 
 class TestReadSourceLine:

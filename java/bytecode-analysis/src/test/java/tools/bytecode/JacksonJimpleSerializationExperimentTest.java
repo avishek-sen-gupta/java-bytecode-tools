@@ -63,8 +63,13 @@ class JacksonJimpleSerializationExperimentTest {
     System.out.println("=== IF STMT JSON ===");
     System.out.println(ifJson);
 
-    assertFalse(assignJson.isBlank());
-    assertFalse(ifJson.isBlank());
+    // JAssignStmt serializes its left and right operands
+    assertTrue(
+        assignJson.contains("leftOp") || assignJson.contains("rightOp"),
+        "assign JSON must contain assignment operands (leftOp / rightOp)");
+    // JIfStmt serializes its condition expression
+    assertTrue(
+        ifJson.contains("condition"), "if JSON must contain the branch condition expression");
   }
 
   @Test

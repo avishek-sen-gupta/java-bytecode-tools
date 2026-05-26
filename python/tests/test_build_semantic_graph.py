@@ -837,6 +837,10 @@ class TestTransform:
         assert (
             len(result["nodes"]) == 3
         ), f"Expected 3 nodes (B0, B3, B8 each separate), got {len(result['nodes'])}"
+        node_ids = [n["id"] for n in result["nodes"]]
+        assert len(set(node_ids)) == len(
+            node_ids
+        ), "all node IDs must be distinct — B3 and B8 must not be aliased to the same node"
 
 
 class TestBuildFromSourceTrace:

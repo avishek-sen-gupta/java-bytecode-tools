@@ -5,11 +5,7 @@ setup; load_line_numbers
 
 echo "cfg-index + cfg-root pipeline"
 
-# Step 1: Build cfg-index from the call graph
-$B cfg-index \
-  --call-graph "$OUT/callgraph.json" \
-  --cfg-output "$OUT/cfg-index.json" \
-  2>/dev/null
+# cfg-index.json is pre-built by setup (see lib-test.sh)
 
 assert_json_contains "$OUT/cfg-index.json" \
     '.refIndex | length > 0' \

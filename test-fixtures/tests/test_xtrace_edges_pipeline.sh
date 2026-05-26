@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
-# Test: block edges survive the full pipeline (xtrace → semantic → dot).
+# Test: block edges survive the full pipeline (cfg-root → semantic → dot).
 # Regression test for the bug where buildBlockTrace edges were not propagated
 # to the trace JSON, causing the semantic graph to have no intra-method edges.
 source "$(cd "$(dirname "$0")/.." && pwd)/lib-test.sh"
 setup; load_line_numbers
 
-echo "xtrace edges pipeline (forward)"
+echo "cfg-root edges pipeline (forward)"
 
 # ── Forward trace: edges in raw JSON ──
 
-run_xtrace "$OUT/edges_fwd.json" "$OUT/edges_fwd.stmt-ast.json" \
-  --call-graph "$OUT/callgraph.json" \
+run_cfg_root "$OUT/edges_fwd.json" \
   --from com.example.app.OrderService --from-method processOrder \
   2>/dev/null
 

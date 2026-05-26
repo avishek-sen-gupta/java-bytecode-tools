@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Test: xtrace --from produces a forward call tree.
+# Test: cfg-root --from produces a forward call tree.
 source "$(cd "$(dirname "$0")/.." && pwd)/lib-test.sh"
 setup; load_line_numbers
 
-echo "xtrace --from (forward trace)"
+echo "cfg-root --from (forward trace)"
 
-run_xtrace "$OUT/forward.json" "$OUT/forward-stmt-ast.json" \
-  --call-graph "$OUT/callgraph.json" \
+run_cfg_root "$OUT/forward.json" \
   --from com.example.app.OrderService --from-method processOrder \
   2>/dev/null
 

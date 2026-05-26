@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Test: xtrace --from handles exception traps and clusters.
+# Test: cfg-root --from handles exception traps and clusters.
 source "$(cd "$(dirname "$0")/.." && pwd)/lib-test.sh"
 setup; load_line_numbers
 
-echo "xtrace --from (exception handling)"
+echo "cfg-root --from (exception handling)"
 
-run_xtrace "$OUT/exception.json" "$OUT/exception-stmt-ast.json" \
-  --call-graph "$OUT/callgraph.json" \
+run_cfg_root "$OUT/exception.json" \
   --from com.example.app.ExceptionService --from-method handleException \
   2>/dev/null
 

@@ -2,23 +2,31 @@ package tools.bytecode;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.nio.file.Paths;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class TraceInterSlicerTest {
 
-  private static final String CP =
-      Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
+  private static Map<String, Object> buildEnvelope(String rootClass) {
+    Map<String, Object> trace = new LinkedHashMap<>();
+    trace.put("class", rootClass);
+    trace.put("method", "processOrder");
+    trace.put("blocks", List.of());
+    trace.put("edges", List.of());
+    trace.put("traps", List.of());
+    trace.put("children", List.of());
+    Map<String, Object> envelope = new LinkedHashMap<>();
+    envelope.put("trace", trace);
+    envelope.put("refIndex", new LinkedHashMap<>());
+    return envelope;
+  }
 
   @Test
   @SuppressWarnings("unchecked")
-  void slice_extracts_subtree_at_target_class() throws Exception {
-    var tracer = new BytecodeTracer(CP, "com.example.app", null);
-    var ft = new ForwardTracer(tracer);
-    var artifacts = ft.traceForwardArtifacts("com.example.app.OrderService", "processOrder", null);
-    // artifacts.cfg() is already {"trace": ..., "refIndex": {...}}
-    Map<String, Object> envelope = artifacts.cfg();
+  void slice_extracts_subtree_at_target_class() {
+    Map<String, Object> envelope = buildEnvelope("com.example.app.OrderService");
 
     Map<String, Object> result =
         new TraceInterSlicer().slice(envelope, "com.example.app.OrderService", 0);

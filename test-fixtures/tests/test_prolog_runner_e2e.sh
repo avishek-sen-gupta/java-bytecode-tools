@@ -14,13 +14,12 @@ echo "prolog-runner E2E"
 echo ""
 echo "Phase 1: Generate real factbase"
 
-run_xtrace "$OUT/pr-xtrace.json" "$OUT/pr-xtrace.stmt-ast.json" \
-  --call-graph "$OUT/callgraph.json" \
+run_cfg_root "$OUT/pr-xtrace.json" \
   --from "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
-  
+  2>/dev/null
 
 assert_file_contains "$OUT/pr-xtrace.json" "trace" \
-    "xtrace: generated trace"
+    "cfg-root: generated trace"
 
 $UV xtrace-slice --expand-refs \
   --from "$ENTRY_CLASS" \

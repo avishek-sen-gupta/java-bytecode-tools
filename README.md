@@ -63,7 +63,7 @@ scripts/bytecode.sh [--prefix <package-prefix>] <classpath> <subcommand> [option
 
 - `--prefix` limits analysis to classes whose fully-qualified name starts with the given prefix. Without it, every class visible on the classpath is analyzed.
 - `<classpath>` is a colon-separated list of directories or JARs
-- Java commands write JSON to stdout by default; `xtrace` is the exception and requires `--cfg-output <file>` plus `--stmt-ast-output <file>`
+- Java commands write JSON to stdout by default; use `--output <file>` to write a file
 - Python tools read from stdin when `--input` is omitted and write to stdout when `--output` is omitted
 
 ## Quick Start
@@ -81,10 +81,11 @@ Then run the full forward-trace-to-SVG pipeline:
 ```bash
 scripts/bytecode.sh --prefix com.example. "$CP" buildcg --output callgraph.json
 scripts/bytecode.sh --prefix com.example. "$CP" \
-  xtrace --call-graph callgraph.json \
+  cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
+uv --directory python run cfg-root \
+  --input cfg-index.json \
   --from com.example.app.OrderService --from-method processOrder \
-  --cfg-output forward.json \
-  --stmt-ast-output forward-stmts.json
+  --output forward.json
 uv --directory python run xtrace-slice --expand-refs --to com.example.app.JdbcOrderRepository \
   --input forward.json \
   | uv --directory python run ftrace-semantic \
@@ -96,7 +97,7 @@ uv --directory python run xtrace-slice --expand-refs --to com.example.app.JdbcOr
 There are three main artifact families:
 
 - `buildcg` produces the call-graph JSON that feeds all method-level tools
-- `xtrace` (entry-point trace) or `cfg-index` + `cfg-root` (whole-program index → rooted envelope) produce the CFG-rich trace envelope that feeds the slicing/semantic pipeline
+- `cfg-index` + `cfg-root` produce the CFG-rich trace envelope that feeds the slicing/semantic pipeline
 - `calltree` and `jspmap` all converge on the same flat `{nodes, calls, metadata}` schema for printing and rendering
 
 ```mermaid
@@ -112,7 +113,6 @@ flowchart LR
 
     dump[dump]:::entry
     buildcg[buildcg]:::entry
-    xtrace[xtrace]:::entry
     cfgindex[cfg-index]:::entry
     cfgroot[cfg-root]:::entry
 
@@ -136,16 +136,13 @@ flowchart LR
 
     cp --> dump
     cp --> buildcg
-    cp --> xtrace
     cp --> cfgindex
 
     dump --> ranges
     buildcg --> cg
-    cg --> xtrace
     cg --> calltree
     cg --> cfgindex
 
-    xtrace --> trace
     cfgindex --> cfgindexout
     cfgindexout --> cfgroot
     cfgroot --> trace
@@ -210,7 +207,6 @@ flowchart LR
 |---|---|---|
 | `buildcg` | Build whole-program call graph from `.class` files | _(classpath only)_ |
 | `dump` | Inspect a class: method names and source line ranges | _(classpath only)_ |
-| `xtrace` | Forward trace from an entry point; produces CFG-rich trace envelope + statement AST sidecar | `buildcg` |
 | `cfg-index` | Whole-program CFG dump — full `MethodCFG` for every project method, no entry point; output feeds `cfg-root` | `buildcg` |
 | `reaching-conditions` | Enumerate paths to a sink line with accumulated branch conditions | _(classpath only)_ |
 | `ddg-inter-cfg` | Build interprocedural data dependency graph (DDG) artifact | `calltree` / `jspmap` (flat graph) |
@@ -229,7 +225,7 @@ flowchart LR
 | Tool | Purpose | Consumes output of |
 |---|---|---|
 | `cfg-root` | Pick a root method from a `cfg-index` flat dump and produce a rooted `{ trace, refIndex }` envelope for `xtrace-slice` | `cfg-index` |
-| `xtrace-slice` | Expand ref nodes (`--expand-refs`), inter-slice to `--from`/`--to` class, or intra-slice between source lines (`--from C --to C --from-line N --to-line M`) | `xtrace` or `cfg-root` |
+| `xtrace-slice` | Expand ref nodes (`--expand-refs`), inter-slice to `--from`/`--to` class, or intra-slice between source lines (`--from C --to C --from-line N --to-line M`) | `cfg-root` |
 | `ftrace-semantic` | Build semantic graph from a sliced/expanded trace | `xtrace-slice` |
 | `ftrace-src-flat-paths` | Enumerate all execution paths with source text and branch outcomes | `xtrace-slice` |
 | `ftrace-validate` | Validate semantic graph output | `ftrace-semantic` |
@@ -328,32 +324,36 @@ scripts/bytecode.sh --prefix com.example. "$CP" \
   dump com.example.app.OrderService --output order-service.json
 ```
 
-The `lineStart` and `lineEnd` values are how `xtrace` identifies methods when you use `--from-line`.
+The `lineStart` and `lineEnd` values are how `cfg-root` identifies methods when you use `--from-line`.
 
-### 3. Forward Trace from an Entry Point (xtrace)
+### 3. Build a Whole-Program CFG Index (cfg-index)
+
+`cfg-index` extracts CFGs for every project method without needing an entry point. All methods are included; callees in the project are marked as `ref` leaves, callees outside as `filtered` leaves.
 
 ```bash
-# By method name (simpler when unambiguous)
 scripts/bytecode.sh --prefix com.example. "$CP" \
-  xtrace --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-method processOrder \
-  --cfg-output forward.json \
-  --stmt-ast-output forward-stmts.json
-
-# By source line (use dump to find it; required when the name is overloaded)
-scripts/bytecode.sh --prefix com.example. "$CP" \
-  xtrace --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-line 17 \
-  --cfg-output forward.json \
-  --stmt-ast-output forward-stmts.json
+  cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
 ```
 
-`--from-line` and `--from-method` are mutually exclusive. If the method name is overloaded, the error message lists all overloads with their line numbers.
+Output envelope: `{ "refIndex": { "<sig>": MethodCFG, ... } }` — no `trace` key.
 
-`xtrace` runs a two-pass pipeline:
+### 4. Root at an Entry Point (cfg-root)
 
-1. **Discover** — DFS over the call graph from the entry point, classifying each reachable method as normal, cycle, or filtered
-2. **Build** — construct the CFG-rich body for the root method; emit all other methods as lightweight `ref` nodes with full bodies in a flat `refIndex`
+`cfg-root` picks a root method from the flat `cfg-index` output, performs reachability analysis, and produces the standard `{ trace, refIndex }` envelope consumed by `xtrace-slice`.
+
+```bash
+# By method name
+uv --directory python run cfg-root \
+  --input cfg-index.json \
+  --from com.example.app.OrderService --from-method processOrder \
+  --output forward.json
+
+# By source line (use dump to find it; required when the name is overloaded)
+uv --directory python run cfg-root \
+  --input cfg-index.json \
+  --from com.example.app.OrderService --from-line 17 \
+  --output forward.json
+```
 
 Output envelope:
 
@@ -371,37 +371,11 @@ Output envelope:
 }
 ```
 
-Non-root callees are `ref` leaves in `children`; their full bodies live in `refIndex`. Recursive edges become `cycle` leaves. Filtered or unresolved callees become `filtered` leaves.
-
-`xtrace` also writes a second artifact via `--stmt-ast-output`: a sidecar keyed by global statement IDs. Each entry carries the serialized Jimple statement AST plus best-effort source-name mappings for anonymized locals. Downstream CFG tools still consume the main CFG artifact from `--cfg-output`.
-
-### 4. Filters
-
-`xtrace` accepts `--filter <json-file>`:
-
-```json
-{
-  "allow": ["com.example.app"],
-  "stop": ["com.example.app.JdbcOrderRepository"]
-}
-```
-
-- **`allow`**: if non-empty, only matching class prefixes are eligible for recursion
-- **`stop`**: matching class prefixes are emitted as `filtered` leaves instead of being expanded
-- **Precedence**: `allow` is checked first; a class matching both is stopped
-
-```bash
-scripts/bytecode.sh --prefix com.example. "$CP" \
-  xtrace --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-method processOrder \
-  --filter test-fixtures/filter.json \
-  --cfg-output filtered.json \
-  --stmt-ast-output filtered-stmts.json
-```
+Non-root callees are `ref` leaves in `children`; their full bodies live in `refIndex`. Unresolved callees become `filtered` leaves.
 
 ### 5. Slice, Expand, and Render (post-processing pipeline)
 
-All post-processing Python tools compose as Unix filters — they read stdin when `--input` is omitted and write stdout when `--output` is omitted. `xtrace` itself is file-based and must run first.
+All post-processing Python tools compose as Unix filters — they read stdin when `--input` is omitted and write stdout when `--output` is omitted.
 
 #### `xtrace-slice` — slice and expand in one tool
 
@@ -425,7 +399,7 @@ Slice modes:
 
 **Expand ref nodes** (pass `--expand-refs`):
 
-Replaces `ref: true` leaves with full method bodies from `refIndex`. Avoids cyclic expansion. **Pass `--expand-refs` before using `--to-line`** — ref nodes in the raw `xtrace` output have `lineStart: null`, so `--to-line` matching fails on unexpanded traces.
+Replaces `ref: true` leaves with full method bodies from `refIndex`. Avoids cyclic expansion. **Pass `--expand-refs` before using `--to-line`** — ref nodes in the raw `cfg-root` output have `lineStart: null`, so `--to-line` matching fails on unexpanded traces.
 
 ```bash
 # Expand refs only (no slice)
@@ -437,7 +411,7 @@ uv --directory python run xtrace-slice --expand-refs \
   --input forward.json --output slice.json
 ```
 
-The output has the same envelope shape as `xtrace` output, with `refIndex` reduced to only the signatures still referenced.
+The output has the same envelope shape as `cfg-root` output, with `refIndex` reduced to only the signatures still referenced.
 
 #### Build a semantic graph and render SVG
 
@@ -458,10 +432,11 @@ uv --directory python run ftrace-validate --input semantic.json
 
 ```bash
 scripts/bytecode.sh --prefix com.example. "$CP" \
-  xtrace --call-graph callgraph.json \
+  cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
+uv --directory python run cfg-root \
+  --input cfg-index.json \
   --from com.example.app.OrderService --from-line 17 \
-  --cfg-output forward.json \
-  --stmt-ast-output forward-stmts.json
+  --output forward.json
 uv --directory python run xtrace-slice --expand-refs \
   --to com.example.app.JdbcOrderRepository \
   --input forward.json \
@@ -547,7 +522,7 @@ uv --directory python run calltree \
   | uv --directory python run calltree-to-dot --svg -o calltree.svg
 ```
 
-> **Note:** Do not pipe `calltree` output through `ftrace-semantic`. That pipeline is for CFG-level (`xtrace`) output.
+> **Note:** Do not pipe `calltree` output through `ftrace-semantic`. That pipeline is for CFG-level (`cfg-root`) output.
 
 ---
 
@@ -868,7 +843,7 @@ All filters are optional.
 
 ## Dynamic Instrumentation (Logging Agent)
 
-`logging-agent` is a self-contained Java instrumentation agent that rewrites bytecode at class-load time to capture runtime behavior without modifying source code. It complements the static analysis tools: where `xtrace` reasons about structure, the logging agent records what actually executes.
+`logging-agent` is a self-contained Java instrumentation agent that rewrites bytecode at class-load time to capture runtime behavior without modifying source code. It complements the static analysis tools: where `cfg-index` + `cfg-root` reason about structure, the logging agent records what actually executes.
 
 ### Build
 
@@ -1014,13 +989,16 @@ scripts/bytecode.sh --prefix com.example. "$CP" buildcg --output callgraph.json
 # Inspect a class
 scripts/bytecode.sh --prefix com.example. "$CP" dump com.example.app.OrderService
 
-# Forward trace (by method name or line)
+# Forward trace (build index, then root at entry point)
 scripts/bytecode.sh --prefix com.example. "$CP" \
-  xtrace --call-graph callgraph.json --from com.example.app.OrderService --from-method processOrder \
-  --cfg-output forward.json --stmt-ast-output forward-stmts.json
-scripts/bytecode.sh --prefix com.example. "$CP" \
-  xtrace --call-graph callgraph.json --from com.example.app.OrderService --from-line 17 \
-  --cfg-output forward.json --stmt-ast-output forward-stmts.json
+  cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
+uv --directory python run cfg-root \
+  --input cfg-index.json --from com.example.app.OrderService --from-method processOrder \
+  --output forward.json
+# By source line:
+uv --directory python run cfg-root \
+  --input cfg-index.json --from com.example.app.OrderService --from-line 17 \
+  --output forward.json
 
 # Backward trace
 uv --directory python run calltree \
@@ -1048,8 +1026,9 @@ uv --directory python run frames-print         --input backward.json
 
 # Full CFG pipeline
 scripts/bytecode.sh --prefix com.example. "$CP" \
-  xtrace --call-graph callgraph.json --from com.example.app.OrderService --from-line 17 \
-  --cfg-output forward.json --stmt-ast-output forward-stmts.json
+  cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
+uv --directory python run cfg-root \
+  --input cfg-index.json --from com.example.app.OrderService --from-line 17 --output forward.json
 uv --directory python run xtrace-slice --expand-refs \
   --to com.example.app.JdbcOrderRepository \
   --input forward.json \
@@ -1102,4 +1081,4 @@ cd logging-agent && mvn package && cd ..
 
 - Java launchers set `-Xss4m -Xmx8g`
 - The CLI expects compiled bytecode (`.class` files), not source files
-- Most JSON-writing commands create parent directories for `--output` automatically; `xtrace` does the same for both `--cfg-output` and `--stmt-ast-output`
+- Most JSON-writing commands create parent directories for `--output` automatically

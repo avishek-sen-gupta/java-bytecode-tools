@@ -6,10 +6,9 @@ setup; load_line_numbers
 echo "xtrace-slice pipeline"
 
 # Generate a trace that has refs
-run_xtrace "$OUT/complex.json" "$OUT/complex.stmt-ast.json" \
-  --call-graph "$OUT/callgraph.json" \
+run_cfg_root "$OUT/complex.json" \
   --from com.example.app.ComplexService --from-method entryMethod \
-
+  2>/dev/null
 
 # Expand refs (replaces ftrace-expand-refs)
 $UV xtrace-slice --expand-refs \
@@ -107,32 +106,16 @@ assert_file_contains "$OUT/piped.dot" "digraph" \
 assert_file_contains "$OUT/piped.dot" "handleException" \
     "piped pipeline DOT contains handleException"
 
-# End-to-end piped: xtrace | expand-refs | slice | semantic | to-dot (no intermediate files)
-run_xtrace "$OUT/e2e-piped-trace.json" "$OUT/e2e-piped.stmt-ast.json" \
-  --call-graph "$OUT/callgraph.json" \
-  --from com.example.app.ComplexService --from-method entryMethod
-
-cat "$OUT/e2e-piped-trace.json" \
-  | $UV xtrace-slice --expand-refs --from com.example.app.ExceptionService \
-  | $UV ftrace-semantic \
-  | $UV ftrace-semantic-to-dot > "$OUT/e2e-piped.dot"
-
-assert_file_contains "$OUT/e2e-piped.dot" "digraph" \
-    "e2e piped from xtrace produces a digraph"
-
-assert_file_contains "$OUT/e2e-piped.dot" "handleException" \
-    "e2e piped from xtrace contains handleException"
-
 # ── expand-first pipeline (correct order) ───────────────────────────────────
 #
 # OrderController.handleGet traces to OrderService.processOrder as a ref node.
-# Ref nodes have null lineStart/lineEnd in the raw xtrace output, so --to-line
+# Ref nodes have null lineStart/lineEnd in the raw cfg-root output, so --to-line
 # fails on the raw trace. Expanding refs first populates line info on every
 # node, making --to-line work correctly.
 
-run_xtrace "$OUT/ctrl-trace.json" "$OUT/ctrl-trace.stmt-ast.json" \
-    --call-graph "$OUT/callgraph.json" \
-    --from com.example.app.OrderController --from-method handleGet
+run_cfg_root "$OUT/ctrl-trace.json" \
+    --from com.example.app.OrderController --from-method handleGet \
+    2>/dev/null
 
 # Verify that --to-line fails on the raw trace (ref node has null lineStart/lineEnd)
 if $UV xtrace-slice --input "$OUT/ctrl-trace.json" \
@@ -163,12 +146,8 @@ assert_json_contains "$OUT/ctrl-sliced-toline.json" \
     ".sliceParams.toLine == $PROCESS_LINE" \
     "expand-first: sliceParams.toLine recorded correctly"
 
-# Piped: xtrace | xtrace-slice --expand-refs --to (recommended order)
-run_xtrace "$OUT/ctrl-piped-trace.json" "$OUT/ctrl-piped-trace.stmt-ast.json" \
-    --call-graph "$OUT/callgraph.json" \
-    --from com.example.app.OrderController --from-method handleGet
-
-cat "$OUT/ctrl-piped-trace.json" \
+# Piped: cfg-root | xtrace-slice --expand-refs --to (recommended order)
+cat "$OUT/ctrl-trace.json" \
   | $UV xtrace-slice --expand-refs \
       --to com.example.app.OrderService \
       --to-line "$PROCESS_LINE" \
@@ -176,6 +155,6 @@ cat "$OUT/ctrl-piped-trace.json" \
 
 assert_json_contains "$OUT/ctrl-piped-toline.json" \
     '.trace.children[0].class == "com.example.app.OrderService"' \
-    "piped expand-first: xtrace | expand-refs | inter-slice --to-line works end-to-end"
+    "piped expand-first: cfg-root | expand-refs | inter-slice --to-line works end-to-end"
 
 report

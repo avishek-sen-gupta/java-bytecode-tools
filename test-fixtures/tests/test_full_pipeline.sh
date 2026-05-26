@@ -3,7 +3,7 @@
 # Entry point: OrderService.processOrder
 #
 # Tools exercised (18):
-#   buildcg, dump, xtrace, xtrace-slice,
+#   buildcg, dump, cfg-root, xtrace-slice,
 #   ftrace-semantic, ftrace-validate, ftrace-semantic-to-dot,
 #   rev-calltree, frames-print, calltree-to-dot (backward + forward),
 #   fw-calltree, calltree-print, ddg-inter-cfg, ddg-slice,
@@ -32,15 +32,14 @@ assert_json_contains "$OUT/dump-svc.json" \
 echo ""
 echo "Phase 2: Forward trace pipeline"
 
-run_xtrace "$OUT/fp-xtrace.json" "$OUT/fp-xtrace.stmt-ast.json" \
-  --call-graph "$OUT/callgraph.json" \
+run_cfg_root "$OUT/fp-xtrace.json" \
   --from "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
-  
+  2>/dev/null
 
 assert_json_field "$OUT/fp-xtrace.json" '.trace.method' "$ENTRY_METHOD" \
-    "xtrace: root method is processOrder"
+    "cfg-root: root method is processOrder"
 assert_json_contains "$OUT/fp-xtrace.json" '.trace.children | length > 0' \
-    "xtrace: has callees"
+    "cfg-root: has callees"
 
 $UV xtrace-slice --expand-refs \
   --input "$OUT/fp-xtrace.json" \

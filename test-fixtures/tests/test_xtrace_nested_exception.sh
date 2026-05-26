@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Test: xtrace --from handles nested exception traps.
+# Test: cfg-root --from handles nested exception traps.
 source "$(cd "$(dirname "$0")/.." && pwd)/lib-test.sh"
 setup; load_line_numbers
 
-echo "xtrace --from (nested exception handling)"
+echo "cfg-root --from (nested exception handling)"
 
-run_xtrace "$OUT/nested.json" "$OUT/nested-stmt-ast.json" \
-  --call-graph "$OUT/callgraph.json" \
+run_cfg_root "$OUT/nested.json" \
   --from com.example.app.NestedExceptionService --from-method nestedHandle \
   2>/dev/null
 

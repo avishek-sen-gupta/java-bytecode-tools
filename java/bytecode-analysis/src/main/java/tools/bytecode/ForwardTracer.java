@@ -15,7 +15,6 @@ import sootup.core.jimple.javabytecode.stmt.JSwitchStmt;
 import sootup.core.model.Body;
 import sootup.core.model.SootMethod;
 import sootup.core.types.ClassType;
-import sootup.java.core.JavaSootClass;
 
 /**
  * Forward (top-down) call tree tracer. Starting from an entry method, DFS through all callees
@@ -23,8 +22,6 @@ import sootup.java.core.JavaSootClass;
  * sites.
  */
 public class ForwardTracer {
-
-  public record TraceArtifacts(Map<String, Object> cfg, Map<String, Object> stmtAst) {}
 
   // JSON field name constants
   static final String F_CLASS = "class";
@@ -42,10 +39,6 @@ public class ForwardTracer {
   static final String F_EDGES = "edges";
   static final String F_TRAPS = "traps";
   static final String F_CHILDREN = "children";
-  static final String F_FROM_CLASS = "fromClass";
-  static final String F_FROM_LINE = "fromLine";
-  static final String F_TRACE = "trace";
-  static final String F_REF_INDEX = "refIndex";
   static final String F_KIND = "kind";
 
   /**
@@ -61,92 +54,6 @@ public class ForwardTracer {
    */
   String extractMethodName(String sig) {
     return sig.substring(sig.lastIndexOf(' ') + 1, sig.indexOf('('));
-  }
-
-  /**
-   * Pass 1 — Discover all reachable methods from a root signature via DFS over the call graph.
-   *
-   * <p>Pure function over the call graph — no SootUp access. Testable with synthetic graphs.
-   *
-   * @param rootSig entry method signature
-   * @param callGraph prebuilt caller→callees map
-   * @param knownSignatures set of signatures that have bodies (project methods)
-   * @param filter class-level allow/stop filter (null-safe)
-   * @return discovery result with classifications and callee lists
-   */
-  DiscoveryResult discoverReachable(
-      String rootSig,
-      Function<String, List<String>> calleeProvider,
-      Set<String> knownSignatures,
-      FilterConfig filter) {
-    Set<String> normalMethods = new LinkedHashSet<>();
-    Map<String, List<DiscoveryResult.CalleeEntry>> calleeMap = new LinkedHashMap<>();
-    Set<String> pathAncestors = new LinkedHashSet<>();
-    Set<String> visited = new HashSet<>();
-
-    discoverDFS(
-        rootSig,
-        calleeProvider,
-        knownSignatures,
-        filter,
-        pathAncestors,
-        visited,
-        normalMethods,
-        calleeMap);
-
-    return new DiscoveryResult(normalMethods, calleeMap);
-  }
-
-  private void discoverDFS(
-      String sig,
-      Function<String, List<String>> calleeProvider,
-      Set<String> knownSignatures,
-      FilterConfig filter,
-      Set<String> pathAncestors,
-      Set<String> visited,
-      Set<String> normalMethods,
-      Map<String, List<DiscoveryResult.CalleeEntry>> calleeMap) {
-    if (visited.contains(sig)) return;
-    visited.add(sig);
-
-    normalMethods.add(sig);
-    pathAncestors.add(sig);
-
-    List<String> callees = calleeProvider.apply(sig);
-    List<DiscoveryResult.CalleeEntry> entries = new ArrayList<>();
-    for (String calleeSig : callees) {
-      Classification classification =
-          classifyCallee(calleeSig, pathAncestors, knownSignatures, filter);
-      entries.add(new DiscoveryResult.CalleeEntry(calleeSig, classification));
-      if (classification == Classification.NORMAL) {
-        discoverDFS(
-            calleeSig,
-            calleeProvider,
-            knownSignatures,
-            filter,
-            pathAncestors,
-            visited,
-            normalMethods,
-            calleeMap);
-      }
-    }
-
-    pathAncestors.remove(sig);
-    calleeMap.put(sig, List.copyOf(entries));
-  }
-
-  private Classification classifyCallee(
-      String calleeSig,
-      Set<String> pathAncestors,
-      Set<String> knownSignatures,
-      FilterConfig filter) {
-    if (pathAncestors.contains(calleeSig)) return Classification.CYCLE;
-    if (!knownSignatures.contains(calleeSig)) return Classification.FILTERED;
-    if (filter != null && !filter.stop().isEmpty()) {
-      String calleeClass = extractClassName(calleeSig);
-      if (!filter.shouldRecurse(calleeClass)) return Classification.FILTERED;
-    }
-    return Classification.NORMAL;
   }
 
   /**
@@ -337,92 +244,6 @@ public class ForwardTracer {
   ForwardTracer() {
     this.tracer = null;
     this.stmtAnalyzer = null;
-  }
-
-  @SuppressWarnings("unchecked")
-  public Map<String, Object> traceForward(String fromClass, String fromMethod, FilterConfig filter)
-      throws IOException {
-    return (Map<String, Object>)
-        traceForwardArtifacts(fromClass, fromMethod, filter).cfg().get(F_TRACE);
-  }
-
-  @SuppressWarnings("unchecked")
-  public Map<String, Object> traceForward(String fromClass, int fromLine, FilterConfig filter)
-      throws IOException {
-    return (Map<String, Object>)
-        traceForwardArtifacts(fromClass, fromLine, filter).cfg().get(F_TRACE);
-  }
-
-  public TraceArtifacts traceForwardArtifacts(
-      String fromClass, String fromMethod, FilterConfig filter) throws IOException {
-    return traceForwardFromMethod(
-        tracer.resolveMethodByName(fromClass, fromMethod), fromClass, -1, filter);
-  }
-
-  public TraceArtifacts traceForwardArtifacts(String fromClass, int fromLine, FilterConfig filter)
-      throws IOException {
-    return traceForwardFromMethod(
-        tracer.resolveMethod(fromClass, fromLine), fromClass, fromLine, filter);
-  }
-
-  private TraceArtifacts traceForwardFromMethod(
-      SootMethod entryMethod, String fromClass, int fromLine, FilterConfig filter)
-      throws IOException {
-    String entrySig = entryMethod.getSignature().toString();
-
-    // Index all project methods
-    Map<String, SootMethod> sigToMethod = new LinkedHashMap<>();
-    for (JavaSootClass cls : tracer.getProjectClasses()) {
-      for (SootMethod method : cls.getMethods()) {
-        if (!method.hasBody()) continue;
-        sigToMethod.put(method.getSignature().toString(), method);
-      }
-    }
-    System.err.println("Methods: " + sigToMethod.size());
-
-    // Build calleeProvider — either from file or on-demand via SootUp.
-    // knownSignatures is always sigToMethod.keySet() (all project methods with bodies),
-    // not cg.keySet() (callers only), so leaf methods are not mis-classified as FILTERED.
-    Function<String, List<String>> calleeProvider;
-    if (tracer.getCallGraphCache() != null) {
-      Map<String, List<String>> cg = loadForwardCallGraph();
-      calleeProvider = sig -> cg.getOrDefault(sig, List.of());
-    } else {
-      calleeProvider = tracer::computeCallees;
-    }
-    Set<String> knownSignatures = sigToMethod.keySet();
-
-    // Pass 1 — Discover
-    System.err.println("Discovering reachable methods from " + entrySig + "...");
-    DiscoveryResult discovery =
-        discoverReachable(entrySig, calleeProvider, knownSignatures, filter);
-    System.err.println("Discovered: " + discovery.normalMethods().size() + " methods");
-
-    // Pass 2 — Build root
-    System.err.println("Building CFGs...");
-    Map<String, Object> root = buildMethodCFG(entrySig, sigToMethod, discovery);
-    root.put(F_FROM_CLASS, fromClass);
-    root.put(F_FROM_LINE, fromLine);
-
-    // Pass 2 — Build refIndex (all NORMAL methods except root)
-    Map<String, Object> refIndex = new LinkedHashMap<>();
-    for (String sig : discovery.normalMethods()) {
-      if (sig.equals(entrySig)) continue;
-      refIndex.put(sig, buildMethodCFG(sig, sigToMethod, discovery));
-    }
-
-    // Envelope
-    Map<String, Object> envelope = new LinkedHashMap<>();
-    envelope.put(F_TRACE, root);
-    envelope.put(F_REF_INDEX, refIndex);
-
-    List<SootMethod> tracedMethods =
-        discovery.normalMethods().stream().map(sigToMethod::get).filter(Objects::nonNull).toList();
-    Map<String, Object> stmtAst =
-        new XtraceStmtAstSidecarBuilder(stmtAnalyzer).build(tracedMethods);
-
-    System.err.println("Done: " + (refIndex.size() + 1) + " method CFGs");
-    return new TraceArtifacts(envelope, stmtAst);
   }
 
   Map<String, List<String>> loadForwardCallGraph() throws IOException {

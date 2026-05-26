@@ -15,20 +15,16 @@ import picocli.CommandLine.*;
       "            Without it, every class visible on the classpath is analyzed.",
       "  classpath Colon-separated compiled .class directories or jars.",
       "",
-      "Subcommands: buildcg  dump  xtrace  cfg-index  ddg-inter-cfg  ddg-slice",
+      "Subcommands: buildcg  dump  cfg-index  ddg-inter-cfg  ddg-slice",
       "",
       "JSON-producing commands write to stdout by default; use --output <file> to write a file.",
-      "Exception: xtrace requires --cfg-output and --stmt-ast-output and does not emit JSON to"
-          + " stdout.",
-      "xtrace output can be piped into the Python post-processing tools:",
-      "  ftrace-inter-slice | ftrace-intra-slice | ftrace-expand-refs | ftrace-semantic |"
-          + " ftrace-to-dot",
+      "cfg-index output feeds into the Python post-processing tools:",
+      "  cfg-root | xtrace-slice | ftrace-semantic | ftrace-semantic-to-dot",
       "  frames-print"
     },
     subcommands = {
       DumpCommand.class,
       BuildCgCommand.class,
-      XtraceCommand.class,
       CfgIndexCommand.class,
       DdgInterCfgCommand.class,
       DdgSliceCommand.class,

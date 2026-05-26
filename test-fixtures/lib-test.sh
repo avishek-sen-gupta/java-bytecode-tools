@@ -112,6 +112,9 @@ setup() {
     $B dump com.example.app.CovConcreteDao > "$OUT/dump-covdao.json"
     $B dump com.example.app.VarReassignService > "$OUT/dump-var-reassign.json"
     $B dump com.example.app.ReachingConditionsFixture > "$OUT/dump-fixture.json"
+
+    # Build whole-program CFG index (shared by all cfg-root tests)
+    $B cfg-index --call-graph "$OUT/callgraph.json" --cfg-output "$OUT/cfg-index.json" 2>/dev/null
 }
 
 # Extract line numbers from dumps (call after setup)
@@ -142,11 +145,8 @@ report() {
     fi
 }
 
-run_xtrace() {
-    local cfg_output="$1"
-    local stmt_ast_output="$2"
-    shift 2
-    $B xtrace "$@" \
-      --cfg-output "$cfg_output" \
-      --stmt-ast-output "$stmt_ast_output"
+run_cfg_root() {
+    local output="$1"
+    shift
+    $UV cfg-root --input "$OUT/cfg-index.json" --output "$output" "$@"
 }

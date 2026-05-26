@@ -52,12 +52,12 @@ def find_root_sig(
         from_line:    source line (>0 triggers line-range match)
     """
     predicate = (
-        (lambda sig, entry: _matches_method(entry, from_class, from_method))
+        (lambda entry: _matches_method(entry, from_class, from_method))
         if from_method
-        else (lambda sig, entry: _matches_line(entry, from_class, from_line))
+        else (lambda entry: _matches_line(entry, from_class, from_line))
     )
     return next(
-        (sig for sig, entry in ref_index.items() if predicate(sig, entry)),
+        (sig for sig, entry in ref_index.items() if predicate(entry)),
         "",
     )
 

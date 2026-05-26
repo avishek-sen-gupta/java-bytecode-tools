@@ -5,8 +5,6 @@ All tests use synthetic MethodCFG dicts — no file I/O.
 
 import copy
 
-import pytest
-
 from cfg_root import (
     build_envelope,
     collect_reachable,

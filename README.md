@@ -185,7 +185,7 @@ flowchart LR
     src --> astemit
     flat --> astemit
     astemit --> astjson
-    expanded --> prologemit
+    sliced --> prologemit
     ddgartifact --> prologemit
     astjson --> prologemit
     prologemit --> plfacts

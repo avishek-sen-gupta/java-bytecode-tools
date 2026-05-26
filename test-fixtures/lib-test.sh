@@ -113,8 +113,9 @@ setup() {
     $B dump com.example.app.VarReassignService > "$OUT/dump-var-reassign.json"
     $B dump com.example.app.ReachingConditionsFixture > "$OUT/dump-fixture.json"
 
-    # Build whole-program CFG index (shared by all cfg-root tests)
-    $B cfg-index --call-graph "$OUT/callgraph.json" --cfg-output "$OUT/cfg-index.json" 2>/dev/null
+    # Build whole-program CFG index + stmt-AST sidecar (shared by all cfg-root/reaching-conditions tests)
+    $B cfg-index --call-graph "$OUT/callgraph.json" --cfg-output "$OUT/cfg-index.json" \
+        --stmt-ast-output "$OUT/stmt-ast.json" 2>/dev/null
 }
 
 # Extract line numbers from dumps (call after setup)

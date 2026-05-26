@@ -306,10 +306,11 @@ public class ForwardTracer {
     DiscoveryResult discovery =
         new DiscoveryResult(new LinkedHashSet<>(sigToMethod.keySet()), calleeMap);
 
-    System.err.println("[cfg-index] Building CFG bodies...");
+    int threads = Runtime.getRuntime().availableProcessors();
+    System.err.println("[cfg-index] Building CFG bodies (" + threads + " threads)...");
     AtomicInteger counter = new AtomicInteger(0);
     Map<String, Object> refIndex =
-        sigToMethod.keySet().stream()
+        sigToMethod.keySet().parallelStream()
             .peek(
                 sig -> {
                   int n = counter.incrementAndGet();
@@ -319,11 +320,8 @@ public class ForwardTracer {
                   }
                 })
             .collect(
-                Collectors.toMap(
-                    sig -> sig,
-                    sig -> buildMethodCFG(sig, sigToMethod, discovery),
-                    (a, b) -> a,
-                    LinkedHashMap::new));
+                Collectors.toConcurrentMap(
+                    sig -> sig, sig -> buildMethodCFG(sig, sigToMethod, discovery)));
     return refIndex;
   }
 

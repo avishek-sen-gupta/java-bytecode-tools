@@ -4,6 +4,9 @@ import copy
 import json
 import subprocess
 import sys
+from pathlib import Path
+
+_PYTHON_DIR = Path(__file__).parent.parent
 
 from xtrace_slice import (
     backward_reachable,
@@ -910,7 +913,7 @@ def _run_xtrace_slice(args: list[str], input_json: dict) -> dict:
         input=json.dumps(input_json),
         capture_output=True,
         text=True,
-        cwd="/home/dev/code/java-bytecode-tools/python",
+        cwd=_PYTHON_DIR,
     )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
@@ -1029,7 +1032,7 @@ class TestXtraceSliceInterSliceCLI:
             input=json.dumps(_inter_envelope()),
             capture_output=True,
             text=True,
-            cwd="/home/dev/code/java-bytecode-tools/python",
+            cwd=_PYTHON_DIR,
         )
         assert result.returncode != 0
         assert "--to-line requires --to" in result.stderr
@@ -1040,7 +1043,7 @@ class TestXtraceSliceInterSliceCLI:
             input=json.dumps(_inter_envelope()),
             capture_output=True,
             text=True,
-            cwd="/home/dev/code/java-bytecode-tools/python",
+            cwd=_PYTHON_DIR,
         )
         assert result.returncode != 0
 

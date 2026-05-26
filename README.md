@@ -121,7 +121,6 @@ flowchart LR
     semantic[(semantic graph JSON)]:::artifact
 
     calltree[calltree]:::entry
-    jspmap[jspmap]:::entry
 
     xslice[xtrace-slice]:::entry
     sem[ftrace-semantic]:::entry
@@ -140,7 +139,6 @@ flowchart LR
     buildcg --> cg
     cg --> xtrace
     cg --> calltree
-    cg --> jspmap
 
     xtrace --> trace
     trace --> xslice
@@ -158,7 +156,6 @@ flowchart LR
     flatpaths --> flatpathsjson
 
     calltree --> flat
-    jspmap --> flat
     flat --> cpview
     flat --> fpview
     flat --> dotview

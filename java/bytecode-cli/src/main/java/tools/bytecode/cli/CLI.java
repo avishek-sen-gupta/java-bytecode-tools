@@ -29,6 +29,7 @@ import picocli.CommandLine.*;
       DumpCommand.class,
       BuildCgCommand.class,
       XtraceCommand.class,
+      CfgIndexCommand.class,
       DdgInterCfgCommand.class,
       DdgSliceCommand.class,
       ReachingConditionsCommand.class,

@@ -265,6 +265,47 @@ public class ForwardTracer {
     return node;
   }
 
+  /**
+   * Build a full refIndex map for every method in {@code sigToMethod}.
+   *
+   * <p>No DFS, no entry-point filtering. Every method with a body becomes a top-level entry in the
+   * returned map. Callees found in {@code sigToMethod} are classified as NORMAL (ref leaves);
+   * callees not in {@code sigToMethod} are classified as FILTERED. No CYCLE classification is
+   * applied — cycle detection is deferred to downstream consumers.
+   *
+   * @param sigToMethod all project methods indexed by signature
+   * @param calleeProvider maps a signature to its list of callee signatures
+   * @return map from signature to MethodCFG suitable for the refIndex envelope
+   */
+  public Map<String, Object> buildAllCFGs(
+      Map<String, SootMethod> sigToMethod, Function<String, List<String>> calleeProvider) {
+    Set<String> knownSignatures = sigToMethod.keySet();
+
+    Map<String, List<DiscoveryResult.CalleeEntry>> calleeMap = new LinkedHashMap<>();
+    for (String sig : sigToMethod.keySet()) {
+      List<String> callees = calleeProvider.apply(sig);
+      List<DiscoveryResult.CalleeEntry> entries =
+          callees.stream()
+              .map(
+                  calleeSig ->
+                      new DiscoveryResult.CalleeEntry(
+                          calleeSig,
+                          knownSignatures.contains(calleeSig)
+                              ? Classification.NORMAL
+                              : Classification.FILTERED))
+              .toList();
+      calleeMap.put(sig, entries);
+    }
+
+    DiscoveryResult discovery = new DiscoveryResult(sigToMethod.keySet(), calleeMap);
+
+    Map<String, Object> refIndex = new LinkedHashMap<>();
+    for (String sig : sigToMethod.keySet()) {
+      refIndex.put(sig, buildMethodCFG(sig, sigToMethod, discovery));
+    }
+    return refIndex;
+  }
+
   private final BytecodeTracer tracer;
   private final StmtAnalyzer stmtAnalyzer;
 

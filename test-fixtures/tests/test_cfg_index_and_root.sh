@@ -93,6 +93,25 @@ assert_json_contains "$OUT/complex-sliced.json" \
     '.trace.children[0].children | length == 0' \
     "--from+--to: ExceptionService is a leaf"
 
+# Continue the same slice through ftrace-semantic → ftrace-semantic-to-dot
+$UV ftrace-semantic \
+  --input "$OUT/complex-sliced.json" \
+  --output "$OUT/complex-semantic.json"
+
+assert_json_contains "$OUT/complex-semantic.json" \
+    '.nodes | length > 0' \
+    "ftrace-semantic: has nodes"
+
+$UV ftrace-semantic-to-dot \
+  --input "$OUT/complex-semantic.json" \
+  --output "$OUT/complex-semantic.dot"
+
+assert_file_contains "$OUT/complex-semantic.dot" "digraph" \
+    "ftrace-semantic-to-dot: produces a digraph"
+
+assert_file_contains "$OUT/complex-semantic.dot" "ExceptionService" \
+    "ftrace-semantic-to-dot: ExceptionService appears in graph"
+
 # ── inter-slice with --to-line ───────────────────────────────────────────────
 # Root at OrderController.handleGet, expand refs, then slice to OrderService.processOrder
 # at a specific line (requires expand-refs so lineStart/lineEnd are populated on ref nodes).

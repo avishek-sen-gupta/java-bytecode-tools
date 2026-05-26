@@ -251,10 +251,19 @@ public class ForwardTracer {
   public Map<String, Object> buildStmtAstSidecar(Map<String, SootMethod> sigToMethod) {
     JimpleStmtJsonSerializer serializer = new JimpleStmtJsonSerializer();
     Map<String, Object> sidecar = new LinkedHashMap<>();
+    int total = sigToMethod.size();
+    int methodCount = 0;
 
+    System.err.println("[cfg-index] Building stmt-ast sidecar for " + total + " methods...");
     for (Map.Entry<String, SootMethod> entry : sigToMethod.entrySet()) {
       String sig = entry.getKey();
       SootMethod method = entry.getValue();
+      methodCount++;
+      if (methodCount % 50 == 0 || methodCount == total) {
+        System.err.printf(
+            "[cfg-index]   stmt-ast %d/%d (%.0f%%)%n",
+            methodCount, total, 100.0 * methodCount / total);
+      }
       StatementIdIndex idIndex = StatementIdIndex.create(method);
 
       for (Stmt stmt : method.getBody().getStmts()) {

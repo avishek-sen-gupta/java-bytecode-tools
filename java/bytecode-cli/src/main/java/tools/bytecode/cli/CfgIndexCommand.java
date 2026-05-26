@@ -1,8 +1,5 @@
 package tools.bytecode.cli;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,10 +40,10 @@ class CfgIndexCommand extends BaseCommand {
       Map<String, SootMethod> sigToMethod = indexProjectMethods(tracer);
       System.err.println("Methods: " + sigToMethod.size());
 
-      Function<String, List<String>> calleeProvider = loadCalleeProvider(tracer);
+      ForwardTracer forwardTracer = new ForwardTracer(tracer);
+      Function<String, List<String>> calleeProvider = forwardTracer.buildCalleeProvider();
 
-      Map<String, Object> refIndex =
-          new ForwardTracer(tracer).buildAllCFGs(sigToMethod, calleeProvider);
+      Map<String, Object> refIndex = forwardTracer.buildAllCFGs(sigToMethod, calleeProvider);
 
       Map<String, Object> envelope = new LinkedHashMap<>();
       envelope.put("refIndex", refIndex);
@@ -69,24 +66,5 @@ class CfgIndexCommand extends BaseCommand {
       }
     }
     return sigToMethod;
-  }
-
-  private Function<String, List<String>> loadCalleeProvider(BytecodeTracer tracer)
-      throws IOException {
-    Path cgCache = tracer.getCallGraphCache();
-    if (cgCache != null && Files.exists(cgCache)) {
-      System.err.println("Loading call graph from " + cgCache + "...");
-      ObjectMapper cgMapper = new ObjectMapper();
-      @SuppressWarnings("unchecked")
-      Map<String, Object> raw = cgMapper.readValue(cgCache.toFile(), Map.class);
-      @SuppressWarnings("unchecked")
-      Map<String, List<String>> cg =
-          raw.containsKey("callees")
-              ? (Map<String, List<String>>) raw.get("callees")
-              : (Map<String, List<String>>) (Map<?, ?>) raw;
-      System.err.println("Loaded " + cg.size() + " caller entries");
-      return sig -> cg.getOrDefault(sig, List.of());
-    }
-    return tracer::computeCallees;
   }
 }

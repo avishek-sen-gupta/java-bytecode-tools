@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.*;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import sootup.core.graph.BasicBlock;
 import sootup.core.graph.StmtGraph;
 import sootup.core.jimple.common.expr.AbstractInvokeExpr;
@@ -281,28 +282,35 @@ public class ForwardTracer {
       Map<String, SootMethod> sigToMethod, Function<String, List<String>> calleeProvider) {
     Set<String> knownSignatures = sigToMethod.keySet();
 
-    Map<String, List<DiscoveryResult.CalleeEntry>> calleeMap = new LinkedHashMap<>();
-    for (String sig : sigToMethod.keySet()) {
-      List<String> callees = calleeProvider.apply(sig);
-      List<DiscoveryResult.CalleeEntry> entries =
-          callees.stream()
-              .map(
-                  calleeSig ->
-                      new DiscoveryResult.CalleeEntry(
-                          calleeSig,
-                          knownSignatures.contains(calleeSig)
-                              ? Classification.NORMAL
-                              : Classification.FILTERED))
-              .toList();
-      calleeMap.put(sig, entries);
-    }
+    Map<String, List<DiscoveryResult.CalleeEntry>> calleeMap =
+        sigToMethod.keySet().stream()
+            .collect(
+                Collectors.toMap(
+                    sig -> sig,
+                    sig ->
+                        calleeProvider.apply(sig).stream()
+                            .map(
+                                calleeSig ->
+                                    new DiscoveryResult.CalleeEntry(
+                                        calleeSig,
+                                        knownSignatures.contains(calleeSig)
+                                            ? Classification.NORMAL
+                                            : Classification.FILTERED))
+                            .toList(),
+                    (a, b) -> a,
+                    LinkedHashMap::new));
 
-    DiscoveryResult discovery = new DiscoveryResult(sigToMethod.keySet(), calleeMap);
+    DiscoveryResult discovery =
+        new DiscoveryResult(new LinkedHashSet<>(sigToMethod.keySet()), calleeMap);
 
-    Map<String, Object> refIndex = new LinkedHashMap<>();
-    for (String sig : sigToMethod.keySet()) {
-      refIndex.put(sig, buildMethodCFG(sig, sigToMethod, discovery));
-    }
+    Map<String, Object> refIndex =
+        sigToMethod.keySet().stream()
+            .collect(
+                Collectors.toMap(
+                    sig -> sig,
+                    sig -> buildMethodCFG(sig, sigToMethod, discovery),
+                    (a, b) -> a,
+                    LinkedHashMap::new));
     return refIndex;
   }
 
@@ -406,7 +414,7 @@ public class ForwardTracer {
     return new TraceArtifacts(envelope, stmtAst);
   }
 
-  private Map<String, List<String>> loadForwardCallGraph() throws IOException {
+  Map<String, List<String>> loadForwardCallGraph() throws IOException {
     if (tracer.getCallGraphCache() != null && Files.exists(tracer.getCallGraphCache())) {
       System.err.println("Loading call graph from " + tracer.getCallGraphCache() + "...");
       ObjectMapper cgMapper = new ObjectMapper();
@@ -421,6 +429,18 @@ public class ForwardTracer {
       return cached;
     }
     throw new RuntimeException("Call graph cache not found. Run `buildcg` first.");
+  }
+
+  /**
+   * Build a callee-provider function from the call graph cache (if configured) or fall back to
+   * on-demand SootUp computation.
+   */
+  public Function<String, List<String>> buildCalleeProvider() throws IOException {
+    if (tracer.getCallGraphCache() != null) {
+      Map<String, List<String>> cg = loadForwardCallGraph();
+      return sig -> cg.getOrDefault(sig, List.of());
+    }
+    return tracer::computeCallees;
   }
 
   /** Build block-level CFG trace from a method body. */

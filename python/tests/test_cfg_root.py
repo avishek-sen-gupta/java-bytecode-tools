@@ -123,6 +123,7 @@ def test_collect_reachable_follows_ref_children():
     assert SIG_A in reachable
     assert SIG_B in reachable
     assert SIG_C in reachable
+    assert len(reachable) == 3
 
 
 def test_collect_reachable_stops_at_non_ref_children():
@@ -182,3 +183,20 @@ def test_does_not_mutate_input():
     build_envelope(SIG_A, REF_INDEX, "com.example.A", 10)
     # Input ref_index must be identical after the call
     assert REF_INDEX == index_copy
+
+
+# ---------------------------------------------------------------------------
+# Mutation tests for find_root_sig and collect_reachable
+# ---------------------------------------------------------------------------
+
+
+def test_find_root_sig_does_not_mutate_input():
+    ref_index = copy.deepcopy(REF_INDEX)
+    find_root_sig(ref_index, "com.example.A", "alpha", 0)
+    assert ref_index == REF_INDEX
+
+
+def test_collect_reachable_does_not_mutate_input():
+    ref_index = copy.deepcopy(REF_INDEX)
+    collect_reachable(SIG_A, ref_index)
+    assert ref_index == REF_INDEX

@@ -86,8 +86,8 @@ def collect_reachable(root_sig: str, ref_index: dict[str, MethodCFG]) -> frozens
         head, *tail = queue
         if head in visited:
             return _bfs(tail, visited)
-        entry = ref_index.get(head)
-        if entry is None:
+        entry = ref_index.get(head, {})
+        if not entry:
             return _bfs(tail, visited)
         new_visited = visited | {head}
         new_children = _ref_children_in_index(entry, ref_index)

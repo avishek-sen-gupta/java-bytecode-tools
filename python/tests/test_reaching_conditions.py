@@ -265,6 +265,70 @@ class TestRenderInvokeJimple:
             == "repo.<com.example.Repo: java.lang.String findById(int)>()"
         )
 
+    def test_resolves_stack_base_from_index(self):
+        from reaching_conditions import render_invoke_jimple
+
+        invoke_expr = {
+            "base": {"name": "$stack36"},
+            "methodSignature": {
+                "declClassType": {"fullyQualifiedName": "com.example.Order"},
+                "type": {"fullyQualifiedName": "java.util.Set"},
+                "name": "getItems",
+                "parameterTypes": [],
+            },
+        }
+        index = {"$stack36": "this.order"}
+        assert (
+            render_invoke_jimple(invoke_expr, index)
+            == "this.order.<com.example.Order: java.util.Set getItems()>()"
+        )
+
+    def test_unresolved_stack_base_falls_back_to_raw_name(self):
+        from reaching_conditions import render_invoke_jimple
+
+        invoke_expr = {
+            "base": {"name": "$stack36"},
+            "methodSignature": {
+                "declClassType": {"fullyQualifiedName": "com.example.Order"},
+                "type": {"fullyQualifiedName": "java.util.Set"},
+                "name": "getItems",
+                "parameterTypes": [],
+            },
+        }
+        assert (
+            render_invoke_jimple(invoke_expr, {})
+            == "$stack36.<com.example.Order: java.util.Set getItems()>()"
+        )
+
+
+class TestRenderFieldAccessJimpleStackResolution:
+    def _right_op(self, base: str) -> dict:
+        return {
+            "base": {"name": base},
+            "fieldSignature": {
+                "declClassType": {"fullyQualifiedName": "com.example.Foo"},
+                "type": {"fullyQualifiedName": "int"},
+                "name": "val",
+            },
+        }
+
+    def test_resolves_stack_base_from_index(self):
+        from reaching_conditions import render_field_access_jimple
+
+        index = {"$stack3": "this.order"}
+        assert (
+            render_field_access_jimple(self._right_op("$stack3"), index)
+            == "this.order.<com.example.Foo: int val>"
+        )
+
+    def test_unresolved_stack_base_falls_back_to_raw_name(self):
+        from reaching_conditions import render_field_access_jimple
+
+        assert (
+            render_field_access_jimple(self._right_op("$stack3"), {})
+            == "$stack3.<com.example.Foo: int val>"
+        )
+
 
 # ── helpers for conditions_for_stmt tests ───────────────────────────────────
 

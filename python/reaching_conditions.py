@@ -124,9 +124,15 @@ def render_condition_expr(
     return f"{op1_str}{condition['symbol']}{op2_str}"
 
 
-def render_field_access_jimple(right_op: dict) -> str:
-    """Render a Jimple field reference: 'base.<FQCN: type fieldName>'."""
-    base_name = right_op["base"]["name"]
+def render_field_access_jimple(
+    right_op: dict, stack_def_index: dict[str, str] = {}
+) -> str:
+    """Render a Jimple field reference: 'base.<FQCN: type fieldName>'.
+
+    base is resolved through stack_def_index when it is a stack temporary.
+    """
+    raw_base = right_op["base"]["name"]
+    base_name = stack_def_index.get(raw_base, raw_base)
     fs = right_op["fieldSignature"]
     fqcn = fs["declClassType"]["fullyQualifiedName"]
     field_type = fs["type"]["fullyQualifiedName"]
@@ -141,9 +147,15 @@ def _render_param_types(param_types: list) -> str:
     )
 
 
-def render_invoke_jimple(invoke_expr: dict) -> str:
-    """Render a Jimple virtual/interface invoke: 'base.<FQCN: retType name(params)>()'."""
-    base_name = invoke_expr["base"]["name"]
+def render_invoke_jimple(
+    invoke_expr: dict, stack_def_index: dict[str, str] = {}
+) -> str:
+    """Render a Jimple virtual/interface invoke: 'base.<FQCN: retType name(params)>()'.
+
+    base is resolved through stack_def_index when it is a stack temporary.
+    """
+    raw_base = invoke_expr["base"]["name"]
+    base_name = stack_def_index.get(raw_base, raw_base)
     ms = invoke_expr["methodSignature"]
     fqcn = ms["declClassType"]["fullyQualifiedName"]
     ret_type = ms["type"].get("fullyQualifiedName", "void")
@@ -201,7 +213,7 @@ def conditions_for_stmt(
         conditions.append(
             {
                 "type": "implicit_null",
-                "jimple": render_field_access_jimple(right_op),
+                "jimple": render_field_access_jimple(right_op, stack_def_index or {}),
                 "source": source,
                 "sourceName": source_names.get(source, source),
                 "polarity": "not_null",
@@ -223,7 +235,7 @@ def conditions_for_stmt(
         conditions.append(
             {
                 "type": "implicit_null",
-                "jimple": render_invoke_jimple(invoke_expr),
+                "jimple": render_invoke_jimple(invoke_expr, stack_def_index or {}),
                 "source": source,
                 "sourceName": source_names.get(source, source),
                 "polarity": "not_null",

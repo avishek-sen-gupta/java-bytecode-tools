@@ -104,15 +104,9 @@ class RawStmt(_RawStmtRequired, total=False):
 
 
 class MergedStmt(TypedDict):
-    """Statement after merging consecutive raw statements.
-
-    All fields required.
-    """
+    """Statement after deduplicating raw statements by source line."""
 
     line: int
-    calls: list[str]
-    branches: list[str]
-    assigns: list[str]
 
 
 # RawBlockEdge: fromBlock, toBlock required; label optional

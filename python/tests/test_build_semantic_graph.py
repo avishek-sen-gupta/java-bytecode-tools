@@ -66,78 +66,6 @@ def _make_enriched_method(blocks, traps, cluster_assignment, children=(), edges=
     }
 
 
-class TestMakeNodeLabel:
-    def test_plain_line(self):
-        from ftrace_semantic import make_node_label
-
-        entry = {"line": 6, "calls": [], "branches": [], "assigns": []}
-        assert make_node_label(entry) == ["L6"]
-
-    def test_line_with_calls(self):
-        from ftrace_semantic import make_node_label
-
-        entry = {
-            "line": 9,
-            "calls": ["java.lang.RuntimeException.<init>"],
-            "branches": [],
-            "assigns": [],
-        }
-        label = make_node_label(entry)
-        assert label == ["L9", "RuntimeException.<init>"]
-
-    def test_line_with_assigns_no_calls(self):
-        from ftrace_semantic import make_node_label
-
-        entry = {"line": 7, "calls": [], "branches": [], "assigns": ["x = 5"]}
-        assert make_node_label(entry) == ["L7", "x = 5"]
-
-    def test_assigns_suppressed_when_calls_present(self):
-        from ftrace_semantic import make_node_label
-
-        entry = {"line": 7, "calls": ["Foo.bar"], "branches": [], "assigns": ["x = 5"]}
-        assert make_node_label(entry) == ["L7", "Foo.bar"]
-
-
-class TestClassifyNodeKind:
-    def test_branch(self):
-        from ftrace_semantic import classify_node_kind
-
-        assert (
-            classify_node_kind(
-                {"line": 6, "calls": [], "branches": ["i <= 0"], "assigns": []}
-            )
-            == NodeKind.BRANCH
-        )
-
-    def test_call(self):
-        from ftrace_semantic import classify_node_kind
-
-        assert (
-            classify_node_kind(
-                {"line": 9, "calls": ["Foo.bar"], "branches": [], "assigns": []}
-            )
-            == NodeKind.CALL
-        )
-
-    def test_assign(self):
-        from ftrace_semantic import classify_node_kind
-
-        assert (
-            classify_node_kind(
-                {"line": 7, "calls": [], "branches": [], "assigns": ["x = 5"]}
-            )
-            == NodeKind.ASSIGN
-        )
-
-    def test_plain(self):
-        from ftrace_semantic import classify_node_kind
-
-        assert (
-            classify_node_kind({"line": 5, "calls": [], "branches": [], "assigns": []})
-            == NodeKind.PLAIN
-        )
-
-
 class TestBuildNodes:
     def test_single_block_single_stmt(self):
         from ftrace_semantic import _build_nodes
@@ -146,9 +74,7 @@ class TestBuildNodes:
             {
                 "id": "B0",
                 "stmts": [],
-                "mergedStmts": [
-                    {"line": 5, "calls": [], "branches": [], "assigns": []}
-                ],
+                "mergedStmts": [{"line": 5}],
             }
         ]
         result = _build_nodes(blocks, 0)
@@ -178,14 +104,13 @@ class TestBuildNodes:
                 "id": "B0",
                 "stmts": [],
                 "mergedStmts": [
-                    {"line": 6, "calls": [], "branches": ["i <= 0"], "assigns": []},
+                    {"line": 6},
                 ],
-                "branchCondition": "i <= 0",
             }
         ]
-        result = _build_nodes(blocks, 0)
+        result = _build_nodes(blocks, 0, branch_block_ids=frozenset({"B0"}))
         assert result["nodes"][0]["kind"] == NodeKind.BRANCH
-        assert "i <= 0" in result["nodes"][0]["label"]
+        assert "L6" in result["nodes"][0]["label"]
 
     def test_next_id_offsets_node_ids(self):
         from ftrace_semantic import _build_nodes
@@ -194,9 +119,7 @@ class TestBuildNodes:
             {
                 "id": "B0",
                 "stmts": [],
-                "mergedStmts": [
-                    {"line": 5, "calls": [], "branches": [], "assigns": []}
-                ],
+                "mergedStmts": [{"line": 5}],
             }
         ]
         result = _build_nodes(blocks, 42)
@@ -211,8 +134,8 @@ class TestBuildNodes:
                 "id": "B0",
                 "stmts": [],
                 "mergedStmts": [
-                    {"line": 5, "calls": [], "branches": [], "assigns": []},
-                    {"line": 6, "calls": ["Foo.bar"], "branches": [], "assigns": []},
+                    {"line": 5},
+                    {"line": 6},
                 ],
             }
         ]
@@ -385,9 +308,7 @@ class TestBuildSemanticGraphPass:
                 {
                     "id": "B0",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 5, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 5}],
                 },
                 {
                     "id": "B1",
@@ -395,9 +316,6 @@ class TestBuildSemanticGraphPass:
                     "mergedStmts": [
                         {
                             "line": 10,
-                            "calls": ["Foo.bar"],
-                            "branches": [],
-                            "assigns": [],
                         }
                     ],
                 },
@@ -421,7 +339,7 @@ class TestBuildSemanticGraphPass:
 
         assert len(result["nodes"]) == 2
         assert result["nodes"][0]["kind"] == NodeKind.PLAIN
-        assert result["nodes"][1]["kind"] == NodeKind.CALL
+        assert result["nodes"][1]["kind"] == NodeKind.PLAIN
 
         assert len(result["edges"]) == 1
         assert result["edges"][0]["from"] == result["nodes"][0]["id"]
@@ -435,24 +353,18 @@ class TestBuildSemanticGraphPass:
                 {
                     "id": "B0",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 6, "calls": [], "branches": ["i <= 0"], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 6}],
                     "branchCondition": "i <= 0",
                 },
                 {
                     "id": "B1",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 7, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 7}],
                 },
                 {
                     "id": "B2",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 9, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 9}],
                 },
             ],
             traps=[],
@@ -477,9 +389,7 @@ class TestBuildSemanticGraphPass:
                 {
                     "id": "B0",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 9, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 9}],
                 },
             ],
             traps=[],
@@ -499,16 +409,12 @@ class TestBuildSemanticGraphPass:
                 {
                     "id": "B0",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 5, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 5}],
                 },
                 {
                     "id": "B3",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 11, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 11}],
                 },
             ],
             traps=[
@@ -543,16 +449,12 @@ class TestBuildSemanticGraphPass:
                 {
                     "id": "B0",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 5, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 5}],
                 },
                 {
                     "id": "B3",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 11, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 11}],
                 },
             ],
             traps=[
@@ -582,9 +484,7 @@ class TestBuildSemanticGraphPass:
                 {
                     "id": "B0",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 5, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 5}],
                 },
             ],
             traps=[],
@@ -607,9 +507,7 @@ class TestBuildSemanticGraphPass:
                 {
                     "id": "B0",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 5, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 5}],
                 },
             ],
             traps=[],
@@ -668,9 +566,7 @@ class TestBuildSemanticGraphPass:
                 {
                     "id": "B0",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 5, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 5}],
                 },
             ],
             traps=[],
@@ -788,9 +684,7 @@ class TestBuildFromBlocks:
                 {
                     "id": "B0",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 5, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 5}],
                 },
                 {
                     "id": "B1",
@@ -798,9 +692,6 @@ class TestBuildFromBlocks:
                     "mergedStmts": [
                         {
                             "line": 10,
-                            "calls": ["Foo.bar"],
-                            "branches": [],
-                            "assigns": [],
                         }
                     ],
                 },
@@ -825,16 +716,12 @@ class TestBuildFromBlocks:
                 {
                     "id": "B0",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 5, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 5}],
                 },
                 {
                     "id": "B1",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 10, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 10}],
                 },
             ],
             "edges": [],
@@ -864,9 +751,7 @@ class TestBuildFromBlocks:
                 {
                     "id": "B0",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 5, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 5}],
                 },
             ],
             "edges": [],
@@ -886,9 +771,7 @@ class TestBuildFromBlocks:
                 {
                     "id": "B0",
                     "stmts": [],
-                    "mergedStmts": [
-                        {"line": 5, "calls": [], "branches": [], "assigns": []}
-                    ],
+                    "mergedStmts": [{"line": 5}],
                 },
             ],
             "edges": [],
@@ -1386,21 +1269,21 @@ class TestNodeCounterThreading:
                         "id": "B0",
                         "stmts": [],
                         "mergedStmts": [
-                            {"line": 1, "calls": [], "branches": [], "assigns": []},
+                            {"line": 1},
                         ],
                     },
                     {
                         "id": "B1",
                         "stmts": [],
                         "mergedStmts": [
-                            {"line": 5, "calls": [], "branches": [], "assigns": []},
+                            {"line": 5},
                         ],
                     },
                     {
                         "id": "B2",
                         "stmts": [],
                         "mergedStmts": [
-                            {"line": 10, "calls": [], "branches": [], "assigns": []},
+                            {"line": 10},
                         ],
                     },
                 ],
@@ -1422,21 +1305,12 @@ class TestNodeCounterThreading:
                     "mergedStmts": [
                         {
                             "line": 1,
-                            "calls": ["Svc.child1"],
-                            "branches": [],
-                            "assigns": [],
                         },
                         {
                             "line": 2,
-                            "calls": ["Svc.child2"],
-                            "branches": [],
-                            "assigns": [],
                         },
                         {
                             "line": 3,
-                            "calls": ["Svc.child3"],
-                            "branches": [],
-                            "assigns": [],
                         },
                     ],
                 },
@@ -1472,7 +1346,7 @@ class TestNodeCounterThreading:
                     "id": "B0",
                     "stmts": [],
                     "mergedStmts": [
-                        {"line": 5, "calls": [], "branches": [], "assigns": []},
+                        {"line": 5},
                     ],
                 },
             ],

@@ -3,24 +3,18 @@
 from copy import deepcopy
 
 from ftrace_semantic import (
-    _accumulate_merged,
     _classify_group,
-    _format_call,
     _resolve_edge_triples,
     assign_clusters_pass,
     assign_trap_clusters,
     blocks_for_cluster,
     build_semantic_graph_pass,
-    classify_node_kind,
-    make_node_label,
     merge_block_stmts,
     merge_stmts_pass,
 )
 from ftrace_types import (
     ClusterRole,
-    MergedStmt,
     NodeCounter,
-    NodeKind,
     RawStmt,
     RawTrap,
 )
@@ -37,7 +31,6 @@ class TestMergeBlockStmts:
         result = merge_block_stmts(stmts)
         assert len(result) == 1
         assert result[0]["line"] == 10
-        assert result[0]["calls"] == []
 
     def test_merges_same_line(self):
         stmts: list[RawStmt] = [{"line": 10}, {"line": 10}]
@@ -63,32 +56,6 @@ class TestMergeBlockStmts:
         stmts_copy = deepcopy(stmts)
         merge_block_stmts(stmts)
         assert stmts == stmts_copy
-
-
-# --- merge_source_trace ---
-
-
-# --- _accumulate_merged ---
-
-
-class TestAccumulateMerged:
-    def test_new_line(self):
-        result = _accumulate_merged({}, 10, ["foo"], [], [])
-        assert 10 in result
-        assert result[10]["calls"] == ["foo"]
-
-    def test_merges_into_existing(self):
-        acc: dict[int, MergedStmt] = {
-            10: {"line": 10, "calls": ["a"], "branches": [], "assigns": []}
-        }
-        result = _accumulate_merged(acc, 10, ["b"], [], ["x"])
-        assert result[10]["calls"] == ["a", "b"]
-        assert result[10]["assigns"] == ["x"]
-
-    def test_negative_line_returns_unchanged(self):
-        acc: dict[int, MergedStmt] = {}
-        result = _accumulate_merged(acc, -1, ["foo"], [], [])
-        assert result == {}
 
 
 # --- assign_trap_clusters ---
@@ -144,79 +111,6 @@ class TestBlocksForCluster:
         assert blocks_for_cluster({}, ClusterRole.TRY, 0) == []
 
 
-# --- make_node_label ---
-
-
-class TestMakeNodeLabel:
-    def test_plain_stmt(self):
-        entry: MergedStmt = {"line": 10, "calls": [], "branches": [], "assigns": ["x"]}
-        result = make_node_label(entry)
-        assert result == ["L10", "x"]
-
-    def test_call_suppresses_assigns(self):
-        entry: MergedStmt = {
-            "line": 15,
-            "calls": ["com.example.Svc.run"],
-            "branches": [],
-            "assigns": ["y"],
-        }
-        result = make_node_label(entry)
-        assert "L15" in result
-        assert "Svc.run" in result
-        assert "y" not in result
-
-    def test_empty_entry(self):
-        entry: MergedStmt = {"line": 1, "calls": [], "branches": [], "assigns": []}
-        assert make_node_label(entry) == ["L1"]
-
-
-# --- _format_call ---
-
-
-class TestFormatCall:
-    def test_fqcn(self):
-        assert _format_call("com.example.Svc.run") == "Svc.run"
-
-    def test_no_package(self):
-        assert _format_call("run") == "run"
-
-
-# --- classify_node_kind ---
-
-
-class TestClassifyNodeKind:
-    def test_branch(self):
-        entry: MergedStmt = {
-            "line": 10,
-            "calls": [],
-            "branches": ["x > 0"],
-            "assigns": [],
-        }
-        assert classify_node_kind(entry) == NodeKind.BRANCH
-
-    def test_call(self):
-        entry: MergedStmt = {
-            "line": 10,
-            "calls": ["foo"],
-            "branches": [],
-            "assigns": [],
-        }
-        assert classify_node_kind(entry) == NodeKind.CALL
-
-    def test_assign(self):
-        entry: MergedStmt = {
-            "line": 10,
-            "calls": [],
-            "branches": [],
-            "assigns": ["x"],
-        }
-        assert classify_node_kind(entry) == NodeKind.ASSIGN
-
-    def test_plain(self):
-        entry: MergedStmt = {"line": 10, "calls": [], "branches": [], "assigns": []}
-        assert classify_node_kind(entry) == NodeKind.PLAIN
-
-
 # --- merge_stmts_pass ---
 
 
@@ -225,11 +119,6 @@ class TestMergeStmtsPass:
         tree = {"class": "Foo", "method": "bar", "ref": True}
         result = merge_stmts_pass(tree)
         assert result.get("ref") is True
-        assert (
-            "mergedStmts" not in result.get("blocks", [{}])[0]
-            if "blocks" in result
-            else True
-        )
 
     def test_blocks_get_merged_stmts(self):
         tree = {
@@ -296,8 +185,8 @@ class TestBuildSemanticGraphPass:
             "class": "Foo",
             "method": "bar",
             "blocks": [
-                {"id": "b0", "stmts": [{"line": 10, "assign": "x"}]},
-                {"id": "b1", "stmts": [{"line": 11, "assign": "y"}]},
+                {"id": "b0", "stmts": [{"line": 10}]},
+                {"id": "b1", "stmts": [{"line": 11}]},
             ],
             "edges": [{"fromBlock": "b0", "toBlock": "b1"}],
             "traps": [],
@@ -334,9 +223,9 @@ class TestTrapEdgePropagation:
             "class": "com.example.Svc",
             "method": "handle",
             "blocks": [
-                {"id": "B0", "stmts": [{"line": 10, "assign": "x = 1"}]},
-                {"id": "B1", "stmts": [{"line": 11, "assign": "y = 2"}]},
-                {"id": "B2", "stmts": [{"line": 20, "assign": "e = catch"}]},
+                {"id": "B0", "stmts": [{"line": 10}]},
+                {"id": "B1", "stmts": [{"line": 11}]},
+                {"id": "B2", "stmts": [{"line": 20}]},
             ],
             "edges": [
                 {"fromBlock": "B0", "toBlock": "B1"},
@@ -352,23 +241,20 @@ class TestTrapEdgePropagation:
         }
 
     def test_trap_edge_preserved_with_kind_in_semantic_graph(self):
-        """A raw trap edge should appear in the semantic graph output with kind='trap'."""
         cfg = self._cfg_with_trap_edge()
         enriched = merge_stmts_pass(cfg)
         result, _ = build_semantic_graph_pass(enriched)
         trap_edges = [e for e in result.get("edges", []) if e.get("kind") == "trap"]
-        assert len(trap_edges) >= 1, "expected at least one trap edge in semantic graph"
+        assert len(trap_edges) >= 1
 
     def test_normal_edge_has_no_kind_field(self):
-        """Normal edges should not carry a kind field."""
         cfg = self._cfg_with_trap_edge()
         enriched = merge_stmts_pass(cfg)
         result, _ = build_semantic_graph_pass(enriched)
         normal_edges = [e for e in result.get("edges", []) if "kind" not in e]
-        assert len(normal_edges) >= 1, "expected at least one normal edge without kind"
+        assert len(normal_edges) >= 1
 
     def test_resolve_edge_triples_preserves_kind(self):
-        """_resolve_edge_triples should carry kind through for trap edges."""
         block_first = {"B0": "n0", "B2": "n2"}
         block_last = {"B0": "n0", "B2": "n2"}
         raw_edges = [
@@ -383,7 +269,6 @@ class TestTrapEdgePropagation:
         assert resolved[0].get("kind") == "trap"
 
     def test_classify_group_emits_kind_for_trap(self):
-        """_classify_group should emit kind='trap' when the resolved edge has kind='trap'."""
         group = [
             {
                 "from_nid": "n0",

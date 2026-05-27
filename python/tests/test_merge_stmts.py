@@ -9,96 +9,33 @@ class TestMergeBlockStmts:
     def test_single_stmt(self):
         from ftrace_semantic import merge_block_stmts
 
-        stmts = [{"line": 5}]
-        result: list[MergedStmt] = merge_block_stmts(stmts)
-        assert result == [{"line": 5, "calls": [], "branches": [], "assigns": []}]
+        result: list[MergedStmt] = merge_block_stmts([{"line": 5}])
+        assert result == [{"line": 5}]
 
     def test_multiple_stmts_same_line_deduplicates(self):
         from ftrace_semantic import merge_block_stmts
 
-        stmts = [{"line": 9}, {"line": 9}, {"line": 9}]
-        result = merge_block_stmts(stmts)
+        result = merge_block_stmts([{"line": 9}, {"line": 9}, {"line": 9}])
         assert len(result) == 1
         assert result[0]["line"] == 9
 
     def test_negative_lines_excluded(self):
         from ftrace_semantic import merge_block_stmts
 
-        stmts = [{"line": -1}, {"line": 5}]
-        result = merge_block_stmts(stmts)
+        result = merge_block_stmts([{"line": -1}, {"line": 5}])
         assert len(result) == 1
         assert result[0]["line"] == 5
 
     def test_sorted_by_line(self):
         from ftrace_semantic import merge_block_stmts
 
-        stmts = [{"line": 10}, {"line": 3}, {"line": 7}]
-        result = merge_block_stmts(stmts)
+        result = merge_block_stmts([{"line": 10}, {"line": 3}, {"line": 7}])
         assert [m["line"] for m in result] == [3, 7, 10]
 
     def test_empty_stmts(self):
         from ftrace_semantic import merge_block_stmts
 
         assert merge_block_stmts([]) == []
-
-
-class TestAccumulateMerged:
-    """Tests for the shared accumulator core."""
-
-    def test_skips_negative_lines(self):
-        from ftrace_semantic import _accumulate_merged
-
-        acc: dict[int, MergedStmt] = {
-            5: {"line": 5, "calls": [], "branches": [], "assigns": []}
-        }
-        result = _accumulate_merged(acc, -1, [], [], [])
-        assert result is acc
-
-    def test_merges_calls_by_line(self):
-        from ftrace_semantic import _accumulate_merged
-
-        acc: dict[int, MergedStmt] = {
-            5: {"line": 5, "calls": ["Foo.x"], "branches": [], "assigns": []}
-        }
-        result = _accumulate_merged(acc, 5, ["Bar.y"], [], [])
-        assert result[5]["calls"] == ["Foo.x", "Bar.y"]
-
-    def test_merges_branches_by_line(self):
-        from ftrace_semantic import _accumulate_merged
-
-        acc: dict[int, MergedStmt] = {
-            5: {"line": 5, "calls": [], "branches": ["x > 0"], "assigns": []}
-        }
-        result = _accumulate_merged(acc, 5, [], ["y < 1"], [])
-        assert result[5]["branches"] == ["x > 0", "y < 1"]
-
-    def test_merges_assigns_by_line(self):
-        from ftrace_semantic import _accumulate_merged
-
-        acc: dict[int, MergedStmt] = {
-            5: {"line": 5, "calls": [], "branches": [], "assigns": ["x"]}
-        }
-        result = _accumulate_merged(acc, 5, [], [], ["y"])
-        assert result[5]["assigns"] == ["x", "y"]
-
-    def test_new_line_creates_entry(self):
-        from ftrace_semantic import _accumulate_merged
-
-        result = _accumulate_merged({}, 10, ["Foo.x"], [], ["z"])
-        assert result == {
-            10: {"line": 10, "calls": ["Foo.x"], "branches": [], "assigns": ["z"]}
-        }
-
-    def test_does_not_mutate_input(self):
-        import copy
-        from ftrace_semantic import _accumulate_merged
-
-        acc: dict[int, MergedStmt] = {
-            5: {"line": 5, "calls": ["A"], "branches": [], "assigns": []}
-        }
-        original = copy.deepcopy(acc)
-        _accumulate_merged(acc, 5, ["B"], [], [])
-        assert acc == original
 
 
 class TestMergeStmtsPass:
@@ -120,7 +57,7 @@ class TestMergeStmtsPass:
             "children": [],
         }
         result = merge_stmts_pass(tree)
-        assert result is not tree  # new dict, not mutated
+        assert result is not tree
         assert "mergedStmts" in result["blocks"][0]
         assert result["blocks"][0]["mergedStmts"][0]["line"] == 5
 
@@ -166,7 +103,7 @@ class TestMergeStmtsPass:
         tree = {"class": "Svc", "method": "run", "ref": True, "methodSignature": "sig"}
         result = merge_stmts_pass(tree)
         assert result == tree
-        assert result is not tree  # still a copy
+        assert result is not tree
 
     def test_does_not_mutate_input(self):
         from ftrace_semantic import merge_stmts_pass

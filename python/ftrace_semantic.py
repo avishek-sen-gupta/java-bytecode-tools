@@ -120,37 +120,16 @@ def _resolve_inputs(tree: MethodCFG, tree_metadata: dict) -> _ResolvedInput:
     }
 
 
-def _accumulate_merged(
-    acc: dict[int, MergedStmt],
-    line: int,
-    calls: list[str],
-    branches: list[str],
-    assigns: list[str],
-) -> dict[int, MergedStmt]:
-    """Fold one entry into the line-keyed accumulator, merging calls/branches/assigns."""
-    if line < 0:
-        return acc
-    entry = acc.get(line, {"line": line, "calls": [], "branches": [], "assigns": []})
-    return {
-        **acc,
-        line: {
-            **entry,
-            "calls": entry["calls"] + calls,
-            "branches": entry["branches"] + branches,
-            "assigns": entry["assigns"] + assigns,
-        },
-    }
-
-
-def _accumulate_stmt(acc: dict[int, MergedStmt], s: RawStmt) -> dict[int, MergedStmt]:
-    """Fold a single raw stmt into the accumulator, keyed by line number."""
-    return _accumulate_merged(acc, s["line"], calls=[], branches=[], assigns=[])
-
-
 def merge_block_stmts(stmts: list[RawStmt]) -> list[MergedStmt]:
-    """Deduplicate stmts by line number, aggregating calls/branches/assigns."""
-    by_line = reduce(_accumulate_stmt, stmts, {})
-    return [by_line[ln] for ln in sorted(by_line)]
+    """Deduplicate stmts by source line, dropping negative lines, sorted ascending."""
+    seen: frozenset[int] = frozenset()
+    result: list[MergedStmt] = []
+    for s in sorted(stmts, key=lambda s: s["line"]):
+        ln = s["line"]
+        if ln >= 0 and ln not in seen:
+            seen = seen | {ln}
+            result.append({"line": ln})
+    return result
 
 
 def _is_leaf_node(node: MethodCFG) -> bool:
@@ -241,69 +220,23 @@ def assign_clusters_pass(tree: MethodCFG) -> MethodCFG:
     return cast(MethodCFG, result)
 
 
-def _format_call(c: str) -> str:
-    """Format a fully qualified call into ShortClass.method form."""
-    return (
-        short_class(c.rsplit(".", 1)[0]) + "." + c.rsplit(".", 1)[-1] if "." in c else c
-    )
-
-
-def make_node_label(entry: MergedStmt) -> list[str]:
-    """Build a label list for a merged stmt entry."""
-    calls = sorted(entry.get("calls", []))
-    call_labels = [_format_call(c) for c in calls]
-    assign_labels = list(entry.get("assigns", [])) if not calls else []
-    branch_labels = list(entry.get("branches", []))
-    return [f"L{entry['line']}"] + call_labels + assign_labels + branch_labels
-
-
-def classify_node_kind(entry: MergedStmt) -> NodeKind:
-    """Determine the node kind from a merged stmt entry."""
-    if entry.get("branches"):
-        return NodeKind.BRANCH
-    if entry.get("calls"):
-        return NodeKind.CALL
-    if entry.get("assigns"):
-        return NodeKind.ASSIGN
-    return NodeKind.PLAIN
-
-
-def _classify_non_branch_node(entry: MergedStmt) -> NodeKind:
-    """Classify a node that is NOT the last node of a branch block.
-    Skips the branches check to prevent non-last nodes from getting BRANCH kind
-    (they only have sequential intra-block edges, not T/F edges)."""
-    if entry.get("calls"):
-        return NodeKind.CALL
-    if entry.get("assigns"):
-        return NodeKind.ASSIGN
-    return NodeKind.PLAIN
-
-
 def _process_block_stmts(
     merged: list[MergedStmt],
     start_id: int,
     is_branch_block: bool = False,
 ) -> list[SemanticNode]:
-    """Build semantic nodes for one block's merged statements.
-
-    is_branch_block: set when the block has T/F outgoing edges (from edge analysis),
-    used as a fallback when mergedStmts.branches is absent (e.g. pre-merge blocks).
-    """
+    """Build semantic nodes for one block's merged statements."""
     last_idx = len(merged) - 1
     return [
         {
             "id": f"n{start_id + idx}",
             "lines": [entry["line"]],
             "kind": (
-                (
-                    NodeKind.BRANCH
-                    if is_branch_block or entry.get("branches")
-                    else _classify_non_branch_node(entry)
-                )
-                if idx == last_idx
-                else _classify_non_branch_node(entry)
+                NodeKind.BRANCH
+                if (idx == last_idx and is_branch_block)
+                else NodeKind.PLAIN
             ),
-            "label": make_node_label(entry),
+            "label": [f"L{entry['line']}"],
         }
         for idx, entry in enumerate(merged)
     ]

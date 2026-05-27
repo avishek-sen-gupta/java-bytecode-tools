@@ -9,6 +9,8 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import sootup.core.graph.BasicBlock;
 import sootup.core.graph.StmtGraph;
 import sootup.core.jimple.common.expr.AbstractInvokeExpr;
@@ -24,6 +26,8 @@ import sootup.core.types.ClassType;
  * sites.
  */
 public class ForwardTracer {
+
+  private static final Logger log = LoggerFactory.getLogger(ForwardTracer.class);
 
   // JSON field name constants
   static final String F_CLASS = "class";
@@ -205,7 +209,7 @@ public class ForwardTracer {
     Set<String> knownSignatures = sigToMethod.keySet();
     int total = sigToMethod.size();
 
-    System.err.println("[cfg-index] Building callee map for " + total + " methods...");
+    log.info("[cfg-index] Building callee map for {} methods...", total);
     Map<String, List<DiscoveryResult.CalleeEntry>> calleeMap =
         sigToMethod.keySet().stream()
             .collect(
@@ -230,19 +234,18 @@ public class ForwardTracer {
     // Pre-load all method bodies in the main thread. SootUp's body-parsing path is synchronized
     // inside JavaView, so loading bodies from worker threads serializes them anyway. Loading here
     // first means the parallel phase is purely CPU-bound CFG analysis.
-    System.err.println("[cfg-index] Pre-loading " + total + " method bodies...");
+    log.info("[cfg-index] Pre-loading {} method bodies...", total);
     long t0 = System.currentTimeMillis();
     sigToMethod.values().forEach(SootMethod::getBody);
-    System.err.printf(
-        "[cfg-index] Pre-load done in %.1fs%n", (System.currentTimeMillis() - t0) / 1000.0);
+    log.info(
+        "[cfg-index] Pre-load done in {}s",
+        String.format("%.1f", (System.currentTimeMillis() - t0) / 1000.0));
 
     int nThreads = Runtime.getRuntime().availableProcessors();
-    System.err.println(
-        "[cfg-index] Building and streaming CFG bodies for "
-            + total
-            + " methods ("
-            + nThreads
-            + " threads)...");
+    log.info(
+        "[cfg-index] Building and streaming CFG bodies for {} methods ({} threads)...",
+        total,
+        nThreads);
     long t1 = System.currentTimeMillis();
 
     // Submit all buildMethodCFG calls in sig order; drain in the same order so output is
@@ -264,7 +267,9 @@ public class ForwardTracer {
       for (Map.Entry<String, Future<Map<String, Object>>> entry : futures) {
         count++;
         if (count % 50 == 0 || count == total) {
-          System.err.printf("[cfg-index]   %d/%d (%.0f%%)%n", count, total, 100.0 * count / total);
+          log.info(
+              "[cfg-index]   {}/{} ({}%)",
+              count, total, String.format("%.0f", 100.0 * count / total));
         }
         gen.writeObjectField(entry.getKey(), entry.getValue().get());
       }
@@ -273,9 +278,11 @@ public class ForwardTracer {
     } catch (InterruptedException | ExecutionException e) {
       throw new IOException("CFG build failed: " + e.getMessage(), e);
     }
-    System.err.printf(
-        "[cfg-index] CFG build+stream done in %.1fs. %d methods written to %s%n",
-        (System.currentTimeMillis() - t1) / 1000.0, count, output);
+    log.info(
+        "[cfg-index] CFG build+stream done in {}s. {} methods written to {}",
+        String.format("%.1f", (System.currentTimeMillis() - t1) / 1000.0),
+        count,
+        output);
   }
 
   private final BytecodeTracer tracer;
@@ -300,7 +307,7 @@ public class ForwardTracer {
 
   Map<String, List<String>> loadForwardCallGraph() throws IOException {
     if (tracer.getCallGraphCache() != null && Files.exists(tracer.getCallGraphCache())) {
-      System.err.println("Loading call graph from " + tracer.getCallGraphCache() + "...");
+      log.info("Loading call graph from {}...", tracer.getCallGraphCache());
       ObjectMapper cgMapper = new ObjectMapper();
       @SuppressWarnings("unchecked")
       Map<String, Object> raw = cgMapper.readValue(tracer.getCallGraphCache().toFile(), Map.class);
@@ -309,7 +316,7 @@ public class ForwardTracer {
           raw.containsKey("callees")
               ? (Map<String, List<String>>) raw.get("callees")
               : (Map<String, List<String>>) (Map<?, ?>) raw;
-      System.err.println("Loaded " + cached.size() + " caller entries");
+      log.info("Loaded {} caller entries", cached.size());
       return cached;
     }
     throw new RuntimeException("Call graph cache not found. Run `buildcg` first.");

@@ -386,35 +386,6 @@ def _walk_cfg_trace(
                     line=s.get("line", -1),
                 )
             )
-            if "call" in s:
-                cfg_stmt_calls.append(
-                    CfgStmtCall(
-                        entry_point=ep,
-                        method_id=method_id,
-                        block_id=bid,
-                        stmt_index=idx,
-                        call_target=s["call"],
-                    )
-                )
-            if "assign" in s:
-                cfg_stmt_assigns.append(
-                    CfgStmtAssign(
-                        entry_point=ep,
-                        method_id=method_id,
-                        block_id=bid,
-                        stmt_index=idx,
-                        assign_text=s["assign"],
-                    )
-                )
-            if "branch" in s:
-                cfg_branches.append(
-                    CfgBranch(
-                        entry_point=ep,
-                        method_id=method_id,
-                        block_id=bid,
-                        condition=s["branch"],
-                    )
-                )
 
     calls = []
     for child in trace.get("children", []):

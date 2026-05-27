@@ -13,9 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import sootup.core.graph.BasicBlock;
 import sootup.core.graph.StmtGraph;
-import sootup.core.jimple.common.expr.AbstractInvokeExpr;
 import sootup.core.jimple.common.stmt.*;
-import sootup.core.jimple.javabytecode.stmt.JSwitchStmt;
 import sootup.core.model.Body;
 import sootup.core.model.SootMethod;
 import sootup.core.types.ClassType;
@@ -363,22 +361,6 @@ public class ForwardTracer {
         s.put("stmtId", statementIdIndex.globalId(stmt));
         s.put("line", line);
 
-        Optional<AbstractInvokeExpr> invoke = stmtAnalyzer.extractInvoke(stmt);
-        if (invoke.isPresent()) {
-          var msig = invoke.get().getMethodSignature();
-          s.put("call", msig.getDeclClassType().getFullyQualifiedName() + "." + msig.getName());
-        } else if (stmt instanceof JAssignStmt assign) {
-          String rhs = assign.getRightOp().toString();
-          String lhs = assign.getLeftOp().toString();
-          if (!rhs.contains("$stack") && !rhs.contains(".<") && !lhs.startsWith("$stack")) {
-            s.put("assign", lhs + " = " + rhs);
-          }
-        }
-        if (stmt instanceof JIfStmt) {
-          s.put("branch", ((JIfStmt) stmt).getCondition().toString());
-        } else if (stmt instanceof JSwitchStmt) {
-          s.put("branch", "switch");
-        }
         stmtList.add(s);
       }
       blockMap.put("stmts", stmtList);

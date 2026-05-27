@@ -100,14 +100,7 @@ class RawStmt(_RawStmtRequired, total=False):
 
     Fields:
     - line: bytecode line number (required)
-    - call: method called, if any
-    - branch: branch condition, if any
-    - assign: variable assigned, if any
     """
-
-    call: str
-    branch: str
-    assign: str
 
 
 class MergedStmt(TypedDict):

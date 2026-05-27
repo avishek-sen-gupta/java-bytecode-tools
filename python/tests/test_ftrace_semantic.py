@@ -35,45 +35,33 @@ class TestMergeBlockStmts:
         assert merge_block_stmts([]) == []
 
     def test_single_stmt(self):
-        stmts: list[RawStmt] = [{"line": 10, "call": "foo.bar"}]
+        stmts: list[RawStmt] = [{"line": 10}]
         result = merge_block_stmts(stmts)
         assert len(result) == 1
         assert result[0]["line"] == 10
-        assert result[0]["calls"] == ["foo.bar"]
+        assert result[0]["calls"] == []
 
     def test_merges_same_line(self):
-        stmts: list[RawStmt] = [
-            {"line": 10, "call": "a.b"},
-            {"line": 10, "assign": "x"},
-        ]
+        stmts: list[RawStmt] = [{"line": 10}, {"line": 10}]
         result = merge_block_stmts(stmts)
         assert len(result) == 1
-        assert result[0]["calls"] == ["a.b"]
-        assert result[0]["assigns"] == ["x"]
+        assert result[0]["line"] == 10
 
     def test_different_lines_sorted(self):
-        stmts: list[RawStmt] = [
-            {"line": 20, "assign": "y"},
-            {"line": 10, "call": "a.b"},
-        ]
+        stmts: list[RawStmt] = [{"line": 20}, {"line": 10}]
         result = merge_block_stmts(stmts)
         assert len(result) == 2
         assert result[0]["line"] == 10
         assert result[1]["line"] == 20
 
     def test_negative_line_skipped(self):
-        stmts: list[RawStmt] = [{"line": -1}, {"line": 10, "assign": "x"}]
+        stmts: list[RawStmt] = [{"line": -1}, {"line": 10}]
         result = merge_block_stmts(stmts)
         assert len(result) == 1
         assert result[0]["line"] == 10
 
-    def test_branch_merged(self):
-        stmts: list[RawStmt] = [{"line": 5, "branch": "x > 0"}]
-        result = merge_block_stmts(stmts)
-        assert result[0]["branches"] == ["x > 0"]
-
     def test_does_not_mutate_input(self):
-        stmts: list[RawStmt] = [{"line": 10, "call": "foo"}]
+        stmts: list[RawStmt] = [{"line": 10}]
         stmts_copy = deepcopy(stmts)
         merge_block_stmts(stmts)
         assert stmts == stmts_copy
@@ -279,14 +267,14 @@ class TestMergeStmtsPass:
             "blocks": [
                 {
                     "id": "b0",
-                    "stmts": [{"line": 10, "call": "a.b"}, {"line": 10, "assign": "x"}],
+                    "stmts": [{"line": 10}, {"line": 10}],
                 }
             ],
         }
         result = merge_stmts_pass(tree)
         merged = result["blocks"][0]["mergedStmts"]
         assert len(merged) == 1
-        assert merged[0]["calls"] == ["a.b"]
+        assert merged[0]["line"] == 10
 
     def test_does_not_mutate_input(self):
         tree = {

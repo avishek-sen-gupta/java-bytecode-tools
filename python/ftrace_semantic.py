@@ -147,13 +147,7 @@ def _accumulate_merged(
 
 def _accumulate_stmt(acc: dict[int, MergedStmt], s: RawStmt) -> dict[int, MergedStmt]:
     """Fold a single raw stmt into the accumulator, keyed by line number."""
-    return _accumulate_merged(
-        acc,
-        s["line"],
-        calls=[s["call"]] if "call" in s else [],
-        branches=[s["branch"]] if "branch" in s else [],
-        assigns=[s["assign"]] if "assign" in s else [],
-    )
+    return _accumulate_merged(acc, s["line"], calls=[], branches=[], assigns=[])
 
 
 def merge_block_stmts(stmts: list[RawStmt]) -> list[MergedStmt]:

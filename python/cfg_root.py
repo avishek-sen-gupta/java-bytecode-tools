@@ -154,22 +154,13 @@ def _bfs_blocks(
 
 def _blocks_for(con: duckdb.DuckDBPyConnection, sig: str) -> list[RawBlock]:
     stmt_rows = con.execute(
-        "SELECT block_id, stmt_id, line FROM statement WHERE method_sig = ? ORDER BY block_id, ordinal",
+        "SELECT block_id, line FROM statement WHERE method_sig = ? ORDER BY block_id, ordinal",
         [sig],
     ).fetchall()
-    call_rows = con.execute(
-        "SELECT i.stmt_id, i.target_sig FROM invocation i "
-        "JOIN statement s ON s.stmt_id = i.stmt_id WHERE s.method_sig = ?",
-        [sig],
-    ).fetchall()
-    calls_by_stmt: dict[str, str] = {stmt_id: tgt for stmt_id, tgt in call_rows}
 
     blocks_map: dict[str, list[RawStmt]] = {}
-    for block_id, stmt_id, line in stmt_rows:
-        stmt: dict = {"line": line}
-        if stmt_id in calls_by_stmt:
-            stmt["call"] = calls_by_stmt[stmt_id]
-        blocks_map.setdefault(block_id, []).append(cast(RawStmt, stmt))
+    for block_id, line in stmt_rows:
+        blocks_map.setdefault(block_id, []).append(cast(RawStmt, {"line": line}))
 
     return [
         cast(RawBlock, {"id": bid, "stmts": stmts}) for bid, stmts in blocks_map.items()

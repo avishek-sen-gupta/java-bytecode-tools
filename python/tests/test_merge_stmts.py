@@ -13,18 +13,13 @@ class TestMergeBlockStmts:
         result: list[MergedStmt] = merge_block_stmts(stmts)
         assert result == [{"line": 5, "calls": [], "branches": [], "assigns": []}]
 
-    def test_multiple_stmts_same_line_merges_calls(self):
+    def test_multiple_stmts_same_line_deduplicates(self):
         from ftrace_semantic import merge_block_stmts
 
-        stmts = [
-            {"line": 9, "call": "Foo.bar"},
-            {"line": 9, "call": "Baz.qux"},
-            {"line": 9},
-        ]
+        stmts = [{"line": 9}, {"line": 9}, {"line": 9}]
         result = merge_block_stmts(stmts)
         assert len(result) == 1
         assert result[0]["line"] == 9
-        assert result[0]["calls"] == ["Foo.bar", "Baz.qux"]
 
     def test_negative_lines_excluded(self):
         from ftrace_semantic import merge_block_stmts
@@ -33,20 +28,6 @@ class TestMergeBlockStmts:
         result = merge_block_stmts(stmts)
         assert len(result) == 1
         assert result[0]["line"] == 5
-
-    def test_branches_collected(self):
-        from ftrace_semantic import merge_block_stmts
-
-        stmts = [{"line": 6, "branch": "i <= 0"}]
-        result = merge_block_stmts(stmts)
-        assert result[0]["branches"] == ["i <= 0"]
-
-    def test_assigns_collected(self):
-        from ftrace_semantic import merge_block_stmts
-
-        stmts = [{"line": 7, "assign": "x = 5"}]
-        result = merge_block_stmts(stmts)
-        assert result[0]["assigns"] == ["x = 5"]
 
     def test_sorted_by_line(self):
         from ftrace_semantic import merge_block_stmts
@@ -224,7 +205,7 @@ class TestMergeStmtsPass:
             "blocks": [
                 {
                     "id": "B0",
-                    "stmts": [{"line": 5}, {"line": 5, "call": "Foo.x"}],
+                    "stmts": [{"line": 5}, {"line": 5}],
                 },
             ],
             "traps": [],
@@ -233,7 +214,7 @@ class TestMergeStmtsPass:
         result = merge_stmts_pass(tree)
         assert result is not tree  # new dict, not mutated
         assert "mergedStmts" in result["blocks"][0]
-        assert result["blocks"][0]["mergedStmts"][0]["calls"] == ["Foo.x"]
+        assert result["blocks"][0]["mergedStmts"][0]["line"] == 5
 
     def test_preserves_raw_stmts(self):
         from ftrace_semantic import merge_stmts_pass

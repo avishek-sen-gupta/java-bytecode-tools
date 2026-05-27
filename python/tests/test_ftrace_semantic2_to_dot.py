@@ -65,14 +65,6 @@ class TestNodeRendering:
         dot = build_dot(graph)
         assert "diamond" in dot
 
-    def test_call_node_gets_green_fill(self):
-        graph = _graph(
-            nodes=[_node("n0", NodeKind.CALL, ["Foo.bar"])],
-            entryNodeId="n0",
-        )
-        dot = build_dot(graph)
-        assert "#d4edda" in dot
-
 
 # --- Edges ---
 

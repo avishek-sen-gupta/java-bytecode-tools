@@ -97,11 +97,6 @@ class TestRenderNode:
         assert 'label="L10\\nx = 42"' in result
         assert 'shape="box"' in result
 
-    def test_call_node_has_green_fill(self):
-        node = _semantic_node(kind=NodeKind.CALL, label=["L15", "Dao.query"])
-        result = _render_node("n0", node)
-        assert "#d4edda" in result
-
     def test_branch_node_has_diamond_shape(self):
         node = _semantic_node(kind=NodeKind.BRANCH, label=["L20", "x > 0"])
         result = _render_node("n0", node)

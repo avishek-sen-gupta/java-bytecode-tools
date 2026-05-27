@@ -28,9 +28,7 @@ class NodeKind(StrEnum):
     """Kinds of semantic graph nodes."""
 
     PLAIN = "plain"
-    CALL = "call"
     BRANCH = "branch"
-    ASSIGN = "assign"
     CYCLE = "cycle"
     REF = "ref"
     EXTERN = "extern"

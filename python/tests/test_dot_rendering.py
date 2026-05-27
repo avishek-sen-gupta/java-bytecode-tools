@@ -27,18 +27,6 @@ class TestNodeRendering:
         assert 'label="L5"' in dot
         assert 'fillcolor="white"' in dot
 
-    def test_call_node_green(self):
-        from ftrace_semantic_to_dot import build_dot
-
-        method = _make_semantic_method(
-            nodes=[
-                {"id": "n0", "lines": [9], "kind": "call", "label": ["L9", "Foo.bar"]}
-            ],
-            edges=[],
-        )
-        dot = build_dot(method)
-        assert "#d4edda" in dot
-
     def test_branch_node_diamond(self):
         from ftrace_semantic_to_dot import build_dot
 
@@ -51,18 +39,6 @@ class TestNodeRendering:
         dot = build_dot(method)
         assert "diamond" in dot
         assert "#cce5ff" in dot
-
-    def test_assign_node_beige(self):
-        from ftrace_semantic_to_dot import build_dot
-
-        method = _make_semantic_method(
-            nodes=[
-                {"id": "n0", "lines": [7], "kind": "assign", "label": ["L7", "x = 5"]}
-            ],
-            edges=[],
-        )
-        dot = build_dot(method)
-        assert "#f5f5dc" in dot
 
     def test_ref_node(self):
         from ftrace_semantic_to_dot import build_dot
@@ -111,7 +87,7 @@ class TestNodeRendering:
                 {
                     "id": "n0",
                     "lines": [9],
-                    "kind": "call",
+                    "kind": "plain",
                     "label": ["L9", "RuntimeException.<init>"],
                 }
             ],
@@ -289,7 +265,7 @@ class TestCrossClusterEdges:
                 {
                     "id": "n1",
                     "lines": [9],
-                    "kind": "call",
+                    "kind": "plain",
                     "label": ["L9", "Other.run"],
                 },
             ],
@@ -459,7 +435,7 @@ class TestTrapClusterNamespacing:
         method = _make_semantic_method(
             nodes=[
                 {"id": "n0", "lines": [5], "kind": "plain", "label": ["L5"]},
-                {"id": "n1", "lines": [9], "kind": "call", "label": ["L9"]},
+                {"id": "n1", "lines": [9], "kind": "plain", "label": ["L9"]},
             ],
             edges=[],
             clusters=[
@@ -539,7 +515,7 @@ class TestRenderCrossEdges:
 
         nodes = [
             {"id": "n0", "lines": [5], "kind": "plain", "label": ["L5"]},
-            {"id": "n1", "lines": [9], "kind": "call", "label": ["L9", "Other.run"]},
+            {"id": "n1", "lines": [9], "kind": "plain", "label": ["L9", "Other.run"]},
         ]
         children = [{"callSiteLine": 9, "method": "run"}]
         child_entries = ["n5"]

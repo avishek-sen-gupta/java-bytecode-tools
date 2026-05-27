@@ -104,9 +104,7 @@ class TestTypeConstructors:
     def test_node_kind_values(self):
         assert list(NodeKind) == [
             NodeKind.PLAIN,
-            NodeKind.CALL,
             NodeKind.BRANCH,
-            NodeKind.ASSIGN,
             NodeKind.CYCLE,
             NodeKind.REF,
             NodeKind.EXTERN,

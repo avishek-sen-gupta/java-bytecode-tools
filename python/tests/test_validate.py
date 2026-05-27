@@ -266,7 +266,7 @@ class TestCheckBranchEdges:
         from ftrace_validate import validate_method
 
         m = _make_method(
-            nodes=[_node("n0", NodeKind.CALL), _node("n1"), _node("n2")],
+            nodes=[_node("n0", NodeKind.PLAIN), _node("n1"), _node("n2")],
             edges=[
                 {"from": "n0", "to": "n1"},
                 {"from": "n0", "to": "n2"},

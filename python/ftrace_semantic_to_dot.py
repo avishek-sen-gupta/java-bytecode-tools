@@ -27,13 +27,7 @@ from ftrace_types import (
 # -- Visual constants --
 NODE_STYLE: dict[NodeKind, dict[str, str]] = {
     NodeKind.PLAIN: {"shape": "box", "fillcolor": "white", "style": "filled,rounded"},
-    NodeKind.CALL: {"shape": "box", "fillcolor": "#d4edda", "style": "filled,rounded"},
     NodeKind.BRANCH: {"shape": "diamond", "fillcolor": "#cce5ff", "style": "filled"},
-    NodeKind.ASSIGN: {
-        "shape": "box",
-        "fillcolor": "#f5f5dc",
-        "style": "filled,rounded",
-    },
     NodeKind.CYCLE: {
         "shape": "box",
         "fillcolor": "#ffcccc",

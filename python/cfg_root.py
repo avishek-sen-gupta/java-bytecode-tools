@@ -240,43 +240,71 @@ def _traps_for(con: duckdb.DuckDBPyConnection, sig: str) -> list[RawTrap]:
     ]
 
 
-def _children_for(
+def _sig_class(sig: str) -> str:
+    """Extract FQCN from a SootUp method signature: '<com.A: void m()>' → 'com.A'."""
+    return sig[1 : sig.index(":")].strip()
+
+
+def _sig_method(sig: str) -> str:
+    """Extract method name: '<com.A: void processOrder(int)>' → 'processOrder'."""
+    after_colon = sig[sig.index(":") + 1 :].strip()
+    before_paren = after_colon[: after_colon.index("(")]
+    return before_paren.strip().split()[-1]
+
+
+def _resolve_interface_impls(
+    con: duckdb.DuckDBPyConnection, target_sig: str, known_sigs: frozenset[str]
+) -> list[str]:
+    """CHA resolution: find concrete implementations of an interface method in known_sigs.
+
+    The bytecode dispatch target for interface calls is the interface method (e.g.
+    OrderRepository.findById), not the concrete implementation (JdbcOrderRepository.findById).
+    This resolves the interface call to all implementors present in known_sigs.
+
+    The method suffix (': retType name(params)>') is identical across interface and
+    concrete class, so we swap the class portion and check membership in known_sigs.
+    """
+    iface_class = _sig_class(target_sig)
+    method_suffix = target_sig[target_sig.index(":") :]  # ': retType name(params)>'
+    impl_rows = con.execute(
+        "SELECT class_name FROM class_interface WHERE interface_name = ?",
+        [iface_class],
+    ).fetchall()
+    return [
+        candidate
+        for (impl_class,) in impl_rows
+        if (candidate := f"<{impl_class}{method_suffix}") in known_sigs
+    ]
+
+
+def _callees_ordered(
     con: duckdb.DuckDBPyConnection, sig: str, known_sigs: frozenset[str]
-) -> list[MethodCFG]:
+) -> list[tuple[str, str]]:
+    """Return unique in-scope callees in first-invocation-ordinal order as (target_sig, call_block_id).
+
+    Callees present directly in known_sigs are included as-is. For callees absent from
+    known_sigs (e.g. interface dispatch targets), CHA resolution via class_interface is
+    attempted. Library / out-of-scope callees that resolve to nothing are omitted.
+    """
     rows = con.execute(
-        "SELECT DISTINCT i.target_sig, s.line FROM invocation i "
-        "JOIN statement s ON s.stmt_id = i.stmt_id WHERE s.method_sig = ?",
+        "SELECT i.target_sig, s.block_id FROM invocation i "
+        "JOIN statement s ON s.stmt_id = i.stmt_id "
+        "WHERE s.method_sig = ? ORDER BY s.ordinal",
         [sig],
     ).fetchall()
     seen: set[str] = set()
-    children: list[MethodCFG] = []
-    for target_sig, call_site_line in rows:
-        if target_sig in seen:
-            continue
-        seen.add(target_sig)
-        if target_sig in known_sigs:
-            children.append(
-                cast(
-                    MethodCFG,
-                    {
-                        "methodSignature": target_sig,
-                        "ref": True,
-                        "callSiteLine": call_site_line or 0,
-                    },
-                )
-            )
-        else:
-            children.append(
-                cast(
-                    MethodCFG,
-                    {
-                        "methodSignature": target_sig,
-                        "filtered": True,
-                        "callSiteLine": call_site_line or 0,
-                    },
-                )
-            )
-    return children
+    result = []
+    for target_sig, block_id in rows:
+        candidates = (
+            [target_sig]
+            if target_sig in known_sigs
+            else _resolve_interface_impls(con, target_sig, known_sigs)
+        )
+        for candidate in candidates:
+            if candidate not in seen:
+                seen.add(candidate)
+                result.append((candidate, block_id))
+    return result
 
 
 def _method_cfg_from_db(
@@ -294,6 +322,85 @@ def _method_cfg_from_db(
     line_start = (line_row[0] or 0) if line_row else 0
     line_end = (line_row[1] or 0) if line_row else 0
 
+    real_blocks = _blocks_for(con, sig)
+    real_edges = _edges_for(con, sig)
+    # In-scope callees (direct or CHA-resolved) — used for R* block generation.
+    callees = _callees_ordered(con, sig, known_sigs)
+
+    # Build children from ALL raw invocation targets.
+    # Resolved (in-scope) targets appear as ref=True; unresolvable targets as filtered=True.
+    raw_targets: list[str] = [
+        row[0]
+        for row in con.execute(
+            "SELECT DISTINCT i.target_sig FROM invocation i "
+            "JOIN statement s ON s.stmt_id = i.stmt_id "
+            "WHERE s.method_sig = ? ORDER BY s.ordinal",
+            [sig],
+        ).fetchall()
+    ]
+    children_seen: set[str] = set()
+    children: list[MethodCFG] = []
+    for raw_target in raw_targets:
+        resolved = (
+            [raw_target]
+            if raw_target in known_sigs
+            else _resolve_interface_impls(con, raw_target, known_sigs)
+        )
+        if resolved:
+            for r in resolved:
+                if r not in children_seen:
+                    children_seen.add(r)
+                    children.append(
+                        cast(
+                            MethodCFG,
+                            {"methodSignature": r, "ref": True, "callSiteLine": 0},
+                        )
+                    )
+        else:
+            if raw_target not in children_seen:
+                children_seen.add(raw_target)
+                children.append(
+                    cast(
+                        MethodCFG,
+                        {
+                            "methodSignature": raw_target,
+                            "filtered": True,
+                            "callSiteLine": 0,
+                        },
+                    )
+                )
+
+    # Synthetic drilldown blocks + edges — one R{i} per unique in-scope callee, mirroring
+    # ForwardTracer.buildMethodCFG which adds these for downstream expansion.
+    synth_blocks: list[RawBlock] = []
+    synth_edges: list[RawBlockEdge] = []
+    first_block_id = real_blocks[0]["id"] if real_blocks else ""
+    for i, (target_sig, call_block_id) in enumerate(callees):
+        ref_block_id = f"R{i}"
+        synth_blocks.append(
+            cast(
+                RawBlock,
+                {
+                    "id": ref_block_id,
+                    "methodSignature": target_sig,
+                    "class": _sig_class(target_sig),
+                    "method": _sig_method(target_sig),
+                    "kind": "drilldown",
+                    "stmts": [],
+                },
+            )
+        )
+        synth_edges.append(
+            cast(
+                RawBlockEdge,
+                {
+                    "fromBlock": call_block_id or first_block_id,
+                    "toBlock": ref_block_id,
+                    "kind": "drilldown",
+                },
+            )
+        )
+
     return cast(
         MethodCFG,
         {
@@ -302,10 +409,10 @@ def _method_cfg_from_db(
             "methodSignature": sig,
             "lineStart": line_start,
             "lineEnd": line_end,
-            "blocks": _blocks_for(con, sig),
-            "edges": _edges_for(con, sig),
+            "blocks": real_blocks + synth_blocks,
+            "edges": real_edges + synth_edges,
             "traps": _traps_for(con, sig),
-            "children": _children_for(con, sig, known_sigs),
+            "children": children,
             "sourceTrace": [],
         },
     )

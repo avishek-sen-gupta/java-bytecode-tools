@@ -7,7 +7,7 @@
 # --app      Colon-separated app JARs / class directories (required)
 # --deps     Colon-separated dependency JARs for type resolution (optional)
 # --db       Output DuckDB file path (required)
-# --tsv-dir  Directory for intermediate TSV files (default: <db-dir>/tsv)
+# --tsv-dir  Directory for intermediate TSV files (required)
 
 set -euo pipefail
 
@@ -30,13 +30,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -z "$APP_CLASSPATH" || -z "$DB_PATH" ]]; then
-  echo "Usage: $0 --app <classpath> [--deps <classpath>] --db <output.duckdb> [--tsv-dir <dir>]" >&2
+if [[ -z "$APP_CLASSPATH" || -z "$DB_PATH" || -z "$TSV_DIR" ]]; then
+  echo "Usage: $0 --app <classpath> [--deps <classpath>] --db <output.duckdb> --tsv-dir <dir>" >&2
   exit 1
-fi
-
-if [[ -z "$TSV_DIR" ]]; then
-  TSV_DIR="$(dirname "$DB_PATH")/tsv"
 fi
 
 mkdir -p "$TSV_DIR"

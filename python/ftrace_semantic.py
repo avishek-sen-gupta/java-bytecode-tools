@@ -632,44 +632,6 @@ class _ChildFoldAcc(TypedDict):
     counter: NodeCounter
 
 
-def _build_extern_nodes(
-    filtered_children: list[MethodCFG],
-    parent_nodes: list[SemanticNode],
-    next_id: int,
-) -> tuple[list[SemanticNode], list[SemanticEdge], int]:
-    """Build EXTERN nodes for filtered (library) callees with edges from callsite nodes."""
-    line_to_nid: dict[int, str] = {
-        ln: n["id"] for n in parent_nodes for ln in n.get("lines", [])
-    }
-    extern_nodes: list[SemanticNode] = []
-    extern_edges: list[SemanticEdge] = []
-    for i, child in enumerate(
-        c
-        for c in filtered_children
-        if c.get("filtered") and c.get("callSiteLine", 0) > 0
-    ):
-        callsite_line = child.get("callSiteLine", 0)
-        cls = short_class(child.get("class", ""))
-        method = child.get("method", "")
-        node_id = f"n{next_id + i}"
-        extern_nodes.append(
-            cast(
-                SemanticNode,
-                {
-                    "id": node_id,
-                    "kind": NodeKind.EXTERN,
-                    "label": [f"{cls}.{method}"],
-                    "lines": [callsite_line],
-                },
-            )
-        )
-        if callsite_line in line_to_nid:
-            extern_edges.append(
-                cast(SemanticEdge, {"from": line_to_nid[callsite_line], "to": node_id})
-            )
-    return extern_nodes, extern_edges, next_id + len(extern_nodes)
-
-
 def _build_drilldown_edges(
     parent_nodes: list[SemanticNode],
     children: list[MethodSemanticCFG],
@@ -728,7 +690,7 @@ def _assemble_result(
 
         folded: _ChildFoldAcc = reduce(
             _fold_child,
-            [c for c in tree[_F_CHILDREN] if not c.get("filtered")],
+            tree[_F_CHILDREN],
             _ChildFoldAcc(children=[], counter=counter),
         )
         result[_F_CHILDREN] = folded["children"]
@@ -742,23 +704,6 @@ def _assemble_result(
             *cast(list[SemanticEdge], result.get("edges", [])),
             *drilldowns,
         ]
-
-    filtered_children = [c for c in tree.get(_F_CHILDREN, []) if c.get("filtered")]
-    if filtered_children:
-        extern_nodes, extern_edges, next_id = _build_extern_nodes(
-            filtered_children,
-            cast(list[SemanticNode], result.get("nodes", [])),
-            counter.value,
-        )
-        result["nodes"] = [
-            *cast(list[SemanticNode], result.get("nodes", [])),
-            *extern_nodes,
-        ]
-        result["edges"] = [
-            *cast(list[SemanticEdge], result.get("edges", [])),
-            *extern_edges,
-        ]
-        counter = NodeCounter(next_id)
 
     return (cast(MethodSemanticCFG, result), counter)
 

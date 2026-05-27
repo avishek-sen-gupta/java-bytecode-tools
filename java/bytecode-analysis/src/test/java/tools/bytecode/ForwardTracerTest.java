@@ -101,7 +101,7 @@ class ForwardTracerTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void blocksHaveSequentialIds() {
+    void blocksHaveHeadStmtIdAsBlockId() {
       ForwardTracer ft =
           new ForwardTracer(
               new BytecodeTracer(
@@ -111,8 +111,12 @@ class ForwardTracerTest {
       Map<String, Object> result = ft.buildBlockTrace(processOrderMethod);
 
       List<Map<String, Object>> blocks = (List<Map<String, Object>>) result.get("blocks");
-      for (int i = 0; i < blocks.size(); i++) {
-        assertEquals("B" + i, blocks.get(i).get("id"));
+      for (Map<String, Object> block : blocks) {
+        String blockId = (String) block.get("id");
+        List<Map<String, Object>> stmts = (List<Map<String, Object>>) block.get("stmts");
+        assertFalse(stmts.isEmpty(), "block must have statements");
+        assertEquals(stmts.get(0).get("stmtId"), blockId, "block id must equal head stmt id");
+        assertTrue(blockId.contains("#s"), "block id must be a stmtId (contains #s)");
       }
     }
 
@@ -236,16 +240,19 @@ class ForwardTracerTest {
                   "com.example.app",
                   null));
       Map<String, Object> result = ft.buildBlockTrace(handleExceptionMethod);
+      List<Map<String, Object>> blocks = (List<Map<String, Object>>) result.get("blocks");
       List<Map<String, Object>> traps = (List<Map<String, Object>>) result.get("traps");
       assertFalse(traps.isEmpty(), "should have traps");
+      String preambleId = (String) blocks.get(0).get("id");
+      String firstTryBlockId = (String) blocks.get(1).get("id");
       for (Map<String, Object> trap : traps) {
         List<String> covered = (List<String>) trap.get("coveredBlocks");
         assertFalse(
-            covered.contains("B0"),
-            "pre-try preamble B0 must not be in covered for trap: " + trap.get("type"));
+            covered.contains(preambleId),
+            "pre-try preamble must not be in covered for trap: " + trap.get("type"));
         assertTrue(
-            covered.contains("B1"),
-            "first try block B1 must be in covered for trap: " + trap.get("type"));
+            covered.contains(firstTryBlockId),
+            "first try block must be in covered for trap: " + trap.get("type"));
       }
     }
 

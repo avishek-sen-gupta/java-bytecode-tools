@@ -300,17 +300,16 @@ public class ForwardTracer {
     StatementIdIndex statementIdIndex = StatementIdIndex.create(method);
 
     Map<Stmt, String> stmtToBlockId = new LinkedHashMap<>();
-    for (int i = 0; i < blocks.size(); i++) {
-      stmtToBlockId.put(blocks.get(i).getHead(), "B" + i);
+    for (BasicBlock<?> block : blocks) {
+      stmtToBlockId.put(block.getHead(), statementIdIndex.globalId(block.getHead()));
     }
 
     Map<String, Map<String, Object>> trapsMap = new LinkedHashMap<>();
     List<Map<String, Object>> blockList = new ArrayList<>();
     List<Map<String, Object>> edgeList = new ArrayList<>();
 
-    for (int i = 0; i < blocks.size(); i++) {
-      BasicBlock<?> block = blocks.get(i);
-      String blockId = "B" + i;
+    for (BasicBlock<?> block : blocks) {
+      String blockId = statementIdIndex.globalId(block.getHead());
       Map<String, Object> blockMap = new LinkedHashMap<>();
       blockMap.put("id", blockId);
 
@@ -447,7 +446,8 @@ public class ForwardTracer {
     // Handler entries are only reachable via exceptional edges, so they won't appear here.
     Set<String> normalFlow = new LinkedHashSet<>();
     Queue<String> nfQueue = new ArrayDeque<>();
-    nfQueue.add("B0");
+    String entryBlockId = blockList.isEmpty() ? "" : (String) blockList.get(0).get("id");
+    if (!entryBlockId.isEmpty()) nfQueue.add(entryBlockId);
     while (!nfQueue.isEmpty()) {
       String current = nfQueue.poll();
       if (normalFlow.add(current)) {

@@ -596,7 +596,6 @@ class TestBuildSemanticGraphPass:
             "blocks",
             "traps",
             "metadata",
-            "sourceTrace",
         ):
             assert field not in result, f"{field} should be removed"
 
@@ -680,64 +679,6 @@ class TestBuildSemanticGraphPass:
         original = copy.deepcopy(tree)
         build_semantic_graph_pass(tree)
         assert tree == original
-
-
-class TestSourceTraceFallback:
-    def test_empty_source_trace_produces_empty_graph(self):
-        from ftrace_semantic import build_semantic_graph_pass
-
-        tree = {
-            "class": "com.example.Svc",
-            "method": "run",
-            "methodSignature": "sig",
-            "lineStart": 5,
-            "lineEnd": 10,
-            "metadata": {"mergedSourceTrace": []},
-            "children": [],
-        }
-        result, _ = build_semantic_graph_pass(tree)
-
-        assert result["nodes"] == []
-        assert result["edges"] == []
-        assert result["clusters"] == []
-        assert result["exceptionEdges"] == []
-        assert "entryNodeId" not in result
-
-    def test_source_trace_produces_linear_nodes(self):
-        from ftrace_semantic import build_semantic_graph_pass
-
-        tree = {
-            "class": "com.example.Svc",
-            "method": "run",
-            "methodSignature": "sig",
-            "lineStart": 5,
-            "lineEnd": 10,
-            "metadata": {
-                "mergedSourceTrace": [
-                    {"line": 5, "calls": [], "branches": [], "assigns": []},
-                    {"line": 10, "calls": ["Foo.bar"], "branches": [], "assigns": []},
-                ],
-            },
-            "children": [],
-        }
-        result, _ = build_semantic_graph_pass(tree)
-
-        assert len(result["nodes"]) == 2
-        assert result["nodes"][0]["kind"] == NodeKind.PLAIN
-        assert result["nodes"][1]["kind"] == NodeKind.CALL
-        assert len(result["edges"]) == 1
-        assert result["edges"][0]["from"] == result["nodes"][0]["id"]
-        # Edge "to" field connects to next node
-        assert result["edges"][0]["to"] == result["nodes"][1]["id"]
-        # entryNodeId equals first node's id
-        assert result["entryNodeId"] == result["nodes"][0]["id"]
-        # clusters is empty list
-        assert result["clusters"] == []
-        # exceptionEdges is empty list
-        assert result["exceptionEdges"] == []
-        # sourceTrace and mergedSourceTrace are NOT in result
-        assert "sourceTrace" not in result
-        assert "metadata" not in result
 
 
 class TestTransform:
@@ -836,67 +777,6 @@ class TestTransform:
         assert len(set(node_ids)) == len(
             node_ids
         ), "all node IDs must be distinct — B3 and B8 must not be aliased to the same node"
-
-
-class TestBuildFromSourceTrace:
-    def test_linear_nodes_and_sequential_edges(self):
-        from ftrace_semantic import _build_from_source_trace
-
-        merged = [
-            {"line": 5, "calls": [], "branches": [], "assigns": []},
-            {"line": 8, "calls": ["Foo.bar"], "branches": [], "assigns": []},
-            {"line": 12, "calls": [], "branches": [], "assigns": []},
-        ]
-        result = _build_from_source_trace(merged, 0)
-        assert len(result["nodes"]) == 3
-        assert len(result["edges"]) == 2
-        assert result["edges"][0]["from"] == result["nodes"][0]["id"]
-        assert result["edges"][0]["to"] == result["nodes"][1]["id"]
-        assert result["edges"][1]["from"] == result["nodes"][1]["id"]
-        assert result["edges"][1]["to"] == result["nodes"][2]["id"]
-
-    def test_node_kinds_and_labels(self):
-        from ftrace_semantic import _build_from_source_trace
-
-        merged = [
-            {"line": 5, "calls": [], "branches": [], "assigns": []},
-            {"line": 8, "calls": ["Foo.bar"], "branches": [], "assigns": []},
-        ]
-        result = _build_from_source_trace(merged, 0)
-        assert result["nodes"][0]["kind"] == NodeKind.PLAIN
-        assert result["nodes"][1]["kind"] == NodeKind.CALL
-        assert result["nodes"][0]["lines"] == [5]
-        assert result["nodes"][1]["lines"] == [8]
-
-    def test_node_ids_respect_next_id(self):
-        from ftrace_semantic import _build_from_source_trace
-
-        merged = [{"line": 5, "calls": [], "branches": [], "assigns": []}]
-        result = _build_from_source_trace(merged, 42)
-        assert result["nodes"][0]["id"] == "n42"
-        assert result["counter"].value == 43
-
-    def test_empty_source_trace(self):
-        from ftrace_semantic import _build_from_source_trace
-
-        result = _build_from_source_trace([], 0)
-        assert result["nodes"] == []
-        assert result["edges"] == []
-        assert result["clusters"] == []
-        assert result["exception_edges"] == []
-
-    def test_does_not_mutate_input(self):
-        import copy
-
-        from ftrace_semantic import _build_from_source_trace
-
-        merged = [
-            {"line": 5, "calls": [], "branches": [], "assigns": []},
-            {"line": 10, "calls": ["Foo.bar"], "branches": [], "assigns": []},
-        ]
-        original = copy.deepcopy(merged)
-        _build_from_source_trace(merged, 0)
-        assert merged == original
 
 
 class TestBuildFromBlocks:
@@ -1618,3 +1498,173 @@ class TestNodeCounterThreading:
         result, counter = build_semantic_graph_pass(tree, NodeCounter(42))
         assert counter.value == 42
         assert result.get("ref") is True
+
+
+class TestExternNodes:
+    """Filtered (library) callees appear as EXTERN nodes connected to their callsite."""
+
+    def _make_tree_with_filtered_child(
+        self,
+        callsite_line: int = 10,
+        child_sig: str = "<com.example.Lib: void doIt()>",
+    ) -> dict:
+        return {
+            "class": "Svc",
+            "method": "run",
+            "methodSignature": "<Svc: void run()>",
+            "lineStart": 5,
+            "lineEnd": 20,
+            "blocks": [
+                {
+                    "id": "B0",
+                    "stmts": [{"line": callsite_line}],
+                    "mergedStmts": [
+                        {
+                            "line": callsite_line,
+                            "calls": [],
+                            "branches": [],
+                            "assigns": [],
+                        }
+                    ],
+                }
+            ],
+            "edges": [],
+            "traps": [],
+            "metadata": {},
+            "children": [
+                {
+                    "class": "com.example.Lib",
+                    "method": "doIt",
+                    "methodSignature": child_sig,
+                    "callSiteLine": callsite_line,
+                    "filtered": True,
+                }
+            ],
+        }
+
+    def test_extern_node_appears_in_nodes(self):
+        from ftrace_semantic import build_semantic_graph_pass
+
+        tree = self._make_tree_with_filtered_child()
+        result, _ = build_semantic_graph_pass(tree)
+        extern_nodes = [n for n in result["nodes"] if n["kind"] == NodeKind.EXTERN]
+        assert len(extern_nodes) == 1
+
+    def test_extern_node_has_callsite_line(self):
+        from ftrace_semantic import build_semantic_graph_pass
+
+        tree = self._make_tree_with_filtered_child(callsite_line=10)
+        result, _ = build_semantic_graph_pass(tree)
+        extern_nodes = [n for n in result["nodes"] if n["kind"] == NodeKind.EXTERN]
+        assert extern_nodes[0]["lines"] == [10]
+
+    def test_extern_node_label_uses_short_name(self):
+        from ftrace_semantic import build_semantic_graph_pass
+
+        tree = self._make_tree_with_filtered_child(
+            child_sig="<com.example.Lib: void doIt()>"
+        )
+        result, _ = build_semantic_graph_pass(tree)
+        extern_nodes = [n for n in result["nodes"] if n["kind"] == NodeKind.EXTERN]
+        assert "Lib.doIt" in extern_nodes[0]["label"]
+
+    def test_edge_from_callsite_node_to_extern_node(self):
+        from ftrace_semantic import build_semantic_graph_pass
+
+        tree = self._make_tree_with_filtered_child(callsite_line=10)
+        result, _ = build_semantic_graph_pass(tree)
+        extern_nodes = [n for n in result["nodes"] if n["kind"] == NodeKind.EXTERN]
+        callsite_nodes = [n for n in result["nodes"] if 10 in n.get("lines", [])]
+        assert len(extern_nodes) == 1
+        assert len(callsite_nodes) >= 1
+        extern_id = extern_nodes[0]["id"]
+        callsite_id = callsite_nodes[0]["id"]
+        extern_edges = [e for e in result["edges"] if e.get("to") == extern_id]
+        assert len(extern_edges) == 1
+        assert extern_edges[0]["from"] == callsite_id
+
+    def test_multiple_filtered_children_produce_multiple_extern_nodes(self):
+        from ftrace_semantic import build_semantic_graph_pass
+
+        tree = {
+            "class": "Svc",
+            "method": "run",
+            "methodSignature": "<Svc: void run()>",
+            "lineStart": 5,
+            "lineEnd": 20,
+            "blocks": [
+                {
+                    "id": "B0",
+                    "stmts": [{"line": 10}, {"line": 15}],
+                    "mergedStmts": [
+                        {"line": 10, "calls": [], "branches": [], "assigns": []},
+                        {"line": 15, "calls": [], "branches": [], "assigns": []},
+                    ],
+                }
+            ],
+            "edges": [],
+            "traps": [],
+            "metadata": {},
+            "children": [
+                {
+                    "class": "com.example.LibA",
+                    "method": "foo",
+                    "methodSignature": "<com.example.LibA: void foo()>",
+                    "callSiteLine": 10,
+                    "filtered": True,
+                },
+                {
+                    "class": "com.example.LibB",
+                    "method": "bar",
+                    "methodSignature": "<com.example.LibB: void bar()>",
+                    "callSiteLine": 15,
+                    "filtered": True,
+                },
+            ],
+        }
+        result, _ = build_semantic_graph_pass(tree)
+        extern_nodes = [n for n in result["nodes"] if n["kind"] == NodeKind.EXTERN]
+        assert len(extern_nodes) == 2
+
+    def test_ref_children_do_not_produce_extern_nodes(self):
+        from ftrace_semantic import build_semantic_graph_pass
+
+        tree = {
+            "class": "Svc",
+            "method": "run",
+            "methodSignature": "<Svc: void run()>",
+            "lineStart": 5,
+            "lineEnd": 20,
+            "blocks": [
+                {
+                    "id": "B0",
+                    "stmts": [{"line": 10}],
+                    "mergedStmts": [
+                        {"line": 10, "calls": [], "branches": [], "assigns": []}
+                    ],
+                }
+            ],
+            "edges": [],
+            "traps": [],
+            "metadata": {},
+            "children": [
+                {
+                    "class": "com.example.Inner",
+                    "method": "help",
+                    "methodSignature": "<com.example.Inner: void help()>",
+                    "callSiteLine": 10,
+                    "ref": True,
+                }
+            ],
+        }
+        result, _ = build_semantic_graph_pass(tree)
+        extern_nodes = [n for n in result["nodes"] if n["kind"] == NodeKind.EXTERN]
+        assert len(extern_nodes) == 0
+
+    def test_counter_advances_past_extern_nodes(self):
+        from ftrace_semantic import build_semantic_graph_pass
+
+        tree = self._make_tree_with_filtered_child()
+        _, counter = build_semantic_graph_pass(tree)
+        # B0 produces 1 node (n0), extern produces 1 node (n1)
+        assert counter.value == 2

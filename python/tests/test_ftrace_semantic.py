@@ -14,7 +14,6 @@ from ftrace_semantic import (
     classify_node_kind,
     make_node_label,
     merge_block_stmts,
-    merge_source_trace,
     merge_stmts_pass,
 )
 from ftrace_types import (
@@ -24,7 +23,6 @@ from ftrace_types import (
     NodeKind,
     RawStmt,
     RawTrap,
-    SourceTraceEntry,
 )
 
 # --- merge_block_stmts ---
@@ -68,33 +66,6 @@ class TestMergeBlockStmts:
 
 
 # --- merge_source_trace ---
-
-
-class TestMergeSourceTrace:
-    def test_empty(self):
-        assert merge_source_trace([]) == []
-
-    def test_single_entry(self):
-        entries: list[SourceTraceEntry] = [{"line": 10, "calls": ["a.b"]}]
-        result = merge_source_trace(entries)
-        assert len(result) == 1
-        assert result[0]["calls"] == ["a.b"]
-
-    def test_deduplicates_calls(self):
-        entries: list[SourceTraceEntry] = [
-            {"line": 10, "calls": ["a.b"]},
-            {"line": 10, "calls": ["a.b", "c.d"]},
-        ]
-        result = merge_source_trace(entries)
-        assert len(result) == 1
-        assert "a.b" in result[0]["calls"]
-        assert "c.d" in result[0]["calls"]
-        assert result[0]["calls"].count("a.b") == 1
-
-    def test_branch_merged(self):
-        entries: list[SourceTraceEntry] = [{"line": 10, "branch": "x > 0"}]
-        result = merge_source_trace(entries)
-        assert result[0]["branches"] == ["x > 0"]
 
 
 # --- _accumulate_merged ---
@@ -320,19 +291,6 @@ class TestBuildSemanticGraphPass:
         assert result.get("ref") is True
         assert counter.value == 0
 
-    def test_source_trace_method(self):
-        tree = {
-            "class": "Foo",
-            "method": "bar",
-            "sourceTrace": [{"line": 10, "calls": ["a.b"]}, {"line": 11}],
-            "metadata": {},
-        }
-        enriched = merge_stmts_pass(tree)
-        result, counter = build_semantic_graph_pass(enriched)
-        assert len(result.get("nodes", [])) == 2
-        assert len(result.get("edges", [])) == 1
-        assert result.get("entryNodeId") == "n0"
-
     def test_blocks_method(self):
         tree = {
             "class": "Foo",
@@ -354,7 +312,9 @@ class TestBuildSemanticGraphPass:
         tree = {
             "class": "Foo",
             "method": "bar",
-            "sourceTrace": [{"line": 10}],
+            "blocks": [{"id": "b0", "stmts": [{"line": 10}]}],
+            "edges": [],
+            "traps": [],
             "metadata": {},
         }
         enriched = merge_stmts_pass(tree)

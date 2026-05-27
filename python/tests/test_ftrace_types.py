@@ -109,7 +109,7 @@ class TestTypeConstructors:
             NodeKind.ASSIGN,
             NodeKind.CYCLE,
             NodeKind.REF,
-            NodeKind.FILTERED,
+            NodeKind.EXTERN,
         ]
 
     def test_cluster_role_values(self):

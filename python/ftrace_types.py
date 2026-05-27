@@ -33,7 +33,7 @@ class NodeKind(StrEnum):
     ASSIGN = "assign"
     CYCLE = "cycle"
     REF = "ref"
-    FILTERED = "filtered"
+    EXTERN = "extern"
 
 
 class ClusterRole(StrEnum):
@@ -113,24 +113,6 @@ class MergedStmt(TypedDict):
     calls: list[str]
     branches: list[str]
     assigns: list[str]
-
-
-# SourceTraceEntry: line required, calls/branch optional
-class _SourceTraceEntryRequired(TypedDict):
-    line: int
-
-
-class SourceTraceEntry(_SourceTraceEntryRequired, total=False):
-    """Entry in a source trace.
-
-    Fields:
-    - line: source line number (required)
-    - calls: methods called on this line (optional)
-    - branch: branch condition, if any (optional)
-    """
-
-    calls: list[str]
-    branch: str
 
 
 # RawBlockEdge: fromBlock, toBlock required; label optional
@@ -296,13 +278,13 @@ class MethodCFG(_MethodCFGRequired, total=False):
 
     Raw fields (from xtrace):
     - class, method, methodSignature: method identity
-    - blocks, traps, sourceTrace: raw bytecode data
+    - blocks, traps: raw bytecode data
     - children: recursive child method calls
     - ref, cycle, filtered: leaf-node markers
     - callSiteLine: line where this method was called
 
     Enriched fields (added by pipeline passes 1-3):
-    - mergedSourceTrace, clusterAssignment, blockAliases: intermediate
+    - clusterAssignment, blockAliases: intermediate
     """
 
     # Method identity
@@ -313,7 +295,6 @@ class MethodCFG(_MethodCFGRequired, total=False):
     blocks: list[RawBlock]
     edges: list[RawBlockEdge]
     traps: list[RawTrap]
-    sourceTrace: list[SourceTraceEntry]
     children: list["MethodCFG"]
 
     # Leaf markers

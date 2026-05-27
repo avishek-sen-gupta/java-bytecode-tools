@@ -25,7 +25,6 @@ from ftrace_types import (
     SemanticCluster,
     SemanticEdge,
     SemanticNode,
-    SourceTraceEntry,
     MethodCFG,
     Violation,
     short_class,
@@ -36,9 +35,7 @@ _F_BLOCKS = "blocks"
 _F_EDGES = "edges"
 _F_TRAPS = "traps"
 _F_METADATA = "metadata"
-_F_SOURCE_TRACE = "sourceTrace"
 _F_CHILDREN = "children"
-_F_MERGED_SOURCE_TRACE = "mergedSourceTrace"
 _F_CLUSTER_ASSIGNMENT = "clusterAssignment"
 
 # --- Domain type aliases ---
@@ -156,36 +153,13 @@ def merge_block_stmts(stmts: list[RawStmt]) -> list[MergedStmt]:
     return [by_line[ln] for ln in sorted(by_line)]
 
 
-def _accumulate_source_trace(
-    acc: dict[int, MergedStmt], entry: SourceTraceEntry
-) -> dict[int, MergedStmt]:
-    """Fold a single source trace entry into the accumulator, keyed by line number."""
-    existing_calls = acc.get(
-        entry["line"], {"line": 0, "calls": [], "branches": [], "assigns": []}
-    )["calls"]
-    new_calls = [c for c in entry.get("calls", []) if c not in existing_calls]
-    return _accumulate_merged(
-        acc,
-        entry["line"],
-        calls=new_calls,
-        branches=[entry["branch"]] if "branch" in entry else [],
-        assigns=[],
-    )
-
-
-def merge_source_trace(source_trace: list[SourceTraceEntry]) -> list[MergedStmt]:
-    """Deduplicate sourceTrace by line number, merging calls and branches."""
-    by_line = reduce(_accumulate_source_trace, source_trace, {})
-    return [by_line[ln] for ln in sorted(by_line)]
-
-
 def _is_leaf_node(node: MethodCFG) -> bool:
     """Check if a node is a leaf (ref, cycle, or filtered)."""
     return bool(node.get("ref") or node.get("cycle") or node.get("filtered"))
 
 
 def merge_stmts_pass(tree: MethodCFG) -> MethodCFG:
-    """Pass 1: Add mergedStmts to each block, or mergedSourceTrace. Returns new tree."""
+    """Pass 1: Add mergedStmts to each block. Returns new tree."""
     if _is_leaf_node(tree):
         return cast(MethodCFG, dict(tree))
 
@@ -196,12 +170,6 @@ def merge_stmts_pass(tree: MethodCFG) -> MethodCFG:
             {**block, "mergedStmts": merge_block_stmts(block.get("stmts", []))}
             for block in tree["blocks"]
         ]
-    elif "sourceTrace" in tree:
-        metadata: dict[str, object] = {
-            **tree.get(_F_METADATA, {}),
-            _F_MERGED_SOURCE_TRACE: merge_source_trace(tree["sourceTrace"]),
-        }
-        result[_F_METADATA] = metadata
 
     if "children" in tree:
         result["children"] = [merge_stmts_pass(child) for child in tree["children"]]
@@ -626,32 +594,6 @@ def _build_clusters(
     return {"clusters": all_clusters, "exception_edges": all_exception_edges}
 
 
-def _build_from_source_trace(
-    merged: list[MergedStmt], next_id: int
-) -> _GraphBuildResult:
-    """Build a linear node chain from merged source trace entries."""
-    all_nodes: list[SemanticNode] = [
-        {
-            "id": f"n{next_id + i}",
-            "lines": [entry["line"]],
-            "kind": classify_node_kind(entry),
-            "label": make_node_label(entry),
-        }
-        for i, entry in enumerate(merged)
-    ]
-    all_edges: list[SemanticEdge] = [
-        {"from": all_nodes[i]["id"], "to": all_nodes[i + 1]["id"]}
-        for i in range(len(all_nodes) - 1)
-    ]
-    return {
-        "nodes": all_nodes,
-        "edges": all_edges,
-        "clusters": [],
-        "exception_edges": [],
-        "counter": NodeCounter(next_id + len(all_nodes)),
-    }
-
-
 def _build_from_blocks(
     tree: MethodCFG, tree_metadata: dict, next_id: int
 ) -> _GraphBuildResult:
@@ -688,6 +630,44 @@ class _ChildFoldAcc(TypedDict):
 
     children: list[MethodSemanticCFG]
     counter: NodeCounter
+
+
+def _build_extern_nodes(
+    filtered_children: list[MethodCFG],
+    parent_nodes: list[SemanticNode],
+    next_id: int,
+) -> tuple[list[SemanticNode], list[SemanticEdge], int]:
+    """Build EXTERN nodes for filtered (library) callees with edges from callsite nodes."""
+    line_to_nid: dict[int, str] = {
+        ln: n["id"] for n in parent_nodes for ln in n.get("lines", [])
+    }
+    extern_nodes: list[SemanticNode] = []
+    extern_edges: list[SemanticEdge] = []
+    for i, child in enumerate(
+        c
+        for c in filtered_children
+        if c.get("filtered") and c.get("callSiteLine", 0) > 0
+    ):
+        callsite_line = child.get("callSiteLine", 0)
+        cls = short_class(child.get("class", ""))
+        method = child.get("method", "")
+        node_id = f"n{next_id + i}"
+        extern_nodes.append(
+            cast(
+                SemanticNode,
+                {
+                    "id": node_id,
+                    "kind": NodeKind.EXTERN,
+                    "label": [f"{cls}.{method}"],
+                    "lines": [callsite_line],
+                },
+            )
+        )
+        if callsite_line in line_to_nid:
+            extern_edges.append(
+                cast(SemanticEdge, {"from": line_to_nid[callsite_line], "to": node_id})
+            )
+    return extern_nodes, extern_edges, next_id + len(extern_nodes)
 
 
 def _build_drilldown_edges(
@@ -763,11 +743,27 @@ def _assemble_result(
             *drilldowns,
         ]
 
+    filtered_children = [c for c in tree.get(_F_CHILDREN, []) if c.get("filtered")]
+    if filtered_children:
+        extern_nodes, extern_edges, next_id = _build_extern_nodes(
+            filtered_children,
+            cast(list[SemanticNode], result.get("nodes", [])),
+            counter.value,
+        )
+        result["nodes"] = [
+            *cast(list[SemanticNode], result.get("nodes", [])),
+            *extern_nodes,
+        ]
+        result["edges"] = [
+            *cast(list[SemanticEdge], result.get("edges", [])),
+            *extern_edges,
+        ]
+        counter = NodeCounter(next_id)
+
     return (cast(MethodSemanticCFG, result), counter)
 
 
-_DROP_SOURCE_TRACE = frozenset({_F_SOURCE_TRACE, _F_METADATA})
-_DROP_BLOCKS = frozenset({_F_BLOCKS, _F_EDGES, _F_TRAPS, _F_METADATA, _F_SOURCE_TRACE})
+_DROP_BLOCKS = frozenset({_F_BLOCKS, _F_EDGES, _F_TRAPS, _F_METADATA})
 
 
 def build_semantic_graph_pass(
@@ -776,21 +772,12 @@ def build_semantic_graph_pass(
     """Pass 4: Build semantic graph from enriched tree.
 
     Returns (result, next_counter) for sequential counter threading.
-    Dispatches to _build_from_source_trace or _build_from_blocks,
-    then assembles the result via _assemble_result.
     """
     if _is_leaf_node(tree):
         return (cast(MethodSemanticCFG, dict(tree)), counter)
 
     next_id = counter.value
     tree_metadata = tree.get(_F_METADATA, {})
-    if _F_MERGED_SOURCE_TRACE in tree_metadata and _F_BLOCKS not in tree:
-        build_result = _build_from_source_trace(
-            cast(list[MergedStmt], tree_metadata[_F_MERGED_SOURCE_TRACE]),
-            next_id,
-        )
-        return _assemble_result(tree, build_result, _DROP_SOURCE_TRACE)
-
     return _assemble_result(
         tree, _build_from_blocks(tree, tree_metadata, next_id), _DROP_BLOCKS
     )

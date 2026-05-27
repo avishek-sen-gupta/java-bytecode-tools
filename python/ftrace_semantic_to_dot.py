@@ -46,7 +46,7 @@ NODE_STYLE: dict[NodeKind, dict[str, str]] = {
         "style": "filled,rounded,dashed",
         "color": "#999999",
     },
-    NodeKind.FILTERED: {
+    NodeKind.EXTERN: {
         "shape": "box",
         "fillcolor": "#fff3cd",
         "style": "filled,rounded,dashed",
@@ -133,7 +133,8 @@ def _render_leaf(node: MethodSemanticCFG, counter: int) -> tuple[list[str], str,
         return ([], "", counter)
     nid = f"n_leaf_{counter}"
     label = f"{cls}.{method}\\n({leaf_kind})"
-    style = NODE_STYLE[NodeKind(leaf_kind)]
+    style_kind = NodeKind.EXTERN if leaf_kind == "filtered" else NodeKind(leaf_kind)
+    style = NODE_STYLE[style_kind]
     attrs = f'label="{escape(label)}"'
     attrs += "".join(f', {k}="{v}"' for k, v in style.items())
     return ([f"  {nid} [{attrs}];"], nid, counter + 1)

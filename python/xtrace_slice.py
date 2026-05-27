@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 from typing import cast
 
-from ftrace_types import MethodCFG, RawBlock, RawBlockEdge, RawTrap, SourceTraceEntry
+from ftrace_types import MethodCFG, RawBlock, RawBlockEdge, RawTrap
 
 # ---------------------------------------------------------------------------
 # Ref-expansion  (from ftrace_expand_refs)
@@ -229,13 +229,6 @@ def lines_in_kept_blocks(
     )
 
 
-def slice_source_trace(
-    source_trace: list[SourceTraceEntry], kept_lines: frozenset[int]
-) -> list[SourceTraceEntry]:
-    """Return source trace entries whose line is in kept_lines."""
-    return [entry for entry in source_trace if entry["line"] in kept_lines]
-
-
 def slice_children(
     children: list[MethodCFG], kept_lines: frozenset[int]
 ) -> list[MethodCFG]:
@@ -266,7 +259,6 @@ def intra_slice(cfg: MethodCFG, from_line: int, to_line: int) -> MethodCFG:
     sliced_edges = slice_edges(cfg.get("edges", []), kept)
     sliced_traps = slice_traps(cfg.get("traps", []), kept)
     kept_lines = lines_in_kept_blocks(blocks, kept)
-    sliced_source_trace = slice_source_trace(cfg.get("sourceTrace", []), kept_lines)
     sliced_children = slice_children(cfg.get("children", []), kept_lines)
 
     return cast(
@@ -276,7 +268,6 @@ def intra_slice(cfg: MethodCFG, from_line: int, to_line: int) -> MethodCFG:
             "blocks": sliced_blocks,
             "edges": sliced_edges,
             "traps": sliced_traps,
-            "sourceTrace": sliced_source_trace,
             "children": sliced_children,
         },
     )

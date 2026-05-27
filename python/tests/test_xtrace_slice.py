@@ -24,7 +24,6 @@ from xtrace_slice import (
     slice_blocks,
     slice_children,
     slice_edges,
-    slice_source_trace,
     slice_traps,
 )
 
@@ -62,7 +61,6 @@ def _make_full_node(sig: str) -> dict:
         "methodSignature": sig,
         "lineStart": 10,
         "lineEnd": 20,
-        "sourceTrace": [{"line": 10, "code": "int x = 1;"}],
         "blocks": [{"id": "B0", "stmts": []}],
         "traps": [
             {"handler": "B2", "type": "RuntimeException", "coveredBlocks": ["B0"]}
@@ -703,24 +701,6 @@ class TestLinesInKeptBlocks:
         assert blocks == original
 
 
-class TestSliceSourceTrace:
-    def test_keeps_entries_in_kept_lines(self):
-        trace = [{"line": 10}, {"line": 20}, {"line": 30}]
-        assert [e["line"] for e in slice_source_trace(trace, frozenset({10, 30}))] == [
-            10,
-            30,
-        ]
-
-    def test_returns_empty_when_no_match(self):
-        assert slice_source_trace([{"line": 10}], frozenset({99})) == []
-
-    def test_does_not_mutate_input(self):
-        trace = [{"line": 10}]
-        original = copy.deepcopy(trace)
-        slice_source_trace(trace, frozenset({10}))
-        assert trace == original
-
-
 class TestSliceChildren:
     def _child(self, call_site_line: int) -> dict:
         return {
@@ -774,7 +754,6 @@ class TestIntraSlice:
         self,
         blocks: list[dict],
         edges: list[dict],
-        source_trace: list[dict] | None = None,
         children: list[dict] | None = None,
     ) -> dict:
         return {
@@ -784,7 +763,6 @@ class TestIntraSlice:
             "blocks": blocks,
             "edges": edges,
             "traps": [],
-            "sourceTrace": source_trace or [],
             "children": children or [],
         }
 
@@ -807,15 +785,6 @@ class TestIntraSlice:
         result = intra_slice(self._cfg(blocks, edges), 10, 20)
         kept = frozenset(b["id"] for b in result["blocks"])
         assert kept == frozenset({"b0", "b1"})
-
-    def test_source_trace_filtered(self):
-        blocks = [_block("b0", [10]), _block("b1", [20])]
-        edges = [_edge("b0", "b1")]
-        cfg = self._cfg(
-            blocks, edges, source_trace=[{"line": 10}, {"line": 20}, {"line": 99}]
-        )
-        result = intra_slice(cfg, 10, 20)
-        assert [e["line"] for e in result["sourceTrace"]] == [10, 20]
 
     def test_children_filtered_by_callsite_line(self):
         blocks = [_block("b0", [10]), _block("b1", [20])]
@@ -858,7 +827,6 @@ class TestIntraSliceWithTrapEdges:
             "blocks": blocks,
             "edges": edges,
             "traps": [],
-            "sourceTrace": [],
             "children": [],
         }
 
@@ -965,7 +933,6 @@ def _intra_envelope() -> dict:
                 {"fromBlock": "b1", "toBlock": "b2"},
             ],
             "traps": [],
-            "sourceTrace": [],
             "children": [],
         },
         "refIndex": {},

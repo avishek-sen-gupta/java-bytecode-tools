@@ -404,7 +404,6 @@ def _method_cfg_from_db(
             "edges": real_edges + synth_edges,
             "traps": _traps_for(con, sig),
             "children": children,
-            "sourceTrace": [],
         },
     )
 

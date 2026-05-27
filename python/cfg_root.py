@@ -6,7 +6,13 @@ that ``xtrace-slice`` already knows how to consume.
 
 Usage:
     cfg-root --from FQCN --from-method NAME   [--input path] [--output path]
+    cfg-root --from FQCN --from-method NAME   [--db path]    [--output path]
     cfg-root --from FQCN --from-line   N      [--input path] [--output path]
+    cfg-root --from FQCN --from-line   N      [--db path]    [--output path]
+
+Exactly one of --input (cfg-index JSON) or --db (DuckDB program model) must be
+provided, or stdin is used when neither is given. --input and --db are mutually
+exclusive.
 """
 
 import argparse
@@ -16,7 +22,9 @@ import sys
 from pathlib import Path
 from typing import cast
 
-from ftrace_types import MethodCFG
+import duckdb
+
+from ftrace_types import MethodCFG, RawBlock, RawBlockEdge, RawStmt, RawTrap
 
 log = logging.getLogger(__name__)
 
@@ -123,6 +131,206 @@ def build_envelope(
 
 
 # ---------------------------------------------------------------------------
+# DB reconstruction
+# ---------------------------------------------------------------------------
+
+
+def _bfs_blocks(
+    start: str, adj: dict[str, list[str]], stop_at: frozenset[str]
+) -> list[str]:
+    """BFS from start following adjacency; do not recurse into stop_at nodes (except start)."""
+    visited: set[str] = set()
+    queue = [start]
+    while queue:
+        node = queue.pop(0)
+        if node in visited:
+            continue
+        visited.add(node)
+        if node != start and node in stop_at:
+            continue
+        queue.extend(adj.get(node, []))
+    return list(visited)
+
+
+def _blocks_for(con: duckdb.DuckDBPyConnection, sig: str) -> list[RawBlock]:
+    stmt_rows = con.execute(
+        "SELECT block_id, stmt_id, line FROM statement WHERE method_sig = ? ORDER BY block_id, ordinal",
+        [sig],
+    ).fetchall()
+    call_rows = con.execute(
+        "SELECT i.stmt_id, i.target_sig FROM invocation i "
+        "JOIN statement s ON s.stmt_id = i.stmt_id WHERE s.method_sig = ?",
+        [sig],
+    ).fetchall()
+    calls_by_stmt: dict[str, str] = {stmt_id: tgt for stmt_id, tgt in call_rows}
+
+    blocks_map: dict[str, list[RawStmt]] = {}
+    for block_id, stmt_id, line in stmt_rows:
+        stmt: dict = {"line": line}
+        if stmt_id in calls_by_stmt:
+            stmt["call"] = calls_by_stmt[stmt_id]
+        blocks_map.setdefault(block_id, []).append(cast(RawStmt, stmt))
+
+    return [
+        cast(RawBlock, {"id": bid, "stmts": stmts}) for bid, stmts in blocks_map.items()
+    ]
+
+
+def _edges_for(con: duckdb.DuckDBPyConnection, sig: str) -> list[RawBlockEdge]:
+    trap_rows = con.execute(
+        "SELECT handler_block_id, exception_type FROM cfg_trap WHERE method_sig = ?",
+        [sig],
+    ).fetchall()
+    handler_to_type: dict[str, str] = {h: t for h, t in trap_rows}
+
+    edge_rows = con.execute(
+        "SELECT from_block_id, to_block_id, kind, label FROM cfg_block_edge WHERE method_sig = ?",
+        [sig],
+    ).fetchall()
+
+    edges = []
+    for from_block, to_block, kind, label in edge_rows:
+        edge: dict = {"fromBlock": from_block, "toBlock": to_block}
+        if label:
+            edge["label"] = label
+        if kind == "trap":
+            edge["kind"] = "trap"
+            if to_block in handler_to_type:
+                edge["trapType"] = handler_to_type[to_block]
+        edges.append(cast(RawBlockEdge, edge))
+    return edges
+
+
+def _traps_for(con: duckdb.DuckDBPyConnection, sig: str) -> list[RawTrap]:
+    trap_rows = con.execute(
+        "SELECT handler_block_id, exception_type FROM cfg_trap WHERE method_sig = ?",
+        [sig],
+    ).fetchall()
+    covers_rows = con.execute(
+        "SELECT handler_block_id, covered_block_id FROM cfg_trap_covers WHERE method_sig = ?",
+        [sig],
+    ).fetchall()
+    normal_edge_rows = con.execute(
+        "SELECT from_block_id, to_block_id FROM cfg_block_edge "
+        "WHERE method_sig = ? AND kind = 'normal'",
+        [sig],
+    ).fetchall()
+
+    covered_by: dict[str, list[str]] = {}
+    for handler, covered in covers_rows:
+        covered_by.setdefault(handler, []).append(covered)
+
+    adj: dict[str, list[str]] = {}
+    for frm, to in normal_edge_rows:
+        adj.setdefault(frm, []).append(to)
+
+    all_handlers = frozenset(h for h, _ in trap_rows)
+
+    return [
+        cast(
+            RawTrap,
+            {
+                "handler": handler_id,
+                "type": exc_type,
+                "coveredBlocks": covered_by.get(handler_id, []),
+                "handlerBlocks": _bfs_blocks(handler_id, adj, all_handlers),
+            },
+        )
+        for handler_id, exc_type in trap_rows
+    ]
+
+
+def _children_for(
+    con: duckdb.DuckDBPyConnection, sig: str, known_sigs: frozenset[str]
+) -> list[MethodCFG]:
+    rows = con.execute(
+        "SELECT DISTINCT i.target_sig, s.line FROM invocation i "
+        "JOIN statement s ON s.stmt_id = i.stmt_id WHERE s.method_sig = ?",
+        [sig],
+    ).fetchall()
+    seen: set[str] = set()
+    children: list[MethodCFG] = []
+    for target_sig, call_site_line in rows:
+        if target_sig in seen:
+            continue
+        seen.add(target_sig)
+        if target_sig in known_sigs:
+            children.append(
+                cast(
+                    MethodCFG,
+                    {
+                        "methodSignature": target_sig,
+                        "ref": True,
+                        "callSiteLine": call_site_line or 0,
+                    },
+                )
+            )
+        else:
+            children.append(
+                cast(
+                    MethodCFG,
+                    {
+                        "methodSignature": target_sig,
+                        "filtered": True,
+                        "callSiteLine": call_site_line or 0,
+                    },
+                )
+            )
+    return children
+
+
+def _method_cfg_from_db(
+    con: duckdb.DuckDBPyConnection, sig: str, known_sigs: frozenset[str]
+) -> MethodCFG:
+    row = con.execute(
+        "SELECT class_name, method_name FROM method WHERE method_sig = ?", [sig]
+    ).fetchone()
+    class_name, method_name = (row[0], row[1]) if row else ("", "")
+
+    line_row = con.execute(
+        "SELECT MIN(line), MAX(line) FROM statement WHERE method_sig = ? AND line > 0",
+        [sig],
+    ).fetchone()
+    line_start = (line_row[0] or 0) if line_row else 0
+    line_end = (line_row[1] or 0) if line_row else 0
+
+    return cast(
+        MethodCFG,
+        {
+            "class": class_name,
+            "method": method_name,
+            "methodSignature": sig,
+            "lineStart": line_start,
+            "lineEnd": line_end,
+            "blocks": _blocks_for(con, sig),
+            "edges": _edges_for(con, sig),
+            "traps": _traps_for(con, sig),
+            "children": _children_for(con, sig, known_sigs),
+            "sourceTrace": [],
+        },
+    )
+
+
+def load_ref_index_from_db(db_path: Path) -> dict[str, MethodCFG]:
+    """Reconstruct a refIndex from a DuckDB program model index.
+
+    Builds MethodCFG entries from the statement, cfg_block_edge, cfg_trap,
+    cfg_trap_covers, method, and invocation tables.
+    """
+    con = duckdb.connect(str(db_path), read_only=True)
+    try:
+        sigs = frozenset(
+            row[0]
+            for row in con.execute(
+                "SELECT DISTINCT method_sig FROM statement"
+            ).fetchall()
+        )
+        return {sig: _method_cfg_from_db(con, sig, sigs) for sig in sigs}
+    finally:
+        con.close()
+
+
+# ---------------------------------------------------------------------------
 # CLI entry point
 # ---------------------------------------------------------------------------
 
@@ -131,8 +339,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument(
+    source_group = parser.add_mutually_exclusive_group()
+    source_group.add_argument(
         "--input", type=Path, help="cfg-index JSON file (default: stdin)"
+    )
+    source_group.add_argument(
+        "--db", type=Path, help="DuckDB program model index (alternative to --input)"
     )
     parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
     parser.add_argument(
@@ -158,9 +370,12 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    raw = args.input.read_text() if args.input else sys.stdin.read()
-    data = json.loads(raw)
-    ref_index: dict[str, MethodCFG] = data.get("refIndex", {})
+    if args.db:
+        ref_index: dict[str, MethodCFG] = load_ref_index_from_db(args.db)
+    else:
+        raw = args.input.read_text() if args.input else sys.stdin.read()
+        data = json.loads(raw)
+        ref_index = data.get("refIndex", {})
 
     from_method: str = args.from_method or ""
     from_line: int = args.from_line or 0

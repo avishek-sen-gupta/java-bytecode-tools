@@ -6,14 +6,19 @@ All tests use synthetic MethodCFG dicts — no file I/O.
 import copy
 import json
 import sys
+import uuid
+from pathlib import Path
 
+import duckdb
 import pytest
 
 from cfg_root import (
     build_envelope,
     collect_reachable,
     find_root_sig,
+    load_ref_index_from_db,
 )
+from db_index._schema import CREATE_TABLES
 
 # ---------------------------------------------------------------------------
 # Fixtures / shared test data
@@ -232,3 +237,279 @@ def test_root_not_found_exits(tmp_path, monkeypatch):
 
         main()
     assert exc_info.value.code == 1
+
+
+# ---------------------------------------------------------------------------
+# DB fixture helpers
+# ---------------------------------------------------------------------------
+
+_DB_SIG_A = "<com.example.A: void alpha()>"
+_DB_SIG_B = "<com.example.B: void beta()>"
+_DB_SIG_EXT = "<java.lang.String: int length()>"
+
+_DB_BLOCK_A0 = f"{_DB_SIG_A}#s0"
+_DB_BLOCK_A1 = f"{_DB_SIG_A}#s3"
+_DB_BLOCK_A_HANDLER = f"{_DB_SIG_A}#s10"
+_DB_BLOCK_B0 = f"{_DB_SIG_B}#s0"
+
+
+def _uid() -> str:
+    return str(uuid.uuid4())
+
+
+def _make_db() -> duckdb.DuckDBPyConnection:
+    """Create an in-memory DuckDB with schema + minimal test data."""
+    con = duckdb.connect(":memory:")
+    con.execute(CREATE_TABLES)
+
+    # Methods
+    con.executemany(
+        "INSERT INTO method VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                _uid(),
+                _DB_SIG_A,
+                "com.example.A",
+                "alpha",
+                "void",
+                False,
+                False,
+                False,
+                "public",
+                "app",
+            ),
+            (
+                _uid(),
+                _DB_SIG_B,
+                "com.example.B",
+                "beta",
+                "void",
+                False,
+                False,
+                False,
+                "public",
+                "app",
+            ),
+        ],
+    )
+
+    # Statements: two blocks in A (block0 line 10-12, block1 line 14), one block in B
+    con.executemany(
+        "INSERT INTO statement VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                _uid(),
+                f"{_DB_SIG_A}#s0",
+                _DB_SIG_A,
+                0,
+                10,
+                "JAssignStmt",
+                "x = 1",
+                "{}",
+                _DB_BLOCK_A0,
+            ),
+            (
+                _uid(),
+                f"{_DB_SIG_A}#s1",
+                _DB_SIG_A,
+                1,
+                11,
+                "JAssignStmt",
+                "y = 2",
+                "{}",
+                _DB_BLOCK_A0,
+            ),
+            (
+                _uid(),
+                f"{_DB_SIG_A}#s3",
+                _DB_SIG_A,
+                2,
+                14,
+                "JIfStmt",
+                "if x",
+                "{}",
+                _DB_BLOCK_A1,
+            ),
+            (
+                _uid(),
+                f"{_DB_SIG_A}#s10",
+                _DB_SIG_A,
+                3,
+                20,
+                "JReturnStmt",
+                "return",
+                "{}",
+                _DB_BLOCK_A_HANDLER,
+            ),
+            (
+                _uid(),
+                f"{_DB_SIG_B}#s0",
+                _DB_SIG_B,
+                0,
+                40,
+                "JInvokeStmt",
+                "foo()",
+                "{}",
+                _DB_BLOCK_B0,
+            ),
+        ],
+    )
+
+    # CFG edges for A: A0 --T--> A1, A0 --F--> handler (trap)
+    con.executemany(
+        "INSERT INTO cfg_block_edge VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            (_uid(), _DB_SIG_A, _DB_BLOCK_A0, _DB_BLOCK_A1, "normal", "T"),
+            (_uid(), _DB_SIG_A, _DB_BLOCK_A0, _DB_BLOCK_A_HANDLER, "trap", None),
+        ],
+    )
+
+    # Trap for A
+    con.execute(
+        "INSERT INTO cfg_trap VALUES (?, ?, ?, ?)",
+        (_uid(), _DB_SIG_A, "java.lang.Exception", _DB_BLOCK_A_HANDLER),
+    )
+    # Trap covers: handler covers block0
+    con.execute(
+        "INSERT INTO cfg_trap_covers VALUES (?, ?, ?, ?)",
+        (_uid(), _DB_SIG_A, _DB_BLOCK_A_HANDLER, _DB_BLOCK_A0),
+    )
+
+    # Invocations: A calls B (in-index) and EXT (external)
+    con.executemany(
+        "INSERT INTO invocation VALUES (?, ?, ?, ?, ?)",
+        [
+            (_uid(), f"{_DB_SIG_A}#s1", _DB_SIG_A, "virtual", _DB_SIG_B),
+            (_uid(), f"{_DB_SIG_A}#s1", _DB_SIG_A, "virtual", _DB_SIG_EXT),
+        ],
+    )
+
+    return con
+
+
+# ---------------------------------------------------------------------------
+# load_ref_index_from_db — unit tests using tmp DuckDB file
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def db_path(tmp_path: Path) -> Path:
+    path = tmp_path / "test.duckdb"
+    src = _make_db()
+    dst = duckdb.connect(str(path))
+    dst.execute(CREATE_TABLES)
+    for table in [
+        "method",
+        "statement",
+        "cfg_block_edge",
+        "cfg_trap",
+        "cfg_trap_covers",
+        "invocation",
+    ]:
+        rows = src.execute(f"SELECT * FROM {table}").fetchall()
+        if rows:
+            dst.executemany(
+                f"INSERT INTO {table} VALUES ({','.join(['?'] * len(rows[0]))})", rows
+            )
+    dst.close()
+    src.close()
+    return path
+
+
+def test_load_ref_index_from_db_has_all_methods(db_path: Path) -> None:
+    index = load_ref_index_from_db(db_path)
+    assert _DB_SIG_A in index
+    assert _DB_SIG_B in index
+
+
+def test_load_ref_index_from_db_method_identity(db_path: Path) -> None:
+    entry = load_ref_index_from_db(db_path)[_DB_SIG_A]
+    assert entry["class"] == "com.example.A"
+    assert entry["method"] == "alpha"
+    assert entry["methodSignature"] == _DB_SIG_A
+
+
+def test_load_ref_index_from_db_line_range(db_path: Path) -> None:
+    entry = load_ref_index_from_db(db_path)[_DB_SIG_A]
+    assert entry["lineStart"] == 10
+    assert entry["lineEnd"] == 20
+
+
+def test_load_ref_index_from_db_blocks(db_path: Path) -> None:
+    entry = load_ref_index_from_db(db_path)[_DB_SIG_A]
+    block_ids = {b["id"] for b in entry["blocks"]}
+    assert _DB_BLOCK_A0 in block_ids
+    assert _DB_BLOCK_A1 in block_ids
+    assert _DB_BLOCK_A_HANDLER in block_ids
+
+
+def test_load_ref_index_from_db_block_stmts_have_lines(db_path: Path) -> None:
+    entry = load_ref_index_from_db(db_path)[_DB_SIG_A]
+    block0 = next(b for b in entry["blocks"] if b["id"] == _DB_BLOCK_A0)
+    lines = [s["line"] for s in block0["stmts"]]
+    assert 10 in lines
+    assert 11 in lines
+
+
+def test_load_ref_index_from_db_edges(db_path: Path) -> None:
+    entry = load_ref_index_from_db(db_path)[_DB_SIG_A]
+    from_blocks = {e["fromBlock"] for e in entry["edges"]}
+    assert _DB_BLOCK_A0 in from_blocks
+    t_edge = next(e for e in entry["edges"] if e.get("label") == "T")
+    assert t_edge["toBlock"] == _DB_BLOCK_A1
+    trap_edge = next(e for e in entry["edges"] if e.get("kind") == "trap")
+    assert trap_edge["trapType"] == "java.lang.Exception"
+
+
+def test_load_ref_index_from_db_traps(db_path: Path) -> None:
+    entry = load_ref_index_from_db(db_path)[_DB_SIG_A]
+    assert len(entry["traps"]) == 1
+    trap = entry["traps"][0]
+    assert trap["type"] == "java.lang.Exception"
+    assert trap["handler"] == _DB_BLOCK_A_HANDLER
+    assert _DB_BLOCK_A0 in trap["coveredBlocks"]
+    assert _DB_BLOCK_A_HANDLER in trap["handlerBlocks"]
+
+
+def test_load_ref_index_from_db_children_ref_for_in_index(db_path: Path) -> None:
+    entry = load_ref_index_from_db(db_path)[_DB_SIG_A]
+    ref_sigs = {c["methodSignature"] for c in entry["children"] if c.get("ref")}
+    assert _DB_SIG_B in ref_sigs
+
+
+def test_load_ref_index_from_db_children_filtered_for_external(db_path: Path) -> None:
+    entry = load_ref_index_from_db(db_path)[_DB_SIG_A]
+    filtered_sigs = {
+        c["methodSignature"] for c in entry["children"] if c.get("filtered")
+    }
+    assert _DB_SIG_EXT in filtered_sigs
+
+
+# ---------------------------------------------------------------------------
+# CLI mutual exclusion: --db and --input
+# ---------------------------------------------------------------------------
+
+
+def test_db_and_input_mutually_exclusive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "cfg-root",
+            "--input",
+            str(tmp_path / "x.json"),
+            "--db",
+            str(tmp_path / "x.duckdb"),
+            "--from",
+            "com.example.A",
+            "--from-method",
+            "alpha",
+        ],
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        from cfg_root import main
+
+        main()
+    assert exc_info.value.code == 2  # argparse error exit code

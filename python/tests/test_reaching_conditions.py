@@ -84,6 +84,51 @@ class TestExtractClassFromMethodSig:
         assert result == "Foo"
 
 
+class TestBuildStackDefIndex:
+    def test_indexes_stack_var_assignments(self):
+        from reaching_conditions import build_stack_def_index
+
+        sidecar = {
+            "m#s0": {
+                "stmtKind": "JAssignStmt",
+                "jimple": "$stack3 = order.getStatus()",
+                "ast": {"leftOp": {"name": "$stack3"}},
+            },
+            "m#s1": {
+                "stmtKind": "JAssignStmt",
+                "jimple": "status = $stack3",
+                "ast": {"leftOp": {"name": "status"}},
+            },
+        }
+        index = build_stack_def_index(sidecar)
+        assert index == {"$stack3": "order.getStatus()"}
+
+    def test_skips_non_assign_stmts(self):
+        from reaching_conditions import build_stack_def_index
+
+        sidecar = {
+            "m#s0": {"stmtKind": "JIfStmt", "jimple": "if $stack3 != null", "ast": {}},
+        }
+        assert build_stack_def_index(sidecar) == {}
+
+    def test_skips_assign_without_stack_lhs(self):
+        from reaching_conditions import build_stack_def_index
+
+        sidecar = {
+            "m#s0": {
+                "stmtKind": "JAssignStmt",
+                "jimple": "result = computeValue()",
+                "ast": {"leftOp": {"name": "result"}},
+            },
+        }
+        assert build_stack_def_index(sidecar) == {}
+
+    def test_empty_sidecar(self):
+        from reaching_conditions import build_stack_def_index
+
+        assert build_stack_def_index({}) == {}
+
+
 class TestRenderConditionExpr:
     def test_renders_local_op1_and_int_op2(self):
         from reaching_conditions import render_condition_expr
@@ -102,6 +147,32 @@ class TestRenderConditionExpr:
 
         condition = {"op1": {"name": "flag"}, "op2": {"value": 1}, "symbol": " == "}
         assert render_condition_expr(condition) == "flag == 1"
+
+    def test_substitutes_stack_var_op1(self):
+        from reaching_conditions import render_condition_expr
+
+        condition = {"op1": {"name": "$stack3"}, "op2": {"value": 0}, "symbol": " != "}
+        index = {"$stack3": "order.getStatus()"}
+        assert render_condition_expr(condition, index) == "order.getStatus() != 0"
+
+    def test_substitutes_stack_var_op2(self):
+        from reaching_conditions import render_condition_expr
+
+        condition = {"op1": {"name": "x"}, "op2": {"name": "$stack5"}, "symbol": " == "}
+        index = {"$stack5": "svc.getLimit()"}
+        assert render_condition_expr(condition, index) == "x == svc.getLimit()"
+
+    def test_no_substitution_when_not_in_index(self):
+        from reaching_conditions import render_condition_expr
+
+        condition = {"op1": {"name": "$stack9"}, "op2": {"value": 0}, "symbol": " != "}
+        assert render_condition_expr(condition, {}) == "$stack9 != 0"
+
+    def test_default_empty_index(self):
+        from reaching_conditions import render_condition_expr
+
+        condition = {"op1": {"name": "$stack9"}, "op2": {"value": 0}, "symbol": " != "}
+        assert render_condition_expr(condition) == "$stack9 != 0"
 
 
 class TestRenderFieldAccessJimple:

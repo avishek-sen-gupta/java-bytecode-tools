@@ -59,16 +59,34 @@ def extract_class_from_method_sig(method_sig: str) -> str:
     return method_sig[1 : method_sig.index(":")]
 
 
-def render_condition_expr(condition: dict) -> str:
+def build_stack_def_index(ir_sidecar: dict[str, dict]) -> dict[str, str]:
+    """Build {stack_var_name: rhs_jimple} for JAssignStmts with a $-prefixed LHS.
+
+    Used to substitute stack temporaries with their defining expression when
+    rendering condition operands.
+    """
+    return {
+        entry["ast"]["leftOp"]["name"]: entry["jimple"].split(" = ", 1)[1]
+        for entry in ir_sidecar.values()
+        if entry.get("stmtKind") == "JAssignStmt"
+        and entry.get("ast", {}).get("leftOp", {}).get("name", "").startswith("$")
+    }
+
+
+def render_condition_expr(
+    condition: dict, stack_def_index: dict[str, str] | None = None
+) -> str:
     """Render a Jimple binary condition to 'op1 symbol op2'.
 
     op1/op2 may be locals (with 'name') or constants (with 'value').
     symbol already includes surrounding spaces (e.g. ' != ').
+    Stack temporaries ($stack*) are substituted from stack_def_index when present.
     """
+    index = stack_def_index or {}
     op1 = condition["op1"]
     op2 = condition["op2"]
-    op1_str = op1.get("name", str(op1.get("value", "")))
-    op2_str = op2.get("name", str(op2.get("value", "")))
+    op1_str = index.get(op1.get("name", ""), op1.get("name", str(op1.get("value", ""))))
+    op2_str = index.get(op2.get("name", ""), op2.get("name", str(op2.get("value", ""))))
     return f"{op1_str}{condition['symbol']}{op2_str}"
 
 
@@ -105,6 +123,7 @@ def conditions_for_stmt(
     current_block_id: str,
     next_block_id: str,
     edge_label_index: dict[tuple[str, str], str],
+    stack_def_index: dict[str, str] | None = None,
 ) -> list[dict]:
     """Extract conditions from a single IR sidecar entry.
 
@@ -127,7 +146,7 @@ def conditions_for_stmt(
             conditions.append(
                 {
                     "type": "explicit",
-                    "jimple": render_condition_expr(condition_ast),
+                    "jimple": render_condition_expr(condition_ast, stack_def_index),
                     "source": source,
                     "sourceName": source_names.get(source, source),
                     "polarity": "true" if label == "T" else "false",
@@ -191,8 +210,10 @@ def conditions_for_path(
     """Extract all conditions along a single CFG path.
 
     Walks blocks and stmts in path order. Skips stmts without a stmtId or whose
-    stmtId is absent from the IR sidecar.
+    stmtId is absent from the IR sidecar. Stack temporaries are resolved to their
+    defining expressions via a per-call stack_def_index.
     """
+    stack_def_index = build_stack_def_index(ir_sidecar)
     return [
         condition
         for block_pos, block_id in enumerate(path)
@@ -203,6 +224,7 @@ def conditions_for_path(
             block_id,
             path[block_pos + 1] if block_pos + 1 < len(path) else "",
             edge_label_index,
+            stack_def_index,
         )
     ]
 

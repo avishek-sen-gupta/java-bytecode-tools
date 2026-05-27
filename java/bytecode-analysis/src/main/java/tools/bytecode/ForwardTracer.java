@@ -231,7 +231,10 @@ public class ForwardTracer {
     // inside JavaView, so loading bodies from worker threads serializes them anyway. Loading here
     // first means the parallel phase is purely CPU-bound CFG analysis.
     System.err.println("[cfg-index] Pre-loading " + total + " method bodies...");
+    long t0 = System.currentTimeMillis();
     sigToMethod.values().forEach(SootMethod::getBody);
+    System.err.printf(
+        "[cfg-index] Pre-load done in %.1fs%n", (System.currentTimeMillis() - t0) / 1000.0);
 
     int nThreads = Runtime.getRuntime().availableProcessors();
     System.err.println(
@@ -240,6 +243,7 @@ public class ForwardTracer {
             + " methods ("
             + nThreads
             + " threads)...");
+    long t1 = System.currentTimeMillis();
 
     // Submit all buildMethodCFG calls in sig order; drain in the same order so output is
     // deterministic and the JsonGenerator (not thread-safe) is always written from this thread.
@@ -269,7 +273,9 @@ public class ForwardTracer {
     } catch (InterruptedException | ExecutionException e) {
       throw new IOException("CFG build failed: " + e.getMessage(), e);
     }
-    System.err.println("[cfg-index] CFG index done: " + count + " methods written to " + output);
+    System.err.printf(
+        "[cfg-index] CFG build+stream done in %.1fs. %d methods written to %s%n",
+        (System.currentTimeMillis() - t1) / 1000.0, count, output);
   }
 
   private final BytecodeTracer tracer;

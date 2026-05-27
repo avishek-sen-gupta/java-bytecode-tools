@@ -43,7 +43,6 @@ def _node_entry(sig: str, method_lines: dict[str, dict]) -> dict:
         line_end = lines.get("line_end", 0)
         base["lineStart"] = line_start
         base["lineEnd"] = line_end
-        base["sourceLineCount"] = max(0, line_end - line_start + 1)
     return base
 
 

@@ -35,7 +35,6 @@ def _minimal_cfg_json():
             "methodSignature": SIG,
             "lineStart": 9,
             "lineEnd": 14,
-            "sourceLineCount": 6,
             "sourceTrace": [],
             "blocks": [{"id": "B0", "stmts": [{"line": 9}]}],
             "edges": [],

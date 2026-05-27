@@ -64,7 +64,6 @@ class TestNodeEntry:
         node = _node_entry(SIG_A, METHOD_LINES)
         assert node["lineStart"] == 10
         assert node["lineEnd"] == 20
-        assert node["sourceLineCount"] == 11
 
     def test_no_line_fields_when_sig_absent(self):
         from calltree import _node_entry
@@ -72,7 +71,6 @@ class TestNodeEntry:
         node = _node_entry(SIG_A, {})
         assert "lineStart" not in node
         assert "lineEnd" not in node
-        assert "sourceLineCount" not in node
 
     def test_node_type_is_java_method(self):
         from calltree import _node_entry
@@ -150,7 +148,6 @@ class TestBuildGraph:
         assert nodes[SIG_A]["method"] == "foo"
         assert nodes[SIG_A]["lineStart"] == 10
         assert nodes[SIG_A]["lineEnd"] == 20
-        assert nodes[SIG_A]["sourceLineCount"] == 11
 
     def test_normal_call_edge_emitted(self):
         from calltree import build_graph
@@ -526,7 +523,6 @@ class TestBuildFramesGraph:
         )
         assert nodes[SIG_DAO]["lineStart"] == 50
         assert nodes[SIG_DAO]["lineEnd"] == 70
-        assert nodes[SIG_DAO]["sourceLineCount"] == 21
 
     def test_no_duplicate_nodes(self):
         from calltree import build_frames_graph

@@ -161,7 +161,6 @@ def test_ftrace_slice_output_flows_directly_into_ftrace_semantic():
             "methodSignature": "<com.example.Root: void entry()>",
             "lineStart": 10,
             "lineEnd": 20,
-            "sourceLineCount": 11,
             "blocks": [
                 {
                     "id": "B0",
@@ -187,7 +186,6 @@ def test_ftrace_slice_output_flows_directly_into_ftrace_semantic():
                 "methodSignature": "<com.example.Dao: void load()>",
                 "lineStart": 30,
                 "lineEnd": 35,
-                "sourceLineCount": 6,
                 "blocks": [{"id": "B1", "stmts": [{"line": 31}]}],
                 "edges": [],
                 "traps": [],

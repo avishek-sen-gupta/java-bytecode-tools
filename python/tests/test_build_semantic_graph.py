@@ -56,7 +56,6 @@ def _make_enriched_method(blocks, traps, cluster_assignment, children=(), edges=
         "methodSignature": "<com.example.Svc: void handle()>",
         "lineStart": 1,
         "lineEnd": 20,
-        "sourceLineCount": 20,
         "blocks": blocks,
         "edges": list(edges) if edges else [],
         "traps": traps,
@@ -693,7 +692,6 @@ class TestSourceTraceFallback:
             "methodSignature": "sig",
             "lineStart": 5,
             "lineEnd": 10,
-            "sourceLineCount": 6,
             "metadata": {"mergedSourceTrace": []},
             "children": [],
         }
@@ -714,7 +712,6 @@ class TestSourceTraceFallback:
             "methodSignature": "sig",
             "lineStart": 5,
             "lineEnd": 10,
-            "sourceLineCount": 6,
             "metadata": {
                 "mergedSourceTrace": [
                     {"line": 5, "calls": [], "branches": [], "assigns": []},
@@ -753,7 +750,6 @@ class TestTransform:
             "methodSignature": "<Svc: void run()>",
             "lineStart": 1,
             "lineEnd": 10,
-            "sourceLineCount": 10,
             "blocks": [
                 {"id": "B0", "stmts": [{"line": 5}]},
                 {"id": "B1", "stmts": [{"line": 10, "call": "Foo.bar"}]},
@@ -798,7 +794,6 @@ class TestTransform:
             "methodSignature": "<Svc: void run()>",
             "lineStart": 1,
             "lineEnd": 20,
-            "sourceLineCount": 20,
             "blocks": [
                 {
                     "id": "B0",
@@ -1506,7 +1501,6 @@ class TestNodeCounterThreading:
                 "methodSignature": f"<com.example.Svc: void {method_name}()>",
                 "lineStart": 1,
                 "lineEnd": 10,
-                "sourceLineCount": 10,
                 "blocks": [
                     {
                         "id": "B0",

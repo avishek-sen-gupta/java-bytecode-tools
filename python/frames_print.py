@@ -61,7 +61,11 @@ def format_frame(node: dict) -> str:
     method = node.get("method", "?")
     line_start = node.get("lineStart", "?")
     line_end = node.get("lineEnd", "?")
-    line_count = node.get("sourceLineCount", "?")
+    line_count = (
+        max(0, line_end - line_start + 1)
+        if isinstance(line_start, int) and isinstance(line_end, int)
+        else "?"
+    )
     return f"{cls}.{method}  L{line_start}-{line_end}  ({line_count} lines)"
 
 

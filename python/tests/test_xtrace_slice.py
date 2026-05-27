@@ -62,7 +62,6 @@ def _make_full_node(sig: str) -> dict:
         "methodSignature": sig,
         "lineStart": 10,
         "lineEnd": 20,
-        "sourceLineCount": 11,
         "sourceTrace": [{"line": 10, "code": "int x = 1;"}],
         "blocks": [{"id": "B0", "stmts": []}],
         "traps": [

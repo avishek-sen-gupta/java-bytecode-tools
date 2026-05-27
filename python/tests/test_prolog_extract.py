@@ -55,7 +55,6 @@ def _minimal_cfg_json():
             "methodSignature": SIG_A,
             "lineStart": 10,
             "lineEnd": 20,
-            "sourceLineCount": 11,
             "sourceTrace": [],
             "blocks": [
                 {
@@ -99,7 +98,6 @@ def _cfg_with_children_json():
             "methodSignature": SIG_A,
             "lineStart": 10,
             "lineEnd": 20,
-            "sourceLineCount": 11,
             "sourceTrace": [],
             "blocks": [
                 {"id": "B0", "stmts": [{"line": 10}]},
@@ -113,7 +111,6 @@ def _cfg_with_children_json():
                     "methodSignature": SIG_B,
                     "lineStart": 30,
                     "lineEnd": 35,
-                    "sourceLineCount": 6,
                     "sourceTrace": [],
                     "blocks": [
                         {"id": "B0", "stmts": [{"line": 30}]},

@@ -12,7 +12,6 @@ def _node(sig: str, cls: str, method: str, line_start: int, line_end: int) -> di
         "methodSignature": sig,
         "lineStart": line_start,
         "lineEnd": line_end,
-        "sourceLineCount": line_end - line_start + 1,
     }
 
 

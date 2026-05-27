@@ -77,6 +77,7 @@ setup() {
         OUT="$(mktemp -d)"
         trap 'rm -rf "$OUT"' EXIT
         cp "$SHARED_OUT"/*.json "$OUT/"
+        cp "$SHARED_OUT"/*.db "$OUT/" 2>/dev/null || true
         return
     fi
 
@@ -113,9 +114,12 @@ setup() {
     $B dump com.example.app.VarReassignService > "$OUT/dump-var-reassign.json"
     $B dump com.example.app.ReachingConditionsFixture > "$OUT/dump-fixture.json"
 
-    # Build whole-program CFG index + stmt-AST sidecar (shared by all cfg-root/reaching-conditions tests)
-    $B cfg-index --call-graph "$OUT/callgraph.json" --cfg-output "$OUT/cfg-index.json" \
-        --stmt-ast-output "$OUT/stmt-ast.json" 2>/dev/null
+    # Build whole-program CFG index (shared by all cfg-root/reaching-conditions tests)
+    $B cfg-index --call-graph "$OUT/callgraph.json" --cfg-output "$OUT/cfg-index.json" 2>/dev/null
+
+    # Build program model DB (used by reaching-conditions)
+    "$REPO_ROOT/scripts/build-index.sh" \
+        --app "$CP" --db "$OUT/codebase.db" --tsv-dir "$OUT/tsv" 2>/dev/null
 }
 
 # Extract line numbers from dumps (call after setup)

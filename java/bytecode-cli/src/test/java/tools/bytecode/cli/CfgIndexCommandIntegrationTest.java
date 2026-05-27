@@ -3,7 +3,6 @@ package tools.bytecode.cli;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
@@ -108,51 +107,6 @@ class CfgIndexCommandIntegrationTest {
       assertTrue(methodCfg.containsKey("traps"), sig + " missing 'traps'");
       assertTrue(methodCfg.containsKey("children"), sig + " missing 'children'");
     }
-  }
-
-  @SuppressWarnings("unchecked")
-  @Test
-  void stmtAstSidecarHasRequiredFields() throws Exception {
-    Path cgPath = resolveCallGraph();
-    Path cfgOutput = outputDir.resolve("cfg-index.json");
-    Path astOutput = outputDir.resolve("stmt-ast.json");
-
-    int exit =
-        new CommandLine(new CLI())
-            .execute(
-                "--prefix",
-                "com.example.app",
-                fixtureClasses().toString(),
-                "cfg-index",
-                "--call-graph",
-                cgPath.toString(),
-                "--cfg-output",
-                cfgOutput.toString(),
-                "--stmt-ast-output",
-                astOutput.toString());
-    assertEquals(0, exit, "cfg-index with --stmt-ast-output should exit 0");
-
-    Map<String, Object> sidecar = new ObjectMapper().readValue(astOutput.toFile(), Map.class);
-    assertFalse(sidecar.isEmpty(), "stmt-ast sidecar must not be empty");
-
-    Map<String, Object> entry = (Map<String, Object>) sidecar.values().iterator().next();
-    assertTrue(entry.containsKey("stmtKind"), "entry must have stmtKind");
-    assertTrue(entry.containsKey("ast"), "entry must have ast");
-    assertTrue(entry.containsKey("sourceNames"), "entry must have sourceNames");
-    assertTrue(entry.containsKey("methodSignature"), "entry must have methodSignature");
-    assertTrue(entry.containsKey("line"), "entry must have line");
-    assertTrue(entry.containsKey("jimple"), "entry must have jimple");
-  }
-
-  @Test
-  void stmtAstSidecarNotWrittenWhenFlagAbsent() throws Exception {
-    Path cgPath = resolveCallGraph();
-    Path cfgOutput = outputDir.resolve("cfg-index.json");
-    Path astOutput = outputDir.resolve("stmt-ast.json");
-
-    int exit = runCfgIndex(cgPath, cfgOutput);
-    assertEquals(0, exit);
-    assertFalse(Files.exists(astOutput), "sidecar must not be written when flag is absent");
   }
 
   @SuppressWarnings("unchecked")

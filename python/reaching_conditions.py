@@ -11,7 +11,6 @@ import sys
 from pathlib import Path
 
 import duckdb
-import ijson
 
 from db_index.index_db import StatementRow, stmts_in
 from ftrace_src_flat_paths_core import enumerate_block_paths
@@ -29,17 +28,41 @@ def collect_needed_stmt_ids(cfg_artifact: dict) -> frozenset[str]:
     )
 
 
-def load_ir_sidecar(path: Path, needed_ids: frozenset[str]) -> dict[str, dict]:
-    """Stream-parse the IR sidecar JSON, returning only entries in needed_ids.
+def _method_sigs_from_stmt_ids(needed_ids: frozenset[str]) -> frozenset[str]:
+    """Extract unique method signatures from a set of stmtIds.
 
-    Uses ijson to avoid loading the full (potentially multi-GB) file into memory.
+    Each stmtId has the form '<sig>#sN'; returns the set of unique sigs.
     """
-    result: dict[str, dict] = {}
-    with path.open("rb") as f:
-        for key, value in ijson.kvitems(f, ""):
-            if key in needed_ids:
-                result[key] = value
-    return result
+    return frozenset(stmt_id.rsplit("#s", 1)[0] for stmt_id in needed_ids)
+
+
+def load_ir_from_db(
+    db: duckdb.DuckDBPyConnection, needed_ids: frozenset[str]
+) -> dict[str, dict]:
+    """Load IR sidecar entries from DuckDB for the given stmtIds.
+
+    Returns a dict keyed by stmtId with the same shape as the old sidecar:
+    stmtKind, jimple, ast (parsed), sourceNames (always {}), methodSignature, line.
+    """
+    if not needed_ids:
+        return {}
+    placeholders = ", ".join("?" * len(needed_ids))
+    rows = db.execute(
+        f"SELECT stmt_id, method_sig, line, stmt_kind, jimple, ast "
+        f"FROM statement WHERE stmt_id IN ({placeholders})",
+        list(needed_ids),
+    ).fetchall()
+    return {
+        row[0]: {
+            "stmtKind": row[3],
+            "jimple": row[4],
+            "ast": json.loads(row[5]) if row[5] else {},
+            "sourceNames": {},
+            "methodSignature": row[1],
+            "line": row[2],
+        }
+        for row in rows
+    }
 
 
 def build_edge_label_index(edges: list[RawBlockEdge]) -> dict[tuple[str, str], str]:
@@ -59,29 +82,6 @@ def build_block_index(blocks: list[RawBlock]) -> dict[str, dict]:
 def extract_class_from_method_sig(method_sig: str) -> str:
     """Extract FQCN from '<com.example.app.Foo: returnType name(params)>'."""
     return method_sig[1 : method_sig.index(":")]
-
-
-def build_stack_def_index(ir_sidecar: dict[str, dict]) -> dict[str, str]:
-    """Build {stack_var_name: rhs_jimple} for JAssignStmts with a $-prefixed LHS.
-
-    Used to substitute stack temporaries with their defining expression when
-    rendering condition operands.
-    """
-    return {
-        entry["ast"]["leftOp"]["name"]: entry["jimple"].split(" = ", 1)[1]
-        for entry in ir_sidecar.values()
-        if entry.get("stmtKind") == "JAssignStmt"
-        and entry.get("ast", {}).get("leftOp", {}).get("name", "").startswith("$")
-    }
-
-
-def collect_method_sigs(ir_sidecar: dict[str, dict]) -> frozenset[str]:
-    """Return unique methodSignature values from all entries in the IR sidecar."""
-    return frozenset(
-        entry["methodSignature"]
-        for entry in ir_sidecar.values()
-        if "methodSignature" in entry
-    )
 
 
 def _stack_var_lhs(row: StatementRow) -> str:
@@ -258,9 +258,8 @@ def conditions_for_path(
 
     Walks blocks and stmts in path order. Skips stmts without a stmtId or whose
     stmtId is absent from the IR sidecar. stack_def_index substitutes stack
-    temporaries; if empty, falls back to building one from ir_sidecar.
+    temporaries.
     """
-    effective_sdi = stack_def_index or build_stack_def_index(ir_sidecar)
     return [
         condition
         for block_pos, block_id in enumerate(path)
@@ -271,7 +270,7 @@ def conditions_for_path(
             block_id,
             path[block_pos + 1] if block_pos + 1 < len(path) else "",
             edge_label_index,
-            effective_sdi,
+            stack_def_index,
         )
     ]
 
@@ -323,7 +322,6 @@ def main() -> None:
         required=True,
         help="ftrace-intra-slice output JSON (contains sliceParams, trace.blocks, trace.edges)",
     )
-    parser.add_argument("--ir", type=Path, required=True, help="IR AST sidecar JSON")
     parser.add_argument(
         "--max-paths",
         dest="max_paths",
@@ -336,7 +334,8 @@ def main() -> None:
     parser.add_argument(
         "--db",
         type=Path,
-        help="DuckDB program model index for full-method stack variable resolution",
+        required=True,
+        help="DuckDB program model index (replaces IR sidecar JSON)",
     )
     args = parser.parse_args()
 
@@ -361,24 +360,18 @@ def main() -> None:
 
     needed_ids = collect_needed_stmt_ids(cfg_artifact)
     log.info(
-        "CFG references %d stmt IDs — streaming IR sidecar: %s",
-        len(needed_ids),
-        args.ir,
+        "CFG references %d stmt IDs — loading IR from DB: %s", len(needed_ids), args.db
     )
-    ir_sidecar = load_ir_sidecar(args.ir, needed_ids)
-    log.info("IR sidecar loaded: %d matching statements", len(ir_sidecar))
+    db_conn = duckdb.connect(str(args.db), read_only=True)
+    ir_sidecar = load_ir_from_db(db_conn, needed_ids)
+    log.info("IR loaded: %d matching statements", len(ir_sidecar))
 
-    stack_def_index: dict[str, str] = {}
-    if args.db:
-        log.info("Building stack variable index from DB: %s", args.db)
-        method_sigs = collect_method_sigs(ir_sidecar)
-        log.info("Querying %d method signature(s) in DB", len(method_sigs))
-        db_conn = duckdb.connect(str(args.db), read_only=True)
-        stack_def_index = load_stack_def_index_from_db(db_conn, method_sigs)
-        db_conn.close()
-        log.info("Stack variable index: %d entries from DB", len(stack_def_index))
-    else:
-        log.info("No --db provided; stack variables resolved from slice only")
+    log.info("Building stack variable index from DB")
+    method_sigs = _method_sigs_from_stmt_ids(needed_ids)
+    log.info("Querying %d method signature(s) in DB", len(method_sigs))
+    stack_def_index = load_stack_def_index_from_db(db_conn, method_sigs)
+    db_conn.close()
+    log.info("Stack variable index: %d entries from DB", len(stack_def_index))
 
     if args.max_paths:
         log.info("Enumerating paths (max %d)...", args.max_paths)

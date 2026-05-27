@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test: reaching-conditions (Python) enumerates per-path conditions via cfg-index pipeline.
-# Pipeline: cfg-index --stmt-ast-output → cfg-root → xtrace-slice (intra) → reaching-conditions
+# Pipeline: cfg-index → cfg-root → xtrace-slice (intra) → reaching-conditions --db
 source "$(cd "$(dirname "$0")/.." && pwd)/lib-test.sh"
 setup
 
@@ -33,7 +33,7 @@ $UV xtrace-slice --expand-refs \
 
 $UV reaching-conditions \
   --cfg "$OUT/rc-branch-sliced.json" \
-  --ir "$OUT/stmt-ast.json" \
+  --db "$OUT/codebase.db" \
   --output "$OUT/rc-branch.json"
 
 assert_json_field "$OUT/rc-branch.json" 'length' '2' \
@@ -80,7 +80,7 @@ $UV xtrace-slice --expand-refs \
 
 $UV reaching-conditions \
   --cfg "$OUT/rc-field-sliced.json" \
-  --ir "$OUT/stmt-ast.json" \
+  --db "$OUT/codebase.db" \
   --output "$OUT/rc-field.json"
 
 assert_json_field "$OUT/rc-field.json" 'length' '1' \

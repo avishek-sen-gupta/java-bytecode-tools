@@ -8,7 +8,6 @@ dependencies = [
  "tree-sitter>=0.24",
  "tree-sitter-java>=0.23",
  "duckdb>=1.0",
- "ijson>=3.5.0",
 ]
 
 [dependency-groups]

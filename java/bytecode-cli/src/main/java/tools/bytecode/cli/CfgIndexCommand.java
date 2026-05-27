@@ -33,13 +33,6 @@ class CfgIndexCommand extends BaseCommand {
   @Option(names = "--cfg-output", required = true, description = "Write CFG index JSON here")
   Path cfgOutput;
 
-  @Option(
-      names = "--stmt-ast-output",
-      description =
-          "Write per-statement Jimple AST sidecar JSON here (optional). "
-              + "Keyed by stmtId for lookup from CFG statement references.")
-  Path stmtAstOutput;
-
   @Override
   public void run() {
     try {
@@ -54,10 +47,6 @@ class CfgIndexCommand extends BaseCommand {
       Function<String, List<String>> calleeProvider = forwardTracer.buildCalleeProvider();
 
       forwardTracer.writeCfgIndex(sigToMethod, calleeProvider, cfgOutput);
-
-      if (stmtAstOutput != null) {
-        forwardTracer.writeStmtAstSidecar(sigToMethod, stmtAstOutput);
-      }
 
       long elapsed = (System.currentTimeMillis() - startMs) / 1000;
       System.err.println("[cfg-index] Total time: " + elapsed + "s");

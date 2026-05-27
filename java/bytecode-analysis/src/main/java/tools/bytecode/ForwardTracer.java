@@ -248,67 +248,6 @@ public class ForwardTracer {
     System.err.println("[cfg-index] CFG index done: " + count + " methods written to " + output);
   }
 
-  /**
-   * Build a statement-level AST sidecar for all methods in {@code sigToMethod}.
-   *
-   * <p>For every statement in every method body, serializes the Jimple AST using {@link
-   * JimpleStmtJsonSerializer} and emits an entry keyed by the global statement ID. Each entry
-   * contains: {@code stmtKind} (simple class name), {@code jimple} (string representation), {@code
-   * ast} (structured AST map), {@code sourceNames} (local → source name), {@code methodSignature},
-   * and {@code line}.
-   *
-   * <p>The returned map is suitable for writing as the {@code --stmt-ast-output} sidecar, which
-   * consumers such as {@code reaching-conditions2} join with the CFG JSON using {@code stmtId} as
-   * the key.
-   *
-   * @param sigToMethod all project methods indexed by signature
-   * @param output path to write the sidecar JSON; streamed incrementally to avoid OOM
-   */
-  public void writeStmtAstSidecar(Map<String, SootMethod> sigToMethod, Path output)
-      throws IOException {
-    JimpleStmtJsonSerializer serializer = new JimpleStmtJsonSerializer();
-    ObjectMapper om = new ObjectMapper();
-    int total = sigToMethod.size();
-    int methodCount = 0;
-    int stmtCount = 0;
-
-    System.err.println("[cfg-index] Building stmt-ast sidecar for " + total + " methods...");
-    try (JsonGenerator gen =
-        om.createGenerator(output.toFile(), com.fasterxml.jackson.core.JsonEncoding.UTF8)) {
-      gen.writeStartObject();
-      for (Map.Entry<String, SootMethod> entry : sigToMethod.entrySet()) {
-        String sig = entry.getKey();
-        SootMethod method = entry.getValue();
-        methodCount++;
-        if (methodCount % 50 == 0 || methodCount == total) {
-          System.err.printf(
-              "[cfg-index]   stmt-ast %d/%d (%.0f%%, %d stmts so far)%n",
-              methodCount, total, 100.0 * methodCount / total, stmtCount);
-        }
-        StatementIdIndex idIndex = StatementIdIndex.create(method);
-
-        for (Map.Entry<Stmt, String> stmtEntry : idIndex.globalIds().entrySet()) {
-          Stmt stmt = stmtEntry.getKey();
-          String stmtId = stmtEntry.getValue();
-          Map<String, Object> ast = serializer.serialize(stmt);
-          Map<String, String> sourceNames = serializer.collectSourceNames(ast);
-
-          gen.writeObjectFieldStart(stmtId);
-          gen.writeStringField("stmtKind", stmt.getClass().getSimpleName());
-          gen.writeStringField("jimple", stmt.toString());
-          gen.writeObjectField("ast", ast);
-          gen.writeObjectField("sourceNames", sourceNames);
-          gen.writeStringField("methodSignature", sig);
-          gen.writeNumberField("line", stmtAnalyzer.stmtLine(stmt));
-          gen.writeEndObject();
-          stmtCount++;
-        }
-      }
-      gen.writeEndObject();
-    }
-    System.err.printf("[cfg-index] stmt-ast sidecar done: %d stmts%n", stmtCount);
-  }
-
   private final BytecodeTracer tracer;
   private final StmtAnalyzer stmtAnalyzer;
 

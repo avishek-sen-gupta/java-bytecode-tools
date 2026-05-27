@@ -86,51 +86,6 @@ class TestExtractClassFromMethodSig:
         assert result == "Foo"
 
 
-class TestBuildStackDefIndex:
-    def test_indexes_stack_var_assignments(self):
-        from reaching_conditions import build_stack_def_index
-
-        sidecar = {
-            "m#s0": {
-                "stmtKind": "JAssignStmt",
-                "jimple": "$stack3 = order.getStatus()",
-                "ast": {"leftOp": {"name": "$stack3"}},
-            },
-            "m#s1": {
-                "stmtKind": "JAssignStmt",
-                "jimple": "status = $stack3",
-                "ast": {"leftOp": {"name": "status"}},
-            },
-        }
-        index = build_stack_def_index(sidecar)
-        assert index == {"$stack3": "order.getStatus()"}
-
-    def test_skips_non_assign_stmts(self):
-        from reaching_conditions import build_stack_def_index
-
-        sidecar = {
-            "m#s0": {"stmtKind": "JIfStmt", "jimple": "if $stack3 != null", "ast": {}},
-        }
-        assert build_stack_def_index(sidecar) == {}
-
-    def test_skips_assign_without_stack_lhs(self):
-        from reaching_conditions import build_stack_def_index
-
-        sidecar = {
-            "m#s0": {
-                "stmtKind": "JAssignStmt",
-                "jimple": "result = computeValue()",
-                "ast": {"leftOp": {"name": "result"}},
-            },
-        }
-        assert build_stack_def_index(sidecar) == {}
-
-    def test_empty_sidecar(self):
-        from reaching_conditions import build_stack_def_index
-
-        assert build_stack_def_index({}) == {}
-
-
 class TestRenderConditionExpr:
     def test_renders_local_op1_and_int_op2(self):
         from reaching_conditions import render_condition_expr
@@ -619,34 +574,6 @@ class TestCollectNeededStmtIds:
         assert collect_needed_stmt_ids({"trace": {"blocks": []}}) == frozenset()
 
 
-class TestLoadIrSidecar:
-    def test_loads_only_needed_entries(self, tmp_path):
-        import json
-        from reaching_conditions import load_ir_sidecar
-
-        sidecar = {
-            "m#s0": {"stmtKind": "JIfStmt"},
-            "m#s1": {"stmtKind": "JAssignStmt"},
-            "m#s99": {"stmtKind": "JReturnStmt"},
-        }
-        sidecar_file = tmp_path / "sidecar.json"
-        sidecar_file.write_text(json.dumps(sidecar))
-
-        result = load_ir_sidecar(sidecar_file, frozenset({"m#s0", "m#s1"}))
-        assert set(result.keys()) == {"m#s0", "m#s1"}
-        assert result["m#s0"]["stmtKind"] == "JIfStmt"
-
-    def test_missing_needed_ids_return_empty(self, tmp_path):
-        import json
-        from reaching_conditions import load_ir_sidecar
-
-        sidecar_file = tmp_path / "sidecar.json"
-        sidecar_file.write_text(json.dumps({"m#s0": {"stmtKind": "JIfStmt"}}))
-
-        result = load_ir_sidecar(sidecar_file, frozenset({"m#s99"}))
-        assert result == {}
-
-
 class TestExtractConditions:
     def test_two_paths_from_branch(self):
         from reaching_conditions import extract_conditions
@@ -732,30 +659,135 @@ def _make_stmt_db(rows: list[tuple]) -> duckdb.DuckDBPyConnection:
     return db
 
 
-class TestCollectMethodSigs:
-    def test_collects_unique_method_signatures(self):
-        from reaching_conditions import collect_method_sigs
+class TestMethodSigsFromStmtIds:
+    def test_extracts_method_sig(self):
+        from reaching_conditions import _method_sigs_from_stmt_ids
 
-        sidecar = {
-            "m1#s0": {"methodSignature": "<A: void foo()>", "stmtKind": "JIfStmt"},
-            "m1#s1": {"methodSignature": "<A: void foo()>", "stmtKind": "JAssignStmt"},
-            "m2#s0": {"methodSignature": "<B: void bar()>", "stmtKind": "JAssignStmt"},
-        }
-        result = collect_method_sigs(sidecar)
+        result = _method_sigs_from_stmt_ids(frozenset({"<A: void foo()>#s0"}))
+        assert result == frozenset({"<A: void foo()>"})
+
+    def test_multiple_stmt_ids_same_method_deduplicated(self):
+        from reaching_conditions import _method_sigs_from_stmt_ids
+
+        result = _method_sigs_from_stmt_ids(
+            frozenset({"<A: void foo()>#s0", "<A: void foo()>#s3"})
+        )
+        assert result == frozenset({"<A: void foo()>"})
+
+    def test_multiple_methods(self):
+        from reaching_conditions import _method_sigs_from_stmt_ids
+
+        result = _method_sigs_from_stmt_ids(
+            frozenset({"<A: void foo()>#s0", "<B: void bar()>#s1"})
+        )
         assert result == frozenset({"<A: void foo()>", "<B: void bar()>"})
 
-    def test_empty_sidecar_returns_empty_frozenset(self):
-        from reaching_conditions import collect_method_sigs
+    def test_empty_returns_empty(self):
+        from reaching_conditions import _method_sigs_from_stmt_ids
 
-        assert collect_method_sigs({}) == frozenset()
+        assert _method_sigs_from_stmt_ids(frozenset()) == frozenset()
 
-    def test_does_not_mutate_input(self):
-        from reaching_conditions import collect_method_sigs
 
-        sidecar = {"m#s0": {"methodSignature": "<A: void foo()>"}}
-        original = copy.deepcopy(sidecar)
-        collect_method_sigs(sidecar)
-        assert sidecar == original
+class TestLoadIrFromDb:
+    def test_loads_matching_entries(self):
+        from reaching_conditions import load_ir_from_db
+
+        ast_str = json.dumps({"condition": {"op1": {"name": "x"}}})
+        db = _make_stmt_db(
+            [
+                (
+                    "<A: void foo()>#s0",
+                    "<A: void foo()>",
+                    0,
+                    5,
+                    "JIfStmt",
+                    "if x != 0",
+                    ast_str,
+                    "b0",
+                )
+            ]
+        )
+        result = load_ir_from_db(db, frozenset({"<A: void foo()>#s0"}))
+        assert set(result.keys()) == {"<A: void foo()>#s0"}
+        entry = result["<A: void foo()>#s0"]
+        assert entry["stmtKind"] == "JIfStmt"
+        assert entry["jimple"] == "if x != 0"
+        assert entry["methodSignature"] == "<A: void foo()>"
+        assert entry["line"] == 5
+
+    def test_ast_parsed_from_json_string(self):
+        from reaching_conditions import load_ir_from_db
+
+        ast_str = json.dumps({"leftOp": {"name": "$stack3"}})
+        db = _make_stmt_db(
+            [
+                (
+                    "<A: void foo()>#s0",
+                    "<A: void foo()>",
+                    0,
+                    10,
+                    "JAssignStmt",
+                    "$stack3 = expr()",
+                    ast_str,
+                    "b0",
+                )
+            ]
+        )
+        result = load_ir_from_db(db, frozenset({"<A: void foo()>#s0"}))
+        assert result["<A: void foo()>#s0"]["ast"] == {"leftOp": {"name": "$stack3"}}
+
+    def test_source_names_is_empty_dict(self):
+        from reaching_conditions import load_ir_from_db
+
+        db = _make_stmt_db(
+            [
+                (
+                    "<A: void foo()>#s0",
+                    "<A: void foo()>",
+                    0,
+                    10,
+                    "JGotoStmt",
+                    "goto",
+                    "{}",
+                    "b0",
+                )
+            ]
+        )
+        result = load_ir_from_db(db, frozenset({"<A: void foo()>#s0"}))
+        assert result["<A: void foo()>#s0"]["sourceNames"] == {}
+
+    def test_skips_ids_not_in_db(self):
+        from reaching_conditions import load_ir_from_db
+
+        db = _make_stmt_db([])
+        result = load_ir_from_db(db, frozenset({"<A: void foo()>#s99"}))
+        assert result == {}
+
+    def test_empty_needed_ids_returns_empty(self):
+        from reaching_conditions import load_ir_from_db
+
+        db = _make_stmt_db([])
+        assert load_ir_from_db(db, frozenset()) == {}
+
+    def test_null_ast_becomes_empty_dict(self):
+        from reaching_conditions import load_ir_from_db
+
+        db = _make_stmt_db(
+            [
+                (
+                    "<A: void foo()>#s0",
+                    "<A: void foo()>",
+                    0,
+                    10,
+                    "JReturnVoidStmt",
+                    "return",
+                    None,
+                    "b0",
+                )
+            ]
+        )
+        result = load_ir_from_db(db, frozenset({"<A: void foo()>#s0"}))
+        assert result["<A: void foo()>#s0"]["ast"] == {}
 
 
 class TestLoadStackDefIndexFromDb:

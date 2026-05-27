@@ -211,7 +211,7 @@ flowchart LR
 | `reaching-conditions` | Enumerate paths to a sink line with accumulated branch conditions | _(classpath only)_ |
 | `ddg-inter-cfg` | Build interprocedural data dependency graph (DDG) artifact | `calltree` / `jspmap` (flat graph) |
 | `ddg-slice` | Backward data dependency slice from a seed variable | `ddg-inter-cfg` |
-| `build-index` | Serialize SootUp program model to 18 TSV files for DuckDB ingestion | _(classpath only)_ |
+| `build-index` | Serialize SootUp program model to 19 TSV files for DuckDB ingestion | _(classpath only)_ |
 
 ### Python (`uv --directory python run <tool>`)
 
@@ -257,7 +257,7 @@ Two-step pipeline: `build-index` (Java) serializes the SootUp program model to T
 
 | Tool | Purpose | Consumes output of |
 |------|---------|-------------------|
-| `build-index-db` | Load 18 TSV files into a DuckDB database (two parallel waves) | `build-index` |
+| `build-index-db` | Load 19 TSV files into a DuckDB database | `build-index` |
 | `index-sanity-check` | Print row counts for key tables — quick load validation | `build-index-db` |
 | `db-fw-calltree` | DB-backed forward call tree; same `{nodes, calls, metadata}` schema as `calltree` | `build-index-db` |
 | `compare-calltrees` | Run both `calltree` and `db-fw-calltree`, print node/edge diff | `buildcg`, `build-index-db` |

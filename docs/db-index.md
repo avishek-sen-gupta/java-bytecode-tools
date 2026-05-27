@@ -1,6 +1,6 @@
 # DuckDB Program Model Index
 
-A two-step pipeline that serializes the SootUp program model to 18 TSV files and loads them into a DuckDB database. The resulting database supports fast, SQL-backed analysis: call tree traversal, class hierarchy queries, statement inspection, and data dependency lookup — without re-parsing bytecode on every query.
+A two-step pipeline that serializes the SootUp program model to 19 TSV files and loads them into a DuckDB database. The resulting database supports fast, SQL-backed analysis: call tree traversal, class hierarchy queries, statement inspection, and data dependency lookup — without re-parsing bytecode on every query.
 
 ## Pipeline Overview
 
@@ -50,7 +50,7 @@ java -Xmx4g \
 
 **Note:** The `<first-app-entry>` positional before `build-index` is the base classpath required by the CLI runner. In practice it duplicates the first `-i` entry — see `build-index.sh` for the exact invocation pattern.
 
-**TSV files produced (18):**
+**TSV files produced (19):**
 
 | File | Content |
 |------|---------|
@@ -63,9 +63,10 @@ java -Xmx4g \
 | `field.tsv` | Fields: sig, class_name, name, type, is_static, visibility, scope |
 | `local.tsv` | Local variables per method |
 | `statement.tsv` | Jimple statements: ordinal, line, stmt_kind, jimple text, AST JSON, block_id |
-| `cfg_edge.tsv` | CFG edges within a method |
-| `basic_block_edge.tsv` | Basic-block level CFG edges |
-| `trap.tsv` | Exception handler (try/catch) regions |
+| `cfg_block_edge.tsv` | Block-level CFG edges: from_block_id, to_block_id, kind (`normal`\|`trap`), label (`T`\|`F`\|empty) |
+| `cfg_trap.tsv` | Exception handler regions: exception_type, handler_block_id |
+| `cfg_trap_covers.tsv` | Which blocks each trap handler covers: handler_block_id → covered_block_id |
+| `trap.tsv` | Raw SootUp trap regions: begin/end/handler stmt IDs |
 | `invocation.tsv` | Method-call edges: caller sig → callee sig, invoke kind |
 | `invocation_arg.tsv` | Per-call argument expressions |
 | `field_read.tsv` | Field read accesses per statement |
@@ -83,10 +84,7 @@ uv --directory python run build-index-db \
   --db <path/to/output.duckdb>
 ```
 
-Drops existing tables, recreates the schema, and loads all 18 TSV files in two parallel waves:
-
-- **Wave 1** (no FK dependencies): `clazz`, `method`, `field`
-- **Wave 2** (depend on Wave 1): all remaining 15 tables
+Drops existing tables, recreates the schema, and loads all 19 TSV files sequentially.
 
 ---
 
@@ -220,5 +218,8 @@ The full SQL schema is in `python/db_index/schema.sql`. Key tables:
 - `clazz` — one row per class/interface
 - `method` — one row per method
 - `invocation` — one row per call site (many-to-many between methods)
-- `statement` — one row per Jimple statement
-- `field`, `local`, `trap`, `cfg_edge` — supporting tables
+- `statement` — one row per Jimple statement with its `block_id`
+- `cfg_block_edge` — block-level CFG edges with kind (`normal`/`trap`) and branch label (`T`/`F`/NULL)
+- `cfg_trap` — one row per exception handler: exception type and handler block ID
+- `cfg_trap_covers` — which blocks each trap handler guards
+- `field`, `local`, `trap` — supporting tables

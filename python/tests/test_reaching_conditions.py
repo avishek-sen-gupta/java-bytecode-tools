@@ -1,7 +1,9 @@
 """Unit tests for reaching_conditions2 pure functions."""
 
 import copy
+import json
 
+import duckdb
 import pytest
 
 
@@ -651,3 +653,145 @@ class TestExtractConditions:
         extract_conditions(cfg_artifact, ir_sidecar)
         assert cfg_artifact == original_cfg
         assert ir_sidecar == original_ir
+
+
+def _make_stmt_db(rows: list[tuple]) -> duckdb.DuckDBPyConnection:
+    db = duckdb.connect(":memory:")
+    db.execute(
+        "CREATE TABLE statement ("
+        "stmt_id VARCHAR, method_sig VARCHAR, ordinal INTEGER, "
+        "line INTEGER, stmt_kind VARCHAR, jimple VARCHAR, "
+        "ast VARCHAR, block_id VARCHAR)"
+    )
+    if rows:
+        db.executemany("INSERT INTO statement VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    return db
+
+
+class TestCollectMethodSigs:
+    def test_collects_unique_method_signatures(self):
+        from reaching_conditions import collect_method_sigs
+
+        sidecar = {
+            "m1#s0": {"methodSignature": "<A: void foo()>", "stmtKind": "JIfStmt"},
+            "m1#s1": {"methodSignature": "<A: void foo()>", "stmtKind": "JAssignStmt"},
+            "m2#s0": {"methodSignature": "<B: void bar()>", "stmtKind": "JAssignStmt"},
+        }
+        result = collect_method_sigs(sidecar)
+        assert result == frozenset({"<A: void foo()>", "<B: void bar()>"})
+
+    def test_empty_sidecar_returns_empty_frozenset(self):
+        from reaching_conditions import collect_method_sigs
+
+        assert collect_method_sigs({}) == frozenset()
+
+    def test_does_not_mutate_input(self):
+        from reaching_conditions import collect_method_sigs
+
+        sidecar = {"m#s0": {"methodSignature": "<A: void foo()>"}}
+        original = copy.deepcopy(sidecar)
+        collect_method_sigs(sidecar)
+        assert sidecar == original
+
+
+class TestLoadStackDefIndexFromDb:
+    def test_indexes_stack_var_assignments(self):
+        from reaching_conditions import load_stack_def_index_from_db
+
+        ast_str = json.dumps({"leftOp": {"name": "$stack3"}})
+        db = _make_stmt_db(
+            [
+                (
+                    "<A: void foo()>_s0",
+                    "<A: void foo()>",
+                    0,
+                    10,
+                    "JAssignStmt",
+                    "$stack3 = order.getStatus()",
+                    ast_str,
+                    "b0",
+                )
+            ]
+        )
+        result = load_stack_def_index_from_db(db, frozenset({"<A: void foo()>"}))
+        assert result == {"$stack3": "order.getStatus()"}
+
+    def test_skips_non_assign_stmts(self):
+        from reaching_conditions import load_stack_def_index_from_db
+
+        db = _make_stmt_db(
+            [
+                (
+                    "<A: void foo()>_s0",
+                    "<A: void foo()>",
+                    0,
+                    10,
+                    "JIfStmt",
+                    "if $stack3 != null",
+                    json.dumps({}),
+                    "b0",
+                )
+            ]
+        )
+        result = load_stack_def_index_from_db(db, frozenset({"<A: void foo()>"}))
+        assert result == {}
+
+    def test_skips_non_stack_lhs(self):
+        from reaching_conditions import load_stack_def_index_from_db
+
+        ast_str = json.dumps({"leftOp": {"name": "status"}})
+        db = _make_stmt_db(
+            [
+                (
+                    "<A: void foo()>_s0",
+                    "<A: void foo()>",
+                    0,
+                    10,
+                    "JAssignStmt",
+                    "status = something",
+                    ast_str,
+                    "b0",
+                )
+            ]
+        )
+        result = load_stack_def_index_from_db(db, frozenset({"<A: void foo()>"}))
+        assert result == {}
+
+    def test_covers_multiple_method_sigs(self):
+        from reaching_conditions import load_stack_def_index_from_db
+
+        db = _make_stmt_db(
+            [
+                (
+                    "<A: void foo()>_s0",
+                    "<A: void foo()>",
+                    0,
+                    10,
+                    "JAssignStmt",
+                    "$a = expr1()",
+                    json.dumps({"leftOp": {"name": "$a"}}),
+                    "b0",
+                ),
+                (
+                    "<B: void bar()>_s0",
+                    "<B: void bar()>",
+                    0,
+                    20,
+                    "JAssignStmt",
+                    "$b = expr2()",
+                    json.dumps({"leftOp": {"name": "$b"}}),
+                    "b0",
+                ),
+            ]
+        )
+        result = load_stack_def_index_from_db(
+            db, frozenset({"<A: void foo()>", "<B: void bar()>"})
+        )
+        assert result == {"$a": "expr1()", "$b": "expr2()"}
+
+    def test_empty_method_sigs_returns_empty(self):
+        from reaching_conditions import load_stack_def_index_from_db
+
+        db = _make_stmt_db([])
+        result = load_stack_def_index_from_db(db, frozenset())
+        assert result == {}

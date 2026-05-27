@@ -10,8 +10,10 @@ import logging
 import sys
 from pathlib import Path
 
+import duckdb
 import ijson
 
+from db_index.index_db import StatementRow, stmts_in
 from ftrace_src_flat_paths_core import enumerate_block_paths
 from ftrace_types import RawBlock, RawBlockEdge
 
@@ -70,6 +72,38 @@ def build_stack_def_index(ir_sidecar: dict[str, dict]) -> dict[str, str]:
         for entry in ir_sidecar.values()
         if entry.get("stmtKind") == "JAssignStmt"
         and entry.get("ast", {}).get("leftOp", {}).get("name", "").startswith("$")
+    }
+
+
+def collect_method_sigs(ir_sidecar: dict[str, dict]) -> frozenset[str]:
+    """Return unique methodSignature values from all entries in the IR sidecar."""
+    return frozenset(
+        entry["methodSignature"]
+        for entry in ir_sidecar.values()
+        if "methodSignature" in entry
+    )
+
+
+def _stack_var_lhs(row: StatementRow) -> str:
+    """Extract $-prefixed LHS name from a JAssignStmt DB row, or '' if not applicable."""
+    if row["stmt_kind"] != "JAssignStmt" or not row["ast"]:
+        return ""
+    return json.loads(row["ast"]).get("leftOp", {}).get("name", "")
+
+
+def load_stack_def_index_from_db(
+    db: duckdb.DuckDBPyConnection, method_sigs: frozenset[str]
+) -> dict[str, str]:
+    """Build {$var: rhs_jimple} by querying DuckDB for all JAssignStmts in method_sigs.
+
+    Covers stack variable assignments that fall outside the current CFG slice.
+    """
+    all_rows = [row for sig in method_sigs for row in stmts_in(db, sig)]
+    return {
+        lhs: row["jimple"].split(" = ", 1)[1]
+        for row in all_rows
+        for lhs in [_stack_var_lhs(row)]
+        if lhs.startswith("$") and " = " in row["jimple"]
     }
 
 
@@ -206,14 +240,15 @@ def conditions_for_path(
     block_index: dict[str, dict],
     ir_sidecar: dict[str, dict],
     edge_label_index: dict[tuple[str, str], str],
+    stack_def_index: dict[str, str] = {},
 ) -> list[dict]:
     """Extract all conditions along a single CFG path.
 
     Walks blocks and stmts in path order. Skips stmts without a stmtId or whose
-    stmtId is absent from the IR sidecar. Stack temporaries are resolved to their
-    defining expressions via a per-call stack_def_index.
+    stmtId is absent from the IR sidecar. stack_def_index substitutes stack
+    temporaries; if empty, falls back to building one from ir_sidecar.
     """
-    stack_def_index = build_stack_def_index(ir_sidecar)
+    effective_sdi = stack_def_index or build_stack_def_index(ir_sidecar)
     return [
         condition
         for block_pos, block_id in enumerate(path)
@@ -224,18 +259,22 @@ def conditions_for_path(
             block_id,
             path[block_pos + 1] if block_pos + 1 < len(path) else "",
             edge_label_index,
-            stack_def_index,
+            effective_sdi,
         )
     ]
 
 
 def extract_conditions(
-    cfg_artifact: dict, ir_sidecar: dict[str, dict], max_paths: int = 0
+    cfg_artifact: dict,
+    ir_sidecar: dict[str, dict],
+    max_paths: int = 0,
+    stack_def_index: dict[str, str] = {},
 ) -> list[dict]:
     """Top-level function: enumerate all paths and extract conditions for each.
 
     Reads sliceParams.fromLine and sliceParams.toLine from the CFG artifact.
     max_paths: cap on paths explored; 0 means unlimited.
+    stack_def_index: pre-built index of stack temporaries; if empty, built from ir_sidecar.
     Returns [] if there are no paths between source and sink.
     """
     slice_params = cfg_artifact.get("sliceParams", {})
@@ -255,7 +294,7 @@ def extract_conditions(
         {
             "path_index": i,
             "conditions": conditions_for_path(
-                path, block_index, ir_sidecar, edge_label_index
+                path, block_index, ir_sidecar, edge_label_index, stack_def_index
             ),
         }
         for i, path in enumerate(paths)
@@ -282,6 +321,11 @@ def main() -> None:
         help="Cap number of paths explored (default: 0 = unlimited)",
     )
     parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
+    parser.add_argument(
+        "--db",
+        type=Path,
+        help="DuckDB program model index for full-method stack variable resolution",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
@@ -312,12 +356,27 @@ def main() -> None:
     ir_sidecar = load_ir_sidecar(args.ir, needed_ids)
     log.info("IR sidecar loaded: %d matching statements", len(ir_sidecar))
 
+    stack_def_index: dict[str, str] = {}
+    if args.db:
+        log.info("Building stack variable index from DB: %s", args.db)
+        method_sigs = collect_method_sigs(ir_sidecar)
+        log.info("Querying %d method signature(s) in DB", len(method_sigs))
+        db_conn = duckdb.connect(str(args.db), read_only=True)
+        stack_def_index = load_stack_def_index_from_db(db_conn, method_sigs)
+        db_conn.close()
+        log.info("Stack variable index: %d entries from DB", len(stack_def_index))
+    else:
+        log.info("No --db provided; stack variables resolved from slice only")
+
     if args.max_paths:
         log.info("Enumerating paths (max %d)...", args.max_paths)
     else:
         log.info("Enumerating paths (unlimited)...")
     paths_conditions = extract_conditions(
-        cfg_artifact, ir_sidecar, max_paths=args.max_paths
+        cfg_artifact,
+        ir_sidecar,
+        max_paths=args.max_paths,
+        stack_def_index=stack_def_index,
     )
     if not paths_conditions:
         log.error("No paths found between source and sink in the CFG artifact.")

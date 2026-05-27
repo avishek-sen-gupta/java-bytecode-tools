@@ -89,6 +89,40 @@ class TestEnumerateBlockPaths:
         assert paths == [["b0"]]
 
 
+class TestEnumerateBlockPathsMaxPaths:
+    """max_paths=N caps results; default (0) means unlimited."""
+
+    # Diamond CFG: b0 → b1|b2 → b3 (2 paths)
+    BLOCKS = [
+        {"id": "b0", "stmts": [{"line": 10}]},
+        {"id": "b1", "stmts": [{"line": 20}]},
+        {"id": "b2", "stmts": [{"line": 21}]},
+        {"id": "b3", "stmts": [{"line": 30}]},
+    ]
+    EDGES = [
+        {"fromBlock": "b0", "toBlock": "b1"},
+        {"fromBlock": "b0", "toBlock": "b2"},
+        {"fromBlock": "b1", "toBlock": "b3"},
+        {"fromBlock": "b2", "toBlock": "b3"},
+    ]
+
+    def test_max_paths_limits_result_count(self):
+        paths = enumerate_block_paths(self.BLOCKS, self.EDGES, 10, 30, max_paths=1)
+        assert len(paths) == 1
+
+    def test_max_paths_larger_than_available_returns_all(self):
+        paths = enumerate_block_paths(self.BLOCKS, self.EDGES, 10, 30, max_paths=99)
+        assert len(paths) == 2
+
+    def test_max_paths_zero_means_unlimited(self):
+        paths = enumerate_block_paths(self.BLOCKS, self.EDGES, 10, 30, max_paths=0)
+        assert len(paths) == 2
+
+    def test_default_is_unlimited(self):
+        paths = enumerate_block_paths(self.BLOCKS, self.EDGES, 10, 30)
+        assert len(paths) == 2
+
+
 from ftrace_src_flat_paths_core import collect_steps, PathStep
 
 

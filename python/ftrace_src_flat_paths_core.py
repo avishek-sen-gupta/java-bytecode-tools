@@ -5,6 +5,7 @@ from source blocks to sink blocks, with block-visit-once cycle handling.
 """
 
 from dataclasses import dataclass
+from itertools import islice
 
 from ftrace_types import RawBlock, RawBlockEdge
 
@@ -41,16 +42,15 @@ def _dfs(
     sink_ids: frozenset[str],
     adj: dict[str, list[str]],
     visited: frozenset[str],
-) -> list[list[str]]:
-    """DFS from block_id to any sink, returning all paths as block ID lists."""
+):
+    """DFS from block_id to any sink, yielding paths as block ID lists."""
     if block_id in sink_ids:
-        return [[block_id]]
-    return [
-        [block_id, *tail]
-        for successor in adj.get(block_id, [])
-        if successor not in visited
-        for tail in _dfs(successor, sink_ids, adj, visited | {successor})
-    ]
+        yield [block_id]
+        return
+    for successor in adj.get(block_id, []):
+        if successor not in visited:
+            for tail in _dfs(successor, sink_ids, adj, visited | {successor}):
+                yield [block_id, *tail]
 
 
 def enumerate_block_paths(
@@ -58,20 +58,22 @@ def enumerate_block_paths(
     edges: list[RawBlockEdge],
     source_line: int,
     sink_line: int,
+    max_paths: int = 0,
 ) -> list[list[str]]:
-    """Enumerate all block-ID paths from source_line blocks to sink_line blocks.
+    """Enumerate block-ID paths from source_line blocks to sink_line blocks.
 
     Each path visits each block at most once (cycle handling).
-    Returns a list of paths, where each path is a list of block IDs.
+    max_paths: cap on number of paths returned; 0 means unlimited.
     """
     source_ids = find_blocks_containing_line(blocks, source_line)
     sink_ids = find_blocks_containing_line(blocks, sink_line)
     adj = _adjacency(edges)
-    return [
+    all_paths = (
         path
         for src in sorted(source_ids)
         for path in _dfs(src, sink_ids, adj, frozenset({src}))
-    ]
+    )
+    return list(islice(all_paths, max_paths) if max_paths > 0 else all_paths)
 
 
 def collect_steps(

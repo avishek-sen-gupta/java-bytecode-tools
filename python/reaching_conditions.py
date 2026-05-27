@@ -181,10 +181,13 @@ def conditions_for_path(
     ]
 
 
-def extract_conditions(cfg_artifact: dict, ir_sidecar: dict[str, dict]) -> list[dict]:
+def extract_conditions(
+    cfg_artifact: dict, ir_sidecar: dict[str, dict], max_paths: int = 0
+) -> list[dict]:
     """Top-level function: enumerate all paths and extract conditions for each.
 
     Reads sliceParams.fromLine and sliceParams.toLine from the CFG artifact.
+    max_paths: cap on paths explored; 0 means unlimited.
     Returns [] if there are no paths between source and sink.
     """
     slice_params = cfg_artifact.get("sliceParams", {})
@@ -194,7 +197,9 @@ def extract_conditions(cfg_artifact: dict, ir_sidecar: dict[str, dict]) -> list[
     blocks = trace.get("blocks", [])
     edges = trace.get("edges", [])
 
-    paths = enumerate_block_paths(blocks, edges, from_line, to_line)
+    paths = enumerate_block_paths(
+        blocks, edges, from_line, to_line, max_paths=max_paths
+    )
     edge_label_index = build_edge_label_index(edges)
     block_index = build_block_index(blocks)
 
@@ -220,6 +225,14 @@ def main() -> None:
         help="ftrace-intra-slice output JSON (contains sliceParams, trace.blocks, trace.edges)",
     )
     parser.add_argument("--ir", type=Path, required=True, help="IR AST sidecar JSON")
+    parser.add_argument(
+        "--max-paths",
+        dest="max_paths",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Cap number of paths explored (default: 0 = unlimited)",
+    )
     parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
     args = parser.parse_args()
 
@@ -246,8 +259,13 @@ def main() -> None:
     ir_sidecar = json.loads(args.ir.read_text())
     log.info("IR sidecar: %d statements", len(ir_sidecar))
 
-    log.info("Enumerating paths and extracting conditions...")
-    paths_conditions = extract_conditions(cfg_artifact, ir_sidecar)
+    if args.max_paths:
+        log.info("Enumerating paths (max %d)...", args.max_paths)
+    else:
+        log.info("Enumerating paths (unlimited)...")
+    paths_conditions = extract_conditions(
+        cfg_artifact, ir_sidecar, max_paths=args.max_paths
+    )
     if not paths_conditions:
         log.error("No paths found between source and sink in the CFG artifact.")
         sys.exit(1)

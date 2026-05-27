@@ -262,6 +262,12 @@ public class ForwardTracer {
     this.stmtAnalyzer = null;
   }
 
+  /** Constructor for use by index extractors that only need buildBlockTrace, not DFS tracing. */
+  public ForwardTracer(StmtAnalyzer stmtAnalyzer) {
+    this.tracer = null;
+    this.stmtAnalyzer = stmtAnalyzer;
+  }
+
   Map<String, List<String>> loadForwardCallGraph() throws IOException {
     if (tracer.getCallGraphCache() != null && Files.exists(tracer.getCallGraphCache())) {
       System.err.println("Loading call graph from " + tracer.getCallGraphCache() + "...");
@@ -292,7 +298,7 @@ public class ForwardTracer {
   }
 
   /** Build block-level CFG trace from a method body. */
-  Map<String, Object> buildBlockTrace(SootMethod method) {
+  public Map<String, Object> buildBlockTrace(SootMethod method) {
     Body body = method.getBody();
     StmtGraph<?> stmtGraph = body.getStmtGraph();
     List<? extends BasicBlock<?>> blocks = stmtGraph.getBlocksSorted();

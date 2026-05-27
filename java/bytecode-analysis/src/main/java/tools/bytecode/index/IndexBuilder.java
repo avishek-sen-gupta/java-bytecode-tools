@@ -65,6 +65,9 @@ public class IndexBuilder {
     TsvTableWriter localWriter = new TsvTableWriter(outputDir, "local");
     TsvTableWriter stmtWriter = new TsvTableWriter(outputDir, "statement");
     TsvTableWriter trapWriter = new TsvTableWriter(outputDir, "trap");
+    TsvTableWriter cfgBlockEdgeWriter = new TsvTableWriter(outputDir, "cfg_block_edge");
+    TsvTableWriter cfgTrapWriter = new TsvTableWriter(outputDir, "cfg_trap");
+    TsvTableWriter cfgTrapCoversWriter = new TsvTableWriter(outputDir, "cfg_trap_covers");
     TsvTableWriter invocWriter = new TsvTableWriter(outputDir, "invocation");
     TsvTableWriter invocArgWriter = new TsvTableWriter(outputDir, "invocation_arg");
     TsvTableWriter fieldReadWriter = new TsvTableWriter(outputDir, "field_read");
@@ -76,6 +79,7 @@ public class IndexBuilder {
     MethodRowExtractor methodEx = new MethodRowExtractor(appClassNames);
     FieldRowExtractor fieldEx = new FieldRowExtractor(appClassNames);
     StatementRowExtractor stmtEx = new StatementRowExtractor();
+    CfgBlockRowExtractor cfgEx = new CfgBlockRowExtractor();
     UsageRowExtractor usageEx = new UsageRowExtractor();
 
     fullView
@@ -111,6 +115,9 @@ public class IndexBuilder {
                           stmtEx.localRows(method).forEach(localWriter::addRow);
                           stmtEx.statementRows(method).forEach(stmtWriter::addRow);
                           stmtEx.trapRows(method).forEach(trapWriter::addRow);
+                          cfgEx.cfgBlockEdgeRows(method).forEach(cfgBlockEdgeWriter::addRow);
+                          cfgEx.cfgTrapRows(method).forEach(cfgTrapWriter::addRow);
+                          cfgEx.cfgTrapCoversRows(method).forEach(cfgTrapCoversWriter::addRow);
 
                           usageEx.invocationRows(method).forEach(invocWriter::addRow);
                           usageEx.invocationArgRows(method).forEach(invocArgWriter::addRow);
@@ -134,6 +141,9 @@ public class IndexBuilder {
             localWriter,
             stmtWriter,
             trapWriter,
+            cfgBlockEdgeWriter,
+            cfgTrapWriter,
+            cfgTrapCoversWriter,
             invocWriter,
             invocArgWriter,
             fieldReadWriter,

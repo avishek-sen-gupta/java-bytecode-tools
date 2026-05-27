@@ -3,6 +3,8 @@ fileignoreconfig:
     checksum: d1af7c6523eae6a176c1c7e118791fd41d5b92ce20fb3643be9c44a03c2e2487
   - filename: python/j2ee/index/schema.sql
     checksum: c977f290903996d48aa95829c3d26284bc9ebf32153e89edd1e0d5f8676314fe
+  - filename: python/db_index/schema.sql
+    checksum: 59455de49b257b7e1ce8f6103cd26ad2cd3f2422386c0dc345e9950a8171f6e1
   - filename: test-fixtures/tests/test_dump.sh
     checksum: 81f753579431efde73740067912475aa1c3450fce405dd341c3feb2036121390
   - filename: test-fixtures/lib-test.sh

@@ -78,6 +78,29 @@ CREATE TABLE IF NOT EXISTS statement (
     block_id TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS cfg_block_edge (
+    id UUID PRIMARY KEY,
+    method_sig TEXT NOT NULL,
+    from_block_id TEXT NOT NULL,
+    to_block_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    label TEXT
+);
+
+CREATE TABLE IF NOT EXISTS cfg_trap (
+    id UUID PRIMARY KEY,
+    method_sig TEXT NOT NULL,
+    exception_type TEXT NOT NULL,
+    handler_block_id TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cfg_trap_covers (
+    id UUID PRIMARY KEY,
+    method_sig TEXT NOT NULL,
+    handler_block_id TEXT NOT NULL,
+    covered_block_id TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS trap (
     id UUID PRIMARY KEY,
     method_sig TEXT NOT NULL,

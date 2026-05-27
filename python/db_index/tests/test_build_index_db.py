@@ -1,15 +1,15 @@
 from pathlib import Path
 import duckdb
 
-from db_index.build_index_db import load_all_tables, TABLE_NAMES, WAVE1, WAVE2
+from db_index.build_index_db import load_all_tables, TABLE_NAMES
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def test_all_table_names_covered():
-    """Every table in TABLE_NAMES must appear in WAVE1 or WAVE2."""
-    covered = set(WAVE1) | set(WAVE2)
-    assert covered == set(TABLE_NAMES)
+def test_table_names_nonempty():
+    """TABLE_NAMES must be a non-empty list of unique names."""
+    assert len(TABLE_NAMES) == len(set(TABLE_NAMES))
+    assert len(TABLE_NAMES) > 0
 
 
 def test_load_creates_all_tables():

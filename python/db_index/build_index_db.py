@@ -1,7 +1,6 @@
 """CLI and library: load 18 TSV files into a DuckDB database."""
 
 import argparse
-import concurrent.futures
 from pathlib import Path
 
 import duckdb
@@ -29,9 +28,6 @@ TABLE_NAMES = [
     "static_field_write",
 ]
 
-WAVE1 = ["clazz", "method", "field"]
-WAVE2 = [t for t in TABLE_NAMES if t not in WAVE1]
-
 
 def _copy_table(db: duckdb.DuckDBPyConnection, tsv_dir: Path, table: str) -> None:
     tsv = tsv_dir / f"{table}.tsv"
@@ -47,20 +43,13 @@ def _copy_table(db: duckdb.DuckDBPyConnection, tsv_dir: Path, table: str) -> Non
     )
 
 
-def _load_wave(db: duckdb.DuckDBPyConnection, tsv_dir: Path, tables: list[str]) -> None:
-    with concurrent.futures.ThreadPoolExecutor() as pool:
-        futures = [pool.submit(_copy_table, db, tsv_dir, t) for t in tables]
-        for f in concurrent.futures.as_completed(futures):
-            f.result()
-
-
 def load_all_tables(db: duckdb.DuckDBPyConnection, tsv_dir: Path) -> None:
-    """Drop all tables, recreate schema, load TSVs in two parallel waves."""
+    """Drop all tables, recreate schema, load TSVs sequentially."""
     for table in reversed(TABLE_NAMES):
         db.execute(f"DROP TABLE IF EXISTS {table}")
     db.execute(CREATE_TABLES)
-    _load_wave(db, tsv_dir, WAVE1)
-    _load_wave(db, tsv_dir, WAVE2)
+    for table in TABLE_NAMES:
+        _copy_table(db, tsv_dir, table)
 
 
 def main() -> None:

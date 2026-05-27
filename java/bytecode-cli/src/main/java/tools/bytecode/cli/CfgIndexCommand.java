@@ -27,7 +27,11 @@ import tools.bytecode.ForwardTracer;
     })
 class CfgIndexCommand extends BaseCommand {
 
-  @Option(names = "--call-graph", required = true, description = "Path to call graph JSON file")
+  @Option(
+      names = "--call-graph",
+      description =
+          "Path to call graph JSON file. When omitted, callees are computed on-demand from"
+              + " bytecode (includes library calls, producing filtered leaves for them).")
   Path callGraphFile;
 
   @Option(names = "--cfg-output", required = true, description = "Write CFG index JSON here")

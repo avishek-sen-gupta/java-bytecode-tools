@@ -1668,3 +1668,13 @@ class TestExternNodes:
         _, counter = build_semantic_graph_pass(tree)
         # B0 produces 1 node (n0), extern produces 1 node (n1)
         assert counter.value == 2
+
+    def test_filtered_children_excluded_from_output_children(self):
+        from ftrace_semantic import build_semantic_graph_pass
+
+        tree = self._make_tree_with_filtered_child()
+        result, _ = build_semantic_graph_pass(tree)
+        # filtered children are absorbed as EXTERN nodes; they must not propagate
+        # to result["children"] (which would cause the DOT renderer to double-render them)
+        output_children = result.get("children", [])
+        assert all(not c.get("filtered") for c in output_children)

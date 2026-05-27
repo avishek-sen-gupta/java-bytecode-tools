@@ -728,7 +728,7 @@ def _assemble_result(
 
         folded: _ChildFoldAcc = reduce(
             _fold_child,
-            tree[_F_CHILDREN],
+            [c for c in tree[_F_CHILDREN] if not c.get("filtered")],
             _ChildFoldAcc(children=[], counter=counter),
         )
         result[_F_CHILDREN] = folded["children"]

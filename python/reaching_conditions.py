@@ -6,6 +6,7 @@ Imperative shell is in main().
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -222,22 +223,47 @@ def main() -> None:
     parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
     args = parser.parse_args()
 
-    cfg_artifact = json.loads(args.cfg.read_text())
-    ir_sidecar = json.loads(args.ir.read_text())
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
+    log = logging.getLogger("reaching-conditions")
 
+    log.info("Loading CFG artifact: %s", args.cfg)
+    cfg_artifact = json.loads(args.cfg.read_text())
+    slice_params = cfg_artifact.get("sliceParams", {})
+    from_line = slice_params.get("fromLine", "?")
+    to_line = slice_params.get("toLine", "?")
+    trace = cfg_artifact.get("trace", {})
+    n_blocks = len(trace.get("blocks", []))
+    n_edges = len(trace.get("edges", []))
+    log.info(
+        "CFG: %d blocks, %d edges, fromLine=%s, toLine=%s",
+        n_blocks,
+        n_edges,
+        from_line,
+        to_line,
+    )
+
+    log.info("Loading IR sidecar: %s", args.ir)
+    ir_sidecar = json.loads(args.ir.read_text())
+    log.info("IR sidecar: %d statements", len(ir_sidecar))
+
+    log.info("Enumerating paths and extracting conditions...")
     paths_conditions = extract_conditions(cfg_artifact, ir_sidecar)
     if not paths_conditions:
-        print(
-            "Error: no paths found between source and sink in the CFG artifact.",
-            file=sys.stderr,
-        )
+        log.error("No paths found between source and sink in the CFG artifact.")
         sys.exit(1)
+
+    total_conditions = sum(len(p["conditions"]) for p in paths_conditions)
+    log.info(
+        "Found %d path(s), %d condition(s) total",
+        len(paths_conditions),
+        total_conditions,
+    )
 
     output = json.dumps(paths_conditions, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(output)
-        print(f"Wrote reaching conditions to {args.output}", file=sys.stderr)
+        log.info("Wrote output to %s", args.output)
     else:
         print(output)
 

@@ -11,7 +11,7 @@ import org.slf4j.LoggerFactory;
 import sootup.core.graph.BasicBlock;
 import sootup.core.graph.StmtGraph;
 import sootup.core.jimple.basic.Local;
-import sootup.core.jimple.common.stmt.*;
+import sootup.core.jimple.common.stmt.Stmt;
 import sootup.core.model.Body;
 import sootup.core.model.SootMethod;
 import sootup.core.types.ClassType;
@@ -60,97 +60,6 @@ public class StatementRowExtractor {
                 ast,
                 blockLeaderId));
       }
-    }
-    return rows;
-  }
-
-  /** Columns: id, method_sig, from_stmt_id, to_stmt_id, edge_kind */
-  public List<List<String>> cfgEdgeRows(SootMethod method) {
-    if (!method.hasBody()) return List.of();
-    return cfgEdgeRows(method, StatementIdIndex.create(method));
-  }
-
-  private List<List<String>> cfgEdgeRows(SootMethod method, StatementIdIndex idIndex) {
-    Body body = method.getBody();
-    StmtGraph<?> graph = body.getStmtGraph();
-    String sig = method.getSignature().toString();
-    List<List<String>> rows = new ArrayList<>();
-
-    for (BasicBlock<?> block : graph.getBlocksSorted()) {
-      Stmt tail = block.getTail();
-      List<? extends BasicBlock<?>> succs = block.getSuccessors();
-      boolean isBranch = tail instanceof JIfStmt && succs.size() == 2;
-
-      String tailId = idIndex.globalId(tail);
-      for (int i = 0; i < succs.size(); i++) {
-        BasicBlock<?> succ = succs.get(i);
-        String succHeadId = idIndex.globalId(succ.getHead());
-        if (tailId == null || succHeadId == null) {
-          log.warn("[cfg_edge] skipping edge with unmapped stmt in {}", sig);
-          continue;
-        }
-        String kind = isBranch ? (i == 0 ? "true_branch" : "false_branch") : "normal";
-        rows.add(List.of(UUID.randomUUID().toString(), sig, tailId, succHeadId, kind));
-      }
-
-      // Exception edges from block's exceptional successors
-      exceptionalSuccessors(block)
-          .forEach(
-              (ClassType exType, BasicBlock<?> handlerBlock) -> {
-                String handlerHeadId = idIndex.globalId(handlerBlock.getHead());
-                if (tailId == null || handlerHeadId == null) {
-                  log.warn("[cfg_edge] skipping exception edge with unmapped stmt in {}", sig);
-                  return;
-                }
-                rows.add(
-                    List.of(UUID.randomUUID().toString(), sig, tailId, handlerHeadId, "exception"));
-              });
-    }
-    return rows;
-  }
-
-  /** Columns: id, method_sig, from_block_id, to_block_id, edge_kind */
-  public List<List<String>> basicBlockEdgeRows(SootMethod method) {
-    if (!method.hasBody()) return List.of();
-    return basicBlockEdgeRows(method, StatementIdIndex.create(method));
-  }
-
-  private List<List<String>> basicBlockEdgeRows(SootMethod method, StatementIdIndex idIndex) {
-    Body body = method.getBody();
-    StmtGraph<?> graph = body.getStmtGraph();
-    String sig = method.getSignature().toString();
-    List<List<String>> rows = new ArrayList<>();
-
-    for (BasicBlock<?> block : graph.getBlocksSorted()) {
-      String fromBlockId = idIndex.globalId(block.getHead());
-      Stmt tail = block.getTail();
-      List<? extends BasicBlock<?>> succs = block.getSuccessors();
-      boolean isBranch = tail instanceof JIfStmt && succs.size() == 2;
-
-      for (int i = 0; i < succs.size(); i++) {
-        BasicBlock<?> succ = succs.get(i);
-        String toBlockId = idIndex.globalId(succ.getHead());
-        if (fromBlockId == null || toBlockId == null) {
-          log.warn("[bb_edge] skipping edge with unmapped stmt in {}", sig);
-          continue;
-        }
-        String kind = isBranch ? (i == 0 ? "true_branch" : "false_branch") : "normal";
-        rows.add(List.of(UUID.randomUUID().toString(), sig, fromBlockId, toBlockId, kind));
-      }
-
-      // Exception edges between blocks (mirrors cfgEdgeRows exception handling)
-      exceptionalSuccessors(block)
-          .forEach(
-              (ClassType exType, BasicBlock<?> handlerBlock) -> {
-                String toBlockId = idIndex.globalId(handlerBlock.getHead());
-                if (fromBlockId == null || toBlockId == null) {
-                  log.warn("[bb_edge] skipping exception edge with unmapped stmt in {}", sig);
-                  return;
-                }
-                rows.add(
-                    List.of(
-                        UUID.randomUUID().toString(), sig, fromBlockId, toBlockId, "exception"));
-              });
     }
     return rows;
   }

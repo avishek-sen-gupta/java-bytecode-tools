@@ -64,8 +64,6 @@ public class IndexBuilder {
     TsvTableWriter fieldWriter = new TsvTableWriter(outputDir, "field");
     TsvTableWriter localWriter = new TsvTableWriter(outputDir, "local");
     TsvTableWriter stmtWriter = new TsvTableWriter(outputDir, "statement");
-    TsvTableWriter cfgEdgeWriter = new TsvTableWriter(outputDir, "cfg_edge");
-    TsvTableWriter bbEdgeWriter = new TsvTableWriter(outputDir, "basic_block_edge");
     TsvTableWriter trapWriter = new TsvTableWriter(outputDir, "trap");
     TsvTableWriter invocWriter = new TsvTableWriter(outputDir, "invocation");
     TsvTableWriter invocArgWriter = new TsvTableWriter(outputDir, "invocation_arg");
@@ -112,8 +110,6 @@ public class IndexBuilder {
                         if (method.hasBody()) {
                           stmtEx.localRows(method).forEach(localWriter::addRow);
                           stmtEx.statementRows(method).forEach(stmtWriter::addRow);
-                          stmtEx.cfgEdgeRows(method).forEach(cfgEdgeWriter::addRow);
-                          stmtEx.basicBlockEdgeRows(method).forEach(bbEdgeWriter::addRow);
                           stmtEx.trapRows(method).forEach(trapWriter::addRow);
 
                           usageEx.invocationRows(method).forEach(invocWriter::addRow);
@@ -137,8 +133,6 @@ public class IndexBuilder {
             fieldWriter,
             localWriter,
             stmtWriter,
-            cfgEdgeWriter,
-            bbEdgeWriter,
             trapWriter,
             invocWriter,
             invocArgWriter,

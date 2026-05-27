@@ -17,8 +17,6 @@ TABLE_NAMES = [
     "field",
     "local",
     "statement",
-    "cfg_edge",
-    "basic_block_edge",
     "trap",
     "invocation",
     "invocation_arg",

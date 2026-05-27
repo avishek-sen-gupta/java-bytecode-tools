@@ -23,8 +23,6 @@ class BuildIndexCommandIntegrationTest {
           "field",
           "local",
           "statement",
-          "cfg_edge",
-          "basic_block_edge",
           "trap",
           "invocation",
           "invocation_arg",
@@ -36,7 +34,7 @@ class BuildIndexCommandIntegrationTest {
   @TempDir Path outputDir;
 
   @Test
-  void allEighteenTsvFilesCreated() throws Exception {
+  void allExpectedTsvFilesCreated() throws Exception {
     String fixtures = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
     BuildIndexCommand cmd = new BuildIndexCommand();
     CommandLine cli = new CommandLine(cmd);

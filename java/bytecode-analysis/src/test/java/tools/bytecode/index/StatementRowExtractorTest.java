@@ -109,21 +109,6 @@ class StatementRowExtractorTest {
   }
 
   @Test
-  void cfgEdgesAreNonEmpty() {
-    List<List<String>> rows = ex.cfgEdgeRows(processOrder);
-    assertFalse(rows.isEmpty());
-  }
-
-  @Test
-  void cfgEdgeHasTrueFalseBranchForIf() {
-    List<List<String>> rows = ex.cfgEdgeRows(processOrder);
-    // processOrder has an if-stmt, so we expect true_branch and false_branch edges
-    List<String> edgeKinds = rows.stream().map(r -> r.get(4)).collect(Collectors.toList());
-    assertTrue(edgeKinds.contains("true_branch"), "Expected true_branch edge");
-    assertTrue(edgeKinds.contains("false_branch"), "Expected false_branch edge");
-  }
-
-  @Test
   void localRowsHaveCorrectMethodSig() {
     List<List<String>> rows = ex.localRows(processOrder);
     String sig = processOrder.getSignature().toString();
@@ -138,14 +123,6 @@ class StatementRowExtractorTest {
     List<String> ids2 =
         ex2.statementRows(processOrder).stream().map(r -> r.get(1)).collect(Collectors.toList());
     assertEquals(ids1, ids2);
-  }
-
-  // Fix 3: column count test for basicBlockEdgeRows
-  @Test
-  void basicBlockEdgeRowsHaveCorrectColumnCount() {
-    List<List<String>> rows = ex.basicBlockEdgeRows(processOrder);
-    assertFalse(rows.isEmpty(), "Expected at least one basic block edge");
-    rows.forEach(row -> assertEquals(5, row.size(), "Expected 5 columns, got: " + row));
   }
 
   // Fix 4: block leaders must have block_id == stmt_id
@@ -169,16 +146,12 @@ class StatementRowExtractorTest {
   }
 
   // Fix 5: concrete method must produce non-empty rows (guard against no-body regression)
-  // The fixture class OrderService has no abstract methods, so we verify the guard by confirming
-  // that processOrder (which has a body) returns non-empty results for all row types.
   @Test
-  void methodWithBodyReturnsNonEmptyRowsForAllExtractors() {
+  void methodWithBodyReturnsNonEmptyRowsForCoreExtractors() {
     assertTrue(
         processOrder.hasBody(), "processOrder must have a body for this test to be meaningful");
     assertFalse(ex.statementRows(processOrder).isEmpty());
     assertFalse(ex.localRows(processOrder).isEmpty());
-    assertFalse(ex.cfgEdgeRows(processOrder).isEmpty());
-    assertFalse(ex.basicBlockEdgeRows(processOrder).isEmpty());
   }
 
   @Test
@@ -186,15 +159,5 @@ class StatementRowExtractorTest {
     // processOrder has no try-catch block, so no trap rows expected
     List<List<String>> rows = ex.trapRows(processOrder);
     assertTrue(rows.isEmpty(), "Expected no trap rows for method without try-catch");
-  }
-
-  @Test
-  void cfgEdgesContainNoExceptionEdgesForMethodWithoutTryCatch() {
-    // processOrder has no try-catch, so no 'exception' cfg edges expected
-    List<String> edgeKinds =
-        ex.cfgEdgeRows(processOrder).stream().map(r -> r.get(4)).collect(Collectors.toList());
-    assertFalse(
-        edgeKinds.contains("exception"),
-        "No exception edges expected for method without try-catch");
   }
 }

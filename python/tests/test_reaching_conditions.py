@@ -442,6 +442,74 @@ class TestConditionsForPath:
         assert ir_sidecar == original_sidecar
 
 
+class TestCollectNeededStmtIds:
+    def test_collects_stmt_ids_from_all_blocks(self):
+        from reaching_conditions import collect_needed_stmt_ids
+
+        cfg_artifact = {
+            "trace": {
+                "blocks": [
+                    {
+                        "id": "b0",
+                        "stmts": [
+                            {"line": 1, "stmtId": "m#s0"},
+                            {"line": 2, "stmtId": "m#s1"},
+                        ],
+                    },
+                    {"id": "b1", "stmts": [{"line": 3, "stmtId": "m#s2"}]},
+                ]
+            }
+        }
+        assert collect_needed_stmt_ids(cfg_artifact) == frozenset(
+            {"m#s0", "m#s1", "m#s2"}
+        )
+
+    def test_skips_stmts_without_stmt_id(self):
+        from reaching_conditions import collect_needed_stmt_ids
+
+        cfg_artifact = {
+            "trace": {
+                "blocks": [
+                    {"id": "b0", "stmts": [{"line": 1}, {"line": 2, "stmtId": "m#s1"}]},
+                ]
+            }
+        }
+        assert collect_needed_stmt_ids(cfg_artifact) == frozenset({"m#s1"})
+
+    def test_empty_trace_returns_empty(self):
+        from reaching_conditions import collect_needed_stmt_ids
+
+        assert collect_needed_stmt_ids({"trace": {"blocks": []}}) == frozenset()
+
+
+class TestLoadIrSidecar:
+    def test_loads_only_needed_entries(self, tmp_path):
+        import json
+        from reaching_conditions import load_ir_sidecar
+
+        sidecar = {
+            "m#s0": {"stmtKind": "JIfStmt"},
+            "m#s1": {"stmtKind": "JAssignStmt"},
+            "m#s99": {"stmtKind": "JReturnStmt"},
+        }
+        sidecar_file = tmp_path / "sidecar.json"
+        sidecar_file.write_text(json.dumps(sidecar))
+
+        result = load_ir_sidecar(sidecar_file, frozenset({"m#s0", "m#s1"}))
+        assert set(result.keys()) == {"m#s0", "m#s1"}
+        assert result["m#s0"]["stmtKind"] == "JIfStmt"
+
+    def test_missing_needed_ids_return_empty(self, tmp_path):
+        import json
+        from reaching_conditions import load_ir_sidecar
+
+        sidecar_file = tmp_path / "sidecar.json"
+        sidecar_file.write_text(json.dumps({"m#s0": {"stmtKind": "JIfStmt"}}))
+
+        result = load_ir_sidecar(sidecar_file, frozenset({"m#s99"}))
+        assert result == {}
+
+
 class TestExtractConditions:
     def test_two_paths_from_branch(self):
         from reaching_conditions import extract_conditions

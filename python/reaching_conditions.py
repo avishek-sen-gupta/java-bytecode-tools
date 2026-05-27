@@ -10,8 +10,34 @@ import logging
 import sys
 from pathlib import Path
 
+import ijson
+
 from ftrace_src_flat_paths_core import enumerate_block_paths
 from ftrace_types import RawBlock, RawBlockEdge
+
+
+def collect_needed_stmt_ids(cfg_artifact: dict) -> frozenset[str]:
+    """Return the set of stmtIds referenced in all blocks of the CFG artifact."""
+    blocks = cfg_artifact.get("trace", {}).get("blocks", [])
+    return frozenset(
+        stmt["stmtId"]
+        for block in blocks
+        for stmt in block.get("stmts", [])
+        if "stmtId" in stmt
+    )
+
+
+def load_ir_sidecar(path: Path, needed_ids: frozenset[str]) -> dict[str, dict]:
+    """Stream-parse the IR sidecar JSON, returning only entries in needed_ids.
+
+    Uses ijson to avoid loading the full (potentially multi-GB) file into memory.
+    """
+    result: dict[str, dict] = {}
+    with path.open("rb") as f:
+        for key, value in ijson.kvitems(f, ""):
+            if key in needed_ids:
+                result[key] = value
+    return result
 
 
 def build_edge_label_index(edges: list[RawBlockEdge]) -> dict[tuple[str, str], str]:
@@ -255,9 +281,14 @@ def main() -> None:
         to_line,
     )
 
-    log.info("Loading IR sidecar: %s", args.ir)
-    ir_sidecar = json.loads(args.ir.read_text())
-    log.info("IR sidecar: %d statements", len(ir_sidecar))
+    needed_ids = collect_needed_stmt_ids(cfg_artifact)
+    log.info(
+        "CFG references %d stmt IDs — streaming IR sidecar: %s",
+        len(needed_ids),
+        args.ir,
+    )
+    ir_sidecar = load_ir_sidecar(args.ir, needed_ids)
+    log.info("IR sidecar loaded: %d matching statements", len(ir_sidecar))
 
     if args.max_paths:
         log.info("Enumerating paths (max %d)...", args.max_paths)

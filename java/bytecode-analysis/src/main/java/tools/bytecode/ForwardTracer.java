@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import sootup.core.graph.BasicBlock;
@@ -226,24 +227,41 @@ public class ForwardTracer {
     DiscoveryResult discovery =
         new DiscoveryResult(new LinkedHashSet<>(sigToMethod.keySet()), calleeMap);
 
-    ObjectMapper om = new ObjectMapper();
+    int nThreads = Runtime.getRuntime().availableProcessors();
     System.err.println(
-        "[cfg-index] Building and streaming CFG bodies for " + total + " methods...");
+        "[cfg-index] Building and streaming CFG bodies for "
+            + total
+            + " methods ("
+            + nThreads
+            + " threads)...");
+
+    // Submit all buildMethodCFG calls in sig order; drain in the same order so output is
+    // deterministic and the JsonGenerator (not thread-safe) is always written from this thread.
+    // Memory is bounded by nThreads in-flight bodies, not the full corpus.
+    ExecutorService pool = Executors.newFixedThreadPool(nThreads);
+    List<Map.Entry<String, Future<Map<String, Object>>>> futures = new ArrayList<>(total);
+    for (String sig : sigToMethod.keySet()) {
+      futures.add(Map.entry(sig, pool.submit(() -> buildMethodCFG(sig, sigToMethod, discovery))));
+    }
+    pool.shutdown();
+
+    ObjectMapper om = new ObjectMapper();
     int count = 0;
     try (JsonGenerator gen =
         om.createGenerator(output.toFile(), com.fasterxml.jackson.core.JsonEncoding.UTF8)) {
       gen.writeStartObject();
       gen.writeObjectFieldStart("refIndex");
-      for (String sig : sigToMethod.keySet()) {
+      for (Map.Entry<String, Future<Map<String, Object>>> entry : futures) {
         count++;
         if (count % 50 == 0 || count == total) {
           System.err.printf("[cfg-index]   %d/%d (%.0f%%)%n", count, total, 100.0 * count / total);
         }
-        Map<String, Object> body = buildMethodCFG(sig, sigToMethod, discovery);
-        gen.writeObjectField(sig, body);
+        gen.writeObjectField(entry.getKey(), entry.getValue().get());
       }
       gen.writeEndObject();
       gen.writeEndObject();
+    } catch (InterruptedException | ExecutionException e) {
+      throw new IOException("CFG build failed: " + e.getMessage(), e);
     }
     System.err.println("[cfg-index] CFG index done: " + count + " methods written to " + output);
   }

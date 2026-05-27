@@ -435,38 +435,6 @@ public class ForwardTracer {
             }
           });
 
-      // Branch condition from tail statement
-      Stmt tail = block.getTail();
-      if (tail instanceof JIfStmt) {
-        String cond = ((JIfStmt) tail).getCondition().toString();
-        for (Stmt s : block.getStmts()) {
-          if (s instanceof JAssignStmt assign) {
-            String lhs = assign.getLeftOp().toString();
-            if (lhs.startsWith("$stack") && cond.contains(lhs)) {
-              Optional<AbstractInvokeExpr> inv = assign.getInvokeExpr();
-              if (inv.isPresent()) {
-                var msig = inv.get().getMethodSignature();
-                String shortCall =
-                    msig.getDeclClassType().getClassName() + "." + msig.getName() + "()";
-                boolean isBool = msig.getType().toString().equals("boolean");
-                cond = cond.replace(lhs, shortCall);
-                if (isBool) {
-                  cond =
-                      cond.replace(shortCall + " == 0", shortCall + " == false")
-                          .replace(shortCall + " != 0", shortCall + " == true");
-                }
-              } else {
-                String rhs = assign.getRightOp().toString();
-                cond = cond.replace(lhs, rhs);
-              }
-            }
-          }
-        }
-        blockMap.put("branchCondition", cond);
-      } else if (tail instanceof JSwitchStmt) {
-        blockMap.put("branchCondition", "switch");
-      }
-
       blockList.add(blockMap);
     }
 

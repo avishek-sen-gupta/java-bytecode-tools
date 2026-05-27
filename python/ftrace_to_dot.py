@@ -24,11 +24,9 @@ def short_label(node: dict) -> str:
 
 
 def block_label(block: dict) -> str:
-    """Formatted label for a block: up to 5 stmt lines + branch condition."""
+    """Formatted label for a block: up to 5 stmt lines."""
     stmts = block.get("stmts", [])[:5]
     lines = [f'{s.get("line", "?")}: {_escape(s.get("text", ""))}' for s in stmts]
-    if branch := block.get("branchCondition", ""):
-        lines.append(f"[{_escape(branch)}]")
     return r"\n".join(lines) or block.get("id", "?")
 
 
@@ -60,10 +58,7 @@ def _node_id(counter: int, block_id: str) -> str:
 def _render_block(block: dict, counter: int) -> str:
     nid = _node_id(counter, block.get("id", ""))
     label = block_label(block)
-    if block.get("branchCondition", ""):
-        attrs = f'label="{label}", shape=diamond, fillcolor="#cce5ff", style="filled"'
-    else:
-        attrs = f'label="{label}", shape=box, fillcolor="white", style="filled,rounded"'
+    attrs = f'label="{label}", shape=box, fillcolor="white", style="filled,rounded"'
     return f"    {nid} [{attrs}];"
 
 

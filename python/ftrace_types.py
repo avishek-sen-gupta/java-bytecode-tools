@@ -178,11 +178,9 @@ class RawBlock(_RawBlockRequired, total=False):
     Fields:
     - id: block identifier (required)
     - stmts: statements in block (required)
-    - branchCondition: condition if this is a branch block
     - mergedStmts: merged statements (replaces stmts in pass 1)
     """
 
-    branchCondition: str
     mergedStmts: list[MergedStmt]
 
 

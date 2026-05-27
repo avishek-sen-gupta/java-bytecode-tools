@@ -291,7 +291,8 @@ def make_node_label(entry: MergedStmt) -> list[str]:
     calls = sorted(entry.get("calls", []))
     call_labels = [_format_call(c) for c in calls]
     assign_labels = list(entry.get("assigns", [])) if not calls else []
-    return [f"L{entry['line']}"] + call_labels + assign_labels
+    branch_labels = list(entry.get("branches", []))
+    return [f"L{entry['line']}"] + call_labels + assign_labels + branch_labels
 
 
 def classify_node_kind(entry: MergedStmt) -> NodeKind:
@@ -318,34 +319,44 @@ def _classify_non_branch_node(entry: MergedStmt) -> NodeKind:
 
 def _process_block_stmts(
     merged: list[MergedStmt],
-    is_branch_block: bool,
-    branch_condition: str,
     start_id: int,
+    is_branch_block: bool = False,
 ) -> list[SemanticNode]:
-    """Build semantic nodes for one block's merged statements."""
+    """Build semantic nodes for one block's merged statements.
+
+    is_branch_block: set when the block has T/F outgoing edges (from edge analysis),
+    used as a fallback when mergedStmts.branches is absent (e.g. pre-merge blocks).
+    """
     last_idx = len(merged) - 1
     return [
         {
             "id": f"n{start_id + idx}",
             "lines": [entry["line"]],
             "kind": (
-                NodeKind.BRANCH
-                if is_branch_block and idx == last_idx
+                (
+                    NodeKind.BRANCH
+                    if is_branch_block or entry.get("branches")
+                    else _classify_non_branch_node(entry)
+                )
+                if idx == last_idx
                 else _classify_non_branch_node(entry)
             ),
-            "label": (
-                make_node_label(entry)
-                + ([branch_condition] if branch_condition else [])
-                if is_branch_block and idx == last_idx
-                else make_node_label(entry)
-            ),
+            "label": make_node_label(entry),
         }
         for idx, entry in enumerate(merged)
     ]
 
 
-def _build_nodes(blocks: list[RawBlock], next_id: int) -> _NodeBuildResult:
-    """Build semantic nodes from blocks. Pure function using reduce fold."""
+def _build_nodes(
+    blocks: list[RawBlock],
+    next_id: int,
+    branch_block_ids: frozenset[str] = frozenset(),
+) -> _NodeBuildResult:
+    """Build semantic nodes from blocks. Pure function using reduce fold.
+
+    branch_block_ids: precomputed set of block IDs that have T/F outgoing edges,
+    used as ground truth for branch classification when mergedStmts.branches is absent.
+    """
 
     def fold_block(acc, block):
         nodes, first, last, bid_nids, counter = acc
@@ -353,15 +364,16 @@ def _build_nodes(blocks: list[RawBlock], next_id: int) -> _NodeBuildResult:
 
         merged = block.get("mergedStmts", [])
 
+        is_branch = bid in branch_block_ids
+
         # Empty block: placeholder node
         if not merged:
             nid = f"n{counter}"
-            is_branch = bool(block.get("branchCondition"))
             placeholder: SemanticNode = {
                 "id": nid,
                 "lines": [],
                 "kind": NodeKind.BRANCH if is_branch else NodeKind.PLAIN,
-                "label": [bid] + ([block["branchCondition"]] if is_branch else []),
+                "label": [bid],
             }
             return (
                 [*nodes, placeholder],
@@ -372,12 +384,7 @@ def _build_nodes(blocks: list[RawBlock], next_id: int) -> _NodeBuildResult:
             )
 
         # Normal block: build nodes from merged statements
-        block_nodes = _process_block_stmts(
-            merged,
-            bool(block.get("branchCondition")),
-            block.get("branchCondition", ""),
-            counter,
-        )
+        block_nodes = _process_block_stmts(merged, counter, is_branch)
         nids = [n["id"] for n in block_nodes]
         return (
             [*nodes, *block_nodes],
@@ -657,7 +664,10 @@ def _build_from_blocks(
     """Build full CFG from blocks, edges, traps, and cluster assignments."""
     resolved = _resolve_inputs(tree, tree_metadata)
 
-    node_build = _build_nodes(resolved["blocks"], next_id)
+    branch_block_ids = frozenset(
+        e["fromBlock"] for e in resolved["edges"] if e.get("label") in ("T", "F")
+    )
+    node_build = _build_nodes(resolved["blocks"], next_id, branch_block_ids)
     edge_build = _build_edges(
         resolved["edges"],
         node_build["block_first"],

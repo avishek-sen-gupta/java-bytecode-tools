@@ -93,16 +93,15 @@ class TestRenderBlock:
         assert "shape=box" in line
         assert "b_0_B0" in line
 
-    def test_branch_block_uses_diamond_shape(self):
+    def test_branch_block_uses_box_shape(self):
         from ftrace_to_dot import _render_block
 
         block = {
             "id": "B0",
             "stmts": [{"line": 10, "text": "if x"}],
-            "branchCondition": "x > 0",
         }
         line = _render_block(block, 0)
-        assert "shape=diamond" in line
+        assert "shape=box" in line
 
     def test_does_not_mutate_input(self):
         from ftrace_to_dot import _render_block

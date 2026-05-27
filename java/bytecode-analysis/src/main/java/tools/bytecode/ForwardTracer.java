@@ -227,6 +227,12 @@ public class ForwardTracer {
     DiscoveryResult discovery =
         new DiscoveryResult(new LinkedHashSet<>(sigToMethod.keySet()), calleeMap);
 
+    // Pre-load all method bodies in the main thread. SootUp's body-parsing path is synchronized
+    // inside JavaView, so loading bodies from worker threads serializes them anyway. Loading here
+    // first means the parallel phase is purely CPU-bound CFG analysis.
+    System.err.println("[cfg-index] Pre-loading " + total + " method bodies...");
+    sigToMethod.values().forEach(SootMethod::getBody);
+
     int nThreads = Runtime.getRuntime().availableProcessors();
     System.err.println(
         "[cfg-index] Building and streaming CFG bodies for "

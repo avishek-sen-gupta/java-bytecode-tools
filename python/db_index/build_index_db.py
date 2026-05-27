@@ -1,6 +1,7 @@
-"""CLI and library: load 18 TSV files into a DuckDB database."""
+"""CLI and library: load 19 TSV files into a DuckDB database."""
 
 import argparse
+import time
 from pathlib import Path
 
 import duckdb
@@ -39,9 +40,12 @@ def _copy_table(db: duckdb.DuckDBPyConnection, tsv_dir: Path, table: str) -> Non
     tsv_str = str(tsv)
     if "'" in tsv_str:
         raise ValueError(f"TSV path contains single quote: {tsv_str}")
+    t0 = time.monotonic()
     db.execute(
         f"COPY {table} FROM '{tsv_str}' (DELIMITER '\t', HEADER FALSE, QUOTE '')"
     )
+    count = (db.execute(f"SELECT COUNT(*) FROM {table}").fetchone() or (0,))[0]
+    print(f"  {table}: {count:,} rows ({time.monotonic() - t0:.1f}s)")
 
 
 def load_all_tables(db: duckdb.DuckDBPyConnection, tsv_dir: Path) -> None:
@@ -69,10 +73,11 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    t_start = time.monotonic()
     db = duckdb.connect(str(args.db))
     load_all_tables(db, args.tsv_dir)
     db.close()
-    print(f"Loaded index into {args.db}")
+    print(f"Loaded index into {args.db} ({time.monotonic() - t_start:.1f}s)")
 
 
 if __name__ == "__main__":

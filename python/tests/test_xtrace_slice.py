@@ -118,6 +118,36 @@ class TestExpandRefs:
         ref = _make_ref_node("<com.example.Svc: void missing()>")
         assert expand_refs(ref, {}, frozenset()).get("ref", False) is True
 
+    def test_non_ref_leaf_without_children_key_returned_as_copy(self):
+        node = {"methodSignature": "<Svc: void leaf()>", "blocks": [{"id": "b0"}]}
+        result = expand_refs(node, {}, frozenset())
+        assert result["blocks"] == node["blocks"]
+        assert result is not node
+
+    def test_ref_key_stripped_from_full_node_during_expansion(self):
+        sig = "<com.example.Svc: void doWork()>"
+        full = _make_full_node(sig)
+        full["ref"] = True  # full node has a ref key that must be stripped
+        result = expand_refs(_make_ref_node(sig), _index_from_nodes(full), frozenset())
+        assert "ref" not in result
+
+    def test_path_propagated_to_prevent_cross_level_cycle(self):
+        # root A (non-ref) → B(ref). B's full → A(ref). A's sig must be in path
+        # when expanding B so that A(ref) within B is returned as-is (not re-expanded).
+        sig_a = "<Svc: void a()>"
+        sig_b = "<Svc: void b()>"
+        full_a = _make_full_node(sig_a)  # A's full: no children
+        full_b = _make_full_node(sig_b)
+        full_b["children"] = [_make_ref_node(sig_a, 15)]  # B calls back to A
+        root = dict(full_a)
+        root["children"] = [_make_ref_node(sig_b, 10)]  # root (=A) calls B
+        index = _index_from_nodes(full_a, full_b)
+        result = expand_refs(root, index, frozenset())
+        b_node = result["children"][0]
+        assert not b_node.get("ref")  # B was expanded
+        a_in_b = b_node["children"][0]
+        assert a_in_b.get("ref") is True  # A within B is still a ref — cycle blocked
+
     def test_children_recursively_expanded(self):
         parent_sig = "<com.example.Svc: void parent()>"
         child_sig = "<com.example.Svc: void child()>"
@@ -265,6 +295,12 @@ class TestIndexFullTree:
         assert "<Svc: void a()>" in result
         assert "<Svc: void b()>" not in result
 
+    def test_node_without_children_key_is_indexed(self):
+        sig = "<Svc: void leaf()>"
+        node = {"methodSignature": sig}  # no "children" key
+        result = index_full_tree(node, frozenset({sig}))
+        assert sig in result
+
     def test_does_not_mutate_input(self):
         sig = "<Svc: void a()>"
         tree = {"methodSignature": sig, "children": []}
@@ -354,6 +390,10 @@ class TestMatches:
             )
             is False
         )
+
+    def test_node_missing_line_end_doesnt_match_positive_line(self):
+        # lineEnd absent → default 0; 1 > 0 → False. Distinguishes default 0 from 1.
+        assert matches({"class": "X", "lineStart": 0}, "X", 1) is False
 
 
 # ---------------------------------------------------------------------------
@@ -536,6 +576,9 @@ class TestBlocksContainingLine:
         assert blocks_containing_line(
             [_block("b0", [10]), _block("b1", [10])], 10
         ) == frozenset({"b0", "b1"})
+
+    def test_returns_empty_for_block_without_stmts_key(self):
+        assert blocks_containing_line([{"id": "b0"}], 10) == frozenset()
 
     def test_does_not_mutate_input(self):
         blocks = [_block("b0", [10])]
@@ -723,6 +766,12 @@ class TestSliceChildren:
     def test_drops_children_outside_kept_lines(self):
         assert slice_children([self._child(99)], frozenset({10})) == []
 
+    def test_excludes_child_without_callsite_line_key(self):
+        # A child lacking callSiteLine uses default -1, which must not be in kept_lines.
+        # Distinguishes default -1 from +1 (which could accidentally match line 1).
+        child = {"class": "com.example.Svc", "method": "m", "ref": True}
+        assert slice_children([child], frozenset({1})) == []
+
     def test_does_not_mutate_input(self):
         children = [self._child(10)]
         original = copy.deepcopy(children)
@@ -809,6 +858,89 @@ class TestIntraSlice:
         assert len(result["children"]) == 1
         assert result["children"][0]["callSiteLine"] == 10
 
+    def test_drilldown_edges_excluded_from_slice_graph(self):
+        # b0→b1→b3 (normal), b0→b2→b3 (drilldown). Slice to b3 must exclude b2.
+        blocks = [
+            _block("b0", [10]),
+            _block("b1", [20]),
+            _block("b2", [99]),
+            _block("b3", [30]),
+        ]
+        edges = [
+            _edge("b0", "b1"),
+            _edge("b1", "b3"),
+            {"fromBlock": "b0", "toBlock": "b2", "kind": "drilldown"},
+            {"fromBlock": "b2", "toBlock": "b3", "kind": "drilldown"},
+        ]
+        result = intra_slice(self._cfg(blocks, edges), 10, 30)
+        kept = frozenset(b["id"] for b in result["blocks"])
+        assert "b2" not in kept
+        assert frozenset({"b0", "b1", "b3"}).issubset(kept)
+
+    def test_from_line_matched_not_at_first_block_excludes_earlier_blocks(self):
+        # from_line=10 is in b1 (not b0). Slicing from b1 to b2 must drop b0.
+        blocks = [_block("b0", [5]), _block("b1", [10]), _block("b2", [20])]
+        edges = [_edge("b0", "b1"), _edge("b1", "b2")]
+        result = intra_slice(self._cfg(blocks, edges), 10, 20)
+        kept = frozenset(b["id"] for b in result["blocks"])
+        assert kept == frozenset({"b1", "b2"})
+
+    def test_from_line_not_found_falls_back_to_first_block(self):
+        # from_line=999 not in any block → fallback to blocks[0]=b0.
+        blocks = [_block("b0", [10]), _block("b1", [20])]
+        edges = [_edge("b0", "b1")]
+        result = intra_slice(self._cfg(blocks, edges), 999, 20)
+        assert any(b["id"] == "b0" for b in result["blocks"])
+
+    def test_to_line_not_found_falls_back_to_last_block(self):
+        # to_line=999 not in any block → fallback to blocks[-1]=b2.
+        blocks = [_block("b0", [10]), _block("b1", [20]), _block("b2", [30])]
+        edges = [_edge("b0", "b1"), _edge("b1", "b2")]
+        result = intra_slice(self._cfg(blocks, edges), 10, 999)
+        assert frozenset(b["id"] for b in result["blocks"]) == frozenset(
+            {"b0", "b1", "b2"}
+        )
+
+    def test_no_path_to_target_falls_back_to_from_blocks(self):
+        # b0→b1, b2 isolated. No path from b0 to b2. Kept falls back to from_blocks={b0}.
+        blocks = [_block("b0", [10]), _block("b1", [20]), _block("b2", [30])]
+        edges = [_edge("b0", "b1")]
+        result = intra_slice(self._cfg(blocks, edges), 10, 30)
+        block_ids = frozenset(b["id"] for b in result["blocks"])
+        assert "b0" in block_ids
+        assert "b1" not in block_ids  # forward-only; no intersection with backward(b2)
+
+    def test_result_edges_key_contains_sliced_edges(self):
+        # The "edges" key in the result must hold sliced edges, not originals.
+        # Kills mutations that write sliced_edges to a wrong key in the return dict.
+        blocks = [_block("b0", [10]), _block("b1", [20]), _block("b2", [30])]
+        edges = [_edge("b0", "b1"), _edge("b1", "b2")]
+        result = intra_slice(self._cfg(blocks, edges), 10, 20)  # b2 excluded
+        edge_pairs = {(e["fromBlock"], e["toBlock"]) for e in result["edges"]}
+        assert ("b0", "b1") in edge_pairs
+        assert ("b1", "b2") not in edge_pairs
+
+    def test_result_traps_key_contains_sliced_traps(self):
+        # The "traps" key in the result must reflect sliced traps.
+        # Kills mutations that write sliced_traps to a wrong key, skip slicing,
+        # or look up traps under a wrong cfg key.
+        blocks = [_block("b0", [10]), _block("b1", [20]), _block("h0", [30])]
+        edges = [_edge("b0", "b1")]
+        cfg = {
+            "class": "com.example.Svc",
+            "method": "process",
+            "methodSignature": "<Svc: void process()>",
+            "blocks": blocks,
+            "edges": edges,
+            "traps": [{"coveredBlocks": ["b0"], "handlerBlocks": ["h0"]}],
+            "children": [],
+        }
+        # kept={b0,b1}; h0 not in kept → handler pruned from trap
+        result = intra_slice(cfg, 10, 20)
+        assert isinstance(result["traps"], list)
+        assert len(result["traps"]) == 1
+        assert result["traps"][0]["handlerBlocks"] == []
+
     def test_does_not_mutate_input(self):
         blocks = [_block("b0", [10]), _block("b1", [20])]
         edges = [_edge("b0", "b1")]
@@ -884,6 +1016,15 @@ class TestPrunedConditionalEdges:
         assert len(result) == 1
         assert result[0]["fromBlock"] == "b0"
         assert result[0]["label"] == "F"
+
+    def test_returns_t_labeled_edge_whose_target_was_removed(self):
+        from xtrace_slice import pruned_conditional_edges
+
+        edges = [_edge("b0", "b1", "T"), _edge("b0", "b2", "F")]
+        kept = frozenset({"b0", "b2"})  # b1 (T branch) removed
+        result = pruned_conditional_edges(edges, kept)
+        assert len(result) == 1
+        assert result[0]["label"] == "T"
 
     def test_ignores_unlabeled_pruned_edges(self):
         from xtrace_slice import pruned_conditional_edges
@@ -961,6 +1102,21 @@ class TestIntraSlicePrunedBranchLogging:
         with caplog.at_level(logging.WARNING, logger="xtrace_slice"):
             intra_slice(self._cfg(blocks, edges), 10, 40)
         assert not any("pruned_branch" in r.message for r in caplog.records)
+
+    def test_log_message_content(self, caplog):
+        import logging
+
+        # F branch (b0→b3) is pruned; verify log message content is correct.
+        blocks = [_block("b0", [10]), _block("b1", [20]), _block("b3", [99])]
+        edges = [_edge("b0", "b1", "T"), _edge("b0", "b3", "F")]
+        with caplog.at_level(logging.WARNING, logger="xtrace_slice"):
+            intra_slice(self._cfg(blocks, edges), 10, 20)
+        assert any(r.message.startswith("[pruned_branch]") for r in caplog.records)
+        msg = next(r.message for r in caplog.records if "pruned" in r.message)
+        assert "com.example.Svc" in msg  # class name present
+        assert "process" in msg  # method name present
+        assert "F" in msg  # pruned edge label
+        assert "b3" in msg  # toBlock of pruned edge
 
 
 # ---------------------------------------------------------------------------

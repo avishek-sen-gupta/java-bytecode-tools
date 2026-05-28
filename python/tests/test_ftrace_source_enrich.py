@@ -161,8 +161,8 @@ class TestEnrichGraph:
         with unittest.mock.patch("ftrace_source_enrich.PARSER", mock_parser):
             result = enrich_graph(graph, (tmp_path,))
         assert mock_parser.parse.call_count == 1
-        assert result["nodes"][0].get("source") == "int x = 1;"
-        assert result["nodes"][1].get("source") == "int x = 1;"
+        assert result["nodes"][0]["source"] == "int x = 1;"
+        assert result["nodes"][1]["source"] == "int x = 1;"
 
     def test_does_not_mutate_input(self, tmp_path):
         self._write_java(

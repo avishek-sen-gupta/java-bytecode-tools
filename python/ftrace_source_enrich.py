@@ -61,7 +61,7 @@ def find_statement_at_line(root_node, source_bytes: bytes, line: int) -> str:
     `line` is 1-indexed. Uses pre-order traversal to find the outermost
     statement-type node whose start row matches. Returns "" if not found.
     """
-    node = _first_statement_at(root_node, line - 1)
+    node = next(_statements_at(root_node, line - 1), None)
     if node is None:
         return ""
     text = source_bytes[node.start_byte : node.end_byte].decode(
@@ -70,19 +70,17 @@ def find_statement_at_line(root_node, source_bytes: bytes, line: int) -> str:
     return " ".join(text.split())
 
 
-def _first_statement_at(node, target_row: int):
-    """Pre-order walk; return first statement-type node starting at target_row."""
+def _statements_at(node, target_row: int):
+    """Generator: yield statement-type nodes whose start row == target_row (pre-order)."""
     if node.start_point[0] == target_row and node.type in _STATEMENT_TYPES:
-        return node
+        yield node
+        return
     for child in node.children:
         if child.start_point[0] > target_row:
             break
         if child.end_point[0] < target_row:
             continue
-        found = _first_statement_at(child, target_row)
-        if found is not None:
-            return found
-    return None
+        yield from _statements_at(child, target_row)
 
 
 def enrich_graph(
@@ -90,25 +88,25 @@ def enrich_graph(
     source_dirs: tuple[Path, ...],
 ) -> FlatSemanticGraph:
     """Add 'source' field to each node. Parses each .java file at most once."""
-    file_cache: dict[str, tuple | None] = {}
+    file_cache: dict[str, tuple] = {}
+    not_found_classes: set[str] = set()
 
     def _enriched(node: SemanticNode) -> SemanticNode:
         class_name = node.get("className", "")
         lines = node.get("lines", [])
         if not class_name or not lines:
             return node
-        if class_name not in file_cache:
+        if class_name not in file_cache and class_name not in not_found_classes:
             path = find_java_file(class_name, source_dirs)
             if not path.name:
-                file_cache[class_name] = None
+                not_found_classes.add(class_name)
             else:
                 src = path.read_bytes()
                 tree = PARSER.parse(src)
                 file_cache[class_name] = (tree.root_node, src)
-        cached = file_cache[class_name]
-        if cached is None:
+        if class_name not in file_cache:
             return node
-        root_node, src_bytes = cached
+        root_node, src_bytes = file_cache[class_name]
         source = find_statement_at_line(root_node, src_bytes, lines[0])
         if not source:
             return node

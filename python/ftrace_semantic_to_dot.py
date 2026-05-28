@@ -67,9 +67,8 @@ def _render_node(nid: str, node: SemanticNode) -> str:
     label = r"\n".join(escape(p) for p in parts)
     kind = NodeKind(node["kind"])
     style = NODE_STYLE.get(kind, NODE_STYLE[NodeKind.PLAIN])
-    attrs = f'label="{label}"'
-    for k, v in style.items():
-        attrs += f', {k}="{v}"'
+    style_parts = (f'{k}="{v}"' for k, v in style.items())
+    attrs = ", ".join([f'label="{label}"', *style_parts])
     return f"    {nid} [" + attrs + "];"
 
 

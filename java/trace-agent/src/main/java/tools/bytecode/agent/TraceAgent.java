@@ -9,6 +9,8 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /** JVM agent entry point. Reads path JSON, scopes instrumentation, wires TraceCollector. */
 public final class TraceAgent {
@@ -49,23 +51,20 @@ public final class TraceAgent {
   }
 
   static Map<String, Integer> buildClassIdMap(List<Map<String, Object>> path) {
-    LinkedHashSet<String> dotNames = new LinkedHashSet<>();
-    for (Map<String, Object> step : path) {
-      dotNames.add((String) step.get("class"));
-    }
-    Map<String, Integer> map = new HashMap<>();
-    int id = 0;
-    for (String dotName : dotNames) {
-      map.put(dotName.replace('.', '/'), id++);
-    }
-    return map;
+    var dotNames =
+        path.stream()
+            .map(step -> (String) step.get("class"))
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    var nameList = List.copyOf(dotNames);
+    return IntStream.range(0, nameList.size())
+        .boxed()
+        .collect(Collectors.toMap(i -> nameList.get(i).replace('.', '/'), i -> i));
   }
 
   private static String[] buildClassIdToName(Map<String, Integer> internalNameToClassId) {
-    String[] names = new String[internalNameToClassId.size()];
-    for (Map.Entry<String, Integer> e : internalNameToClassId.entrySet()) {
-      names[e.getValue()] = e.getKey().replace('/', '.');
-    }
-    return names;
+    return internalNameToClassId.entrySet().stream()
+        .sorted(Map.Entry.comparingByValue())
+        .map(e -> e.getKey().replace('/', '.'))
+        .toArray(String[]::new);
   }
 }

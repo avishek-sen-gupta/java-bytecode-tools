@@ -31,4 +31,16 @@ public class ReachingConditionsFixture {
   public String fieldAccess(int id) {
     return repo.findById(id);
   }
+
+  /**
+   * Short-circuit AND: each operand-check block after the first has only one explicit labeled
+   * outgoing edge (the false/jump path to the else block). The true path is a fall-through
+   * with no separate labeled edge in the bytecode CFG.
+   */
+  public String shortCircuitAnd(String a, String b, String c) {
+    if (a != null && b != null && c != null) {
+      return a + b + c;
+    }
+    return "null-input";
+  }
 }

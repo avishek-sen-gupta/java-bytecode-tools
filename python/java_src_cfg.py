@@ -210,10 +210,14 @@ def _build_stmts(
 def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     cond = node.child_by_field_name("condition")
     assert cond is not None, "if_statement must have condition"
-    ctx.builder.add_stmt(entry, cond.start_point[0] + 1, _stmt_text(cond, ctx.source))
+    cond_block = ctx.builder.new_block()
+    ctx.builder.add_edge(entry, cond_block)
+    ctx.builder.add_stmt(
+        cond_block, cond.start_point[0] + 1, _stmt_text(cond, ctx.source)
+    )
 
     t_block = ctx.builder.new_block()
-    ctx.builder.add_edge(entry, t_block, "T")
+    ctx.builder.add_edge(cond_block, t_block, "T")
     consequence = node.child_by_field_name("consequence")
     assert consequence is not None, "if_statement must have consequence"
     t_exits = _build_stmts(
@@ -224,7 +228,7 @@ def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
 
     alternative = node.child_by_field_name("alternative")
     f_block = ctx.builder.new_block()
-    ctx.builder.add_edge(entry, f_block, "F")
+    ctx.builder.add_edge(cond_block, f_block, "F")
     if alternative is None:
         return t_exits + [f_block]
     alt_stmts = (

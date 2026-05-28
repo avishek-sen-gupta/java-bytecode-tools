@@ -18,16 +18,13 @@ from pathlib import Path
 
 def _node_label(block: dict) -> str:
     block_id = block["id"]
-    rows = []
-    for stmt in block.get("stmts", []):
-        line = stmt.get("line", "?")
-        text = html.escape(stmt.get("text", ""))
-        rows.append(
-            f"<TR>"
-            f'<TD ALIGN="RIGHT"><FONT COLOR="#888888">{line}</FONT></TD>'
-            f'<TD ALIGN="LEFT">{text}</TD>'
-            f"</TR>"
-        )
+    rows = [
+        f"<TR>"
+        f'<TD ALIGN="RIGHT"><FONT COLOR="#888888">{stmt.get("line", "?")}</FONT></TD>'
+        f'<TD ALIGN="LEFT">{html.escape(stmt.get("text", ""))}</TD>'
+        f"</TR>"
+        for stmt in block.get("stmts", [])
+    ]
     body = "\n    ".join(rows) if rows else "<TR><TD>(empty)</TD></TR>"
     header = f'<TR><TD COLSPAN="2"><B>{block_id}</B></TD></TR>'
     return (
@@ -38,12 +35,22 @@ def _node_label(block: dict) -> str:
     )
 
 
+def _edge_line(edge: dict) -> str:
+    src = edge["fromBlock"]
+    tgt = edge["toBlock"]
+    label = edge.get("label", "")
+    if not label:
+        return f"  {src} -> {tgt};"
+    color = "blue" if label in ("T", "F") else "orange"
+    return f'  {src} -> {tgt} [label="{html.escape(label)}" fontcolor={color} fontsize=10];'
+
+
 def render_dot(trace: dict) -> str:
     class_name = html.escape(trace.get("class", ""))
     method_name = html.escape(trace.get("method", ""))
     title = f"{class_name}.{method_name}()"
 
-    lines = [
+    header = [
         "digraph cfg {",
         f'  graph [fontname="Courier" label=<<B>{title}</B>> labelloc=t rankdir=TB];',
         '  node [fontname="Courier" shape=plain];',
@@ -51,26 +58,14 @@ def render_dot(trace: dict) -> str:
         "",
     ]
 
-    for block in trace.get("blocks", []):
-        bid = block["id"]
-        label = _node_label(block)
-        lines.append(f"  {bid} [label={label}];")
+    node_lines = [
+        f"  {block['id']} [label={_node_label(block)}];"
+        for block in trace.get("blocks", [])
+    ]
 
-    lines.append("")
+    edge_lines = [_edge_line(edge) for edge in trace.get("edges", [])]
 
-    for edge in trace.get("edges", []):
-        src = edge["fromBlock"]
-        tgt = edge["toBlock"]
-        label = edge.get("label", "")
-        if label:
-            color = "blue" if label in ("T", "F") else "orange"
-            attrs = f' [label="{html.escape(label)}" fontcolor={color} fontsize=10]'
-        else:
-            attrs = ""
-        lines.append(f"  {src} -> {tgt}{attrs};")
-
-    lines.append("}")
-    return "\n".join(lines)
+    return "\n".join(header + node_lines + [""] + edge_lines + ["}"])
 
 
 def main() -> None:

@@ -1,0 +1,96 @@
+"""Tests for java_src_cfg_to_dot: DOT/SVG visualiser for java-src-cfg output."""
+
+from java_src_cfg_to_dot import _edge_line, _node_label, render_dot
+
+
+class TestNodeLabel:
+    def test_contains_block_id(self):
+        block = {"id": "B0", "stmts": []}
+        label = _node_label(block)
+        assert "B0" in label
+
+    def test_empty_block_shows_empty_placeholder(self):
+        block = {"id": "B0", "stmts": []}
+        label = _node_label(block)
+        assert "(empty)" in label
+
+    def test_stmt_line_and_text_appear(self):
+        block = {"id": "B1", "stmts": [{"line": 5, "text": "foo()"}]}
+        label = _node_label(block)
+        assert "5" in label
+        assert "foo()" in label
+
+    def test_html_escapes_special_chars(self):
+        block = {"id": "B0", "stmts": [{"line": 1, "text": "x < y && z > 0"}]}
+        label = _node_label(block)
+        assert "&lt;" in label
+        assert "&amp;" in label
+        assert "&gt;" in label
+
+    def test_multiple_stmts_all_appear(self):
+        block = {
+            "id": "B0",
+            "stmts": [{"line": 1, "text": "a()"}, {"line": 2, "text": "b()"}],
+        }
+        label = _node_label(block)
+        assert "a()" in label
+        assert "b()" in label
+
+
+class TestEdgeLine:
+    def test_unlabelled_edge_has_no_attrs(self):
+        line = _edge_line({"fromBlock": "B0", "toBlock": "B1"})
+        assert line == "  B0 -> B1;"
+        assert "[" not in line
+
+    def test_t_edge_is_blue(self):
+        line = _edge_line({"fromBlock": "B0", "toBlock": "B1", "label": "T"})
+        assert "blue" in line
+        assert '"T"' in line
+
+    def test_f_edge_is_blue(self):
+        line = _edge_line({"fromBlock": "B0", "toBlock": "B2", "label": "F"})
+        assert "blue" in line
+        assert '"F"' in line
+
+    def test_catch_edge_is_orange(self):
+        line = _edge_line(
+            {"fromBlock": "B0", "toBlock": "B3", "label": "catch:IOException"}
+        )
+        assert "orange" in line
+        assert "catch:IOException" in line
+
+
+class TestRenderDot:
+    _TRACE = {
+        "class": "com.example.Foo",
+        "method": "bar",
+        "blocks": [
+            {"id": "B0", "stmts": [{"line": 3, "text": "x = 1"}]},
+            {"id": "B1", "stmts": [{"line": 5, "text": "return x"}]},
+        ],
+        "edges": [{"fromBlock": "B0", "toBlock": "B1"}],
+    }
+
+    def test_starts_with_digraph(self):
+        dot = render_dot(self._TRACE)
+        assert dot.startswith("digraph cfg {")
+
+    def test_title_contains_class_and_method(self):
+        dot = render_dot(self._TRACE)
+        assert "com.example.Foo.bar()" in dot
+
+    def test_blocks_appear_as_node_defs(self):
+        dot = render_dot(self._TRACE)
+        assert "B0 [label=" in dot
+        assert "B1 [label=" in dot
+
+    def test_edge_appears(self):
+        dot = render_dot(self._TRACE)
+        assert "B0 -> B1" in dot
+
+    def test_html_escapes_class_name(self):
+        trace = {**self._TRACE, "class": "<Evil>"}
+        dot = render_dot(trace)
+        assert "&lt;Evil&gt;" in dot
+        assert "<Evil>" not in dot

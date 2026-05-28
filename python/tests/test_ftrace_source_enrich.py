@@ -6,6 +6,7 @@ import pytest
 
 import ftrace_source_enrich
 from ftrace_source_enrich import (
+    discover_source_dirs,
     find_java_file,
     find_statement_at_line,
     PARSER,
@@ -27,6 +28,26 @@ public class Fixture {
     }
 }
 """.encode()
+
+
+class TestDiscoverSourceDirs:
+    def test_finds_src_main_java_dirs(self, tmp_path):
+        (tmp_path / "module-a" / "src" / "main" / "java").mkdir(parents=True)
+        (tmp_path / "module-b" / "src" / "main" / "java").mkdir(parents=True)
+        result = discover_source_dirs(tmp_path)
+        assert tmp_path / "module-a" / "src" / "main" / "java" in result
+        assert tmp_path / "module-b" / "src" / "main" / "java" in result
+
+    def test_returns_empty_when_none_found(self, tmp_path):
+        (tmp_path / "some" / "other" / "dir").mkdir(parents=True)
+        assert discover_source_dirs(tmp_path) == ()
+
+    def test_ignores_target_directories(self, tmp_path):
+        (tmp_path / "module-a" / "src" / "main" / "java").mkdir(parents=True)
+        (tmp_path / "module-a" / "target" / "src" / "main" / "java").mkdir(parents=True)
+        result = discover_source_dirs(tmp_path)
+        assert len(result) == 1
+        assert tmp_path / "module-a" / "src" / "main" / "java" in result
 
 
 class TestFindJavaFile:

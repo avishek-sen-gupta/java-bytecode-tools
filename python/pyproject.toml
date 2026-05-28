@@ -62,7 +62,7 @@ also_copy = ["ftrace_types.py"]
 pytest_add_cli_args = ["tests/test_xtrace_slice.py", "-x", "-k", "not CLI"]
 
 [tool.pyright]
-exclude = ["tests", ".venv"]
+exclude = ["tests", ".venv", "mutants"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["."]

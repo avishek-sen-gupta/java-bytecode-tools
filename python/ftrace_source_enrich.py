@@ -46,6 +46,13 @@ _STATEMENT_TYPES: frozenset[str] = frozenset(
 )
 
 
+def discover_source_dirs(root: Path) -> tuple[Path, ...]:
+    """Return all src/main/java directories under root, excluding target/ trees."""
+    return tuple(
+        p for p in root.rglob("src/main/java") if p.is_dir() and "target" not in p.parts
+    )
+
+
 def find_java_file(class_name: str, source_dirs: tuple[Path, ...]) -> Path:
     """Return path to the .java file for class_name, or Path('') if not found.
 
@@ -127,15 +134,29 @@ def main() -> None:
         "--source-dir",
         action="append",
         dest="source_dirs",
-        required=True,
+        default=[],
         metavar="DIR",
         help="Root of Java source tree (repeatable for multi-module projects)",
     )
+    parser.add_argument(
+        "--source-root",
+        action="append",
+        dest="source_roots",
+        default=[],
+        metavar="DIR",
+        help="Project root to search for src/main/java directories (repeatable)",
+    )
     args = parser.parse_args()
+
+    if not args.source_dirs and not args.source_roots:
+        parser.error("at least one of --source-dir or --source-root is required")
 
     raw = args.input.read_text() if args.input else sys.stdin.read()
     data = json.loads(raw)
-    source_dirs = tuple(Path(d) for d in args.source_dirs)
+    discovered = tuple(
+        p for root in args.source_roots for p in discover_source_dirs(Path(root))
+    )
+    source_dirs = tuple(Path(d) for d in args.source_dirs) + discovered
 
     # Accept either bare FlatSemanticGraph or wrapped {"trace": ...} envelope
     if "nodes" in data:

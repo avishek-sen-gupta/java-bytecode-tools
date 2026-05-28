@@ -227,6 +227,7 @@ flowchart LR
 | `cfg-root` | Pick a root method from a `cfg-index` flat dump and produce a rooted `{ trace, refIndex }` envelope for `xtrace-slice` | `cfg-index` |
 | `xtrace-slice` | Expand ref nodes (`--expand-refs`), inter-slice to `--from`/`--to` class, or intra-slice between source lines (`--from C --to C --from-line N --to-line M`) | `cfg-root` |
 | `ftrace-semantic` | Build semantic graph from a sliced/expanded trace | `xtrace-slice` |
+| `ftrace-source-enrich` | Add Java source text to each semantic graph node | `ftrace-semantic` |
 | `ftrace-src-flat-paths` | Enumerate all execution paths with source text and branch outcomes | `xtrace-slice` |
 | `ftrace-validate` | Validate semantic graph output | `ftrace-semantic` |
 
@@ -427,6 +428,40 @@ The semantic pass merges duplicate source-line statements, assigns exception clu
 ```bash
 uv --directory python run ftrace-validate --input semantic.json
 ```
+
+#### Enrich semantic graph with Java source text
+
+`ftrace-source-enrich` adds a `source` field to every semantic graph node containing the collapsed single-line text of the Java statement at that node's source line (truncated to 120 characters). Useful for producing human-readable graph output without a separate source lookup step.
+
+```bash
+# Standard Maven multi-module project
+uv --directory python run ftrace-source-enrich \
+  --input semantic.json \
+  --output semantic-enriched.json \
+  --source-root /path/to/project
+
+# Non-standard layout (e.g. src/ directly, not src/main/java)
+uv --directory python run ftrace-source-enrich \
+  --input semantic.json \
+  --output semantic-enriched.json \
+  --source-root /path/to/project \
+  --source-pattern "*/src"
+
+# Explicit source dirs (mix freely with --source-root)
+uv --directory python run ftrace-source-enrich \
+  --input semantic.json \
+  --output semantic-enriched.json \
+  --source-dir /path/to/module-a/src/main/java \
+  --source-dir /path/to/module-b/src/main/java
+```
+
+| Flag | Description |
+|------|-------------|
+| `--source-root DIR` | Walk DIR and discover source roots matching `--source-pattern` (repeatable) |
+| `--source-pattern GLOB` | Glob pattern used by `--source-root` discovery (default: `src/main/java`) |
+| `--source-dir DIR` | Explicit Java source root (repeatable; combined with any `--source-root` results) |
+
+Progress is logged to stderr at DEBUG level by default: `[parsed]` per file loaded, `[not-found]` per missing class, `[no-stmt]` per node with no statement at the given line, and a summary line at the end.
 
 #### Full pipeline piped end-to-end
 

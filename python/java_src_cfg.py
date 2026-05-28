@@ -316,11 +316,17 @@ def _catch_exc_type(clause: Node, source: bytes) -> str:
 
 
 def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
-    # Normal-exit block for the try body
-    try_exit = ctx.builder.new_block()
+    # Dedicated try-entry block marks the boundary of the try region.
+    # Catch edges originate here so the graph clearly shows which region
+    # is guarded.
+    try_entry = ctx.builder.new_block()
+    ctx.builder.add_edge(entry, try_entry)
+    ctx.builder.add_stmt(try_entry, node.start_point[0] + 1, "try {")
+
     try_body = node.child_by_field_name("body")
     assert try_body is not None, "try_statement must have body"
-    body_exits = _build_stmts(_block_children(try_body), entry, ctx)
+    try_exit = ctx.builder.new_block()
+    body_exits = _build_stmts(_block_children(try_body), try_entry, ctx)
     for ex in body_exits:
         ctx.builder.add_edge(ex, try_exit)
 
@@ -329,11 +335,15 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     catch_clauses = [c for c in node.children if c.type == "catch_clause"]
     for clause in catch_clauses:
         exc_type = _catch_exc_type(clause, ctx.source)
-        catch_block = ctx.builder.new_block()
-        ctx.builder.add_edge(entry, catch_block, f"catch:{exc_type}")
+        # Catch-entry block shows the catch header; edges come from try_entry.
+        catch_entry = ctx.builder.new_block()
+        ctx.builder.add_edge(try_entry, catch_entry, f"catch:{exc_type}")
+        ctx.builder.add_stmt(
+            catch_entry, clause.start_point[0] + 1, _stmt_text(clause, ctx.source)
+        )
         catch_body = next((c for c in clause.children if c.type == "block"), None)
         assert catch_body is not None
-        catch_exits = _build_stmts(_block_children(catch_body), catch_block, ctx)
+        catch_exits = _build_stmts(_block_children(catch_body), catch_entry, ctx)
         all_exits.extend(catch_exits)
 
     finally_clause = next(
@@ -341,6 +351,9 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     )
     if finally_clause is not None:
         finally_block = ctx.builder.new_block()
+        ctx.builder.add_stmt(
+            finally_block, finally_clause.start_point[0] + 1, "finally {"
+        )
         for ex in all_exits:
             ctx.builder.add_edge(ex, finally_block)
         finally_body = finally_clause.child_by_field_name("body") or next(

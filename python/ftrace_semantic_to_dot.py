@@ -60,7 +60,11 @@ def escape(s: str) -> str:
 
 def _render_node(nid: str, node: SemanticNode) -> str:
     """Render a single semantic node as a DOT node statement."""
-    label = r"\n".join(escape(p) for p in node["label"])
+    parts = list(node["label"])
+    source = node.get("source", "")
+    if source:
+        parts.append(source)
+    label = r"\n".join(escape(p) for p in parts)
     kind = NodeKind(node["kind"])
     style = NODE_STYLE.get(kind, NODE_STYLE[NodeKind.PLAIN])
     attrs = f'label="{label}"'

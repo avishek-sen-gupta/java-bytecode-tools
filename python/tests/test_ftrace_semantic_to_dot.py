@@ -119,6 +119,19 @@ class TestRenderNode:
         result = _render_node("n0", node)
         assert "#e8e8e8" in result
 
+    def test_source_appended_to_label_when_present(self):
+        node = _semantic_node(nid="n0", label=["L42"])
+        node["source"] = "int x = result.compute();"
+        result = _render_node("n0", node)
+        assert "L42" in result
+        assert "int x = result.compute();" in result
+
+    def test_no_source_field_renders_normally(self):
+        node = _semantic_node(nid="n0", label=["L42"])
+        result = _render_node("n0", node)
+        assert "L42" in result
+        assert "source" not in result
+
 
 # --- _render_edge ---
 

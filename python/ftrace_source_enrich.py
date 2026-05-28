@@ -10,6 +10,7 @@ import json
 import logging
 import sys
 from pathlib import Path
+from typing import cast
 
 from tree_sitter import Parser
 
@@ -96,22 +97,61 @@ def _statements_at(node, target_row: int):
         yield from _statements_at(child, target_row)
 
 
+_BRANCH_SOURCE_LIMIT = 60
+
+
+def _load_jimple_index(db_path: Path) -> dict[str, str]:
+    """Load all stmt_id -> jimple mappings from DuckDB into memory."""
+    import duckdb
+
+    con = duckdb.connect(str(db_path), read_only=True)
+    rows = con.execute("SELECT stmt_id, jimple FROM stmt").fetchall()
+    con.close()
+    return {stmt_id: jimple for stmt_id, jimple in rows}
+
+
 def enrich_graph(
     graph: FlatSemanticGraph,
     source_dirs: tuple[Path, ...],
+    db_path: Path | None = None,
 ) -> FlatSemanticGraph:
-    """Add 'source' field to each node. Parses each .java file at most once."""
+    """Add 'source' (and optionally 'jimple') fields to each node.
+
+    Parses each .java file at most once. If db_path is provided, looks up
+    Jimple text for BRANCH nodes that carry a stmtId.
+    """
     file_cache: dict[str, tuple] = {}
     not_found_classes: set[str] = set()
     enriched_count = 0
     no_stmt_count = 0
+    jimple_index: dict[str, str] = _load_jimple_index(db_path) if db_path else {}
 
     def _enriched(node: SemanticNode) -> SemanticNode:
         nonlocal enriched_count, no_stmt_count
+        result: SemanticNode = node
         class_name = node.get("className", "")
         lines = node.get("lines", [])
+        is_branch = str(node.get("kind", "")).lower() == "branch"
+
+        # Jimple lookup for branch nodes
+        if is_branch and jimple_index:
+            stmt_id = node.get("stmtId", "")
+            jimple = jimple_index.get(stmt_id, "")
+            if jimple:
+                result = cast(SemanticNode, {**result, "jimple": jimple})
+
+        # Existing source field already set (e.g. pre-enriched) — truncate for branch
+        existing_source = node.get("source", "")
+        if existing_source and is_branch:
+            truncated = (
+                existing_source[:_BRANCH_SOURCE_LIMIT] + "…"
+                if len(existing_source) > _BRANCH_SOURCE_LIMIT
+                else existing_source
+            )
+            return {**result, "source": truncated}
+
         if not class_name or not lines:
-            return node
+            return result
         if class_name not in file_cache and class_name not in not_found_classes:
             path = find_java_file(class_name, source_dirs)
             if not path.name:
@@ -123,15 +163,17 @@ def enrich_graph(
                 file_cache[class_name] = (tree.root_node, src)
                 _log.debug("[parsed] %s", path)
         if class_name not in file_cache:
-            return node
+            return result
         root_node, src_bytes = file_cache[class_name]
         source = find_statement_at_line(root_node, src_bytes, lines[0])
         if not source:
             no_stmt_count += 1
             _log.debug("[no-stmt] %s:%s", class_name, lines[0])
-            return node
+            return result
         enriched_count += 1
-        return {**node, "source": source}
+        if is_branch and len(source) > _BRANCH_SOURCE_LIMIT:
+            source = source[:_BRANCH_SOURCE_LIMIT] + "…"
+        return {**result, "source": source}
 
     nodes = graph.get("nodes", [])
     result_nodes = [_enriched(n) for n in nodes]
@@ -177,6 +219,13 @@ def main() -> None:
         metavar="GLOB",
         help=f"Glob pattern for source root discovery (default: {_DEFAULT_SOURCE_PATTERN!r})",
     )
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="DuckDB database path for Jimple lookup on branch nodes",
+    )
     args = parser.parse_args()
 
     if not args.source_dirs and not args.source_roots:
@@ -193,10 +242,10 @@ def main() -> None:
 
     # Accept either bare FlatSemanticGraph or wrapped {"trace": ...} envelope
     if "nodes" in data:
-        result = enrich_graph(data, source_dirs)
+        result = enrich_graph(data, source_dirs, db_path=args.db)
     else:
         graph: FlatSemanticGraph = data.get("trace", data)
-        result = {**data, "trace": enrich_graph(graph, source_dirs)}
+        result = {**data, "trace": enrich_graph(graph, source_dirs, db_path=args.db)}
 
     out = json.dumps(result, indent=2)
     if args.output:

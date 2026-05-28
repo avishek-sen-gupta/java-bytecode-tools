@@ -51,7 +51,6 @@ compare-calltrees = "db_index.compare_calltrees:main"
 ftrace-to-dot = "ftrace_to_dot:main"
 cfg-root = "cfg_root:main"
 ftrace-source-enrich = "ftrace_source_enrich:main"
-src-cfg-to-dot = "src_cfg_to_dot:main"
 
 [build-system]
 requires = ["hatchling"]

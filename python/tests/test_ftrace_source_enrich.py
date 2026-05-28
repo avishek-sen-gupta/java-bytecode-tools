@@ -124,6 +124,14 @@ class TestFindStatementAtLine:
         result = find_statement_at_line(tree.root_node, src, 1)
         assert "  " not in result  # no double spaces
 
+    def test_truncated_to_120_chars(self):
+        long_stmt = "int x = " + "a" * 200 + ";"
+        src = f"class F {{ void m() {{ {long_stmt} }} }}".encode()
+        tree = PARSER.parse(src)
+        result = find_statement_at_line(tree.root_node, src, 1)
+        assert len(result) == 121  # 120 chars + ellipsis
+        assert result.endswith("…")
+
 
 def _make_graph(nodes) -> FlatSemanticGraph:
     return {

@@ -79,7 +79,8 @@ def find_statement_at_line(root_node, source_bytes: bytes, line: int) -> str:
     text = source_bytes[node.start_byte : node.end_byte].decode(
         "utf-8", errors="replace"
     )
-    return " ".join(text.split())
+    collapsed = " ".join(text.split())
+    return collapsed[:120] + "…" if len(collapsed) > 120 else collapsed
 
 
 def _statements_at(node, target_row: int):

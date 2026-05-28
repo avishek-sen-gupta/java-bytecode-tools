@@ -37,3 +37,5 @@ fileignoreconfig:
     checksum: 3c5a240d74e4b263810ba773c374f0ad81459735fe4b3c4f955f2a0b44a225bf
   - filename: test-fixtures/tests/test_pass01_type_simplify.sh
     checksum: ef9887816b5a18b3cec389a72acc096aa7e68eb8765016229ae58afc95e75240
+  - filename: docs/superpowers/plans/2026-05-28-source-enrich.md
+    checksum: 29ffb8f265b67b0b3ee729eafd6ed9247a4c6245eee49ecb2ecc0e43891886ad

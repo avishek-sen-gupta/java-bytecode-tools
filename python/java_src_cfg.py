@@ -320,7 +320,10 @@ def _build_try(
 
     for child in node.children:
         if child.type == "catch_clause":
-            param = child.child_by_field_name("parameter")
+            param = next(
+                (c for c in child.children if c.type == "catch_formal_parameter"),
+                child.child_by_field_name("parameter"),
+            )
             # catch type: first type_identifier inside param
             exc_type = "Exception"
             if param:
@@ -358,7 +361,9 @@ def _build_try(
         finally_block = builder.new_block()
         for ex in all_exits:
             builder.add_edge(ex, finally_block)
-        finally_body = finally_clause.child_by_field_name("body")
+        finally_body = finally_clause.child_by_field_name("body") or next(
+            (c for c in finally_clause.children if c.type == "block"), None
+        )
         assert finally_body is not None, "finally_clause must have body"
         finally_exits = _build_stmts(
             _block_children(finally_body),

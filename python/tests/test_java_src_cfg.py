@@ -345,3 +345,99 @@ public class Brk {
         cfg = build_method_cfg(tree.root_node, self._BREAK.encode(), "Brk", "search")
         all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
         assert any("after" in t for t in all_texts)
+
+
+# ── build_method_cfg: try/catch/finally ───────────────────────────────────────
+
+
+class TestTryCatch:
+    _TRY_CATCH = """\
+public class Svc {
+    public void handle() {
+        prepare();
+        try {
+            risky();
+        } catch (IOException e) {
+            recover();
+        }
+        done();
+    }
+}"""
+
+    _TRY_FINALLY = """\
+public class Svc2 {
+    public void run() {
+        try {
+            work();
+        } finally {
+            cleanup();
+        }
+        after();
+    }
+}"""
+
+    _RETURN_MIDDLE = """\
+public class Guard {
+    public String get(boolean ok) {
+        if (!ok) {
+            return null;
+        }
+        return compute();
+    }
+}"""
+
+    def test_try_catch_has_catch_edge(self):
+        tree = _parse(self._TRY_CATCH)
+        cfg = build_method_cfg(
+            tree.root_node, self._TRY_CATCH.encode(), "Svc", "handle"
+        )
+        catch_edges = [e for e in cfg.edges if e.label.startswith("catch:")]
+        assert len(catch_edges) == 1
+
+    def test_try_catch_label_contains_exception_type(self):
+        tree = _parse(self._TRY_CATCH)
+        cfg = build_method_cfg(
+            tree.root_node, self._TRY_CATCH.encode(), "Svc", "handle"
+        )
+        catch_edges = [e for e in cfg.edges if e.label.startswith("catch:")]
+        assert "IOException" in catch_edges[0].label
+
+    def test_try_catch_done_appears(self):
+        tree = _parse(self._TRY_CATCH)
+        cfg = build_method_cfg(
+            tree.root_node, self._TRY_CATCH.encode(), "Svc", "handle"
+        )
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("done" in t for t in all_texts)
+
+    def test_try_finally_cleanup_appears(self):
+        tree = _parse(self._TRY_FINALLY)
+        cfg = build_method_cfg(
+            tree.root_node, self._TRY_FINALLY.encode(), "Svc2", "run"
+        )
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("cleanup" in t for t in all_texts)
+
+    def test_try_finally_after_appears(self):
+        tree = _parse(self._TRY_FINALLY)
+        cfg = build_method_cfg(
+            tree.root_node, self._TRY_FINALLY.encode(), "Svc2", "run"
+        )
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("after" in t for t in all_texts)
+
+    def test_return_in_middle_produces_two_return_stmts(self):
+        tree = _parse(self._RETURN_MIDDLE)
+        cfg = build_method_cfg(
+            tree.root_node, self._RETURN_MIDDLE.encode(), "Guard", "get"
+        )
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        return_texts = [t for t in all_texts if "return" in t]
+        assert len(return_texts) == 2
+
+    def test_does_not_mutate_source_bytes(self):
+        src = self._TRY_CATCH.encode()
+        original = bytes(src)
+        tree = _parse(self._TRY_CATCH)
+        build_method_cfg(tree.root_node, src, "Svc", "handle")
+        assert src == original

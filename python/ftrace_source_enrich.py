@@ -97,8 +97,11 @@ def enrich_graph(
     """Add 'source' field to each node. Parses each .java file at most once."""
     file_cache: dict[str, tuple] = {}
     not_found_classes: set[str] = set()
+    enriched_count = 0
+    no_stmt_count = 0
 
     def _enriched(node: SemanticNode) -> SemanticNode:
+        nonlocal enriched_count, no_stmt_count
         class_name = node.get("className", "")
         lines = node.get("lines", [])
         if not class_name or not lines:
@@ -107,22 +110,38 @@ def enrich_graph(
             path = find_java_file(class_name, source_dirs)
             if not path.name:
                 not_found_classes.add(class_name)
+                _log.debug("[not-found] %s", class_name)
             else:
                 src = path.read_bytes()
                 tree = PARSER.parse(src)
                 file_cache[class_name] = (tree.root_node, src)
+                _log.debug("[parsed] %s", path)
         if class_name not in file_cache:
             return node
         root_node, src_bytes = file_cache[class_name]
         source = find_statement_at_line(root_node, src_bytes, lines[0])
         if not source:
+            no_stmt_count += 1
+            _log.debug("[no-stmt] %s:%s", class_name, lines[0])
             return node
+        enriched_count += 1
         return {**node, "source": source}
 
-    return {**graph, "nodes": [_enriched(n) for n in graph.get("nodes", [])]}
+    nodes = graph.get("nodes", [])
+    result_nodes = [_enriched(n) for n in nodes]
+    _log.info(
+        "enriched %d/%d nodes — %d files parsed, %d classes not found, %d nodes with no statement",
+        enriched_count,
+        len(nodes),
+        len(file_cache),
+        len(not_found_classes),
+        no_stmt_count,
+    )
+    return {**graph, "nodes": result_nodes}
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
     parser = argparse.ArgumentParser(
         description="Enrich semantic graph nodes with Java source text."
     )
@@ -146,7 +165,15 @@ def main() -> None:
         metavar="DIR",
         help="Project root to search for src/main/java directories (repeatable)",
     )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Enable DEBUG logging (file-level detail)",
+    )
     args = parser.parse_args()
+    if args.verbose:
+        logging.getLogger().setLevel(logging.DEBUG)
 
     if not args.source_dirs and not args.source_roots:
         parser.error("at least one of --source-dir or --source-root is required")

@@ -196,3 +196,56 @@ class TestEnrichGraph:
         original_node_keys = set(node.keys())
         enrich_graph(graph, (tmp_path,))
         assert set(node.keys()) == original_node_keys
+
+
+class TestEnrichGraphLogging:
+    _JAVA = "package com.example;\npublic class Foo {\n    void bar() {\n        int x = 1;\n    }\n}"
+
+    def _write_java(self, tmp_path, pkg_path, content):
+        path = tmp_path / (pkg_path + ".java")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+    def test_logs_parsed_file_at_debug(self, tmp_path, caplog):
+        import logging
+
+        self._write_java(tmp_path, "com/example/Foo", self._JAVA)
+        with caplog.at_level(logging.DEBUG, logger="ftrace_source_enrich"):
+            enrich_graph(_make_graph([_make_node(line=4)]), (tmp_path,))
+        assert any("[parsed]" in r.message for r in caplog.records)
+
+    def test_logs_not_found_class_at_debug(self, tmp_path, caplog):
+        import logging
+
+        with caplog.at_level(logging.DEBUG, logger="ftrace_source_enrich"):
+            enrich_graph(
+                _make_graph([_make_node(class_name="com.example.Missing")]), (tmp_path,)
+            )
+        assert any(
+            "[not-found]" in r.message and "Missing" in r.message
+            for r in caplog.records
+        )
+
+    def test_logs_no_statement_at_debug(self, tmp_path, caplog):
+        import logging
+
+        self._write_java(tmp_path, "com/example/Foo", self._JAVA)
+        with caplog.at_level(logging.DEBUG, logger="ftrace_source_enrich"):
+            enrich_graph(_make_graph([_make_node(line=999)]), (tmp_path,))
+        assert any("[no-stmt]" in r.message for r in caplog.records)
+
+    def test_logs_summary_at_info(self, tmp_path, caplog):
+        import logging
+
+        self._write_java(tmp_path, "com/example/Foo", self._JAVA)
+        nodes = [
+            _make_node("n0", 4),
+            _make_node("n1", class_name="com.example.Missing"),
+        ]
+        with caplog.at_level(logging.INFO, logger="ftrace_source_enrich"):
+            enrich_graph(_make_graph(nodes), (tmp_path,))
+        info_msgs = [r.message for r in caplog.records if r.levelno == logging.INFO]
+        assert len(info_msgs) == 1
+        assert "1/2" in info_msgs[0]  # enriched 1 of 2 nodes
+        assert "1" in info_msgs[0]  # 1 file parsed
+        assert "not found" in info_msgs[0]

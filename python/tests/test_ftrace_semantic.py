@@ -224,51 +224,6 @@ class TestBuildSemanticGraphPass:
         result, _ = build_semantic_graph_pass(enriched)
         assert result["nodes"][0]["className"] == "com.example.Foo"
 
-    def test_single_direction_branch_block_produces_plain_node(self):
-        """Blocks with only one labeled edge (T or F, not both) must produce PLAIN nodes.
-
-        This covers short-circuit evaluation patterns in bytecode where a block has
-        e.g. only an F edge (the T case falls through with no explicit edge).
-        """
-        # B1: T→B2, F→B3 (proper branch)
-        # B2: F→B3 only (single-direction — must NOT become a BRANCH node)
-        # B3: no outgoing
-        tree = {
-            "class": "Foo",
-            "method": "bar",
-            "blocks": [
-                {"id": "B1", "stmts": [{"line": 10}]},
-                {"id": "B2", "stmts": [{"line": 11}]},
-                {"id": "B3", "stmts": [{"line": 12}]},
-            ],
-            "edges": [
-                {"fromBlock": "B1", "toBlock": "B2", "label": "T"},
-                {"fromBlock": "B1", "toBlock": "B3", "label": "F"},
-                {"fromBlock": "B2", "toBlock": "B3", "label": "F"},
-            ],
-            "traps": [],
-        }
-        enriched = merge_stmts_pass(tree)
-        enriched = assign_clusters_pass(enriched)
-        result, _ = build_semantic_graph_pass(enriched)
-        nodes = {n["id"]: n for n in result["nodes"]}
-        edges = result["edges"]
-
-        # B1's last node must be BRANCH (has both T and F edges)
-        n_b1 = nodes["n0"]
-        assert n_b1["kind"] == "branch", f"B1 node should be BRANCH, got {n_b1['kind']}"
-
-        # B2's last node must be PLAIN (has only F edge)
-        n_b2 = nodes["n1"]
-        assert n_b2["kind"] == "plain", f"B2 node should be PLAIN, got {n_b2['kind']}"
-
-        # The edge from B2's node must be unlabeled (label stripped)
-        b2_outgoing = [e for e in edges if e["from"] == "n1"]
-        assert len(b2_outgoing) == 1
-        assert (
-            "branch" not in b2_outgoing[0]
-        ), f"B2 edge should be unlabeled, got {b2_outgoing[0]}"
-
 
 # --- trap edge propagation ---
 

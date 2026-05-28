@@ -392,23 +392,9 @@ def _build_inter_block_edges(
     raw_edges: list[RawBlockEdge],
     block_first: dict[BlockId, NodeId],
     block_last: dict[BlockId, NodeId],
-    branch_block_ids: frozenset[str],
 ) -> list[SemanticEdge]:
-    """Build edges between blocks via 2-stage pipeline: resolve → classify.
-
-    Labels (T/F) are stripped from edges whose source block is not a true branch
-    block (i.e. lacks both a T and an F outgoing edge). This covers short-circuit
-    evaluation patterns where a block has only one labeled edge.
-    """
-    normalized: list[RawBlockEdge] = [
-        (
-            e
-            if e.get("fromBlock") in branch_block_ids
-            else cast(RawBlockEdge, {**e, "label": ""})
-        )
-        for e in raw_edges
-    ]
-    resolved = _resolve_edge_triples(normalized, block_first, block_last)
+    """Build edges between blocks via 2-stage pipeline: resolve → classify."""
+    resolved = _resolve_edge_triples(raw_edges, block_first, block_last)
     return _classify_convergence(resolved)
 
 
@@ -417,13 +403,10 @@ def _build_edges(
     block_first: dict[BlockId, NodeId],
     block_last: dict[BlockId, NodeId],
     bid_to_nids: dict[BlockId, list[NodeId]],
-    branch_block_ids: frozenset[str] = frozenset(),
 ) -> _EdgeBuildResult:
     """Build all semantic edges: intra-block sequential + inter-block CFG."""
     intra = _build_intra_block_edges(bid_to_nids)
-    inter = _build_inter_block_edges(
-        raw_edges, block_first, block_last, branch_block_ids
-    )
+    inter = _build_inter_block_edges(raw_edges, block_first, block_last)
     return {"edges": [*intra, *inter]}
 
 
@@ -555,13 +538,9 @@ def _build_from_blocks(
     """Build full CFG from blocks, edges, traps, and cluster assignments."""
     resolved = _resolve_inputs(tree, tree_metadata)
 
-    blocks_with_t = frozenset(
-        e["fromBlock"] for e in resolved["edges"] if e.get("label") == "T"
+    branch_block_ids = frozenset(
+        e["fromBlock"] for e in resolved["edges"] if e.get("label") in ("T", "F")
     )
-    blocks_with_f = frozenset(
-        e["fromBlock"] for e in resolved["edges"] if e.get("label") == "F"
-    )
-    branch_block_ids = blocks_with_t & blocks_with_f
     class_name = tree.get(_F_CLASS, "")
     node_build = _build_nodes(resolved["blocks"], next_id, branch_block_ids, class_name)
     edge_build = _build_edges(
@@ -569,7 +548,6 @@ def _build_from_blocks(
         node_build["block_first"],
         node_build["block_last"],
         node_build["bid_to_nids"],
-        branch_block_ids,
     )
     cluster_build = _build_clusters(
         resolved["traps"],

@@ -49,6 +49,20 @@ class TestDiscoverSourceDirs:
         assert len(result) == 1
         assert tmp_path / "module-a" / "src" / "main" / "java" in result
 
+    def test_custom_pattern_finds_matching_dirs(self, tmp_path):
+        (tmp_path / "ModuleA" / "src").mkdir(parents=True)
+        (tmp_path / "ModuleB" / "src").mkdir(parents=True)
+        result = discover_source_dirs(tmp_path, pattern="*/src")
+        assert tmp_path / "ModuleA" / "src" in result
+        assert tmp_path / "ModuleB" / "src" in result
+
+    def test_custom_pattern_ignores_target(self, tmp_path):
+        (tmp_path / "ModuleA" / "src").mkdir(parents=True)
+        (tmp_path / "ModuleA" / "target" / "src").mkdir(parents=True)
+        result = discover_source_dirs(tmp_path, pattern="*/src")
+        assert len(result) == 1
+        assert tmp_path / "ModuleA" / "src" in result
+
 
 class TestFindJavaFile:
     def test_returns_path_when_found(self, tmp_path):

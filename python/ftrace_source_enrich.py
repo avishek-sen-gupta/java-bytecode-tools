@@ -46,10 +46,15 @@ _STATEMENT_TYPES: frozenset[str] = frozenset(
 )
 
 
-def discover_source_dirs(root: Path) -> tuple[Path, ...]:
-    """Return all src/main/java directories under root, excluding target/ trees."""
+_DEFAULT_SOURCE_PATTERN = "src/main/java"
+
+
+def discover_source_dirs(
+    root: Path, pattern: str = _DEFAULT_SOURCE_PATTERN
+) -> tuple[Path, ...]:
+    """Return all directories matching pattern under root, excluding target/ trees."""
     return tuple(
-        p for p in root.rglob("src/main/java") if p.is_dir() and "target" not in p.parts
+        p for p in root.rglob(pattern) if p.is_dir() and "target" not in p.parts
     )
 
 
@@ -163,7 +168,13 @@ def main() -> None:
         dest="source_roots",
         default=[],
         metavar="DIR",
-        help="Project root to search for src/main/java directories (repeatable)",
+        help="Project root to search for source directories (repeatable)",
+    )
+    parser.add_argument(
+        "--source-pattern",
+        default=_DEFAULT_SOURCE_PATTERN,
+        metavar="GLOB",
+        help=f"Glob pattern for source root discovery (default: {_DEFAULT_SOURCE_PATTERN!r})",
     )
     parser.add_argument(
         "-v",
@@ -181,7 +192,9 @@ def main() -> None:
     raw = args.input.read_text() if args.input else sys.stdin.read()
     data = json.loads(raw)
     discovered = tuple(
-        p for root in args.source_roots for p in discover_source_dirs(Path(root))
+        p
+        for root in args.source_roots
+        for p in discover_source_dirs(Path(root), pattern=args.source_pattern)
     )
     source_dirs = tuple(Path(d) for d in args.source_dirs) + discovered
 

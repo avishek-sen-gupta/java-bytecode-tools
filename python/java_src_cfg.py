@@ -102,6 +102,17 @@ class _Builder:
         self._block_order.append(bid)
         return bid
 
+    def reserve_block(self) -> str:
+        """Allocate a block ID without adding it to the block order yet."""
+        bid = f"B{self._counter}"
+        self._counter += 1
+        self._block_stmts[bid] = []
+        return bid
+
+    def register_block(self, bid: str) -> None:
+        """Add a previously reserved block to the block order."""
+        self._block_order.append(bid)
+
     def add_stmt(self, block_id: str, line: int, text: str) -> None:
         self._block_stmts[block_id].append({"line": line, "text": text})
 
@@ -157,6 +168,20 @@ def _block_children(node: Node) -> list[Node]:
 # ── CFG construction ──────────────────────────────────────────────────────────
 
 
+def _join(exits: list[str], ctx: _BuildContext) -> str:
+    """Return the single continuation block.
+
+    When there is exactly one exit we reuse it directly (no new block needed).
+    When there are multiple exits we create a join block and wire all exits to it.
+    """
+    if len(exits) == 1:
+        return exits[0]
+    join = ctx.builder.new_block()
+    for ex in exits:
+        ctx.builder.add_edge(ex, join)
+    return join
+
+
 def _build_stmts(
     stmts: list[Node],
     current: str,
@@ -172,34 +197,22 @@ def _build_stmts(
             exits = _build_if(stmt, current, ctx)
             if not exits:
                 return []
-            join = ctx.builder.new_block()
-            for ex in exits:
-                ctx.builder.add_edge(ex, join)
-            current = join
+            current = _join(exits, ctx)
         elif t == "while_statement":
             exits = _build_while(stmt, current, ctx)
             if not exits:
                 return []
-            join = ctx.builder.new_block()
-            for ex in exits:
-                ctx.builder.add_edge(ex, join)
-            current = join
+            current = _join(exits, ctx)
         elif t in ("for_statement", "enhanced_for_statement"):
             exits = _build_for(stmt, current, ctx)
             if not exits:
                 return []
-            join = ctx.builder.new_block()
-            for ex in exits:
-                ctx.builder.add_edge(ex, join)
-            current = join
+            current = _join(exits, ctx)
         elif t in ("try_statement", "try_with_resources_statement"):
             exits = _build_try(stmt, current, ctx)
             if not exits:
                 return []
-            join = ctx.builder.new_block()
-            for ex in exits:
-                ctx.builder.add_edge(ex, join)
-            current = join
+            current = _join(exits, ctx)
         elif t in ("return_statement", "throw_statement"):
             ctx.builder.add_stmt(
                 current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
@@ -258,7 +271,7 @@ def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
 
 
 def _build_while(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
-    after = ctx.builder.new_block()
+    after = ctx.builder.reserve_block()  # reserve before body so break_target is valid
     header = ctx.builder.new_block()
     ctx.builder.add_edge(entry, header)
 
@@ -276,11 +289,12 @@ def _build_while(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     body_exits = _build_stmts(_block_children(body), body_block, body_ctx)
     for ex in body_exits:
         ctx.builder.add_edge(ex, header)
+    ctx.builder.register_block(after)  # after block appears after all body blocks
     return [after]
 
 
 def _build_for(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
-    after = ctx.builder.new_block()
+    after = ctx.builder.reserve_block()  # reserve before body so break_target is valid
     header = ctx.builder.new_block()
     ctx.builder.add_edge(entry, header)
 
@@ -305,6 +319,7 @@ def _build_for(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     body_exits = _build_stmts(_block_children(for_body), body_block, body_ctx)
     for ex in body_exits:
         ctx.builder.add_edge(ex, header)
+    ctx.builder.register_block(after)  # after block appears after all body blocks
     return [after]
 
 
@@ -385,7 +400,14 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
         assert finally_body is not None, "finally_clause must have body"
         finally_exits = _build_stmts(_block_children(finally_body), finally_block, ctx)
         ctx.builder.add_region("finally", ctx.builder.blocks_from(snap_finally))
-        return finally_exits
+        if not finally_exits:
+            return []
+        # Dedicated exit block keeps post-finally stmts out of the finally region
+        after = ctx.builder.reserve_block()
+        for ex in finally_exits:
+            ctx.builder.add_edge(ex, after)
+        ctx.builder.register_block(after)
+        return [after]
 
     return all_exits
 

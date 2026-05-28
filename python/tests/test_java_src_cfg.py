@@ -15,6 +15,8 @@ from java_src_cfg import (
     cfg_to_json,
 )
 
+# ── helpers ───────────────────────────────────────────────────────────────────
+
 JAVA_LANGUAGE = Language(tsjava.language())
 
 
@@ -63,6 +65,21 @@ class TestBuilder:
         cfg = b.to_cfg("C", "m")
         assert cfg.blocks == ()
         assert cfg.edges == ()
+
+    def test_reserve_block_not_in_order(self):
+        b = _Builder()
+        bid = b.reserve_block()
+        cfg = b.to_cfg("C", "m")
+        assert bid == "B0"
+        assert len(cfg.blocks) == 0  # reserved block not yet in order
+
+    def test_register_block_adds_after_existing_blocks(self):
+        b = _Builder()
+        b1 = b.new_block()
+        reserved = b.reserve_block()
+        b.register_block(reserved)
+        cfg = b.to_cfg("C", "m")
+        assert [bl.id for bl in cfg.blocks] == [b1, reserved]
 
 
 # ── _find_method ──────────────────────────────────────────────────────────────
@@ -302,6 +319,18 @@ public class Brk {
     }
 }"""
 
+    _NESTED = """\
+public class Nested {
+    public void run(boolean a, int n) {
+        if (a) {
+            while (n > 0) {
+                n--;
+            }
+        }
+        done();
+    }
+}"""
+
     def test_while_has_back_edge(self):
         tree = _parse(self._WHILE)
         cfg = build_method_cfg(tree.root_node, self._WHILE.encode(), "Loop", "run")
@@ -340,6 +369,29 @@ public class Brk {
             and block_index[e.from_id] > block_index[e.to_id]
         ]
         assert len(back_edges) >= 1
+
+    def test_while_inside_if_after_block_ordered_after_body(self):
+        """The F-exit block of a while loop nested inside an if branch must
+        appear after the loop body in block order (not before the header)."""
+        tree = _parse(self._NESTED)
+        cfg = build_method_cfg(tree.root_node, self._NESTED.encode(), "Nested", "run")
+        block_index = {b.id: i for i, b in enumerate(cfg.blocks)}
+        header_id = next(
+            b.id for b in cfg.blocks if any("n > 0" in s["text"] for s in b.stmts)
+        )
+        body_id = next(
+            e.to_id for e in cfg.edges if e.from_id == header_id and e.label == "T"
+        )
+        after_id = next(
+            e.to_id for e in cfg.edges if e.from_id == header_id and e.label == "F"
+        )
+        assert block_index[after_id] > block_index[body_id]
+
+    def test_while_inside_if_done_stmt_appears(self):
+        tree = _parse(self._NESTED)
+        cfg = build_method_cfg(tree.root_node, self._NESTED.encode(), "Nested", "run")
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("done" in t for t in all_texts)
 
     def test_break_wires_to_after_loop(self):
         tree = _parse(self._BREAK)

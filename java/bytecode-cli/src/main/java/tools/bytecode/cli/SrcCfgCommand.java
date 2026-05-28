@@ -53,6 +53,8 @@ public class SrcCfgCommand implements Runnable {
 
       Launcher launcher = new Launcher();
       launcher.getEnvironment().setNoClasspath(true);
+      launcher.getEnvironment().setComplianceLevel(11);
+      launcher.getEnvironment().setIgnoreDuplicateDeclarations(true);
       sourceDirs.forEach(d -> launcher.addInputResource(d.toString()));
 
       System.err.println("[src-cfg] Building Spoon model...");

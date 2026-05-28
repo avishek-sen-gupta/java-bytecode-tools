@@ -181,6 +181,7 @@ class TestBuildEdges:
             block_first={"B0": "n0", "B1": "n1", "B2": "n2"},
             block_last={"B0": "n0", "B1": "n1", "B2": "n2"},
             bid_to_nids={"B0": ["n0"], "B1": ["n1"], "B2": ["n2"]},
+            branch_block_ids=frozenset(["B0"]),
         )
         branch_edges = [e for e in result["edges"] if "branch" in e]
         labels = {e["branch"] for e in branch_edges}
@@ -225,6 +226,7 @@ class TestBuildEdges:
             block_first={"B0": "n0", "B1": "n1"},
             block_last={"B0": "n0", "B1": "n1"},
             bid_to_nids={"B0": ["n0"], "B1": ["n1"]},
+            branch_block_ids=frozenset(["B0"]),
         )
         branch_edges = [e for e in result["edges"] if "branch" in e]
         assert len(branch_edges) == 2

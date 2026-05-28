@@ -108,6 +108,15 @@ def transform_flat(cfg: dict) -> FlatSemanticGraph:
 
     cluster_assignment: dict[str, ClusterAssignment] = assign_trap_clusters(traps)
 
+    # Only blocks with BOTH T and F labeled outgoing edges are true branch blocks
+    blocks_with_t = frozenset(
+        e["fromBlock"] for e in raw_edges if e.get("label") == "T"
+    )
+    blocks_with_f = frozenset(
+        e["fromBlock"] for e in raw_edges if e.get("label") == "F"
+    )
+    branch_block_ids = blocks_with_t & blocks_with_f
+
     # Build semantic nodes for real blocks
     real_node_build = _build_nodes(merged_real, 0)
 
@@ -125,6 +134,7 @@ def transform_flat(cfg: dict) -> FlatSemanticGraph:
         combined_first,
         combined_last,
         real_node_build["bid_to_nids"],
+        branch_block_ids,
     )
 
     cluster_build = _build_clusters(

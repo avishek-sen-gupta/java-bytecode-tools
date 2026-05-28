@@ -1,5 +1,6 @@
 """Tests for java_src_cfg: tree-sitter-based intraprocedural CFG builder."""
 
+import pytest
 import tree_sitter_java as tsjava
 from tree_sitter import Language, Parser
 
@@ -441,3 +442,9 @@ public class Guard {
         tree = _parse(self._TRY_CATCH)
         build_method_cfg(tree.root_node, src, "Svc", "handle")
         assert src == original
+
+
+def test_build_method_cfg_raises_for_unknown_method():
+    tree = _parse("public class X { void foo() {} }")
+    with pytest.raises(ValueError, match="Method not found"):
+        build_method_cfg(tree.root_node, b"", "X", "missing")

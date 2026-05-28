@@ -8,7 +8,7 @@ Usage (CLI):
 import argparse
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import tree_sitter_java as tsjava
@@ -64,6 +64,17 @@ class MethodCfg:
     method_name: str
     blocks: tuple[CfgBlock, ...]
     edges: tuple[CfgEdge, ...]
+
+
+# ── Build context ─────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class _BuildContext:
+    builder: "_Builder"
+    source: bytes
+    break_target: str
+    continue_target: str
 
 
 # ── Mutable builder (imperative shell) ───────────────────────────────────────
@@ -129,11 +140,8 @@ def _block_children(node: Node) -> list[Node]:
 
 def _build_stmts(
     stmts: list[Node],
-    builder: _Builder,
     current: str,
-    source: bytes,
-    break_target: str,
-    continue_target: str,
+    ctx: _BuildContext,
 ) -> list[str]:
     """Walk a statement list, returning dangling exit block IDs.
 
@@ -142,237 +150,200 @@ def _build_stmts(
     for stmt in stmts:
         t = stmt.type
         if t == "if_statement":
-            exits = _build_if(
-                stmt, builder, current, source, break_target, continue_target
-            )
+            exits = _build_if(stmt, current, ctx)
             if not exits:
                 return []
-            join = builder.new_block()
+            join = ctx.builder.new_block()
             for ex in exits:
-                builder.add_edge(ex, join)
+                ctx.builder.add_edge(ex, join)
             current = join
         elif t == "while_statement":
-            exits = _build_while(stmt, builder, current, source)
+            exits = _build_while(stmt, current, ctx)
             if not exits:
                 return []
-            join = builder.new_block()
+            join = ctx.builder.new_block()
             for ex in exits:
-                builder.add_edge(ex, join)
+                ctx.builder.add_edge(ex, join)
             current = join
         elif t in ("for_statement", "enhanced_for_statement"):
-            exits = _build_for(stmt, builder, current, source)
+            exits = _build_for(stmt, current, ctx)
             if not exits:
                 return []
-            join = builder.new_block()
+            join = ctx.builder.new_block()
             for ex in exits:
-                builder.add_edge(ex, join)
+                ctx.builder.add_edge(ex, join)
             current = join
         elif t in ("try_statement", "try_with_resources_statement"):
-            exits = _build_try(
-                stmt, builder, current, source, break_target, continue_target
-            )
+            exits = _build_try(stmt, current, ctx)
             if not exits:
                 return []
-            join = builder.new_block()
+            join = ctx.builder.new_block()
             for ex in exits:
-                builder.add_edge(ex, join)
+                ctx.builder.add_edge(ex, join)
             current = join
         elif t in ("return_statement", "throw_statement"):
-            builder.add_stmt(current, stmt.start_point[0] + 1, _stmt_text(stmt, source))
+            ctx.builder.add_stmt(
+                current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
+            )
             return []
         elif t == "break_statement":
-            builder.add_stmt(current, stmt.start_point[0] + 1, _stmt_text(stmt, source))
-            if break_target:
-                builder.add_edge(current, break_target)
+            ctx.builder.add_stmt(
+                current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
+            )
+            if ctx.break_target:
+                ctx.builder.add_edge(current, ctx.break_target)
             return []
         elif t == "continue_statement":
-            builder.add_stmt(current, stmt.start_point[0] + 1, _stmt_text(stmt, source))
-            if continue_target:
-                builder.add_edge(current, continue_target)
+            ctx.builder.add_stmt(
+                current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
+            )
+            if ctx.continue_target:
+                ctx.builder.add_edge(current, ctx.continue_target)
             return []
         else:
-            builder.add_stmt(current, stmt.start_point[0] + 1, _stmt_text(stmt, source))
+            ctx.builder.add_stmt(
+                current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
+            )
     return [current]
 
 
-def _build_if(
-    node: Node,
-    builder: _Builder,
-    entry: str,
-    source: bytes,
-    break_target: str,
-    continue_target: str,
-) -> list[str]:
+def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     cond = node.child_by_field_name("condition")
     assert cond is not None, "if_statement must have condition"
-    builder.add_stmt(entry, cond.start_point[0] + 1, _stmt_text(cond, source))
+    ctx.builder.add_stmt(entry, cond.start_point[0] + 1, _stmt_text(cond, ctx.source))
 
-    t_block = builder.new_block()
-    builder.add_edge(entry, t_block, "T")
+    t_block = ctx.builder.new_block()
+    ctx.builder.add_edge(entry, t_block, "T")
     consequence = node.child_by_field_name("consequence")
     assert consequence is not None, "if_statement must have consequence"
     t_exits = _build_stmts(
         _block_children(consequence) if consequence.type == "block" else [consequence],
-        builder,
         t_block,
-        source,
-        break_target,
-        continue_target,
+        ctx,
     )
 
     alternative = node.child_by_field_name("alternative")
-    f_block = builder.new_block()
-    builder.add_edge(entry, f_block, "F")
+    f_block = ctx.builder.new_block()
+    ctx.builder.add_edge(entry, f_block, "F")
     if alternative is None:
         return t_exits + [f_block]
     alt_stmts = (
         _block_children(alternative) if alternative.type == "block" else [alternative]
     )
-    f_exits = _build_stmts(
-        alt_stmts, builder, f_block, source, break_target, continue_target
-    )
+    f_exits = _build_stmts(alt_stmts, f_block, ctx)
     return t_exits + f_exits
 
 
-def _build_while(node: Node, builder: _Builder, entry: str, source: bytes) -> list[str]:
-    after = builder.new_block()
-    header = builder.new_block()
-    builder.add_edge(entry, header)
+def _build_while(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
+    after = ctx.builder.new_block()
+    header = ctx.builder.new_block()
+    ctx.builder.add_edge(entry, header)
 
     cond = node.child_by_field_name("condition")
     assert cond is not None, "while_statement must have condition"
-    builder.add_stmt(header, cond.start_point[0] + 1, _stmt_text(cond, source))
+    ctx.builder.add_stmt(header, cond.start_point[0] + 1, _stmt_text(cond, ctx.source))
 
-    body_block = builder.new_block()
-    builder.add_edge(header, body_block, "T")
-    builder.add_edge(header, after, "F")
+    body_block = ctx.builder.new_block()
+    ctx.builder.add_edge(header, body_block, "T")
+    ctx.builder.add_edge(header, after, "F")
 
     body = node.child_by_field_name("body")
     assert body is not None, "while_statement must have body"
-    body_exits = _build_stmts(
-        _block_children(body),
-        builder,
-        body_block,
-        source,
-        break_target=after,
-        continue_target=header,
-    )
+    body_ctx = replace(ctx, break_target=after, continue_target=header)
+    body_exits = _build_stmts(_block_children(body), body_block, body_ctx)
     for ex in body_exits:
-        builder.add_edge(ex, header)
+        ctx.builder.add_edge(ex, header)
     return [after]
 
 
-def _build_for(node: Node, builder: _Builder, entry: str, source: bytes) -> list[str]:
-    after = builder.new_block()
-    header = builder.new_block()
-    builder.add_edge(entry, header)
+def _build_for(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
+    after = ctx.builder.new_block()
+    header = ctx.builder.new_block()
+    ctx.builder.add_edge(entry, header)
 
     cond = node.child_by_field_name("condition")
     if cond is not None:
-        builder.add_stmt(header, cond.start_point[0] + 1, _stmt_text(cond, source))
+        ctx.builder.add_stmt(
+            header, cond.start_point[0] + 1, _stmt_text(cond, ctx.source)
+        )
     else:
         # enhanced_for: use the whole node first line as header label
-        builder.add_stmt(header, node.start_point[0] + 1, _stmt_text(node, source))
+        ctx.builder.add_stmt(
+            header, node.start_point[0] + 1, _stmt_text(node, ctx.source)
+        )
 
-    body_block = builder.new_block()
-    builder.add_edge(header, body_block, "T")
-    builder.add_edge(header, after, "F")
+    body_block = ctx.builder.new_block()
+    ctx.builder.add_edge(header, body_block, "T")
+    ctx.builder.add_edge(header, after, "F")
 
     for_body = node.child_by_field_name("body")
     assert for_body is not None, "for_statement must have body"
-    body_exits = _build_stmts(
-        _block_children(for_body),
-        builder,
-        body_block,
-        source,
-        break_target=after,
-        continue_target=header,
-    )
+    body_ctx = replace(ctx, break_target=after, continue_target=header)
+    body_exits = _build_stmts(_block_children(for_body), body_block, body_ctx)
     for ex in body_exits:
-        builder.add_edge(ex, header)
+        ctx.builder.add_edge(ex, header)
     return [after]
 
 
-def _build_try(
-    node: Node,
-    builder: _Builder,
-    entry: str,
-    source: bytes,
-    break_target: str,
-    continue_target: str,
-) -> list[str]:
+def _catch_exc_type(clause: Node, source: bytes) -> str:
+    """Extract the exception type name from a catch_clause node."""
+    param = next(
+        (c for c in clause.children if c.type == "catch_formal_parameter"),
+        clause.child_by_field_name("parameter"),
+    )
+    if not param:
+        return "Exception"
+    type_node = next(
+        (
+            c
+            for c in param.children
+            if c.type in ("type_identifier", "scoped_type_identifier", "catch_type")
+        ),
+        None,
+    )
+    if type_node is None:
+        return "Exception"
+    return (
+        source[type_node.start_byte : type_node.end_byte]
+        .decode("utf-8", errors="replace")
+        .split("|")[0]
+        .strip()
+    )
+
+
+def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     # Normal-exit block for the try body
-    try_exit = builder.new_block()
+    try_exit = ctx.builder.new_block()
     try_body = node.child_by_field_name("body")
     assert try_body is not None, "try_statement must have body"
-    body_exits = _build_stmts(
-        _block_children(try_body),
-        builder,
-        entry,
-        source,
-        break_target,
-        continue_target,
-    )
+    body_exits = _build_stmts(_block_children(try_body), entry, ctx)
     for ex in body_exits:
-        builder.add_edge(ex, try_exit)
+        ctx.builder.add_edge(ex, try_exit)
 
     all_exits: list[str] = [try_exit]
 
-    for child in node.children:
-        if child.type == "catch_clause":
-            param = next(
-                (c for c in child.children if c.type == "catch_formal_parameter"),
-                child.child_by_field_name("parameter"),
-            )
-            # catch type: first type_identifier inside param
-            exc_type = "Exception"
-            if param:
-                for c in param.children:
-                    if c.type in (
-                        "type_identifier",
-                        "scoped_type_identifier",
-                        "catch_type",
-                    ):
-                        exc_type = (
-                            source[c.start_byte : c.end_byte]
-                            .decode("utf-8", errors="replace")
-                            .split("|")[0]
-                            .strip()
-                        )
-                        break
-            catch_block = builder.new_block()
-            builder.add_edge(entry, catch_block, f"catch:{exc_type}")
-            catch_body = child.child_by_field_name("body")
-            assert catch_body is not None, "catch_clause must have body"
-            catch_exits = _build_stmts(
-                _block_children(catch_body),
-                builder,
-                catch_block,
-                source,
-                break_target,
-                continue_target,
-            )
-            all_exits.extend(catch_exits)
+    catch_clauses = [c for c in node.children if c.type == "catch_clause"]
+    for clause in catch_clauses:
+        exc_type = _catch_exc_type(clause, ctx.source)
+        catch_block = ctx.builder.new_block()
+        ctx.builder.add_edge(entry, catch_block, f"catch:{exc_type}")
+        catch_body = next((c for c in clause.children if c.type == "block"), None)
+        assert catch_body is not None
+        catch_exits = _build_stmts(_block_children(catch_body), catch_block, ctx)
+        all_exits.extend(catch_exits)
 
     finally_clause = next(
         (c for c in node.children if c.type == "finally_clause"), None
     )
     if finally_clause is not None:
-        finally_block = builder.new_block()
+        finally_block = ctx.builder.new_block()
         for ex in all_exits:
-            builder.add_edge(ex, finally_block)
+            ctx.builder.add_edge(ex, finally_block)
         finally_body = finally_clause.child_by_field_name("body") or next(
             (c for c in finally_clause.children if c.type == "block"), None
         )
         assert finally_body is not None, "finally_clause must have body"
-        finally_exits = _build_stmts(
-            _block_children(finally_body),
-            builder,
-            finally_block,
-            source,
-            break_target,
-            continue_target,
-        )
+        finally_exits = _build_stmts(_block_children(finally_body), finally_block, ctx)
         return finally_exits
 
     return all_exits
@@ -392,31 +363,24 @@ def build_method_cfg(
     assert body is not None, f"Method {method_name} has no body"
     builder = _Builder()
     entry = builder.new_block()
-    _build_stmts(
-        _block_children(body),
-        builder,
-        entry,
-        source,
-        break_target="",
-        continue_target="",
+    ctx = _BuildContext(
+        builder=builder, source=source, break_target="", continue_target=""
     )
+    _build_stmts(_block_children(body), entry, ctx)
     return builder.to_cfg(class_name, method_name)
+
+
+def _edge_dict(e: CfgEdge) -> dict:
+    d: dict = {"fromBlock": e.from_id, "toBlock": e.to_id}
+    if e.label:
+        d["label"] = e.label
+    return d
 
 
 def cfg_to_json(cfg: MethodCfg) -> dict:
     """Convert MethodCfg to xtrace-compatible JSON dict."""
     blocks = [{"id": b.id, "stmts": list(b.stmts)} for b in cfg.blocks]
-    edges = [
-        {
-            k: v
-            for k, v in [
-                ("fromBlock", e.from_id),
-                ("toBlock", e.to_id),
-                *([("label", e.label)] if e.label else []),
-            ]
-        }
-        for e in cfg.edges
-    ]
+    edges = [_edge_dict(e) for e in cfg.edges]
     return {
         "trace": {
             "class": cfg.class_name,

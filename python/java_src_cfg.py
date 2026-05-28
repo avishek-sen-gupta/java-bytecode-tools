@@ -59,11 +59,18 @@ class CfgEdge:
 
 
 @dataclass(frozen=True)
+class CfgRegion:
+    kind: str  # "try", "catch:<Type>", "finally"
+    block_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class MethodCfg:
     class_name: str
     method_name: str
     blocks: tuple[CfgBlock, ...]
     edges: tuple[CfgEdge, ...]
+    regions: tuple[CfgRegion, ...] = ()
 
 
 # ── Build context ─────────────────────────────────────────────────────────────
@@ -86,6 +93,7 @@ class _Builder:
         self._block_stmts: dict[str, list[dict]] = {}
         self._block_order: list[str] = []
         self._edges: list[CfgEdge] = []
+        self._regions: list[CfgRegion] = []
 
     def new_block(self) -> str:
         bid = f"B{self._counter}"
@@ -100,11 +108,22 @@ class _Builder:
     def add_edge(self, from_id: str, to_id: str, label: str = "") -> None:
         self._edges.append(CfgEdge(from_id, to_id, label))
 
+    def block_count(self) -> int:
+        return len(self._block_order)
+
+    def blocks_from(self, snapshot: int) -> list[str]:
+        return list(self._block_order[snapshot:])
+
+    def add_region(self, kind: str, block_ids: list[str]) -> None:
+        self._regions.append(CfgRegion(kind, tuple(block_ids)))
+
     def to_cfg(self, class_name: str, method_name: str) -> MethodCfg:
         blocks = tuple(
             CfgBlock(bid, tuple(self._block_stmts[bid])) for bid in self._block_order
         )
-        return MethodCfg(class_name, method_name, blocks, tuple(self._edges))
+        return MethodCfg(
+            class_name, method_name, blocks, tuple(self._edges), tuple(self._regions)
+        )
 
 
 # ── Tree-sitter helpers ───────────────────────────────────────────────────────
@@ -316,9 +335,8 @@ def _catch_exc_type(clause: Node, source: bytes) -> str:
 
 
 def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
-    # Dedicated try-entry block marks the boundary of the try region.
-    # Catch edges originate here so the graph clearly shows which region
-    # is guarded.
+    # ── try region ────────────────────────────────────────────────────────────
+    snap_try = ctx.builder.block_count()
     try_entry = ctx.builder.new_block()
     ctx.builder.add_edge(entry, try_entry)
     ctx.builder.add_stmt(try_entry, node.start_point[0] + 1, "try {")
@@ -329,13 +347,15 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     body_exits = _build_stmts(_block_children(try_body), try_entry, ctx)
     for ex in body_exits:
         ctx.builder.add_edge(ex, try_exit)
+    ctx.builder.add_region("try", ctx.builder.blocks_from(snap_try))
 
     all_exits: list[str] = [try_exit]
 
+    # ── catch regions ─────────────────────────────────────────────────────────
     catch_clauses = [c for c in node.children if c.type == "catch_clause"]
     for clause in catch_clauses:
+        snap_catch = ctx.builder.block_count()
         exc_type = _catch_exc_type(clause, ctx.source)
-        # Catch-entry block shows the catch header; edges come from try_entry.
         catch_entry = ctx.builder.new_block()
         ctx.builder.add_edge(try_entry, catch_entry, f"catch:{exc_type}")
         ctx.builder.add_stmt(
@@ -345,11 +365,14 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
         assert catch_body is not None
         catch_exits = _build_stmts(_block_children(catch_body), catch_entry, ctx)
         all_exits.extend(catch_exits)
+        ctx.builder.add_region(f"catch:{exc_type}", ctx.builder.blocks_from(snap_catch))
 
+    # ── finally region ────────────────────────────────────────────────────────
     finally_clause = next(
         (c for c in node.children if c.type == "finally_clause"), None
     )
     if finally_clause is not None:
+        snap_finally = ctx.builder.block_count()
         finally_block = ctx.builder.new_block()
         ctx.builder.add_stmt(
             finally_block, finally_clause.start_point[0] + 1, "finally {"
@@ -361,6 +384,7 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
         )
         assert finally_body is not None, "finally_clause must have body"
         finally_exits = _build_stmts(_block_children(finally_body), finally_block, ctx)
+        ctx.builder.add_region("finally", ctx.builder.blocks_from(snap_finally))
         return finally_exits
 
     return all_exits
@@ -398,12 +422,14 @@ def cfg_to_json(cfg: MethodCfg) -> dict:
     """Convert MethodCfg to xtrace-compatible JSON dict."""
     blocks = [{"id": b.id, "stmts": list(b.stmts)} for b in cfg.blocks]
     edges = [_edge_dict(e) for e in cfg.edges]
+    regions = [{"kind": r.kind, "blocks": list(r.block_ids)} for r in cfg.regions]
     return {
         "trace": {
             "class": cfg.class_name,
             "method": cfg.method_name,
             "blocks": blocks,
             "edges": edges,
+            "regions": regions,
             "traps": [],
             "children": [],
         }

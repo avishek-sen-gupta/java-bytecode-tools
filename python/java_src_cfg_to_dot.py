@@ -45,6 +45,40 @@ def _edge_line(edge: dict) -> str:
     return f'  {src} -> {tgt} [label="{html.escape(label)}" fontcolor={color} fontsize=10];'
 
 
+_REGION_COLORS = {
+    "try": "steelblue",
+    "finally": "forestgreen",
+}
+
+
+def _region_color(kind: str) -> str:
+    if kind.startswith("catch:"):
+        return "darkorange"
+    return _REGION_COLORS.get(kind, "gray")
+
+
+def _cluster_lines(region: dict, idx: int, blocks_by_id: dict) -> list[str]:
+    kind = region["kind"]
+    block_ids = [bid for bid in region.get("blocks", []) if bid in blocks_by_id]
+    if not block_ids:
+        return []
+    color = _region_color(kind)
+    node_defs = [
+        f"    {bid} [label={_node_label(blocks_by_id[bid])}];" for bid in block_ids
+    ]
+    return (
+        [
+            f"  subgraph cluster_{idx} {{",
+            f'    label="{html.escape(kind)}";',
+            "    style=dashed;",
+            f"    color={color};",
+            f"    fontcolor={color};",
+        ]
+        + node_defs
+        + ["  }"]
+    )
+
+
 def render_dot(trace: dict) -> str:
     class_name = html.escape(trace.get("class", ""))
     method_name = html.escape(trace.get("method", ""))
@@ -58,14 +92,27 @@ def render_dot(trace: dict) -> str:
         "",
     ]
 
-    node_lines = [
-        f"  {block['id']} [label={_node_label(block)}];"
-        for block in trace.get("blocks", [])
+    blocks_by_id = {b["id"]: b for b in trace.get("blocks", [])}
+    regions = trace.get("regions", [])
+    clustered = {bid for r in regions for bid in r.get("blocks", [])}
+
+    cluster_sections = [
+        line
+        for idx, region in enumerate(regions)
+        for line in _cluster_lines(region, idx, blocks_by_id)
+    ]
+
+    top_level_nodes = [
+        f"  {bid} [label={_node_label(blocks_by_id[bid])}];"
+        for bid in blocks_by_id
+        if bid not in clustered
     ]
 
     edge_lines = [_edge_line(edge) for edge in trace.get("edges", [])]
 
-    return "\n".join(header + node_lines + [""] + edge_lines + ["}"])
+    return "\n".join(
+        header + cluster_sections + [""] + top_level_nodes + [""] + edge_lines + ["}"]
+    )
 
 
 def main() -> None:

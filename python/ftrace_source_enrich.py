@@ -146,7 +146,7 @@ def enrich_graph(
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
+    logging.basicConfig(level=logging.DEBUG, stream=sys.stderr, format="%(message)s")
     parser = argparse.ArgumentParser(
         description="Enrich semantic graph nodes with Java source text."
     )
@@ -176,15 +176,7 @@ def main() -> None:
         metavar="GLOB",
         help=f"Glob pattern for source root discovery (default: {_DEFAULT_SOURCE_PATTERN!r})",
     )
-    parser.add_argument(
-        "-v",
-        "--verbose",
-        action="store_true",
-        help="Enable DEBUG logging (file-level detail)",
-    )
     args = parser.parse_args()
-    if args.verbose:
-        logging.getLogger().setLevel(logging.DEBUG)
 
     if not args.source_dirs and not args.source_roots:
         parser.error("at least one of --source-dir or --source-root is required")

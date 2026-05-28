@@ -52,6 +52,7 @@ ftrace-to-dot = "ftrace_to_dot:main"
 cfg-root = "cfg_root:main"
 ftrace-source-enrich = "ftrace_source_enrich:main"
 java-src-cfg = "java_src_cfg:main"
+java-src-cfg-to-dot = "java_src_cfg_to_dot:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -105,7 +105,7 @@ def _load_jimple_index(db_path: Path) -> dict[str, str]:
     import duckdb
 
     con = duckdb.connect(str(db_path), read_only=True)
-    rows = con.execute("SELECT stmt_id, jimple FROM stmt").fetchall()
+    rows = con.execute("SELECT stmt_id, jimple FROM statement").fetchall()
     con.close()
     return {stmt_id: jimple for stmt_id, jimple in rows}
 

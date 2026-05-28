@@ -271,3 +271,61 @@ class TestEnrichGraphLogging:
         assert "1/2" in info_msgs[0]  # enriched 1 of 2 nodes
         assert "1" in info_msgs[0]  # 1 file parsed
         assert "not found" in info_msgs[0]
+
+
+def _make_branch_node(nid="n0", line=10, stmt_id="s1") -> SemanticNode:
+    return {
+        "id": nid,
+        "lines": [line],
+        "kind": "branch",
+        "label": [f"L{line}"],
+        "className": "com.example.Foo",
+        "stmtId": stmt_id,
+    }
+
+
+class TestEnrichGraphJimple:
+    def _make_db(self, tmp_path, rows: list[tuple[str, str]]) -> Path:
+        """Create a minimal DuckDB with stmt table rows (stmt_id, jimple)."""
+        import duckdb
+
+        db_path = tmp_path / "index.db"
+        con = duckdb.connect(str(db_path))
+        con.execute("CREATE TABLE statement (stmt_id TEXT, jimple TEXT)")
+        for stmt_id, jimple in rows:
+            con.execute("INSERT INTO statement VALUES (?, ?)", [stmt_id, jimple])
+        con.close()
+        return db_path
+
+    def test_adds_jimple_to_branch_node_with_stmt_id(self, tmp_path):
+        db = self._make_db(tmp_path, [("s1", "if $i0 > 0 goto label1")])
+        graph = _make_graph([_make_branch_node(stmt_id="s1")])
+        result = enrich_graph(graph, (), db_path=db)
+        assert result["nodes"][0]["jimple"] == "if $i0 > 0 goto label1"
+
+    def test_no_jimple_for_plain_node(self, tmp_path):
+        db = self._make_db(tmp_path, [("s1", "x = 1")])
+        plain = {**_make_branch_node(stmt_id="s1"), "kind": "plain"}
+        graph = _make_graph([plain])
+        result = enrich_graph(graph, (), db_path=db)
+        assert "jimple" not in result["nodes"][0]
+
+    def test_no_jimple_when_stmt_id_absent(self, tmp_path):
+        db = self._make_db(tmp_path, [])
+        node = {k: v for k, v in _make_branch_node().items() if k != "stmtId"}
+        graph = _make_graph([node])
+        result = enrich_graph(graph, (), db_path=db)
+        assert "jimple" not in result["nodes"][0]
+
+    def test_no_jimple_when_db_not_provided(self, tmp_path):
+        graph = _make_graph([_make_branch_node(stmt_id="s1")])
+        result = enrich_graph(graph, ())
+        assert "jimple" not in result["nodes"][0]
+
+    def test_branch_source_truncated_shorter(self, tmp_path):
+        db = self._make_db(tmp_path, [])
+        long_src = "a" * 200
+        node = {**_make_branch_node(), "source": long_src}
+        graph = _make_graph([node])
+        result = enrich_graph(graph, (), db_path=db)
+        assert len(result["nodes"][0]["source"]) < 120

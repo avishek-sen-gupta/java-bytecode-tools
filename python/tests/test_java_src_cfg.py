@@ -259,3 +259,89 @@ public class Cond2 {
         )
         all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
         assert any("after" in t for t in all_texts)
+
+
+# ── build_method_cfg: loops ───────────────────────────────────────────────────
+
+
+class TestLoops:
+    _WHILE = """\
+public class Loop {
+    public void run(int n) {
+        int i = 0;
+        while (i < n) {
+            process(i);
+            i++;
+        }
+        done();
+    }
+}"""
+
+    _FOR = """\
+public class ForLoop {
+    public void iterate(List<String> items) {
+        for (String item : items) {
+            handle(item);
+        }
+        finish();
+    }
+}"""
+
+    _BREAK = """\
+public class Brk {
+    public void search(int n) {
+        int i = 0;
+        while (i < n) {
+            if (found(i)) {
+                break;
+            }
+            i++;
+        }
+        after();
+    }
+}"""
+
+    def test_while_has_back_edge(self):
+        tree = _parse(self._WHILE)
+        cfg = build_method_cfg(tree.root_node, self._WHILE.encode(), "Loop", "run")
+        block_index = {b.id: i for i, b in enumerate(cfg.blocks)}
+        back_edges = [
+            e
+            for e in cfg.edges
+            if e.from_id in block_index
+            and e.to_id in block_index
+            and block_index[e.from_id] > block_index[e.to_id]
+        ]
+        assert len(back_edges) >= 1
+
+    def test_while_has_t_and_f_edges(self):
+        tree = _parse(self._WHILE)
+        cfg = build_method_cfg(tree.root_node, self._WHILE.encode(), "Loop", "run")
+        labels = {e.label for e in cfg.edges}
+        assert "T" in labels
+        assert "F" in labels
+
+    def test_while_done_appears_after_loop(self):
+        tree = _parse(self._WHILE)
+        cfg = build_method_cfg(tree.root_node, self._WHILE.encode(), "Loop", "run")
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("done" in t for t in all_texts)
+
+    def test_enhanced_for_has_back_edge(self):
+        tree = _parse(self._FOR)
+        cfg = build_method_cfg(tree.root_node, self._FOR.encode(), "ForLoop", "iterate")
+        block_index = {b.id: i for i, b in enumerate(cfg.blocks)}
+        back_edges = [
+            e
+            for e in cfg.edges
+            if e.from_id in block_index
+            and e.to_id in block_index
+            and block_index[e.from_id] > block_index[e.to_id]
+        ]
+        assert len(back_edges) >= 1
+
+    def test_break_wires_to_after_loop(self):
+        tree = _parse(self._BREAK)
+        cfg = build_method_cfg(tree.root_node, self._BREAK.encode(), "Brk", "search")
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("after" in t for t in all_texts)

@@ -36,8 +36,17 @@ public final class LineProbeTransformer implements ClassFileTransformer {
     if (classId == null) return null;
 
     ClassReader cr = new ClassReader(classfileBuffer);
-    ClassWriter cw = new ClassWriter(cr, ClassWriter.COMPUTE_MAXS);
-    cr.accept(new ProbeClassVisitor(cw, classId), 0);
+    // COMPUTE_FRAMES recomputes stack map frames after probe insertion; COMPUTE_MAXS alone
+    // leaves frames stale and causes VerifyError on Java 6+ class files.
+    // Override getCommonSuperClass to avoid class-loading during frame computation.
+    ClassWriter cw =
+        new ClassWriter(cr, ClassWriter.COMPUTE_FRAMES) {
+          @Override
+          protected String getCommonSuperClass(String type1, String type2) {
+            return "java/lang/Object";
+          }
+        };
+    cr.accept(new ProbeClassVisitor(cw, classId), ClassReader.SKIP_FRAMES);
     return cw.toByteArray();
   }
 

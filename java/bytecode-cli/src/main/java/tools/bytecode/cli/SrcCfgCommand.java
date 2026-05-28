@@ -25,6 +25,8 @@ import tools.bytecode.cfg.SourceCfgAdapter;
             + " JSON.")
 public class SrcCfgCommand implements Runnable {
 
+  private static final String LOG_PREFIX = "[src-cfg]";
+
   @Option(
       names = "--source-root",
       required = true,
@@ -84,8 +86,8 @@ public class SrcCfgCommand implements Runnable {
         System.out.println(json);
       }
     } catch (IOException e) {
-      System.err.println("Error: " + e.getMessage());
-      throw new RuntimeException(e);
+      System.err.println(LOG_PREFIX + " ERROR: " + e.getMessage());
+      System.exit(1);
     }
   }
 

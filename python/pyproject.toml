@@ -48,6 +48,7 @@ ftrace-to-dot = "ftrace_to_dot:main"
 ftrace-semantic2 = "ftrace_semantic2:main"
 ftrace-semantic2-to-dot = "ftrace_semantic2_to_dot:main"
 cfg-root = "cfg_root:main"
+ftrace-source-enrich = "ftrace_source_enrich:main"
 
 [build-system]
 requires = ["hatchling"]

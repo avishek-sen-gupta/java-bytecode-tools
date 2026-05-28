@@ -4,7 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from ftrace_source_enrich import find_java_file, find_statement_at_line, PARSER
+from ftrace_source_enrich import (
+    find_java_file,
+    find_statement_at_line,
+    PARSER,
+    enrich_graph,
+)
+from ftrace_types import FlatSemanticGraph, SemanticNode
 
 # A small Java fixture used by find_statement_at_line tests
 FIXTURE_SRC = """\
@@ -81,3 +87,83 @@ class TestFindStatementAtLine:
         tree = PARSER.parse(src)
         result = find_statement_at_line(tree.root_node, src, 1)
         assert "  " not in result  # no double spaces
+
+
+def _make_graph(nodes) -> FlatSemanticGraph:
+    return {
+        "nodes": nodes,
+        "edges": [],
+        "clusters": [],
+        "exceptionEdges": [],
+        "entryNodeId": nodes[0]["id"] if nodes else "",
+    }
+
+
+def _make_node(nid="n0", line=10, class_name="com.example.Foo") -> SemanticNode:
+    return {
+        "id": nid,
+        "lines": [line],
+        "kind": "PLAIN",
+        "label": [f"L{line}"],
+        "className": class_name,
+    }
+
+
+class TestEnrichGraph:
+    def _write_java(self, tmp_path, pkg_path, content):
+        path = tmp_path / (pkg_path + ".java")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+    def test_adds_source_to_node(self, tmp_path):
+        self._write_java(
+            tmp_path,
+            "com/example/Foo",
+            "package com.example;\npublic class Foo {\n    void bar() {\n        int x = 1;\n    }\n}",
+        )
+        graph = _make_graph([_make_node(line=4)])
+        result = enrich_graph(graph, (tmp_path,))
+        assert result["nodes"][0]["source"] == "int x = 1;"
+
+    def test_skips_node_with_no_lines(self, tmp_path):
+        node = {**_make_node(), "lines": []}
+        graph = _make_graph([node])
+        result = enrich_graph(graph, (tmp_path,))
+        assert "source" not in result["nodes"][0]
+
+    def test_skips_node_when_file_not_found(self, tmp_path):
+        graph = _make_graph([_make_node(class_name="com.example.Missing")])
+        result = enrich_graph(graph, (tmp_path,))
+        assert "source" not in result["nodes"][0]
+
+    def test_skips_node_when_no_statement_at_line(self, tmp_path):
+        self._write_java(
+            tmp_path, "com/example/Foo", "package com.example;\npublic class Foo {}"
+        )
+        graph = _make_graph([_make_node(line=999)])
+        result = enrich_graph(graph, (tmp_path,))
+        assert "source" not in result["nodes"][0]
+
+    def test_parses_each_file_once(self, tmp_path):
+        self._write_java(
+            tmp_path,
+            "com/example/Foo",
+            "package com.example;\npublic class Foo {\n    void bar() {\n        int x = 1;\n    }\n}",
+        )
+        nodes = [_make_node("n0", 4), _make_node("n1", 4)]
+        graph = _make_graph(nodes)
+        result = enrich_graph(graph, (tmp_path,))
+        assert result["nodes"][0].get("source") == "int x = 1;"
+        assert result["nodes"][1].get("source") == "int x = 1;"
+
+    def test_does_not_mutate_input(self, tmp_path):
+        self._write_java(
+            tmp_path,
+            "com/example/Foo",
+            "package com.example;\npublic class Foo {\n    void bar() {\n        int x = 1;\n    }\n}",
+        )
+        node = _make_node(line=4)
+        graph = _make_graph([node])
+        original_node_keys = set(node.keys())
+        enrich_graph(graph, (tmp_path,))
+        assert set(node.keys()) == original_node_keys

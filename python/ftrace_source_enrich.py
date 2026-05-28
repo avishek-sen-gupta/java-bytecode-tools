@@ -86,5 +86,69 @@ def _first_statement_at(node, target_row: int):
     return None
 
 
+def enrich_graph(
+    graph: FlatSemanticGraph,
+    source_dirs: tuple[Path, ...],
+) -> FlatSemanticGraph:
+    """Add 'source' field to each node. Parses each .java file at most once."""
+    file_cache: dict[str, tuple | None] = {}
+
+    def _enriched(node: SemanticNode) -> SemanticNode:
+        class_name = node.get("className", "")
+        lines = node.get("lines", [])
+        if not class_name or not lines:
+            return node
+        if class_name not in file_cache:
+            path = find_java_file(class_name, source_dirs)
+            if not path.name:
+                file_cache[class_name] = None
+            else:
+                src = path.read_bytes()
+                tree = PARSER.parse(src)
+                file_cache[class_name] = (tree.root_node, src)
+        cached = file_cache[class_name]
+        if cached is None:
+            return node
+        root_node, src_bytes = cached
+        source = find_statement_at_line(root_node, src_bytes, lines[0])
+        if not source:
+            return node
+        return {**node, "source": source}
+
+    return {**graph, "nodes": [_enriched(n) for n in graph.get("nodes", [])]}
+
+
 def main() -> None:
-    pass  # placeholder — implemented in Task 4
+    parser = argparse.ArgumentParser(
+        description="Enrich semantic graph nodes with Java source text."
+    )
+    parser.add_argument(
+        "--input", type=Path, help="Input semantic graph JSON (default: stdin)"
+    )
+    parser.add_argument("--output", type=Path, help="Output JSON (default: stdout)")
+    parser.add_argument(
+        "--source-dir",
+        action="append",
+        dest="source_dirs",
+        required=True,
+        metavar="DIR",
+        help="Root of Java source tree (repeatable for multi-module projects)",
+    )
+    args = parser.parse_args()
+
+    raw = args.input.read_text() if args.input else sys.stdin.read()
+    data = json.loads(raw)
+    source_dirs = tuple(Path(d) for d in args.source_dirs)
+
+    # Accept either bare FlatSemanticGraph or wrapped {"trace": ...} envelope
+    if "nodes" in data:
+        result = enrich_graph(data, source_dirs)
+    else:
+        graph: FlatSemanticGraph = data.get("trace", data)
+        result = {**data, "trace": enrich_graph(graph, source_dirs)}
+
+    out = json.dumps(result, indent=2)
+    if args.output:
+        args.output.write_text(out)
+    else:
+        print(out)

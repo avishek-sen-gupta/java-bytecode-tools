@@ -60,6 +60,7 @@ class SourceCfgAdapterTest {
             SourceCfgAdapter.adapt(cfg, "com.example.Greeter", "greet").get("trace");
     assertEquals("com.example.Greeter", trace.get("class"));
     assertEquals("greet", trace.get("method"));
+    assertEquals("com.example.Greeter.greet()", trace.get("methodSignature"));
     assertTrue(trace.containsKey("blocks"));
     assertTrue(trace.containsKey("edges"));
     assertEquals(List.of(), trace.get("traps"));
@@ -77,9 +78,11 @@ class SourceCfgAdapterTest {
     @SuppressWarnings("unchecked")
     List<Map<String, Object>> blocks = (List<Map<String, Object>>) trace.get("blocks");
     assertFalse(blocks.isEmpty());
+    // Simple if/else fixture always produces exactly 3 real blocks: condition + two return branches
+    assertEquals(3, blocks.size());
     Map<String, Object> first = blocks.get(0);
-    assertTrue(first.containsKey("id"));
-    assertTrue(first.containsKey("stmts"));
+    assertEquals("B0", first.get("id"));
+    assertFalse(((List<?>) first.get("stmts")).isEmpty());
   }
 
   @Test

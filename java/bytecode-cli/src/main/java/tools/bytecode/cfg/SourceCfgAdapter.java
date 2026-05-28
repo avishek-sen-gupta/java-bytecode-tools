@@ -22,6 +22,33 @@ public class SourceCfgAdapter {
           BranchKind.BLOCK_BEGIN,
           BranchKind.BLOCK_END);
 
+  // JSON envelope keys
+  private static final String KEY_TRACE = "trace";
+  private static final String KEY_REF_INDEX = "refIndex";
+  private static final String KEY_CLASS = "class";
+  private static final String KEY_METHOD = "method";
+  private static final String KEY_METHOD_SIGNATURE = "methodSignature";
+  private static final String KEY_BLOCKS = "blocks";
+  private static final String KEY_EDGES = "edges";
+  private static final String KEY_TRAPS = "traps";
+  private static final String KEY_CHILDREN = "children";
+  private static final String KEY_FROM_BLOCK = "fromBlock";
+  private static final String KEY_TO_BLOCK = "toBlock";
+  private static final String KEY_LABEL = "label";
+  private static final String KEY_ID = "id";
+  private static final String KEY_STMTS = "stmts";
+  private static final String KEY_LINE = "line";
+
+  // Edge labels for BRANCH nodes
+  private static final String LABEL_TRUE = "T";
+  private static final String LABEL_FALSE = "F";
+
+  // Block ID prefix: stable IDs are B0, B1, ...
+  private static final String BLOCK_ID_PREFIX = "B";
+
+  // A BRANCH node has exactly this many outgoing edges
+  private static final int BRANCH_EDGE_COUNT = 2;
+
   private SourceCfgAdapter() {}
 
   /**
@@ -46,7 +73,7 @@ public class SourceCfgAdapter {
     // Assign stable IDs: B0, B1, ...
     Map<ControlFlowNode, String> nodeIds = new LinkedHashMap<>();
     for (int i = 0; i < realNodes.size(); i++) {
-      nodeIds.put(realNodes.get(i), "B" + i);
+      nodeIds.put(realNodes.get(i), BLOCK_ID_PREFIX + i);
     }
 
     List<Map<String, Object>> blocks =
@@ -55,38 +82,42 @@ public class SourceCfgAdapter {
     List<Map<String, Object>> edges = new ArrayList<>();
     for (ControlFlowNode src : realNodes) {
       List<ControlFlowEdge> outgoing = new ArrayList<>(cfg.outgoingEdgesOf(src));
-      boolean isBranch = src.getKind() == BranchKind.BRANCH && outgoing.size() == 2;
+      // Spoon's ControlFlowEdge carries no true/false metadata.
+      // JGraphT's DirectedPseudograph uses LinkedHashSet for edge sets, so
+      // iteration order equals insertion order. Spoon inserts the true branch
+      // first for BRANCH nodes. This is the only available heuristic.
+      boolean isBranch = src.getKind() == BranchKind.BRANCH && outgoing.size() == BRANCH_EDGE_COUNT;
       for (int i = 0; i < outgoing.size(); i++) {
         ControlFlowNode tgt = outgoing.get(i).getTargetNode();
         if (!nodeIds.containsKey(tgt)) continue;
         Map<String, Object> edge = new LinkedHashMap<>();
-        edge.put("fromBlock", nodeIds.get(src));
-        edge.put("toBlock", nodeIds.get(tgt));
+        edge.put(KEY_FROM_BLOCK, nodeIds.get(src));
+        edge.put(KEY_TO_BLOCK, nodeIds.get(tgt));
         if (isBranch) {
-          edge.put("label", i == 0 ? "T" : "F");
+          edge.put(KEY_LABEL, i == 0 ? LABEL_TRUE : LABEL_FALSE);
         }
         edges.add(edge);
       }
     }
 
     Map<String, Object> trace = new LinkedHashMap<>();
-    trace.put("class", className);
-    trace.put("method", methodName);
-    trace.put("methodSignature", className + "." + methodName + "()");
-    trace.put("blocks", blocks);
-    trace.put("edges", edges);
-    trace.put("traps", List.of());
-    trace.put("children", List.of());
+    trace.put(KEY_CLASS, className);
+    trace.put(KEY_METHOD, methodName);
+    trace.put(KEY_METHOD_SIGNATURE, className + "." + methodName + "()");
+    trace.put(KEY_BLOCKS, blocks);
+    trace.put(KEY_EDGES, edges);
+    trace.put(KEY_TRAPS, List.of());
+    trace.put(KEY_CHILDREN, List.of());
 
-    return Map.of("trace", trace, "refIndex", Map.of());
+    return Map.of(KEY_TRACE, trace, KEY_REF_INDEX, Map.of());
   }
 
   private static Map<String, Object> buildBlock(String id, ControlFlowNode node) {
     CtElement stmt = node.getStatement();
     List<Map<String, Object>> stmts = List.of();
     if (stmt != null && stmt.getPosition().isValidPosition()) {
-      stmts = List.of(Map.of("line", stmt.getPosition().getLine()));
+      stmts = List.of(Map.of(KEY_LINE, stmt.getPosition().getLine()));
     }
-    return Map.of("id", id, "stmts", stmts);
+    return Map.of(KEY_ID, id, KEY_STMTS, stmts);
   }
 }

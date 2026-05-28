@@ -11,6 +11,7 @@ from java_src_cfg import (
     _find_method,
     _stmt_text,
     build_method_cfg,
+    cfg_to_json,
 )
 
 JAVA_LANGUAGE = Language(tsjava.language())
@@ -87,22 +88,28 @@ public class Foo {
         tree = _parse(self._SRC)
         node = _find_method(tree.root_node, "beta")
         assert node is not None
+        assert node.type == "method_declaration"
 
 
 # ── _stmt_text ────────────────────────────────────────────────────────────────
 
 
 class TestStmtText:
-    def test_extracts_first_line_truncated_to_80(self):
-        src = "x" * 100 + ";\n"
-        tree = _parse(f"class C {{ void m() {{ {src} }} }}")
-        # just verify _stmt_text returns a string of <= 80 chars
-        # (full test is via build_method_cfg)
-        assert isinstance(_stmt_text(tree.root_node, src.encode()), str)
+    def test_truncates_long_first_line_to_80_chars(self):
+        src = b"x" * 100 + b";\n"
+        tree = _parse(("class C { void m() { " + "x" * 100 + "; } }"))
+        # _stmt_text on the root node; we just need ANY node with long text
+        b = _Builder()
+        bid = b.new_block()
+        b.add_stmt(bid, 1, _stmt_text(tree.root_node, src))
+        cfg = b.to_cfg("C", "m")
+        assert len(cfg.blocks[0].stmts[0]["text"]) <= 80
 
-    def test_strips_trailing_whitespace(self):
-        result = _stmt_text.__doc__  # guard the function exists
-        assert result is not None
+    def test_returns_first_line_only(self):
+        src = b"foo();\nbar();\n"
+        tree = _parse("class C { void m() { foo(); } }")
+        text = _stmt_text(tree.root_node, src)
+        assert "\n" not in text
 
 
 # ── build_method_cfg: sequential ─────────────────────────────────────────────
@@ -144,3 +151,41 @@ public class Seq {
         cfg = build_method_cfg(tree.root_node, self._SRC.encode(), "Seq", "run")
         assert cfg.class_name == "Seq"
         assert cfg.method_name == "run"
+
+
+# ── cfg_to_json ───────────────────────────────────────────────────────────────
+
+
+class TestCfgToJson:
+    def test_output_has_trace_key(self):
+        b = _Builder()
+        bid = b.new_block()
+        b.add_stmt(bid, 1, "x = 1")
+        cfg = b.to_cfg("Foo", "bar")
+        result = cfg_to_json(cfg)
+        assert "trace" in result
+
+    def test_trace_has_required_fields(self):
+        b = _Builder()
+        cfg = b.to_cfg("Foo", "bar")
+        trace = cfg_to_json(cfg)["trace"]
+        assert trace["class"] == "Foo"
+        assert trace["method"] == "bar"
+        assert trace["traps"] == []
+        assert trace["children"] == []
+
+    def test_edge_label_included_when_present(self):
+        b = _Builder()
+        b0, b1 = b.new_block(), b.new_block()
+        b.add_edge(b0, b1, "T")
+        cfg = b.to_cfg("C", "m")
+        edges = cfg_to_json(cfg)["trace"]["edges"]
+        assert edges[0]["label"] == "T"
+
+    def test_edge_label_omitted_when_empty(self):
+        b = _Builder()
+        b0, b1 = b.new_block(), b.new_block()
+        b.add_edge(b0, b1)
+        cfg = b.to_cfg("C", "m")
+        edges = cfg_to_json(cfg)["trace"]["edges"]
+        assert "label" not in edges[0]

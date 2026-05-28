@@ -25,14 +25,26 @@ def _node_label(block: dict) -> str:
         f"</TR>"
         for stmt in block.get("stmts", [])
     ]
-    body = "\n    ".join(rows) if rows else "<TR><TD>(empty)</TD></TR>"
     header = f'<TR><TD COLSPAN="2"><B>{block_id}</B></TD></TR>'
+    body = "\n    ".join(rows)
     return (
         f'<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0">\n'
         f"    {header}\n"
         f"    {body}\n"
         f"  </TABLE>>"
     )
+
+
+def _node_def(block: dict) -> str:
+    """Full Graphviz node definition (no leading indent or trailing semicolon).
+
+    Empty blocks (no stmts) render as a small filled dot to reduce visual clutter.
+    Blocks with statements render as HTML table nodes.
+    """
+    bid = block["id"]
+    if not block.get("stmts"):
+        return f'{bid} [shape=point width=0.15 style=filled fillcolor="#888888"]'
+    return f"{bid} [label={_node_label(block)}]"
 
 
 def _edge_line(edge: dict) -> str:
@@ -63,9 +75,7 @@ def _cluster_lines(region: dict, idx: int, blocks_by_id: dict) -> list[str]:
     if not block_ids:
         return []
     color = _region_color(kind)
-    node_defs = [
-        f"    {bid} [label={_node_label(blocks_by_id[bid])}];" for bid in block_ids
-    ]
+    node_defs = [f"    {_node_def(blocks_by_id[bid])};" for bid in block_ids]
     return (
         [
             f"  subgraph cluster_{idx} {{",
@@ -103,7 +113,7 @@ def render_dot(trace: dict) -> str:
     ]
 
     top_level_nodes = [
-        f"  {bid} [label={_node_label(blocks_by_id[bid])}];"
+        f"  {_node_def(blocks_by_id[bid])};"
         for bid in blocks_by_id
         if bid not in clustered
     ]

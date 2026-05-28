@@ -1,18 +1,13 @@
 """Tests for java_src_cfg_to_dot: DOT/SVG visualiser for java-src-cfg output."""
 
-from java_src_cfg_to_dot import _edge_line, _node_label, render_dot
+from java_src_cfg_to_dot import _edge_line, _node_def, _node_label, render_dot
 
 
 class TestNodeLabel:
     def test_contains_block_id(self):
-        block = {"id": "B0", "stmts": []}
+        block = {"id": "B0", "stmts": [{"line": 1, "text": "x()"}]}
         label = _node_label(block)
         assert "B0" in label
-
-    def test_empty_block_shows_empty_placeholder(self):
-        block = {"id": "B0", "stmts": []}
-        label = _node_label(block)
-        assert "(empty)" in label
 
     def test_stmt_line_and_text_appear(self):
         block = {"id": "B1", "stmts": [{"line": 5, "text": "foo()"}]}
@@ -35,6 +30,29 @@ class TestNodeLabel:
         label = _node_label(block)
         assert "a()" in label
         assert "b()" in label
+
+
+class TestNodeDef:
+    def test_empty_block_renders_as_point(self):
+        block = {"id": "B0", "stmts": []}
+        defn = _node_def(block)
+        assert "shape=point" in defn
+
+    def test_empty_block_def_contains_id(self):
+        block = {"id": "B3", "stmts": []}
+        defn = _node_def(block)
+        assert "B3" in defn
+
+    def test_non_empty_block_def_contains_label(self):
+        block = {"id": "B1", "stmts": [{"line": 2, "text": "foo()"}]}
+        defn = _node_def(block)
+        assert "label=" in defn
+        assert "foo()" in defn
+
+    def test_empty_block_def_has_no_label_attr(self):
+        block = {"id": "B0", "stmts": []}
+        defn = _node_def(block)
+        assert "label=" not in defn
 
 
 class TestEdgeLine:

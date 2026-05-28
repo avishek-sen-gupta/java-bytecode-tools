@@ -121,10 +121,30 @@ def _resolve_inputs(tree: MethodCFG, tree_metadata: dict) -> _ResolvedInput:
     }
 
 
-def merge_block_stmts(stmts: list[RawStmt]) -> list[MergedStmt]:
-    """Deduplicate stmts by source line, dropping negative lines, sorted ascending."""
-    seen: frozenset[int] = frozenset()
-    result: list[MergedStmt] = []
+def merge_block_stmts(
+    stmts: list[RawStmt], is_branch: bool = False
+) -> list[MergedStmt]:
+    """Deduplicate stmts by source line, dropping negative lines, sorted ascending.
+
+    For branch blocks (is_branch=True), the last stmt (the conditional) is preserved
+    as the final entry and never merged with preceding stmts at the same line.
+    """
+    if not stmts:
+        return []
+    if is_branch:
+        cond_line = stmts[-1]["line"]
+        seen: frozenset[int] = frozenset()
+        result: list[MergedStmt] = []
+        for s in sorted(stmts[:-1], key=lambda s: s["line"]):
+            ln = s["line"]
+            if ln >= 0 and ln not in seen and ln != cond_line:
+                seen = seen | {ln}
+                result.append({"line": ln})
+        if cond_line >= 0:
+            result.append({"line": cond_line})
+        return result
+    seen = frozenset()
+    result = []
     for s in sorted(stmts, key=lambda s: s["line"]):
         ln = s["line"]
         if ln >= 0 and ln not in seen:
@@ -146,8 +166,18 @@ def merge_stmts_pass(tree: MethodCFG) -> MethodCFG:
     result: dict = dict(tree)
 
     if "blocks" in tree:
+        branch_block_ids = frozenset(
+            e["fromBlock"]
+            for e in tree.get("edges", [])
+            if e.get("label") in ("T", "F")
+        )
         result["blocks"] = [
-            {**block, "mergedStmts": merge_block_stmts(block.get("stmts", []))}
+            {
+                **block,
+                "mergedStmts": merge_block_stmts(
+                    block.get("stmts", []), is_branch=block["id"] in branch_block_ids
+                ),
+            }
             for block in tree["blocks"]
         ]
 

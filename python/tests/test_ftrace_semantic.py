@@ -57,6 +57,29 @@ class TestMergeBlockStmts:
         merge_block_stmts(stmts)
         assert stmts == stmts_copy
 
+    # Branch block behaviour
+    def test_branch_conditional_preserved_as_last_entry(self):
+        # Conditional (last stmt) shares line 10 with an earlier stmt.
+        # It must remain the final entry so _process_block_stmts labels it BRANCH.
+        stmts: list[RawStmt] = [{"line": 9}, {"line": 10}, {"line": 9}]
+        result = merge_block_stmts(stmts, is_branch=True)
+        assert result[-1]["line"] == 9  # conditional at line 9 is last
+        assert result[-2]["line"] == 10  # earlier stmt at line 10 is before it
+
+    def test_branch_conditional_not_duplicated_when_line_unique(self):
+        # Conditional line 12 does not appear earlier — behaves normally.
+        stmts: list[RawStmt] = [{"line": 10}, {"line": 11}, {"line": 12}]
+        result = merge_block_stmts(stmts, is_branch=True)
+        assert [e["line"] for e in result] == [10, 11, 12]
+
+    def test_branch_conditional_line_excluded_from_preceding_entries(self):
+        # Line 10 appears both in preceding stmts and as the conditional.
+        # Preceding occurrence must not produce a separate entry for line 10.
+        stmts: list[RawStmt] = [{"line": 10}, {"line": 11}, {"line": 10}]
+        result = merge_block_stmts(stmts, is_branch=True)
+        assert result.count({"line": 10}) == 1  # only the conditional
+        assert result[-1]["line"] == 10
+
 
 # --- assign_trap_clusters ---
 
@@ -145,6 +168,31 @@ class TestMergeStmtsPass:
         tree_copy = deepcopy(tree)
         merge_stmts_pass(tree)
         assert tree == tree_copy
+
+    def test_branch_block_conditional_stands_alone(self):
+        # b0 is a branch block (T edge). Its last stmt (line 9) shares a line
+        # with an earlier stmt — after merge, line 9 must be the final entry.
+        tree = {
+            "class": "Foo",
+            "method": "bar",
+            "blocks": [{"id": "b0", "stmts": [{"line": 9}, {"line": 10}, {"line": 9}]}],
+            "edges": [{"fromBlock": "b0", "toBlock": "b1", "label": "T"}],
+        }
+        result = merge_stmts_pass(tree)
+        merged = result["blocks"][0]["mergedStmts"]
+        assert merged[-1]["line"] == 9
+
+    def test_non_branch_block_unchanged_dedup_behaviour(self):
+        # b0 has no T/F edge — original sort+dedup applies.
+        tree = {
+            "class": "Foo",
+            "method": "bar",
+            "blocks": [{"id": "b0", "stmts": [{"line": 9}, {"line": 10}, {"line": 9}]}],
+            "edges": [],
+        }
+        result = merge_stmts_pass(tree)
+        merged = result["blocks"][0]["mergedStmts"]
+        assert [e["line"] for e in merged] == [9, 10]
 
 
 # --- assign_clusters_pass ---

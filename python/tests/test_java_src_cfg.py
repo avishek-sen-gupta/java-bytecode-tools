@@ -189,3 +189,73 @@ class TestCfgToJson:
         cfg = b.to_cfg("C", "m")
         edges = cfg_to_json(cfg)["trace"]["edges"]
         assert "label" not in edges[0]
+
+
+# ── build_method_cfg: if/else ─────────────────────────────────────────────────
+
+
+class TestIf:
+    _IF_ONLY = """\
+public class Cond {
+    public void check(boolean flag) {
+        log();
+        if (flag) {
+            doTrue();
+        }
+        done();
+    }
+}"""
+
+    _IF_ELSE = """\
+public class Cond2 {
+    public void decide(boolean x) {
+        if (x) {
+            yes();
+        } else {
+            no();
+        }
+        after();
+    }
+}"""
+
+    def test_if_only_has_t_and_f_edges(self):
+        tree = _parse(self._IF_ONLY)
+        cfg = build_method_cfg(tree.root_node, self._IF_ONLY.encode(), "Cond", "check")
+        labels = {e.label for e in cfg.edges}
+        assert "T" in labels
+        assert "F" in labels
+
+    def test_if_only_t_and_f_leave_same_block(self):
+        tree = _parse(self._IF_ONLY)
+        cfg = build_method_cfg(tree.root_node, self._IF_ONLY.encode(), "Cond", "check")
+        from_t = {e.from_id for e in cfg.edges if e.label == "T"}
+        from_f = {e.from_id for e in cfg.edges if e.label == "F"}
+        assert from_t == from_f
+
+    def test_if_else_has_t_and_f_edges(self):
+        tree = _parse(self._IF_ELSE)
+        cfg = build_method_cfg(
+            tree.root_node, self._IF_ELSE.encode(), "Cond2", "decide"
+        )
+        labels = {e.label for e in cfg.edges}
+        assert "T" in labels
+        assert "F" in labels
+
+    def test_if_else_branches_converge_to_join(self):
+        tree = _parse(self._IF_ELSE)
+        cfg = build_method_cfg(
+            tree.root_node, self._IF_ELSE.encode(), "Cond2", "decide"
+        )
+        incoming: dict[str, list[str]] = {}
+        for e in cfg.edges:
+            incoming.setdefault(e.to_id, []).append(e.from_id)
+        join_blocks = [bid for bid, srcs in incoming.items() if len(srcs) >= 2]
+        assert len(join_blocks) >= 1
+
+    def test_if_else_after_stmt_appears(self):
+        tree = _parse(self._IF_ELSE)
+        cfg = build_method_cfg(
+            tree.root_node, self._IF_ELSE.encode(), "Cond2", "decide"
+        )
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("after" in t for t in all_texts)

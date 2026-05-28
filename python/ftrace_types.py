@@ -178,16 +178,22 @@ class ClusterAssignment(TypedDict):
 BlockAliases = dict[str, str]
 
 
-class SemanticNode(TypedDict):
-    """Node in the semantic graph.
-
-    All fields required.
-    """
-
+class _SemanticNodeRequired(TypedDict):
     id: str
     lines: list[int]
     kind: NodeKind
     label: list[str]
+    className: str
+
+
+class SemanticNode(_SemanticNodeRequired, total=False):
+    """Node in the semantic graph.
+
+    Required: id, lines, kind, label, className.
+    Optional: source (added by ftrace-source-enrich).
+    """
+
+    source: str
 
 
 # SemanticEdge: from/to required, branch optional

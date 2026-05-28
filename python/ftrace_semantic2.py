@@ -72,6 +72,7 @@ def _build_ref_nodes(
             "lines": [],
             "kind": NodeKind.REF,
             "label": [label],
+            "className": block.get("class", ""),
         }
         return (
             [*nodes, node],

@@ -211,6 +211,19 @@ class TestBuildSemanticGraphPass:
         assert result["nodes"][0]["id"] == "n100"
         assert counter.value == 101
 
+    def test_nodes_carry_class_name(self):
+        tree = {
+            "class": "com.example.Foo",
+            "method": "bar",
+            "blocks": [{"id": "b0", "stmts": [{"line": 10}]}],
+            "edges": [],
+            "traps": [],
+        }
+        enriched = merge_stmts_pass(tree)
+        enriched = assign_clusters_pass(enriched)
+        result, _ = build_semantic_graph_pass(enriched)
+        assert result["nodes"][0]["className"] == "com.example.Foo"
+
 
 # --- trap edge propagation ---
 

@@ -31,6 +31,7 @@ from ftrace_types import (
 )
 
 # --- Field-name constants (raw-tree dict keys) ---
+_F_CLASS = "class"
 _F_BLOCKS = "blocks"
 _F_EDGES = "edges"
 _F_TRAPS = "traps"
@@ -224,6 +225,7 @@ def _process_block_stmts(
     merged: list[MergedStmt],
     start_id: int,
     is_branch_block: bool = False,
+    class_name: str = "",
 ) -> list[SemanticNode]:
     """Build semantic nodes for one block's merged statements."""
     last_idx = len(merged) - 1
@@ -237,6 +239,7 @@ def _process_block_stmts(
                 else NodeKind.PLAIN
             ),
             "label": [f"L{entry['line']}"],
+            "className": class_name,
         }
         for idx, entry in enumerate(merged)
     ]
@@ -246,6 +249,7 @@ def _build_nodes(
     blocks: list[RawBlock],
     next_id: int,
     branch_block_ids: frozenset[str] = frozenset(),
+    class_name: str = "",
 ) -> _NodeBuildResult:
     """Build semantic nodes from blocks. Pure function using reduce fold.
 
@@ -269,6 +273,7 @@ def _build_nodes(
                 "lines": [],
                 "kind": NodeKind.BRANCH if is_branch else NodeKind.PLAIN,
                 "label": [bid],
+                "className": class_name,
             }
             return (
                 [*nodes, placeholder],
@@ -279,7 +284,7 @@ def _build_nodes(
             )
 
         # Normal block: build nodes from merged statements
-        block_nodes = _process_block_stmts(merged, counter, is_branch)
+        block_nodes = _process_block_stmts(merged, counter, is_branch, class_name)
         nids = [n["id"] for n in block_nodes]
         return (
             [*nodes, *block_nodes],
@@ -536,7 +541,8 @@ def _build_from_blocks(
     branch_block_ids = frozenset(
         e["fromBlock"] for e in resolved["edges"] if e.get("label") in ("T", "F")
     )
-    node_build = _build_nodes(resolved["blocks"], next_id, branch_block_ids)
+    class_name = tree.get(_F_CLASS, "")
+    node_build = _build_nodes(resolved["blocks"], next_id, branch_block_ids, class_name)
     edge_build = _build_edges(
         resolved["edges"],
         node_build["block_first"],

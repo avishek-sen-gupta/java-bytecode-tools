@@ -15,7 +15,13 @@ def _graph(**kwargs) -> FlatSemanticGraph:
 
 
 def _node(nid: str, kind: NodeKind = NodeKind.PLAIN, label=None):
-    return {"id": nid, "lines": [1], "kind": kind, "label": label or [nid]}
+    return {
+        "id": nid,
+        "lines": [1],
+        "kind": kind,
+        "label": label or [nid],
+        "className": "com.example.Foo",
+    }
 
 
 # --- DOT structure ---

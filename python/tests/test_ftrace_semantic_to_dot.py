@@ -31,7 +31,13 @@ def _semantic_node(
     kind: NodeKind = NodeKind.PLAIN,
     label: list[str] = ["L10"],
 ) -> SemanticNode:
-    return {"id": nid, "lines": list(lines), "kind": kind, "label": list(label)}
+    return {
+        "id": nid,
+        "lines": list(lines),
+        "kind": kind,
+        "label": list(label),
+        "className": "com.example.Foo",
+    }
 
 
 def _semantic_edge(src: str = "n0", dst: str = "n1", branch: str = "") -> SemanticEdge:

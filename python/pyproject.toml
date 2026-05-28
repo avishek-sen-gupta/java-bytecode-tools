@@ -11,7 +11,11 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["black>=25.1", "pytest>=8.0"]
+dev = [
+    "black>=25.1",
+ "mutmut>=3.5.0",
+ "pytest>=8.0",
+]
 
 [project.scripts]
 ftrace-semantic-to-dot = "ftrace_semantic_to_dot:main"
@@ -51,6 +55,11 @@ ftrace-source-enrich = "ftrace_source_enrich:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.mutmut]
+paths_to_mutate = ["xtrace_slice.py"]
+also_copy = ["ftrace_types.py"]
+pytest_add_cli_args = ["tests/test_xtrace_slice.py", "-x", "-k", "not CLI"]
 
 [tool.pyright]
 exclude = ["tests", ".venv"]

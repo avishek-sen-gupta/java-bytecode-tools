@@ -50,6 +50,10 @@ class LineProbeTransformerTest {
     for (int i = 1; i < trace.size(); i++) {
       assertTrue(trace.get(i)[1] >= trace.get(i - 1)[1], "line numbers must be non-decreasing");
     }
+    // At least two line probes for a method with multiple statements
+    assertTrue(trace.size() >= 2, "expected at least 2 line probe hits for compute()");
+    // All line numbers should be plausible (positive)
+    assertTrue(trace.stream().allMatch(e -> e[1] > 0), "all line numbers must be positive");
   }
 
   // --- helpers ---

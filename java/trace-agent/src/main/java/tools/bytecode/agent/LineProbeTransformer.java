@@ -68,8 +68,8 @@ public final class LineProbeTransformer implements ClassFileTransformer {
     @Override
     public void visitLineNumber(int line, Label start) {
       super.visitLineNumber(line, start);
-      mv.visitIntInsn(Opcodes.SIPUSH, classId);
-      mv.visitIntInsn(Opcodes.SIPUSH, line);
+      mv.visitLdcInsn(classId);
+      mv.visitLdcInsn(line);
       mv.visitMethodInsn(
           Opcodes.INVOKESTATIC, COLLECTOR_INTERNAL, "record", RECORD_DESCRIPTOR, false);
     }

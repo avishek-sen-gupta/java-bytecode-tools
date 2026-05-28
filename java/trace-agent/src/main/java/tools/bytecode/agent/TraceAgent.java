@@ -47,13 +47,23 @@ public final class TraceAgent {
   static List<Map<String, Object>> loadPath(String pathFile, int pathIndex) throws Exception {
     List<List<Map<String, Object>>> allPaths =
         MAPPER.readValue(new File(pathFile), new TypeReference<>() {});
+    if (pathIndex < 0 || pathIndex >= allPaths.size()) {
+      throw new IllegalArgumentException(
+          "path_index " + pathIndex + " is out of range; file has " + allPaths.size() + " path(s)");
+    }
     return allPaths.get(pathIndex);
   }
 
   static Map<String, Integer> buildClassIdMap(List<Map<String, Object>> path) {
     var dotNames =
         path.stream()
-            .map(step -> (String) step.get("class"))
+            .map(
+                step -> {
+                  String cls = (String) step.get("class");
+                  if (cls == null)
+                    throw new IllegalArgumentException("Path step missing 'class' key: " + step);
+                  return cls;
+                })
             .collect(Collectors.toCollection(LinkedHashSet::new));
     var nameList = List.copyOf(dotNames);
     return IntStream.range(0, nameList.size())

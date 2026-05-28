@@ -272,6 +272,49 @@ class TestBuildSemanticGraphPass:
         result, _ = build_semantic_graph_pass(enriched)
         assert result["nodes"][0]["className"] == "com.example.Foo"
 
+    def test_stmt_id_survives_full_plain_block_pass_chain(self):
+        # stmtId must flow: RawStmt → merge_block_stmts → MergedStmt → SemanticNode
+        tree = {
+            "class": "com.example.Foo",
+            "method": "bar",
+            "blocks": [{"id": "b0", "stmts": [{"line": 10, "stmtId": "s42"}]}],
+            "edges": [],
+            "traps": [],
+            "metadata": {},
+        }
+        enriched = merge_stmts_pass(tree)
+        result, _ = build_semantic_graph_pass(enriched)
+        assert result["nodes"][0]["stmtId"] == "s42"
+
+    def test_stmt_id_survives_full_branch_block_pass_chain(self):
+        # stmtId on the conditional stmt must reach the BRANCH SemanticNode
+        tree = {
+            "class": "com.example.Foo",
+            "method": "bar",
+            "blocks": [
+                {
+                    "id": "b0",
+                    "stmts": [
+                        {"line": 10, "stmtId": "s1"},
+                        {"line": 11, "stmtId": "s2"},
+                    ],
+                },
+                {"id": "b1", "stmts": [{"line": 12}]},
+                {"id": "b2", "stmts": [{"line": 13}]},
+            ],
+            "edges": [
+                {"fromBlock": "b0", "toBlock": "b1", "label": "T"},
+                {"fromBlock": "b0", "toBlock": "b2", "label": "F"},
+            ],
+            "traps": [],
+            "metadata": {},
+        }
+        enriched = merge_stmts_pass(tree)
+        result, _ = build_semantic_graph_pass(enriched)
+        branch_nodes = [n for n in result["nodes"] if n["kind"] == "branch"]
+        assert len(branch_nodes) == 1
+        assert branch_nodes[0]["stmtId"] == "s2"
+
 
 # --- trap edge propagation ---
 

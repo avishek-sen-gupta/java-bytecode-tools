@@ -129,19 +129,30 @@ def merge_block_stmts(
     For branch blocks (is_branch=True), the last stmt (the conditional) is preserved
     as the final entry and never merged with preceding stmts at the same line.
     """
+
+    def _entry(s: RawStmt) -> MergedStmt:
+        return cast(
+            MergedStmt,
+            {
+                "line": s["line"],
+                **({} if "stmtId" not in s else {"stmtId": s["stmtId"]}),
+            },
+        )
+
     if not stmts:
         return []
     if is_branch:
-        cond_line = stmts[-1]["line"]
+        cond_stmt = stmts[-1]
+        cond_line = cond_stmt["line"]
         seen: frozenset[int] = frozenset()
         result: list[MergedStmt] = []
         for s in sorted(stmts[:-1], key=lambda s: s["line"]):
             ln = s["line"]
             if ln >= 0 and ln not in seen and ln != cond_line:
                 seen = seen | {ln}
-                result.append({"line": ln})
+                result.append(_entry(s))
         if cond_line >= 0:
-            result.append({"line": cond_line})
+            result.append(_entry(cond_stmt))
         return result
     seen = frozenset()
     result = []
@@ -149,7 +160,7 @@ def merge_block_stmts(
         ln = s["line"]
         if ln >= 0 and ln not in seen:
             seen = seen | {ln}
-            result.append({"line": ln})
+            result.append(_entry(s))
     return result
 
 
@@ -260,17 +271,21 @@ def _process_block_stmts(
     """Build semantic nodes for one block's merged statements."""
     last_idx = len(merged) - 1
     return [
-        {
-            "id": f"n{start_id + idx}",
-            "lines": [entry["line"]],
-            "kind": (
-                NodeKind.BRANCH
-                if (idx == last_idx and is_branch_block)
-                else NodeKind.PLAIN
-            ),
-            "label": [f"L{entry['line']}"],
-            "className": class_name,
-        }
+        cast(
+            SemanticNode,
+            {
+                "id": f"n{start_id + idx}",
+                "lines": [entry["line"]],
+                "kind": (
+                    NodeKind.BRANCH
+                    if (idx == last_idx and is_branch_block)
+                    else NodeKind.PLAIN
+                ),
+                "label": [f"L{entry['line']}"],
+                "className": class_name,
+                **({} if "stmtId" not in entry else {"stmtId": entry["stmtId"]}),
+            },
+        )
         for idx, entry in enumerate(merged)
     ]
 

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+import ftrace_source_enrich
 from ftrace_source_enrich import (
     find_java_file,
     find_statement_at_line,
@@ -152,7 +153,14 @@ class TestEnrichGraph:
         )
         nodes = [_make_node("n0", 4), _make_node("n1", 4)]
         graph = _make_graph(nodes)
-        result = enrich_graph(graph, (tmp_path,))
+        import unittest.mock
+
+        real_parse = ftrace_source_enrich.PARSER.parse
+        mock_parser = unittest.mock.MagicMock(wraps=ftrace_source_enrich.PARSER)
+        mock_parser.parse.side_effect = real_parse
+        with unittest.mock.patch("ftrace_source_enrich.PARSER", mock_parser):
+            result = enrich_graph(graph, (tmp_path,))
+        assert mock_parser.parse.call_count == 1
         assert result["nodes"][0].get("source") == "int x = 1;"
         assert result["nodes"][1].get("source") == "int x = 1;"
 

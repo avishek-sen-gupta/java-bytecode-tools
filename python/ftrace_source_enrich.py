@@ -11,14 +11,13 @@ import logging
 import sys
 from pathlib import Path
 
-import tree_sitter_java as tsjava
-from tree_sitter import Language, Parser
+from tree_sitter import Parser
 
+from ast_extract import JAVA_LANGUAGE
 from ftrace_types import FlatSemanticGraph, SemanticNode
 
 _log = logging.getLogger(__name__)
 
-JAVA_LANGUAGE = Language(tsjava.language())
 PARSER = Parser(JAVA_LANGUAGE)
 
 # Tree-sitter node types that represent Java statements

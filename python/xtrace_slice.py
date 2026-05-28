@@ -15,11 +15,14 @@ Execution order (when applicable):
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import cast
 
 from ftrace_types import MethodCFG, RawBlock, RawBlockEdge, RawTrap
+
+_log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Ref-expansion  (from ftrace_expand_refs)
@@ -204,6 +207,19 @@ def slice_edges(edges: list[RawBlockEdge], kept: frozenset[str]) -> list[RawBloc
     ]
 
 
+def pruned_conditional_edges(
+    original_edges: list[RawBlockEdge], kept: frozenset[str]
+) -> list[RawBlockEdge]:
+    """Return T/F labeled edges whose source is kept but target was removed by slicing."""
+    return [
+        e
+        for e in original_edges
+        if e.get("label") in ("T", "F")
+        and e["fromBlock"] in kept
+        and e["toBlock"] not in kept
+    ]
+
+
 def slice_traps(traps: list[RawTrap], kept: frozenset[str]) -> list[RawTrap]:
     """Return traps with any block overlap with kept, trimming block lists to intersection."""
     result: list[RawTrap] = []
@@ -255,6 +271,16 @@ def intra_slice(cfg: MethodCFG, from_line: int, to_line: int) -> MethodCFG:
     if not kept:
         kept = from_blocks
 
+    method_label = f"{cfg.get('class', '?')}.{cfg.get('method', '?')}"
+    for e in pruned_conditional_edges(cfg.get("edges", []), kept):
+        _log.warning(
+            "[pruned_branch] %s:%s — %s edge to %s removed (not on slice path)",
+            method_label,
+            e["fromBlock"],
+            e.get("label"),
+            e["toBlock"],
+        )
+
     sliced_blocks = slice_blocks(blocks, kept)
     sliced_edges = slice_edges(cfg.get("edges", []), kept)
     sliced_traps = slice_traps(cfg.get("traps", []), kept)
@@ -279,6 +305,7 @@ def intra_slice(cfg: MethodCFG, from_line: int, to_line: int) -> MethodCFG:
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.WARNING, stream=sys.stderr, format="%(message)s")
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

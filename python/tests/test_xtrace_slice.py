@@ -870,6 +870,100 @@ class TestIntraSliceWithTrapEdges:
 
 
 # ---------------------------------------------------------------------------
+# Pruned conditional branch warnings
+# ---------------------------------------------------------------------------
+
+
+class TestPrunedConditionalEdges:
+    def test_returns_labeled_edge_whose_target_was_removed(self):
+        from xtrace_slice import pruned_conditional_edges
+
+        edges = [_edge("b0", "b1", "T"), _edge("b0", "b2", "F")]
+        kept = frozenset({"b0", "b1"})  # b2 removed
+        result = pruned_conditional_edges(edges, kept)
+        assert len(result) == 1
+        assert result[0]["fromBlock"] == "b0"
+        assert result[0]["label"] == "F"
+
+    def test_ignores_unlabeled_pruned_edges(self):
+        from xtrace_slice import pruned_conditional_edges
+
+        edges = [_edge("b0", "b1"), _edge("b1", "b2")]
+        kept = frozenset({"b0"})
+        result = pruned_conditional_edges(edges, kept)
+        assert result == []
+
+    def test_no_result_when_both_targets_kept(self):
+        from xtrace_slice import pruned_conditional_edges
+
+        edges = [_edge("b0", "b1", "T"), _edge("b0", "b2", "F")]
+        kept = frozenset({"b0", "b1", "b2"})
+        result = pruned_conditional_edges(edges, kept)
+        assert result == []
+
+    def test_ignores_edges_from_pruned_source(self):
+        from xtrace_slice import pruned_conditional_edges
+
+        # b0 itself is not in kept — only warn about kept blocks losing a direction
+        edges = [_edge("b0", "b1", "T"), _edge("b0", "b2", "F")]
+        kept = frozenset({"b1", "b2"})
+        result = pruned_conditional_edges(edges, kept)
+        assert result == []
+
+
+class TestIntraSlicePrunedBranchLogging:
+    def _cfg(self, blocks, edges):
+        return {
+            "class": "com.example.Svc",
+            "method": "process",
+            "blocks": blocks,
+            "edges": edges,
+            "traps": [],
+            "children": [],
+        }
+
+    def test_logs_warning_when_conditional_branch_pruned(self, caplog):
+        import logging
+
+        blocks = [_block("b0", [10]), _block("b1", [20]), _block("b2", [30])]
+        edges = [_edge("b0", "b1", "T"), _edge("b0", "b2", "F"), _edge("b1", "b2")]
+        # slice from 10 to 20: b2 is the to_block but also reachable from b1,
+        # so kept = {b0, b1, b2}. Need b2 to be unreachable to force pruning.
+        # Use a graph where F leads to b3 (dead end not on path to b1):
+        blocks = [
+            _block("b0", [10]),
+            _block("b1", [20]),
+            _block("b3", [99]),
+        ]
+        edges = [_edge("b0", "b1", "T"), _edge("b0", "b3", "F")]
+        with caplog.at_level(logging.WARNING, logger="xtrace_slice"):
+            intra_slice(self._cfg(blocks, edges), 10, 20)
+        assert any("pruned_branch" in r.message for r in caplog.records)
+        assert any("b0" in r.message for r in caplog.records)
+
+    def test_no_warning_when_both_branches_kept(self, caplog):
+        import logging
+
+        # Diamond: b0 branches T→b1 and F→b2, both converge at b3 (sink).
+        # Slicing from b0 to b3 keeps all blocks — no branch pruned.
+        blocks = [
+            _block("b0", [10]),
+            _block("b1", [20]),
+            _block("b2", [30]),
+            _block("b3", [40]),
+        ]
+        edges = [
+            _edge("b0", "b1", "T"),
+            _edge("b0", "b2", "F"),
+            _edge("b1", "b3"),
+            _edge("b2", "b3"),
+        ]
+        with caplog.at_level(logging.WARNING, logger="xtrace_slice"):
+            intra_slice(self._cfg(blocks, edges), 10, 40)
+        assert not any("pruned_branch" in r.message for r in caplog.records)
+
+
+# ---------------------------------------------------------------------------
 # CLI tests — equivalent to TestSliceParamsInterSlice and TestSliceParamsIntraSlice
 # ---------------------------------------------------------------------------
 

@@ -27,6 +27,7 @@
         <maven.compiler.target>21</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <sootup.version>2.0.0</sootup.version>
+        <spoon.version>11.2.1</spoon.version>
     </properties>
 
     <dependencyManagement>
@@ -116,6 +117,18 @@
                 <artifactId>junit-jupiter</artifactId>
                 <version>5.11.3</version>
                 <scope>test</scope>
+            </dependency>
+
+            <!-- Spoon source-level analysis -->
+            <dependency>
+                <groupId>fr.inria.gforge.spoon</groupId>
+                <artifactId>spoon-core</artifactId>
+                <version>${spoon.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>fr.inria.gforge.spoon</groupId>
+                <artifactId>spoon-control-flow</artifactId>
+                <version>0.0.2-SNAPSHOT</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

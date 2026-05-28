@@ -64,6 +64,9 @@ def _render_node(nid: str, node: SemanticNode) -> str:
     source = node.get("source", "")
     if source:
         parts.append(source)
+    jimple = node.get("jimple", "")
+    if jimple:
+        parts.append(jimple)
     label = r"\n".join(escape(p) for p in parts)
     kind = NodeKind(node["kind"])
     style = NODE_STYLE.get(kind, NODE_STYLE[NodeKind.PLAIN])

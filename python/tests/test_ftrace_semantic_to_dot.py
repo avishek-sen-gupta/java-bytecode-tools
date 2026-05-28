@@ -132,6 +132,21 @@ class TestRenderNode:
         assert "L42" in result
         assert "source" not in result
 
+    def test_jimple_appended_to_label_when_present(self):
+        node = _semantic_node(nid="n0", kind=NodeKind.BRANCH, label=["L10"])
+        node["jimple"] = "if $i0 > 0 goto label1"
+        result = _render_node("n0", node)
+        assert "if $i0 > 0 goto label1" in result
+
+    def test_jimple_appears_after_source(self):
+        node = _semantic_node(nid="n0", kind=NodeKind.BRANCH, label=["L10"])
+        node["source"] = "if (x > 0)"
+        node["jimple"] = "if $i0 > 0 goto label1"
+        result = _render_node("n0", node)
+        src_pos = result.index("if (x > 0)")
+        jimple_pos = result.index("if $i0 > 0 goto label1")
+        assert src_pos < jimple_pos
+
 
 # --- _render_edge ---
 

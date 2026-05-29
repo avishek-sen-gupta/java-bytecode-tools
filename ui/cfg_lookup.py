@@ -1,0 +1,128 @@
+"""Source-file discovery, call-graph indexing, and subprocess wrappers."""
+
+import json
+import subprocess
+from itertools import groupby as _groupby
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).parent.parent
+_BYTECODE_CMD = str(_REPO_ROOT / "scripts" / "bytecode.sh")
+
+
+def parse_sig(sig: str) -> tuple[str, str]:
+    """'<com.example.Foo: void bar(X, Y)>' → ('com.example.Foo', 'bar')"""
+    inner = sig.strip("<>")
+    cls, rest = inner.split(": ", 1)
+    method_name = rest.split("(")[0].split()[-1]
+    return cls, method_name
+
+
+def load_callgraph_index(path: Path) -> dict[tuple[str, str, int], list[tuple[str, str]]]:
+    """Build (caller_class, caller_method, line) → [(callee_class, callee_method)] index."""
+    callsites = json.loads(path.read_text()).get("callsites", {})
+    pairs = sorted(
+        [
+            ((caller_cls, caller_method, line), parse_sig(callee_sig))
+            for caller_sig, callee_lines in callsites.items()
+            for callee_sig, line in callee_lines.items()
+            for caller_cls, caller_method in (parse_sig(caller_sig),)
+        ],
+        key=lambda p: p[0],
+    )
+    return {
+        key: [callee for _, callee in group]
+        for key, group in _groupby(pairs, key=lambda p: p[0])
+    }
+
+
+def cg_by_line(callgraph_index: dict, cls: str, method: str) -> dict[int, list[tuple[str, str]]]:
+    """Extract call graph entries for a specific class+method, keyed by line."""
+    return {
+        line: candidates
+        for (c, m, line), candidates in callgraph_index.items()
+        if c == cls and m == method
+    }
+
+
+def find_source_file(source_root: Path, cls: str) -> Path:
+    suffix = cls.replace(".", "/") + ".java"
+    matches = [p for p in source_root.rglob("*.java") if p.as_posix().endswith(suffix)]
+    if not matches:
+        raise FileNotFoundError(f"Source not found for class: {cls}")
+    return matches[0]
+
+
+def find_concrete_implementations(
+    callgraph_index: dict, method: str
+) -> list[tuple[str, str]]:
+    """Find classes that implement the given method name.
+
+    Searches caller keys first (concrete method bodies) then callee entries
+    (dispatch targets).  Caller keys are the primary source: a class appears
+    as a caller key only when its method body was analysed.
+    """
+    seen: set[tuple[str, str]] = set()
+    results: list[tuple[str, str]] = []
+
+    def _add(c: str, m: str) -> None:
+        if (c, m) not in seen:
+            seen.add((c, m))
+            results.append((c, m))
+
+    for caller_cls, caller_meth, _line in callgraph_index:
+        if caller_meth == method:
+            _add(caller_cls, caller_meth)
+
+    for callees in callgraph_index.values():
+        for callee_cls, callee_meth in callees:
+            if callee_meth == method:
+                _add(callee_cls, callee_meth)
+
+    return results
+
+
+def run_java_src_cfg(source_file: Path, cls: str, method: str) -> dict:
+    try:
+        result = subprocess.run(
+            ["java-src-cfg", "--source-file", str(source_file), "--class", cls, "--method", method],
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        raise RuntimeError("java-src-cfg not found — is bytecode-tools installed in this venv?")
+    if result.returncode != 0:
+        raise RuntimeError(f"java-src-cfg failed for {cls}.{method}")
+    return json.loads(result.stdout)
+
+
+def run_symbol_types(source_root: Path, cls: str, jars: list[Path]) -> dict:
+    jar_args = [arg for jar in jars for arg in ("--jar", str(jar))]
+    try:
+        result = subprocess.run(
+            [_BYTECODE_CMD, "symbol-types", "--source-root", str(source_root), "--class", cls] + jar_args,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        return {"class": cls, "methods": []}
+    if result.returncode != 0:
+        return {"class": cls, "methods": []}
+    return json.loads(result.stdout)
+
+
+def extract_calls(symbols: dict, method: str) -> list[dict]:
+    return next(
+        (m.get("calls", []) for m in symbols.get("methods", []) if m.get("method", "") == method),
+        [],
+    )
+
+
+def render_svg(dot_src: str) -> str:
+    result = subprocess.run(
+        ["dot", "-Tsvg"],
+        input=dot_src.encode(),
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"dot failed: {result.stderr.decode()}")
+    return result.stdout.decode()

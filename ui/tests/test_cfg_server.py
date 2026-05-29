@@ -52,9 +52,9 @@ def test_cfg_returns_html(tmp_path):
     _make_source(tmp_path, "com.example.Foo")
     configure(tmp_path, [])
 
-    with patch.object(cfg_server, "_run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
-         patch.object(cfg_server, "_run_symbol_types", return_value=_fake_symbols("com.example.Foo", "bar")), \
-         patch.object(cfg_server, "_render_svg", return_value=FAKE_SVG):
+    with patch.object(cfg_server, "run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "run_symbol_types", return_value=_fake_symbols("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "render_svg", return_value=FAKE_SVG):
         client = TestClient(app)
         response = client.get("/cfg?class=com.example.Foo&method=bar")
 
@@ -66,9 +66,9 @@ def test_cfg_response_contains_inline_svg(tmp_path):
     _make_source(tmp_path, "com.example.Foo")
     configure(tmp_path, [])
 
-    with patch.object(cfg_server, "_run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
-         patch.object(cfg_server, "_run_symbol_types", return_value=_fake_symbols("com.example.Foo", "bar")), \
-         patch.object(cfg_server, "_render_svg", return_value=FAKE_SVG):
+    with patch.object(cfg_server, "run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "run_symbol_types", return_value=_fake_symbols("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "render_svg", return_value=FAKE_SVG):
         client = TestClient(app)
         response = client.get("/cfg?class=com.example.Foo&method=bar")
 
@@ -88,7 +88,7 @@ def test_interface_method_returns_no_cfg_page(tmp_path):
     _make_source(tmp_path, "com.example.Foo")
     configure(tmp_path, [])
 
-    with patch.object(cfg_server, "_run_java_src_cfg", side_effect=RuntimeError("java-src-cfg failed")):
+    with patch.object(cfg_server, "run_java_src_cfg", side_effect=RuntimeError("java-src-cfg failed")):
         client = TestClient(app)
         response = client.get("/cfg?class=com.example.Foo&method=abstractMethod")
 
@@ -101,7 +101,7 @@ def test_interface_method_shows_concrete_impls(tmp_path):
     cg_index = {("com.example.Caller", "go", 5): [("com.example.FooImpl", "abstractMethod")]}
     configure(tmp_path, [], cg_index)
 
-    with patch.object(cfg_server, "_run_java_src_cfg", side_effect=RuntimeError("java-src-cfg failed")):
+    with patch.object(cfg_server, "run_java_src_cfg", side_effect=RuntimeError("java-src-cfg failed")):
         client = TestClient(app)
         response = client.get("/cfg?class=com.example.IFoo&method=abstractMethod")
 
@@ -110,39 +110,13 @@ def test_interface_method_shows_concrete_impls(tmp_path):
     assert "/cfg?class=com.example.FooImpl" in response.text
 
 
-def test_find_concrete_implementations_returns_unique():
-    from cfg_server import _find_concrete_implementations
-    index = {
-        ("A", "m", 1): [("ImplX", "process"), ("ImplY", "process")],
-        ("B", "n", 2): [("ImplX", "process")],  # duplicate callee
-    }
-    result = _find_concrete_implementations(index, "process")
-    assert ("ImplX", "process") in result
-    assert ("ImplY", "process") in result
-    assert result.count(("ImplX", "process")) == 1
-
-
-def test_find_concrete_implementations_finds_caller_keys():
-    """Caller keys (concrete method bodies) are the primary implementation source."""
-    from cfg_server import _find_concrete_implementations
-    # ConcreteImpl.process has a body (it's a caller key), interface is only a callee
-    index = {
-        ("IFoo", "caller", 5): [("IFoo", "process")],         # dispatch to interface
-        ("ConcreteImpl", "process", 1): [("Dep", "helper")],   # impl body calls Dep
-    }
-    result = _find_concrete_implementations(index, "process")
-    assert ("ConcreteImpl", "process") in result
-    assert ("IFoo", "process") in result
-    assert result.count(("ConcreteImpl", "process")) == 1
-
-
 def test_render_svg_failure_returns_500(tmp_path):
     _make_source(tmp_path, "com.example.Foo")
     configure(tmp_path, [])
 
-    with patch.object(cfg_server, "_run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
-         patch.object(cfg_server, "_run_symbol_types", return_value=_fake_symbols("com.example.Foo", "bar")), \
-         patch.object(cfg_server, "_render_svg", side_effect=RuntimeError("dot failed")):
+    with patch.object(cfg_server, "run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "run_symbol_types", return_value=_fake_symbols("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "render_svg", side_effect=RuntimeError("dot failed")):
         client = TestClient(app)
         response = client.get("/cfg?class=com.example.Foo&method=bar")
 
@@ -153,9 +127,9 @@ def test_symbol_types_failure_still_renders(tmp_path):
     _make_source(tmp_path, "com.example.Foo")
     configure(tmp_path, [])
 
-    with patch.object(cfg_server, "_run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
-         patch.object(cfg_server, "_run_symbol_types", return_value={"class": "com.example.Foo", "methods": []}), \
-         patch.object(cfg_server, "_render_svg", return_value=FAKE_SVG):
+    with patch.object(cfg_server, "run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "run_symbol_types", return_value={"class": "com.example.Foo", "methods": []}), \
+         patch.object(cfg_server, "render_svg", return_value=FAKE_SVG):
         client = TestClient(app)
         response = client.get("/cfg?class=com.example.Foo&method=bar")
 
@@ -163,17 +137,17 @@ def test_symbol_types_failure_still_renders(tmp_path):
 
 
 def test_parse_sig_extracts_class_and_method():
-    from cfg_server import _parse_sig
-    assert _parse_sig("<com.example.Foo: void bar()>") == ("com.example.Foo", "bar")
+    from cfg_lookup import parse_sig
+    assert parse_sig("<com.example.Foo: void bar()>") == ("com.example.Foo", "bar")
 
 
 def test_parse_sig_with_params():
-    from cfg_server import _parse_sig
-    assert _parse_sig("<com.example.Foo: int compute(java.lang.String, int)>") == ("com.example.Foo", "compute")
+    from cfg_lookup import parse_sig
+    assert parse_sig("<com.example.Foo: int compute(java.lang.String, int)>") == ("com.example.Foo", "compute")
 
 
 def test_load_callgraph_index(tmp_path):
-    from cfg_server import _load_callgraph_index
+    from cfg_lookup import load_callgraph_index
     cg_file = tmp_path / "cg.json"
     cg_file.write_text(json.dumps({
         "callsites": {
@@ -182,7 +156,7 @@ def test_load_callgraph_index(tmp_path):
             }
         }
     }))
-    index = _load_callgraph_index(cg_file)
+    index = load_callgraph_index(cg_file)
     assert index[("com.example.Foo", "bar", 42)] == [("com.example.Baz", "qux")]
 
 
@@ -192,10 +166,35 @@ def test_callgraph_endpoint_uses_cg(tmp_path):
     cg_index = {("com.example.Foo", "bar", 1): [("com.example.ServiceImpl", "process")]}
     configure(tmp_path, [], cg_index)
 
-    with patch.object(cfg_server, "_run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
-         patch.object(cfg_server, "_run_symbol_types", return_value=_fake_symbols("com.example.Foo", "bar")), \
-         patch.object(cfg_server, "_render_svg", return_value=FAKE_SVG):
+    with patch.object(cfg_server, "run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "run_symbol_types", return_value=_fake_symbols("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "render_svg", return_value=FAKE_SVG):
         client = TestClient(app)
         response = client.get("/cfg?class=com.example.Foo&method=bar")
 
     assert response.status_code == 200
+
+
+def test_find_concrete_implementations_returns_unique():
+    from cfg_lookup import find_concrete_implementations
+    index = {
+        ("A", "m", 1): [("ImplX", "process"), ("ImplY", "process")],
+        ("B", "n", 2): [("ImplX", "process")],  # duplicate callee
+    }
+    result = find_concrete_implementations(index, "process")
+    assert ("ImplX", "process") in result
+    assert ("ImplY", "process") in result
+    assert result.count(("ImplX", "process")) == 1
+
+
+def test_find_concrete_implementations_finds_caller_keys():
+    """Caller keys (concrete method bodies) are the primary implementation source."""
+    from cfg_lookup import find_concrete_implementations
+    index = {
+        ("IFoo", "caller", 5): [("IFoo", "process")],
+        ("ConcreteImpl", "process", 1): [("Dep", "helper")],
+    }
+    result = find_concrete_implementations(index, "process")
+    assert ("ConcreteImpl", "process") in result
+    assert ("IFoo", "process") in result
+    assert result.count(("ConcreteImpl", "process")) == 1

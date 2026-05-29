@@ -32,6 +32,12 @@ def _href(name: str, declaring_type: str) -> str:
     return f"/cfg?class={declaring_type}&amp;method={html.escape(name)}"
 
 
+def _impl_td(cls: str, meth: str) -> str:
+    short = cls.split(".")[-1]
+    href = _href(meth, cls)
+    return f'<TD ALIGN="LEFT" HREF="{href}" TARGET="_top"><U>[{html.escape(short)}]</U></TD>'
+
+
 def _stmt_td(
     stmt: dict,
     calls_on_line: list[dict],
@@ -41,12 +47,11 @@ def _stmt_td(
     text = html.escape(stmt.get("text", ""))
     resolved = [c for c in calls_on_line if c.get("resolved") is not None]
 
-    # Priority 1: call graph callee + local source (concrete bytecode target beats declared type)
+    # Priority 1: call graph callees + local source (concrete bytecode targets)
     cg_with_source = [(cls, meth) for cls, meth in cg_candidates if _source_in_index(cls, source_index)]
     if cg_with_source:
-        cls, meth = cg_with_source[0]
-        href = _href(meth, cls)
-        return f'<TD ALIGN="LEFT" HREF="{href}" TARGET="_top"><U>{text}</U></TD>'
+        impl_tds = "".join(_impl_td(cls, meth) for cls, meth in cg_with_source)
+        return f'<TD ALIGN="LEFT">{text}</TD>{impl_tds}'
 
     # Priority 2: JavaParser resolved + local source (declared type fallback)
     jp_with_source = [c for c in resolved if _source_in_index(c["resolved"]["declaring_type"], source_index)]
@@ -82,7 +87,7 @@ def _node_label(
         + f"</TR>"
         for stmt in block.get("stmts", [])
     ]
-    header = f'<TR><TD COLSPAN="2"><B>{block_id}</B></TD></TR>'
+    header = f'<TR><TD COLSPAN="99"><B>{block_id}</B></TD></TR>'
     body = "\n    ".join(rows)
     return (
         f'<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0">\n'

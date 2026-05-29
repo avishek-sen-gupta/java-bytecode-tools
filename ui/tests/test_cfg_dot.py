@@ -106,11 +106,24 @@ def test_does_not_mutate_input(tmp_path):
 
 
 def test_cg_callee_with_source_gets_href(tmp_path):
-    """Call graph callee whose source exists → clickable link."""
+    """Call graph callee whose source exists → clickable [ShortName] link TD."""
     _make_source(tmp_path, "com.example.ServiceImpl")
     cg_by_line = {10: [("com.example.ServiceImpl", "process")]}
     dot = build_dot(_trace(10), [], tmp_path, cg_by_line)
     assert 'HREF="/cfg?class=com.example.ServiceImpl&amp;method=process"' in dot
+    assert "[ServiceImpl]" in dot
+
+
+def test_multiple_cg_callees_all_get_links(tmp_path):
+    """All CG callees with source get their own link TD."""
+    _make_source(tmp_path, "com.example.ImplA")
+    _make_source(tmp_path, "com.example.ImplB")
+    cg_by_line = {10: [("com.example.ImplA", "run"), ("com.example.ImplB", "run")]}
+    dot = build_dot(_trace(10), [], tmp_path, cg_by_line)
+    assert 'class=com.example.ImplA' in dot
+    assert 'class=com.example.ImplB' in dot
+    assert "[ImplA]" in dot
+    assert "[ImplB]" in dot
 
 
 def test_cg_callee_no_source_is_grey(tmp_path):

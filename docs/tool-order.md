@@ -11,22 +11,30 @@ flowchart LR
     cp([classpath]):::input
     src([Java source]):::input
 
-    dump[dump]:::entry
-    buildcg[buildcg]:::entry
-    cfgindex[cfg-index]:::entry
-    cfgroot[cfg-root]:::entry
-    calltree[calltree]:::entry
-    xslice[xtrace-slice]:::entry
-    sem[ftrace-semantic]:::entry
-    flatpaths[ftrace-src-flat-paths]:::view
-    cpview[calltree-print]:::view
-    fpview[frames-print]:::view
-    dotview[calltree-to-dot]:::view
-    semdot[ftrace-semantic-to-dot]:::view
-    validate[ftrace-validate]:::view
-    ddgcfg[ddg-inter-cfg]:::entry
-    ddgslice[ddg-slice]:::entry
-    ddgfmt[ddg-format]:::view
+    subgraph sootup["SootUp — bytecode"]
+        dump[dump]:::entry
+        buildcg[buildcg]:::entry
+        cfgindex[cfg-index]:::entry
+        cfgroot[cfg-root]:::entry
+        calltree[calltree]:::entry
+        xslice[xtrace-slice]:::entry
+        sem[ftrace-semantic]:::entry
+        flatpaths[ftrace-src-flat-paths]:::view
+        cpview[calltree-print]:::view
+        fpview[frames-print]:::view
+        dotview[calltree-to-dot]:::view
+        semdot[ftrace-semantic-to-dot]:::view
+        validate[ftrace-validate]:::view
+        ddgcfg[ddg-inter-cfg]:::entry
+        ddgslice[ddg-slice]:::entry
+        ddgfmt[ddg-format]:::view
+    end
+
+    subgraph javaparser["JavaParser / tree-sitter — source"]
+        javasrccfg[java-src-cfg]:::entry
+        cfgui[cfg-ui]:::view
+    end
+
     cp --> dump
     cp --> buildcg
     cp --> cfgindex
@@ -34,6 +42,7 @@ flowchart LR
 
     buildcg --> calltree
     buildcg --> cfgindex
+    buildcg --> cfgui
 
     cfgindex --> cfgroot
     cfgroot --> xslice
@@ -42,6 +51,7 @@ flowchart LR
     xslice --> flatpaths
 
     src --> flatpaths
+    src --> javasrccfg
 
     sem --> semdot
     sem --> validate
@@ -53,6 +63,8 @@ flowchart LR
 
     ddgcfg --> ddgslice
     ddgslice --> ddgfmt
+
+    javasrccfg --> cfgui
 ```
 
 ## Tool Index

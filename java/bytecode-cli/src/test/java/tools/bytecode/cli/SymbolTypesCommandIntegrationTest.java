@@ -73,7 +73,7 @@ class SymbolTypesCommandIntegrationTest {
     JsonNode methods = result.get("methods");
     assertNotNull(methods);
     assertTrue(methods.isArray());
-    assertTrue(methods.size() >= 1);
+    assertEquals(2, methods.size());
   }
 
   @Test
@@ -166,8 +166,8 @@ class SymbolTypesCommandIntegrationTest {
     int paramStartLine = orderIdScope.get(0).asInt();
     int localStartLine = totalScope.get(0).asInt();
     assertTrue(
-        localStartLine >= paramStartLine,
-        "Local var scope should start at or after parameter scope start");
+        localStartLine > paramStartLine,
+        "Local var scope should start strictly after parameter scope start");
 
     // Both should end at the same place (end of method block)
     int paramEndLine = orderIdScope.get(2).asInt();

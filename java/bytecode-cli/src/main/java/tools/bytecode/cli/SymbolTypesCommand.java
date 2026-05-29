@@ -96,27 +96,26 @@ class SymbolTypesCommand extends BaseCommand {
         .orElseThrow(() -> new RuntimeException("Failed to parse: " + sourceFile));
   }
 
-  private static String simpleNameOf(String fqcn) {
+  private String simpleNameOf(String fqcn) {
     int dot = fqcn.lastIndexOf('.');
     return dot < 0 ? fqcn : fqcn.substring(dot + 1);
   }
 
-  private static ClassOrInterfaceDeclaration findClassDeclaration(
-      CompilationUnit cu, String simpleName) {
+  private ClassOrInterfaceDeclaration findClassDeclaration(CompilationUnit cu, String simpleName) {
     return cu.findAll(ClassOrInterfaceDeclaration.class).stream()
         .filter(c -> simpleName.equals(c.getNameAsString()))
         .findFirst()
         .orElseThrow(() -> new RuntimeException("Class not found: " + simpleName));
   }
 
-  private static List<Map<String, Object>> extractMethods(
+  private List<Map<String, Object>> extractMethods(
       ClassOrInterfaceDeclaration classDecl, String fqcn) {
     return classDecl.getMethods().stream()
         .map(method -> methodEntry(method, fqcn))
         .collect(Collectors.toList());
   }
 
-  private static Map<String, Object> methodEntry(MethodDeclaration method, String fqcn) {
+  private Map<String, Object> methodEntry(MethodDeclaration method, String fqcn) {
     List<Map<String, Object>> symbols = new ArrayList<>();
     method
         .getBody()
@@ -144,7 +143,7 @@ class SymbolTypesCommand extends BaseCommand {
     return Map.of("method", method.getNameAsString(), "symbols", symbols);
   }
 
-  private static String resolveParamType(com.github.javaparser.ast.body.Parameter param) {
+  private String resolveParamType(com.github.javaparser.ast.body.Parameter param) {
     try {
       return param.resolve().describeType();
     } catch (UnsolvedSymbolException | UnsupportedOperationException e) {
@@ -152,7 +151,7 @@ class SymbolTypesCommand extends BaseCommand {
     }
   }
 
-  private static String resolveLocalType(VariableDeclarator decl) {
+  private String resolveLocalType(VariableDeclarator decl) {
     try {
       return decl.resolve().getType().describe();
     } catch (UnsolvedSymbolException | UnsupportedOperationException e) {
@@ -160,7 +159,7 @@ class SymbolTypesCommand extends BaseCommand {
     }
   }
 
-  private static Range localScope(VariableDeclarator decl, BlockStmt methodBody) {
+  private Range localScope(VariableDeclarator decl, BlockStmt methodBody) {
     com.github.javaparser.Position declBegin = decl.getRange().orElseThrow().begin;
     // Walk up to find the nearest enclosing BlockStmt
     BlockStmt enclosingBlock = decl.findAncestor(BlockStmt.class).orElse(methodBody);
@@ -168,7 +167,7 @@ class SymbolTypesCommand extends BaseCommand {
     return new Range(declBegin, blockEnd);
   }
 
-  private static Map<String, Object> symbolEntry(String name, String type, Range range) {
+  private Map<String, Object> symbolEntry(String name, String type, Range range) {
     return Map.of(
         "name",
         name,

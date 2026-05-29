@@ -66,9 +66,13 @@ class SymbolTypesCommand extends BaseCommand {
     }
   }
 
-  private Path resolveSourceFile() {
-    String relativePath = className.replace('.', '/') + ".java";
-    return sourceRoot.resolve(relativePath);
+  private Path resolveSourceFile() throws IOException {
+    String suffix = className.replace('.', '/') + ".java";
+    try (var walk = java.nio.file.Files.walk(sourceRoot)) {
+      return walk.filter(p -> p.toString().replace('\\', '/').endsWith(suffix))
+          .findFirst()
+          .orElseThrow(() -> new RuntimeException("Source file not found for: " + className));
+    }
   }
 
   private CombinedTypeSolver buildTypeSolver() {

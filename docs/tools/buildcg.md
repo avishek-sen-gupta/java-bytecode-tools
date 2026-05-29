@@ -1,0 +1,63 @@
+# buildcg — Build Call Graph
+
+Scans all project classes matching the prefix, extracts invoke statements, and records caller-to-callee edges. Resolves polymorphic dispatch by mapping interfaces to concrete implementations.
+
+**Invocation:** `scripts/bytecode.sh [--prefix <pkg>] <classpath> buildcg [options]`
+
+## Options
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--output <file>` | no | Write JSON to file instead of stdout |
+
+## Input
+
+Compiled `.class` files on the classpath. No prior tool output required.
+
+## Output Schema
+
+```json
+{
+  "callees": {
+    "<com.example.app.OrderController: void handleGet()>": [
+      "<com.example.app.OrderService: void processOrder()>"
+    ]
+  },
+  "callsites": {
+    "<com.example.app.OrderController: void handleGet()>": {
+      "<com.example.app.OrderService: void processOrder()>": 42
+    }
+  },
+  "methodLines": {
+    "<com.example.app.OrderController: void handleGet()>": {
+      "lineStart": 10,
+      "lineEnd": 25
+    }
+  }
+}
+```
+
+- `callees` — map from caller signature to list of callee signatures
+- `callsites` — map from caller signature → callee signature → source line number of the call
+- `methodLines` — map from method signature → `{lineStart, lineEnd}` source line range
+
+## Examples
+
+```bash
+# Write to file
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+
+# Stream to stdout
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg > callgraph.json
+
+# Inspect a few callers
+jq '.callees | to_entries[:5]' callgraph.json
+
+# Inspect callsite lines for one method
+jq '.callsites["<com.example.app.OrderController: void handleGet()>"]' callgraph.json
+```
+
+## Notes
+
+- Rebuild whenever compiled classes change
+- Required by: [cfg-index](cfg-index.md), [calltree](calltree.md), [jspmap](jspmap.md)

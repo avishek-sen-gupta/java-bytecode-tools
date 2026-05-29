@@ -41,3 +41,5 @@ fileignoreconfig:
     checksum: 29ffb8f265b67b0b3ee729eafd6ed9247a4c6245eee49ecb2ecc0e43891886ad
   - filename: ui/uv.lock
     checksum: ea363ae6fae23666d591ecb8cfedeb13978bc0dc3d9cf668eeb91919c85372e8
+  - filename: docs/tools/dump.md
+    checksum: ba0b523a59f63810f9880a9798694b0d8f66ec78e8ec4a47c7905780fa92faa1

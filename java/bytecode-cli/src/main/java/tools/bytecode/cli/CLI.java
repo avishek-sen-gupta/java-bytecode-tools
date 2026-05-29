@@ -39,7 +39,10 @@ public class CLI implements Runnable {
       description = "Limit analysis to classes whose FQCN starts with this prefix")
   String prefix;
 
-  @Parameters(index = "0", description = "Classpath (colon-separated directories/jars)")
+  @Parameters(
+      index = "0",
+      defaultValue = "",
+      description = "Classpath (colon-separated directories/jars). Not required for symbol-types.")
   String classpath;
 
   @Override

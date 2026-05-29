@@ -1,0 +1,159 @@
+"""DOT enrichment with HREF links for java-src-cfg traces.
+
+build_dot(trace, calls, source_root) -> str
+
+Enriches statement <TD> cells:
+  - resolved + local source → clickable HREF link
+  - resolved + no local source → greyed out (library call)
+  - unresolved or no call on line → plain
+"""
+
+import html
+from pathlib import Path
+
+
+def _source_path(declaring_type: str, source_root: Path) -> Path:
+    """com.example.Outer$Inner -> source_root/com/example/Outer.java"""
+    top_level = declaring_type.split("$")[0]
+    rel = top_level.replace(".", "/") + ".java"
+    return source_root / rel
+
+
+def _source_exists(declaring_type: str, source_root: Path) -> bool:
+    return _source_path(declaring_type, source_root).exists()
+
+
+def _href(name: str, declaring_type: str) -> str:
+    return f"/cfg?class={declaring_type}&amp;method={name}"
+
+
+def _stmt_td(stmt: dict, calls_on_line: list[dict], source_root: Path) -> str:
+    text = html.escape(stmt.get("text", ""))
+    resolved = [c for c in calls_on_line if c.get("resolved") is not None]
+    if not resolved:
+        return f'<TD ALIGN="LEFT">{text}</TD>'
+    primary = resolved[0]
+    declaring_type = primary["resolved"]["declaring_type"]
+    if _source_exists(declaring_type, source_root):
+        href = _href(primary["name"], declaring_type)
+        return f'<TD ALIGN="LEFT" HREF="{href}" TARGET="_top"><U>{text}</U></TD>'
+    return f'<TD ALIGN="LEFT"><FONT COLOR="{_LIBRARY_CALL_COLOR}">{text}</FONT></TD>'
+
+
+_LINE_NUM_COLOR = "gray"
+_LIBRARY_CALL_COLOR = "#888888"
+
+
+def _node_label(block: dict, calls_by_line: dict[int, list[dict]], source_root: Path) -> str:
+    block_id = block["id"]
+    rows = [
+        f"<TR>"
+        f'<TD ALIGN="RIGHT"><FONT COLOR="{_LINE_NUM_COLOR}">{stmt.get("line", "?")}</FONT></TD>'
+        + _stmt_td(stmt, calls_by_line.get(stmt.get("line", -1), []), source_root)
+        + f"</TR>"
+        for stmt in block.get("stmts", [])
+    ]
+    header = f'<TR><TD COLSPAN="2"><B>{block_id}</B></TD></TR>'
+    body = "\n    ".join(rows)
+    return (
+        f'<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0">\n'
+        f"    {header}\n"
+        f"    {body}\n"
+        f"  </TABLE>>"
+    )
+
+
+def _node_def(block: dict, calls_by_line: dict[int, list[dict]], source_root: Path) -> str:
+    bid = block["id"]
+    if not block.get("stmts"):
+        return f'{bid} [shape=point width=0.15 style=filled fillcolor="#888888"]'
+    return f"{bid} [label={_node_label(block, calls_by_line, source_root)}]"
+
+
+def _edge_line(edge: dict) -> str:
+    src = edge["fromBlock"]
+    tgt = edge["toBlock"]
+    label = edge.get("label", "")
+    if not label:
+        return f"  {src} -> {tgt};"
+    color = "blue" if label in ("T", "F") else "orange"
+    return f'  {src} -> {tgt} [label="{html.escape(label)}" fontcolor={color} fontsize=10];'
+
+
+_REGION_COLORS = {"try": "steelblue", "finally": "forestgreen"}
+
+
+def _region_color(kind: str) -> str:
+    if kind.startswith("catch:"):
+        return "darkorange"
+    return _REGION_COLORS.get(kind, "gray")
+
+
+def _cluster_lines(
+    region: dict,
+    idx: int,
+    blocks_by_id: dict,
+    calls_by_line: dict[int, list[dict]],
+    source_root: Path,
+) -> list[str]:
+    kind = region["kind"]
+    block_ids = [bid for bid in region.get("blocks", []) if bid in blocks_by_id]
+    if not block_ids:
+        return []
+    color = _region_color(kind)
+    node_defs = [
+        f"    {_node_def(blocks_by_id[bid], calls_by_line, source_root)};"
+        for bid in block_ids
+    ]
+    return (
+        [
+            f"  subgraph cluster_{idx} {{",
+            f'    label="{html.escape(kind)}";',
+            "    style=dashed;",
+            f"    color={color};",
+            f"    fontcolor={color};",
+        ]
+        + node_defs
+        + ["  }"]
+    )
+
+
+def build_dot(trace: dict, calls: list[dict], source_root: Path) -> str:
+    """Render enriched Graphviz DOT for a java-src-cfg trace."""
+    calls_by_line: dict[int, list[dict]] = {}
+    for c in calls:
+        calls_by_line.setdefault(c["line"], []).append(c)
+
+    class_name = html.escape(trace.get("class", ""))
+    method_name = html.escape(trace.get("method", ""))
+    title = f"{class_name}.{method_name}()"
+
+    header = [
+        "digraph cfg {",
+        f'  graph [fontname="Courier" label=<<B>{title}</B>> labelloc=t rankdir=TB];',
+        '  node [fontname="Courier" shape=plain];',
+        '  edge [fontname="Courier"];',
+        "",
+    ]
+
+    blocks_by_id = {b["id"]: b for b in trace.get("blocks", [])}
+    regions = trace.get("regions", [])
+    clustered = {bid for r in regions for bid in r.get("blocks", [])}
+
+    cluster_sections = [
+        line
+        for idx, region in enumerate(regions)
+        for line in _cluster_lines(region, idx, blocks_by_id, calls_by_line, source_root)
+    ]
+
+    top_level_nodes = [
+        f"  {_node_def(blocks_by_id[bid], calls_by_line, source_root)};"
+        for bid in blocks_by_id
+        if bid not in clustered
+    ]
+
+    edge_lines = [_edge_line(edge) for edge in trace.get("edges", [])]
+
+    return "\n".join(
+        header + cluster_sections + [""] + top_level_nodes + [""] + edge_lines + ["}"]
+    )

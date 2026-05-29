@@ -222,6 +222,69 @@ class SymbolTypesCommandIntegrationTest {
     assertTrue(hasUnknown, "At least one symbol should degrade to 'unknown'");
   }
 
+  private static final String FIELDS_SOURCE =
+      """
+      package com.example;
+
+      public class WithFields {
+          private String name;
+          private int count;
+
+          public String getName() {
+              return name;
+          }
+
+          public static int getStatic() {
+              return 42;
+          }
+      }
+      """;
+
+  @Test
+  void fieldsAppearInEveryMethodSymbolList() throws Exception {
+    Path sourceRoot = writeNamedSourceFile(FIELDS_SOURCE, "com.example", "WithFields");
+    JsonNode result = runCommand(sourceRoot, "com.example.WithFields");
+
+    JsonNode getNameMethod = findMethod(result, "getName");
+    assertNotNull(getNameMethod, "Should find 'getName' method");
+    JsonNode symbols = getNameMethod.get("symbols");
+    JsonNode nameField = findSymbol(symbols, "name");
+    assertNotNull(nameField, "Should find 'name' field in getName symbols");
+    assertEquals("java.lang.String", nameField.get("type").asText());
+
+    JsonNode countField = findSymbol(symbols, "count");
+    assertNotNull(countField, "Should find 'count' field in getName symbols");
+    assertEquals("int", countField.get("type").asText());
+  }
+
+  @Test
+  void fieldScopeSpansMethodBody() throws Exception {
+    Path sourceRoot = writeNamedSourceFile(FIELDS_SOURCE, "com.example", "WithFields");
+    JsonNode result = runCommand(sourceRoot, "com.example.WithFields");
+
+    JsonNode getNameMethod = findMethod(result, "getName");
+    assertNotNull(getNameMethod);
+    JsonNode symbols = getNameMethod.get("symbols");
+    JsonNode nameField = findSymbol(symbols, "name");
+    assertNotNull(nameField);
+
+    // Field scope must have 4 elements
+    JsonNode scope = nameField.get("scope");
+    assertEquals(4, scope.size(), "field scope must have 4 elements");
+  }
+
+  @Test
+  void fieldsAppearInStaticMethods() throws Exception {
+    Path sourceRoot = writeNamedSourceFile(FIELDS_SOURCE, "com.example", "WithFields");
+    JsonNode result = runCommand(sourceRoot, "com.example.WithFields");
+
+    JsonNode staticMethod = findMethod(result, "getStatic");
+    assertNotNull(staticMethod, "Should find 'getStatic' method");
+    JsonNode symbols = staticMethod.get("symbols");
+    JsonNode nameField = findSymbol(symbols, "name");
+    assertNotNull(nameField, "Should find 'name' field even in static method");
+  }
+
   private static final String CALLS_SOURCE =
       """
       package com.example;

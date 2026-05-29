@@ -116,15 +116,24 @@ class SymbolTypesCommand extends BaseCommand {
 
   private List<Map<String, Object>> extractMethods(
       ClassOrInterfaceDeclaration classDecl, String fqcn) {
-    return classDecl.getMethods().stream().map(method -> methodEntry(method, fqcn)).toList();
+    List<VariableDeclarator> fieldDecls =
+        classDecl.getFields().stream().flatMap(fd -> fd.getVariables().stream()).toList();
+    return classDecl.getMethods().stream()
+        .map(method -> methodEntry(method, fqcn, fieldDecls))
+        .toList();
   }
 
-  private Map<String, Object> methodEntry(MethodDeclaration method, String fqcn) {
+  private Map<String, Object> methodEntry(
+      MethodDeclaration method, String fqcn, List<VariableDeclarator> fieldDecls) {
     BlockStmt body = method.getBody().orElseThrow();
     Range bodyRange = body.getRange().orElseThrow();
 
     Stream<Map<String, Object>> thisStream =
         method.isStatic() ? Stream.empty() : Stream.of(symbolEntry("this", fqcn, bodyRange));
+
+    Stream<Map<String, Object>> fieldStream =
+        fieldDecls.stream()
+            .map(d -> symbolEntry(d.getNameAsString(), resolveLocalType(d), bodyRange));
 
     Stream<Map<String, Object>> paramStream =
         method.getParameters().stream()
@@ -135,7 +144,9 @@ class SymbolTypesCommand extends BaseCommand {
             .map(d -> symbolEntry(d.getNameAsString(), resolveLocalType(d), localScope(d, body)));
 
     List<Map<String, Object>> symbols =
-        Stream.concat(Stream.concat(thisStream, paramStream), localStream).toList();
+        Stream.concat(
+                Stream.concat(Stream.concat(thisStream, fieldStream), paramStream), localStream)
+            .toList();
 
     List<Map<String, Object>> calls = collectCalls(method);
 

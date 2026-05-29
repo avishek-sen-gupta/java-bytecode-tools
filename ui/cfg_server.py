@@ -31,20 +31,22 @@ def configure(source_root: Path, jars: list[Path]) -> None:
     _config["jars"] = list(jars)
 
 
-def _find_source_file(source_root: Path, cls: str) -> Path | None:
+def _find_source_file(source_root: Path, cls: str) -> Path:
     suffix = cls.replace(".", "/") + ".java"
     candidate = source_root / suffix
-    return candidate if candidate.exists() else None
+    if not candidate.exists():
+        raise FileNotFoundError(f"Source not found for class: {cls}")
+    return candidate
 
 
-def _run_java_src_cfg(source_file: Path, cls: str, method: str) -> dict | None:
+def _run_java_src_cfg(source_file: Path, cls: str, method: str) -> dict:
     result = subprocess.run(
         ["java-src-cfg", "--source-file", str(source_file), "--class", cls, "--method", method],
         capture_output=True,
         text=True,
     )
     if result.returncode != 0:
-        return None
+        raise RuntimeError(f"java-src-cfg failed for {cls}.{method}")
     return json.loads(result.stdout)
 
 
@@ -105,20 +107,27 @@ def cfg_endpoint(
     source_root: Path = _config["source_root"]
     jars: list[Path] = _config["jars"]
 
-    source_file = _find_source_file(source_root, cls)
-    if source_file is None:
-        raise HTTPException(status_code=404, detail=f"Source not found for class: {cls}")
+    try:
+        source_file = _find_source_file(source_root, cls)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
-    cfg_data = _run_java_src_cfg(source_file, cls, method)
-    if cfg_data is None:
-        raise HTTPException(status_code=404, detail=f"Method not found: {cls}.{method}")
+    try:
+        cfg_data = _run_java_src_cfg(source_file, cls, method)
+    except RuntimeError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
     symbols = _run_symbol_types(source_root, cls, jars)
     calls = _extract_calls(symbols, method)
 
     trace = cfg_data.get(_TRACE_KEY, cfg_data)
     dot_src = build_dot(trace, calls, source_root)
-    svg = _render_svg(dot_src)
+
+    try:
+        svg = _render_svg(dot_src)
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
     html_content = _wrap_svg(svg, cls, method)
     return HTMLResponse(content=html_content)
 

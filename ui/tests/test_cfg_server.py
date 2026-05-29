@@ -86,11 +86,24 @@ def test_failed_cfg_subprocess_returns_404(tmp_path):
     _make_source(tmp_path, "com.example.Foo")
     configure(tmp_path, [])
 
-    with patch.object(cfg_server, "_run_java_src_cfg", return_value=None):
+    with patch.object(cfg_server, "_run_java_src_cfg", side_effect=RuntimeError("java-src-cfg failed")):
         client = TestClient(app)
         response = client.get("/cfg?class=com.example.Foo&method=missingMethod")
 
     assert response.status_code == 404
+
+
+def test_render_svg_failure_returns_500(tmp_path):
+    _make_source(tmp_path, "com.example.Foo")
+    configure(tmp_path, [])
+
+    with patch.object(cfg_server, "_run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "_run_symbol_types", return_value=_fake_symbols("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "_render_svg", side_effect=RuntimeError("dot failed")):
+        client = TestClient(app)
+        response = client.get("/cfg?class=com.example.Foo&method=bar")
+
+    assert response.status_code == 500
 
 
 def test_symbol_types_failure_still_renders(tmp_path):

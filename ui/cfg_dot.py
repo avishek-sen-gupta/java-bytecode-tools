@@ -17,40 +17,40 @@ _LIBRARY_CALL_COLOR = "#888888"
 _EMPTY_NODE_COLOR = "#888888"
 
 
-def _source_path(declaring_type: str, source_root: Path) -> Path:
-    """com.example.Outer$Inner -> source_root/com/example/Outer.java"""
+def _build_source_index(source_root: Path) -> frozenset[str]:
+    """One rglob scan → frozenset of all .java posix paths for O(1) suffix checks."""
+    return frozenset(p.as_posix() for p in source_root.rglob("*.java"))
+
+
+def _source_in_index(declaring_type: str, source_index: frozenset[str]) -> bool:
     top_level = declaring_type.split("$")[0]
-    rel = top_level.replace(".", "/") + ".java"
-    return source_root / rel
-
-
-def _source_exists(declaring_type: str, source_root: Path) -> bool:
-    return _source_path(declaring_type, source_root).exists()
+    suffix = top_level.replace(".", "/") + ".java"
+    return any(s.endswith(suffix) for s in source_index)
 
 
 def _href(name: str, declaring_type: str) -> str:
     return f"/cfg?class={declaring_type}&amp;method={name}"
 
 
-def _stmt_td(stmt: dict, calls_on_line: list[dict], source_root: Path) -> str:
+def _stmt_td(stmt: dict, calls_on_line: list[dict], source_index: frozenset[str]) -> str:
     text = html.escape(stmt.get("text", ""))
     resolved = [c for c in calls_on_line if c.get("resolved") is not None]
     if not resolved:
         return f'<TD ALIGN="LEFT">{text}</TD>'
     primary = resolved[0]
     declaring_type = primary["resolved"]["declaring_type"]
-    if _source_exists(declaring_type, source_root):
+    if _source_in_index(declaring_type, source_index):
         href = _href(primary["name"], declaring_type)
         return f'<TD ALIGN="LEFT" HREF="{href}" TARGET="_top"><U>{text}</U></TD>'
     return f'<TD ALIGN="LEFT"><FONT COLOR="{_LIBRARY_CALL_COLOR}">{text}</FONT></TD>'
 
 
-def _node_label(block: dict, calls_by_line: dict[int, list[dict]], source_root: Path) -> str:
+def _node_label(block: dict, calls_by_line: dict[int, list[dict]], source_index: frozenset[str]) -> str:
     block_id = block["id"]
     rows = [
         f"<TR>"
         f'<TD ALIGN="RIGHT"><FONT COLOR="{_LINE_NUM_COLOR}">{stmt.get("line", "?")}</FONT></TD>'
-        + _stmt_td(stmt, calls_by_line.get(stmt.get("line", -1), []), source_root)
+        + _stmt_td(stmt, calls_by_line.get(stmt.get("line", -1), []), source_index)
         + f"</TR>"
         for stmt in block.get("stmts", [])
     ]
@@ -64,11 +64,11 @@ def _node_label(block: dict, calls_by_line: dict[int, list[dict]], source_root: 
     )
 
 
-def _node_def(block: dict, calls_by_line: dict[int, list[dict]], source_root: Path) -> str:
+def _node_def(block: dict, calls_by_line: dict[int, list[dict]], source_index: frozenset[str]) -> str:
     bid = block["id"]
     if not block.get("stmts"):
         return f'{bid} [shape=point width=0.15 style=filled fillcolor="{_EMPTY_NODE_COLOR}"]'
-    return f"{bid} [label={_node_label(block, calls_by_line, source_root)}]"
+    return f"{bid} [label={_node_label(block, calls_by_line, source_index)}]"
 
 
 def _edge_line(edge: dict) -> str:
@@ -95,7 +95,7 @@ def _cluster_lines(
     idx: int,
     blocks_by_id: dict,
     calls_by_line: dict[int, list[dict]],
-    source_root: Path,
+    source_index: frozenset[str],
 ) -> list[str]:
     kind = region["kind"]
     block_ids = [bid for bid in region.get("blocks", []) if bid in blocks_by_id]
@@ -103,7 +103,7 @@ def _cluster_lines(
         return []
     color = _region_color(kind)
     node_defs = [
-        f"    {_node_def(blocks_by_id[bid], calls_by_line, source_root)};"
+        f"    {_node_def(blocks_by_id[bid], calls_by_line, source_index)};"
         for bid in block_ids
     ]
     return (
@@ -121,6 +121,7 @@ def _cluster_lines(
 
 def build_dot(trace: dict, calls: list[dict], source_root: Path) -> str:
     """Render enriched Graphviz DOT for a java-src-cfg trace."""
+    source_index = _build_source_index(source_root)
     calls_by_line: dict[int, list[dict]] = {
         line: list(group)
         for line, group in groupby(sorted(calls, key=lambda c: c["line"]), key=lambda c: c["line"])
@@ -145,11 +146,11 @@ def build_dot(trace: dict, calls: list[dict], source_root: Path) -> str:
     cluster_sections = [
         line
         for idx, region in enumerate(regions)
-        for line in _cluster_lines(region, idx, blocks_by_id, calls_by_line, source_root)
+        for line in _cluster_lines(region, idx, blocks_by_id, calls_by_line, source_index)
     ]
 
     top_level_nodes = [
-        f"  {_node_def(blocks_by_id[bid], calls_by_line, source_root)};"
+        f"  {_node_def(blocks_by_id[bid], calls_by_line, source_index)};"
         for bid in blocks_by_id
         if bid not in clustered
     ]

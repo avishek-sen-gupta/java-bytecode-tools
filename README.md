@@ -5,10 +5,15 @@
 
 Interprocedural call tracing, control-flow graph construction, and source-level symbol resolution for Java codebases.
 
-Two complementary analysis layers:
+There are two parallel CFG paths, each suited to different questions:
 
-- **SootUp** (bytecode) — call graphs, interprocedural CFGs, data dependency graphs. Operates on compiled `.class` files; resolves polymorphic dispatch and crosses method boundaries.
-- **JavaParser + JavaSymbolSolver** (source) — per-method symbol tables, type resolution, and call-site resolution. Operates on `.java` source files without compilation.
+**SootUp — bytecode analysis** (`buildcg` → `cfg-index` → `cfg-root` → `xtrace-slice` → …)
+
+Operates on compiled `.class` files. Resolves polymorphic dispatch, crosses method boundaries, and produces interprocedural CFGs, call graphs, and data dependency graphs. Use this when you need to reason across methods, follow virtual dispatch, or trace data flow through the heap. Requires a compiled classpath.
+
+**JavaParser / tree-sitter — source analysis** (`java-src-cfg` → `cfg-ui`)
+
+Operates on `.java` source files without compilation. Builds intraprocedural CFGs per method from source text. Use this for interactive browsing — `cfg-ui` renders each method's CFG in a browser with clickable call-site links. The call graph from `buildcg` can optionally be layered on top for interface dispatch resolution.
 
 **Forward trace of `OrderService.processOrder`:**
 

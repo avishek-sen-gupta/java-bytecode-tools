@@ -159,6 +159,7 @@ Full schema and query API: [docs/db-index.md](docs/db-index.md)
 |---|---|
 | `cfg-ui` (interactive CFG web UI) | [docs/tools/cfg-ui.md](docs/tools/cfg-ui.md) |
 | `logging-agent` (JVM instrumentation agent) | [docs/tools/logging-agent.md](docs/tools/logging-agent.md) |
+| `trace-agent` (JVM line-trace agent) | [docs/tools/trace-agent.md](docs/tools/trace-agent.md) |
 
 ## Testing
 

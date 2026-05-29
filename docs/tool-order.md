@@ -186,3 +186,4 @@ flowchart LR
 |---|---|
 | `cfg-ui` (FastAPI web server) | [tools/cfg-ui.md](tools/cfg-ui.md) |
 | `logging-agent` (JVM agent) | [tools/logging-agent.md](tools/logging-agent.md) |
+| `trace-agent` (JVM agent) | [tools/trace-agent.md](tools/trace-agent.md) |

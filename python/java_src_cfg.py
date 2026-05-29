@@ -37,6 +37,7 @@ _STMT_TYPES = frozenset(
         "labeled_statement",
         "synchronized_statement",
         "switch_statement",
+        "switch_expression",
         "assert_statement",
         "yield_statement",
     }
@@ -210,6 +211,11 @@ def _build_stmts(
             current = _join(exits, ctx)
         elif t in ("try_statement", "try_with_resources_statement"):
             exits = _build_try(stmt, current, ctx)
+            if not exits:
+                return []
+            current = _join(exits, ctx)
+        elif t in ("switch_statement", "switch_expression"):
+            exits = _build_switch(stmt, current, ctx)
             if not exits:
                 return []
             current = _join(exits, ctx)
@@ -410,6 +416,71 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
         return [after]
 
     return all_exits
+
+
+def _switch_label_text(label_node: Node, source: bytes) -> str:
+    """Return display text for a switch_label node, e.g. 'case 1', 'default'."""
+    return (
+        source[label_node.start_byte : label_node.end_byte]
+        .decode("utf-8", errors="replace")
+        .strip()
+    )
+
+
+def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
+    after = ctx.builder.reserve_block()
+
+    # Condition block: switch (expr)
+    cond = node.child_by_field_name("condition")
+    assert cond is not None, "switch_statement must have condition"
+    cond_block = ctx.builder.new_block()
+    ctx.builder.add_edge(entry, cond_block)
+    ctx.builder.add_stmt(
+        cond_block,
+        cond.start_point[0] + 1,
+        "switch " + _stmt_text(cond, ctx.source),
+    )
+
+    switch_body = next((c for c in node.children if c.type == "switch_block"), None)
+    if switch_body is None:
+        ctx.builder.register_block(after)
+        return [after]
+
+    groups = [
+        c for c in switch_body.children if c.type == "switch_block_statement_group"
+    ]
+    if not groups:
+        ctx.builder.register_block(after)
+        return [after]
+
+    # Reserve all case-entry blocks up front so fall-through wiring is possible
+    group_entries = [ctx.builder.reserve_block() for _ in groups]
+
+    all_exits: list[str] = []
+    for i, (group, case_entry) in enumerate(zip(groups, group_entries)):
+        ctx.builder.register_block(case_entry)
+
+        labels = [c for c in group.children if c.type == "switch_label"]
+        for label in labels:
+            ctx.builder.add_edge(
+                cond_block, case_entry, _switch_label_text(label, ctx.source)
+            )
+
+        stmts = [c for c in group.children if c.type in _STMT_TYPES]
+        case_ctx = replace(ctx, break_target=after)
+        exits = _build_stmts(stmts, case_entry, case_ctx)
+
+        if exits:
+            if i + 1 < len(group_entries):
+                for ex in exits:
+                    ctx.builder.add_edge(ex, group_entries[i + 1])
+            else:
+                all_exits.extend(exits)
+
+    for ex in all_exits:
+        ctx.builder.add_edge(ex, after)
+    ctx.builder.register_block(after)
+    return [after]
 
 
 # ── Public API ────────────────────────────────────────────────────────────────

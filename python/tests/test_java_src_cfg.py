@@ -496,6 +496,118 @@ public class Guard {
         assert src == original
 
 
+# ── build_method_cfg: switch ──────────────────────────────────────────────────
+
+
+class TestSwitch:
+    _SWITCH = """\
+public class Sw {
+    public void run(int x) {
+        switch (x) {
+            case 1:
+                doA();
+                break;
+            case 2:
+                doB();
+                break;
+            default:
+                doC();
+        }
+        after();
+    }
+}"""
+
+    _FALL_THROUGH = """\
+public class SwFall {
+    public void run(int x) {
+        switch (x) {
+            case 1:
+                doA();
+            case 2:
+                doB();
+                break;
+        }
+        after();
+    }
+}"""
+
+    _SWITCH_IN_LOOP = """\
+public class SwInLoop {
+    public void run(int[] arr) {
+        for (int x : arr) {
+            switch (x) {
+                case 1:
+                    doA();
+                    break;
+            }
+        }
+        after();
+    }
+}"""
+
+    def _cfg(self, src, cls, method):
+        tree = _parse(src)
+        return build_method_cfg(tree.root_node, src.encode(), cls, method)
+
+    def test_switch_condition_block_present(self):
+        cfg = self._cfg(self._SWITCH, "Sw", "run")
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("switch" in t for t in all_texts)
+
+    def test_switch_has_case_labelled_edges(self):
+        cfg = self._cfg(self._SWITCH, "Sw", "run")
+        labels = {e.label for e in cfg.edges}
+        assert any("case 1" in l for l in labels)
+        assert any("case 2" in l for l in labels)
+
+    def test_switch_has_default_labelled_edge(self):
+        cfg = self._cfg(self._SWITCH, "Sw", "run")
+        labels = {e.label for e in cfg.edges}
+        assert any("default" in l for l in labels)
+
+    def test_switch_case_edges_all_leave_same_condition_block(self):
+        cfg = self._cfg(self._SWITCH, "Sw", "run")
+        # All case/default edges must share a single source (the condition block)
+        case_edges = [e for e in cfg.edges if e.label and e.label not in ("T", "F")]
+        sources = {e.from_id for e in case_edges}
+        assert len(sources) == 1
+
+    def test_switch_post_switch_stmt_appears(self):
+        cfg = self._cfg(self._SWITCH, "Sw", "run")
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("after" in t for t in all_texts)
+
+    def test_switch_after_block_reachable_from_all_cases(self):
+        cfg = self._cfg(self._SWITCH, "Sw", "run")
+        # Find the block containing "after()"
+        after_block = next(
+            b.id for b in cfg.blocks if any("after" in s["text"] for s in b.stmts)
+        )
+        incoming = {e.from_id for e in cfg.edges if e.to_id == after_block}
+        # All three cases + default should eventually reach after
+        assert len(incoming) >= 2
+
+    def test_fall_through_edge_connects_cases(self):
+        cfg = self._cfg(self._FALL_THROUGH, "SwFall", "run")
+        # case 1 has no break so there must be an edge from its body into case 2's entry
+        # Verify by checking that some block containing "doA" has an outgoing edge
+        # to a block containing "doB"
+        doA_block = next(
+            b.id for b in cfg.blocks if any("doA" in s["text"] for s in b.stmts)
+        )
+        doB_block = next(
+            b.id for b in cfg.blocks if any("doB" in s["text"] for s in b.stmts)
+        )
+        assert any(e.from_id == doA_block and e.to_id == doB_block for e in cfg.edges)
+
+    def test_switch_break_in_loop_does_not_exit_loop(self):
+        # break inside switch must exit the switch, not the enclosing for loop
+        # "after()" must still appear (loop completes normally)
+        cfg = self._cfg(self._SWITCH_IN_LOOP, "SwInLoop", "run")
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("after" in t for t in all_texts)
+
+
 def test_build_method_cfg_raises_for_unknown_method():
     tree = _parse("public class X { void foo() {} }")
     with pytest.raises(ValueError, match="Method not found"):

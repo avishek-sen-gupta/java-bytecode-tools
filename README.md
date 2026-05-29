@@ -49,6 +49,7 @@ java/
   per-test-jacoco/      JUnit 4 RunListener for per-test JaCoCo .exec dumps
 logging-agent/          ASM-based bytecode instrumentation agent
 python/                 post-processing, visualization, and analysis pipeline
+ui/                     interactive CFG web UI (FastAPI + Graphviz)
 test-fixtures/          fixture application + end-to-end test suite
 scripts/
   bytecode.sh           thin launcher for the Java CLI
@@ -234,6 +235,7 @@ flowchart LR
 #### CFG post-processing
 | Tool | Purpose | Consumes output of |
 |---|---|---|
+| `java-src-cfg` | Build an intraprocedural CFG from a Java source file using tree-sitter. Handles if/else, while, for, enhanced-for, do-while, try/catch/finally, switch (colon and arrow style), and switch expressions. | _(Java source only)_ |
 | `cfg-root` | Pick a root method from a `cfg-index` flat dump and produce a rooted `{ trace, refIndex }` envelope for `xtrace-slice` | `cfg-index` |
 | `xtrace-slice` | Expand ref nodes (`--expand-refs`), inter-slice to `--from`/`--to` class, or intra-slice between source lines (`--from C --to C --from-line N --to-line M`) | `cfg-root` |
 | `ftrace-semantic` | Build semantic graph from a sliced/expanded trace | `xtrace-slice` |
@@ -261,6 +263,33 @@ flowchart LR
 | Tool | Purpose | Consumes output of |
 |---|---|---|
 | `jacoco-coverage` | Parse JaCoCo XML and report uncovered lines | _(JaCoCo XML only)_ |
+
+### Interactive CFG Web UI (`ui/`)
+
+`cfg-ui` is a FastAPI server that renders per-method CFGs as inline SVG pages in the browser. Each call-site statement is a clickable link that navigates to the callee's CFG. Interface dispatch is resolved via the call graph index.
+
+```bash
+cd ui && uv run python -m cfg_server \
+  --source-root /path/to/src \
+  --jar /path/to/app.jar \
+  --call-graph /path/to/callgraph.json \
+  --port 8080
+```
+
+Then open `http://localhost:8080/cfg?class=com.example.Foo&method=bar`.
+
+**Features:**
+- Mouse-wheel zoom and drag-to-pan
+- Call-site links resolved in priority order: call-graph concrete target → JavaParser declared type
+- Interface/abstract method pages list all known concrete implementations from the call graph
+- `GET /dot` debug endpoint returns the raw enriched DOT source
+
+**Setup:**
+```bash
+cd ui && uv sync
+```
+
+Requires `graphviz` (`dot`) on `PATH`.
 
 #### DuckDB Program Model Index
 

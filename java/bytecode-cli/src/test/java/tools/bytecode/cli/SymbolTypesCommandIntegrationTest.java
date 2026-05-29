@@ -396,6 +396,48 @@ class SymbolTypesCommandIntegrationTest {
     assertTrue(call.get("resolved").isNull(), "Unresolved call should have null resolved");
   }
 
+  private static final String CHAINED_CALLS_SOURCE =
+      """
+      package com.example;
+      public class ChainedAction {
+          public void run() {
+              int len = "hello".toUpperCase().length();
+          }
+      }
+      """;
+
+  @Test
+  void chainedCallsHaveDistinctColumns() throws Exception {
+    Path sourceRoot = writeNamedSourceFile(CHAINED_CALLS_SOURCE, "com.example", "ChainedAction");
+    JsonNode result = runCommand(sourceRoot, "com.example.ChainedAction");
+    JsonNode calls = findMethod(result, "run").get("calls");
+
+    JsonNode upperCall =
+        StreamSupport.stream(calls.spliterator(), false)
+            .filter(c -> "toUpperCase".equals(c.get("name").asText()))
+            .findFirst()
+            .orElse(null);
+    JsonNode lengthCall =
+        StreamSupport.stream(calls.spliterator(), false)
+            .filter(c -> "length".equals(c.get("name").asText()))
+            .findFirst()
+            .orElse(null);
+
+    assertNotNull(upperCall, "Should find toUpperCase() call");
+    assertNotNull(lengthCall, "Should find length() call");
+    assertEquals(
+        upperCall.get("line").asInt(),
+        lengthCall.get("line").asInt(),
+        "Both chained calls are on the same line");
+    assertNotEquals(
+        upperCall.get("col").asInt(),
+        lengthCall.get("col").asInt(),
+        "Chained calls on the same line must have distinct columns");
+    assertTrue(
+        lengthCall.get("col").asInt() > upperCall.get("col").asInt(),
+        "length() appears after toUpperCase() so its column must be greater");
+  }
+
   private JsonNode findMethod(JsonNode result, String methodName) {
     JsonNode methods = result.get("methods");
     return StreamSupport.stream(methods.spliterator(), false)

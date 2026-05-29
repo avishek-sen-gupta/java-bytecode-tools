@@ -164,7 +164,7 @@ class SymbolTypesCommand extends BaseCommand {
   }
 
   private Map<String, Object> callEntry(MethodCallExpr call) {
-    Range range = call.getRange().orElseThrow();
+    Range range = call.getName().getRange().orElseThrow();
     Map<String, Object> entry = new HashMap<>();
     entry.put("line", range.begin.line);
     entry.put("col", range.begin.column);

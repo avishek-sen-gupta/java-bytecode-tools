@@ -3,7 +3,10 @@
 [![CI](https://github.com/avishek-sen-gupta/java-bytecode-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/avishek-sen-gupta/java-bytecode-tools/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE.md)
 
-Interprocedural call tracing and control-flow graph construction from compiled Java bytecode. Given any code path you want to understand — "what happens when this method fires?" or "what calls this DAO method?" — these tools build structural call graphs and CFGs from `.class` files and let you trace through them in both directions, producing JSON trees and SVG visualizations.
+Interprocedural call tracing, control-flow graph construction, and source-level symbol resolution for Java codebases. There are two complementary analysis layers:
+
+- **SootUp** (bytecode) — call graphs, interprocedural CFGs, data dependency graphs. Operates on compiled `.class` files; resolves polymorphic dispatch and crosses method boundaries.
+- **JavaParser + JavaSymbolSolver** (source) — per-method symbol tables, type resolution, and call-site resolution. Operates on `.java` source files; resolves declared types, scopes, and method signatures without compilation.
 
 **Forward trace of `OrderService.processOrder`** — branches, calls to repository and internal methods, resolved down to source lines:
 
@@ -179,6 +182,12 @@ flowchart LR
     ddgslice --> sliceresult
     sliceresult --> ddgfmt
 
+    symtypes[symbol-types]:::entry
+    symbolsjson[(symbols JSON<br/>methods + symbols + calls)]:::artifact
+
+    src --> symtypes
+    symtypes --> symbolsjson
+
     astemit[ast-emit]:::entry
     astjson[(AST JSON)]:::artifact
     prologemit[prolog-emit]:::entry
@@ -212,6 +221,7 @@ flowchart LR
 | `ddg-inter-cfg` | Build interprocedural data dependency graph (DDG) artifact | `calltree` / `jspmap` (flat graph) |
 | `ddg-slice` | Backward data dependency slice from a seed variable | `ddg-inter-cfg` |
 | `build-index` | Serialize SootUp program model to 19 TSV files for DuckDB ingestion | _(classpath only)_ |
+| `symbol-types` | Resolve types and scopes for all symbols in a Java source file; emit per-method symbol tables and resolved call-site signatures (JavaParser + JavaSymbolSolver) | _(Java source + optional JARs)_ |
 
 ### Python (`uv --directory python run <tool>`)
 
@@ -843,6 +853,83 @@ The `--passes` flag accepts a comma-separated list and validates transitive depe
 
 ---
 
+## Source-Level Symbol Analysis (`symbol-types`)
+
+`symbol-types` uses JavaParser + JavaSymbolSolver to resolve types and scopes for every symbol inside each method of a class, and to resolve the declaring type and signature of every method call site. It works from source files and optional JARs — no compiled bytecode required.
+
+```bash
+scripts/bytecode.sh symbol-types \
+  --source-root /path/to/src/main/java \
+  --class com.example.app.OrderService \
+  --jar /path/to/lib.jar \
+  --output symbols.json
+```
+
+No `classpath` argument is needed before `symbol-types` — omit it or pass an empty string.
+
+### Options
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--source-root` | yes | Root directory of the Java source tree (searched recursively for the class) |
+| `--class` | yes | Fully-qualified class name to analyze |
+| `--jar` | no | Additional JARs for type resolution (repeatable) |
+| `--tab-size` | no | Tab width for column number calculation (default: `4`) |
+| `--output` | no | Write JSON to file instead of stdout |
+
+### Output Schema
+
+```json
+{
+  "class": "com.example.app.OrderService",
+  "methods": [
+    {
+      "method": "processOrder",
+      "symbols": [
+        { "name": "this",    "type": "com.example.app.OrderService",  "scope": [12, 5, 30, 5] },
+        { "name": "name",    "type": "java.lang.String",               "scope": [12, 5, 30, 5] },
+        { "name": "orderId", "type": "java.lang.String",               "scope": [12, 5, 30, 5] },
+        { "name": "result",  "type": "java.lang.String",               "scope": [14, 9, 30, 5] }
+      ],
+      "calls": [
+        {
+          "line": 15, "col": 24, "name": "findById",
+          "resolved": {
+            "declaring_type": "com.example.app.JdbcOrderRepository",
+            "signature": "findById(java.lang.String)",
+            "return_type": "com.example.app.Order"
+          }
+        },
+        { "line": 18, "col": 12, "name": "doSomethingExternal", "resolved": null }
+      ]
+    }
+  ]
+}
+```
+
+### Symbol list ordering and scope
+
+Each method's `symbols` list contains, in order:
+
+1. `this` — present only for instance (non-static) methods; scope spans the full method body
+2. **Referenced fields** — only class fields actually referenced in the method body (via bare name or `this.field`); scope spans the full method body
+3. **Parameters** — scope spans the full method body
+4. **Local variables** — scope starts at the declaration line, ends at the closing brace of the enclosing block
+
+Scope is `[startLine, startCol, endLine, endCol]` (1-based, tab-expanded according to `--tab-size`).
+
+Types resolve to fully-qualified names (`java.lang.String`, `int`) when JavaSymbolSolver can reach them. When a type cannot be resolved (missing JAR, external dependency) the field `"type"` is `"unknown"`.
+
+### Call site resolution
+
+`calls` is a flat list of every method call expression inside the method body. Each entry has:
+
+- `line`, `col` — position of the method **name token** (not the start of the expression, so chained calls on the same line get distinct columns)
+- `name` — the unqualified method name
+- `resolved` — resolved declaration (`declaring_type`, `signature`, `return_type`), or `null` if JavaSymbolSolver cannot resolve it (e.g. the declaring type's JAR is not on the solver path)
+
+---
+
 ## JaCoCo Coverage Report
 
 `jacoco-coverage` parses a JaCoCo XML report and emits uncovered lines as JSON, optionally filtered by package, class, and line range.
@@ -1103,6 +1190,13 @@ uv --directory python run ast-emit \
 python python/prolog_emit.py \
   --cfg expanded.json --ddg ddg-artifact.json --ast ast.json --output facts.pl
 swipl -g "consult('facts.pl'), method_id(M, Sig), writeln(M-Sig), fail ; true" -t halt
+
+# Symbol types (source-level: types, scopes, call-site resolution)
+scripts/bytecode.sh symbol-types \
+  --source-root /path/to/src/main/java \
+  --class com.example.app.OrderService \
+  --jar /path/to/lib.jar \
+  --output symbols.json
 
 # JaCoCo coverage
 uv --directory python run jacoco-coverage \

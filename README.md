@@ -11,9 +11,9 @@ There are two parallel CFG paths, each suited to different questions:
 
 Operates on compiled `.class` files. Resolves polymorphic dispatch, crosses method boundaries, and produces interprocedural CFGs, call graphs, and data dependency graphs. Use this when you need to reason across methods, follow virtual dispatch, or trace data flow through the heap. Requires a compiled classpath.
 
-**JavaParser / tree-sitter — source analysis** (`java-src-cfg` → `cfg-ui`)
+**JavaParser / tree-sitter — source analysis** (`java-src-cfg`, `symbol-types`)
 
-Builds intraprocedural CFGs from `.java` source text using tree-sitter. Type resolution (via `symbol-types`) and call-site link resolution (via `cfg-ui --call-graph`) can use JARs and the `buildcg` call graph respectively, but the CFG structure itself is derived from source. `cfg-ui` renders each method's CFG in a browser with clickable call-site links.
+`java-src-cfg` builds intraprocedural CFGs directly from `.java` source text using tree-sitter. `symbol-types` resolves declared types, scopes, and call-site signatures using JavaParser + JavaSymbolSolver, optionally enriched with JARs. The CFG structure is source-derived; the call graph from `buildcg` can be layered on for dispatch resolution.
 
 **Forward trace of `OrderService.processOrder`:**
 

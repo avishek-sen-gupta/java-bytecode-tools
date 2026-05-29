@@ -23,6 +23,7 @@ from cfg_dot import build_dot
 app = FastAPI()
 
 _config: dict = {"source_root": Path("."), "jars": []}
+_TRACE_KEY = "trace"
 
 
 def configure(source_root: Path, jars: list[Path]) -> None:
@@ -61,7 +62,7 @@ def _run_symbol_types(source_root: Path, cls: str, jars: list[Path]) -> dict:
 
 def _extract_calls(symbols: dict, method: str) -> list[dict]:
     return next(
-        (m.get("calls", []) for m in symbols.get("methods", []) if m.get("method") == method),
+        (m.get("calls", []) for m in symbols.get("methods", []) if m.get("method", "") == method),
         [],
     )
 
@@ -115,7 +116,7 @@ def cfg_endpoint(
     symbols = _run_symbol_types(source_root, cls, jars)
     calls = _extract_calls(symbols, method)
 
-    trace = cfg_data.get("trace", cfg_data)
+    trace = cfg_data.get(_TRACE_KEY, cfg_data)
     dot_src = build_dot(trace, calls, source_root)
     svg = _render_svg(dot_src)
     html_content = _wrap_svg(svg, cls, method)

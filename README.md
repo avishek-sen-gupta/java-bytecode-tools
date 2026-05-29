@@ -13,7 +13,7 @@ Operates on compiled `.class` files. Resolves polymorphic dispatch, crosses meth
 
 **JavaParser / tree-sitter — source analysis** (`java-src-cfg` → `cfg-ui`)
 
-Operates on `.java` source files without compilation. Builds intraprocedural CFGs per method from source text. Use this for interactive browsing — `cfg-ui` renders each method's CFG in a browser with clickable call-site links. The call graph from `buildcg` can optionally be layered on top for interface dispatch resolution.
+Builds intraprocedural CFGs from `.java` source text using tree-sitter. Type resolution (via `symbol-types`) and call-site link resolution (via `cfg-ui --call-graph`) can use JARs and the `buildcg` call graph respectively, but the CFG structure itself is derived from source. Use this for interactive browsing — `cfg-ui` renders each method's CFG in a browser with clickable call-site links.
 
 **Forward trace of `OrderService.processOrder`:**
 

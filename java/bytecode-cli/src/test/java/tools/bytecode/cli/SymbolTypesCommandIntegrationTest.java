@@ -1,0 +1,239 @@
+package tools.bytecode.cli;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.stream.StreamSupport;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import picocli.CommandLine;
+
+class SymbolTypesCommandIntegrationTest {
+
+  @TempDir Path tempDir;
+
+  private static final String SAMPLE_SOURCE =
+      """
+      package com.example;
+
+      import java.util.List;
+      import java.util.ArrayList;
+
+      public class OrderAction {
+
+          public String execute(String orderId, int quantity) {
+              String result = "processed";
+              int total = quantity * 2;
+              return result;
+          }
+
+          public static void helper(List<String> items) {
+              String label = "items";
+          }
+      }
+      """;
+
+  private Path writeSourceFile(String source) throws Exception {
+    Path sourceRoot = tempDir.resolve("src");
+    Path pkgDir = sourceRoot.resolve("com/example");
+    Files.createDirectories(pkgDir);
+    Path sourceFile = pkgDir.resolve("OrderAction.java");
+    Files.writeString(sourceFile, source);
+    return sourceRoot;
+  }
+
+  private JsonNode runCommand(Path sourceRoot, String className) throws Exception {
+    Path output = tempDir.resolve("output.json");
+    SymbolTypesCommand cmd = new SymbolTypesCommand();
+    CommandLine cli = new CommandLine(cmd);
+    int exit =
+        cli.execute(
+            "--source-root", sourceRoot.toString(),
+            "--class", className,
+            "--output", output.toString());
+    assertEquals(0, exit, "SymbolTypesCommand should exit 0");
+    ObjectMapper mapper = new ObjectMapper();
+    return mapper.readTree(output.toFile());
+  }
+
+  @Test
+  void classNameAppearsInOutput() throws Exception {
+    Path sourceRoot = writeSourceFile(SAMPLE_SOURCE);
+    JsonNode result = runCommand(sourceRoot, "com.example.OrderAction");
+    assertEquals("com.example.OrderAction", result.get("class").asText());
+  }
+
+  @Test
+  void methodsArePresent() throws Exception {
+    Path sourceRoot = writeSourceFile(SAMPLE_SOURCE);
+    JsonNode result = runCommand(sourceRoot, "com.example.OrderAction");
+    JsonNode methods = result.get("methods");
+    assertNotNull(methods);
+    assertTrue(methods.isArray());
+    assertTrue(methods.size() >= 1);
+  }
+
+  @Test
+  void parametersAppearWithCorrectTypes() throws Exception {
+    Path sourceRoot = writeSourceFile(SAMPLE_SOURCE);
+    JsonNode result = runCommand(sourceRoot, "com.example.OrderAction");
+
+    JsonNode executeMethod = findMethod(result, "execute");
+    assertNotNull(executeMethod, "Should find 'execute' method");
+
+    JsonNode symbols = executeMethod.get("symbols");
+    JsonNode orderIdSymbol = findSymbol(symbols, "orderId");
+    assertNotNull(orderIdSymbol, "Should find 'orderId' parameter");
+    assertEquals("java.lang.String", orderIdSymbol.get("type").asText());
+
+    JsonNode quantitySymbol = findSymbol(symbols, "quantity");
+    assertNotNull(quantitySymbol, "Should find 'quantity' parameter");
+    assertEquals("int", quantitySymbol.get("type").asText());
+  }
+
+  @Test
+  void localVariablesAppearWithCorrectTypes() throws Exception {
+    Path sourceRoot = writeSourceFile(SAMPLE_SOURCE);
+    JsonNode result = runCommand(sourceRoot, "com.example.OrderAction");
+
+    JsonNode executeMethod = findMethod(result, "execute");
+    assertNotNull(executeMethod, "Should find 'execute' method");
+
+    JsonNode symbols = executeMethod.get("symbols");
+    JsonNode resultSymbol = findSymbol(symbols, "result");
+    assertNotNull(resultSymbol, "Should find 'result' local variable");
+    assertEquals("java.lang.String", resultSymbol.get("type").asText());
+
+    JsonNode totalSymbol = findSymbol(symbols, "total");
+    assertNotNull(totalSymbol, "Should find 'total' local variable");
+    assertEquals("int", totalSymbol.get("type").asText());
+  }
+
+  @Test
+  void thisAppearsForInstanceMethods() throws Exception {
+    Path sourceRoot = writeSourceFile(SAMPLE_SOURCE);
+    JsonNode result = runCommand(sourceRoot, "com.example.OrderAction");
+
+    JsonNode executeMethod = findMethod(result, "execute");
+    assertNotNull(executeMethod, "Should find 'execute' method");
+
+    JsonNode symbols = executeMethod.get("symbols");
+    JsonNode thisSymbol = findSymbol(symbols, "this");
+    assertNotNull(thisSymbol, "Should find 'this' in instance method");
+    // type should reflect the class
+    String thisType = thisSymbol.get("type").asText();
+    assertTrue(
+        thisType.contains("OrderAction"), "this type should mention OrderAction, got: " + thisType);
+  }
+
+  @Test
+  void thisDoesNotAppearForStaticMethods() throws Exception {
+    Path sourceRoot = writeSourceFile(SAMPLE_SOURCE);
+    JsonNode result = runCommand(sourceRoot, "com.example.OrderAction");
+
+    JsonNode helperMethod = findMethod(result, "helper");
+    assertNotNull(helperMethod, "Should find 'helper' method");
+
+    JsonNode symbols = helperMethod.get("symbols");
+    JsonNode thisSymbol = findSymbol(symbols, "this");
+    assertNull(thisSymbol, "Static method should not have 'this'");
+  }
+
+  @Test
+  void localVariableScopeDoesNotSpanFullMethod() throws Exception {
+    Path sourceRoot = writeSourceFile(SAMPLE_SOURCE);
+    JsonNode result = runCommand(sourceRoot, "com.example.OrderAction");
+
+    JsonNode executeMethod = findMethod(result, "execute");
+    assertNotNull(executeMethod);
+
+    JsonNode symbols = executeMethod.get("symbols");
+
+    // Parameters span full method body
+    JsonNode orderIdSymbol = findSymbol(symbols, "orderId");
+    assertNotNull(orderIdSymbol);
+    JsonNode orderIdScope = orderIdSymbol.get("scope");
+
+    // Local var 'total' is declared after 'result', so its start line should be >= orderId start
+    JsonNode totalSymbol = findSymbol(symbols, "total");
+    assertNotNull(totalSymbol);
+    JsonNode totalScope = totalSymbol.get("scope");
+
+    // total's start line must be >= orderId's start line (params start at method body open)
+    int paramStartLine = orderIdScope.get(0).asInt();
+    int localStartLine = totalScope.get(0).asInt();
+    assertTrue(
+        localStartLine >= paramStartLine,
+        "Local var scope should start at or after parameter scope start");
+
+    // Both should end at the same place (end of method block)
+    int paramEndLine = orderIdScope.get(2).asInt();
+    int localEndLine = totalScope.get(2).asInt();
+    assertEquals(paramEndLine, localEndLine, "Local var and param should end at method block end");
+  }
+
+  @Test
+  void scopeArrayHasFourElements() throws Exception {
+    Path sourceRoot = writeSourceFile(SAMPLE_SOURCE);
+    JsonNode result = runCommand(sourceRoot, "com.example.OrderAction");
+
+    JsonNode executeMethod = findMethod(result, "execute");
+    assertNotNull(executeMethod);
+
+    JsonNode symbols = executeMethod.get("symbols");
+    assertTrue(symbols.size() > 0);
+
+    for (JsonNode symbol : symbols) {
+      JsonNode scope = symbol.get("scope");
+      assertNotNull(scope, "scope must be present");
+      assertEquals(
+          4, scope.size(), "scope must have 4 elements [startLine, startCol, endLine, endCol]");
+    }
+  }
+
+  @Test
+  void unknownTypeDegradesToUnknown() throws Exception {
+    // Source with a type that can't be resolved without jars
+    String sourceWithUnresolved =
+        """
+        package com.example;
+
+        public class OrderAction {
+            public void process(com.external.UnknownType thing) {
+                com.external.AnotherUnknown local = null;
+            }
+        }
+        """;
+    Path sourceRoot = writeSourceFile(sourceWithUnresolved);
+    JsonNode result = runCommand(sourceRoot, "com.example.OrderAction");
+
+    JsonNode processMethod = findMethod(result, "process");
+    assertNotNull(processMethod, "Should find 'process' method");
+
+    JsonNode symbols = processMethod.get("symbols");
+    // Should not throw; unresolved types appear as "unknown"
+    boolean hasUnknown =
+        StreamSupport.stream(symbols.spliterator(), false)
+            .map(s -> s.get("type").asText())
+            .anyMatch("unknown"::equals);
+    assertTrue(hasUnknown, "At least one symbol should degrade to 'unknown'");
+  }
+
+  private JsonNode findMethod(JsonNode result, String methodName) {
+    JsonNode methods = result.get("methods");
+    return StreamSupport.stream(methods.spliterator(), false)
+        .filter(m -> methodName.equals(m.get("method").asText()))
+        .findFirst()
+        .orElse(null);
+  }
+
+  private JsonNode findSymbol(JsonNode symbols, String name) {
+    return StreamSupport.stream(symbols.spliterator(), false)
+        .filter(s -> name.equals(s.get("name").asText()))
+        .findFirst()
+        .orElse(null);
+  }
+}

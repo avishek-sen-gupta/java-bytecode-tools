@@ -1,0 +1,137 @@
+"""FastAPI server for interactive CFG navigation.
+
+Entry point:
+    cd ui && uv run python -m cfg_server --source-root /path/to/src [--jar lib.jar] [--port 8080]
+
+API:
+    GET /cfg?class=com.example.Foo&method=bar
+        Returns an HTML page with an inline SVG CFG for the named method.
+        Links on statement cells navigate to the CFG of the called method.
+"""
+
+import argparse
+import json
+import subprocess
+from pathlib import Path
+
+import uvicorn
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse
+
+from cfg_dot import build_dot
+
+app = FastAPI()
+
+_config: dict = {"source_root": Path("."), "jars": []}
+
+
+def configure(source_root: Path, jars: list[Path]) -> None:
+    _config["source_root"] = source_root
+    _config["jars"] = list(jars)
+
+
+def _find_source_file(source_root: Path, cls: str) -> Path | None:
+    suffix = cls.replace(".", "/") + ".java"
+    candidate = source_root / suffix
+    return candidate if candidate.exists() else None
+
+
+def _run_java_src_cfg(source_file: Path, cls: str, method: str) -> dict | None:
+    result = subprocess.run(
+        ["java-src-cfg", "--source-file", str(source_file), "--class", cls, "--method", method],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        return None
+    return json.loads(result.stdout)
+
+
+def _run_symbol_types(source_root: Path, cls: str, jars: list[Path]) -> dict:
+    jar_args = [arg for jar in jars for arg in ("--jar", str(jar))]
+    result = subprocess.run(
+        ["bytecode", "symbol-types", "--source-root", str(source_root), "--class", cls] + jar_args,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        return {"class": cls, "methods": []}
+    return json.loads(result.stdout)
+
+
+def _extract_calls(symbols: dict, method: str) -> list[dict]:
+    return next(
+        (m.get("calls", []) for m in symbols.get("methods", []) if m.get("method") == method),
+        [],
+    )
+
+
+def _render_svg(dot_src: str) -> str:
+    result = subprocess.run(
+        ["dot", "-Tsvg"],
+        input=dot_src.encode(),
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"dot failed: {result.stderr.decode()}")
+    return result.stdout.decode()
+
+
+def _wrap_svg(svg: str, cls: str, method: str) -> str:
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>{cls}.{method}()</title>
+  <style>
+    body {{ margin: 0; background: #fff; font-family: monospace; }}
+    .header {{ padding: 8px 16px; background: #f5f5f5; border-bottom: 1px solid #ddd; }}
+    .cfg {{ padding: 16px; }}
+  </style>
+</head>
+<body>
+  <div class="header">{cls}.{method}()</div>
+  <div class="cfg">{svg}</div>
+</body>
+</html>"""
+
+
+@app.get("/cfg")
+def cfg_endpoint(
+    cls: str = Query(..., alias="class"),
+    method: str = Query(...),
+) -> HTMLResponse:
+    source_root: Path = _config["source_root"]
+    jars: list[Path] = _config["jars"]
+
+    source_file = _find_source_file(source_root, cls)
+    if source_file is None:
+        raise HTTPException(status_code=404, detail=f"Source not found for class: {cls}")
+
+    cfg_data = _run_java_src_cfg(source_file, cls, method)
+    if cfg_data is None:
+        raise HTTPException(status_code=404, detail=f"Method not found: {cls}.{method}")
+
+    symbols = _run_symbol_types(source_root, cls, jars)
+    calls = _extract_calls(symbols, method)
+
+    trace = cfg_data.get("trace", cfg_data)
+    dot_src = build_dot(trace, calls, source_root)
+    svg = _render_svg(dot_src)
+    html_content = _wrap_svg(svg, cls, method)
+    return HTMLResponse(content=html_content)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Interactive CFG web UI")
+    parser.add_argument("--source-root", required=True, type=Path, help="Java source root")
+    parser.add_argument("--jar", dest="jars", type=Path, action="append", default=[])
+    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--host", default="127.0.0.1")
+    args = parser.parse_args()
+    configure(args.source_root, args.jars)
+    uvicorn.run(app, host=args.host, port=args.port)
+
+
+if __name__ == "__main__":
+    main()

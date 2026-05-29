@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from unittest.mock import patch
 import pytest
@@ -112,6 +113,45 @@ def test_symbol_types_failure_still_renders(tmp_path):
 
     with patch.object(cfg_server, "_run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
          patch.object(cfg_server, "_run_symbol_types", return_value={"class": "com.example.Foo", "methods": []}), \
+         patch.object(cfg_server, "_render_svg", return_value=FAKE_SVG):
+        client = TestClient(app)
+        response = client.get("/cfg?class=com.example.Foo&method=bar")
+
+    assert response.status_code == 200
+
+
+def test_parse_sig_extracts_class_and_method():
+    from cfg_server import _parse_sig
+    assert _parse_sig("<com.example.Foo: void bar()>") == ("com.example.Foo", "bar")
+
+
+def test_parse_sig_with_params():
+    from cfg_server import _parse_sig
+    assert _parse_sig("<com.example.Foo: int compute(java.lang.String, int)>") == ("com.example.Foo", "compute")
+
+
+def test_load_callgraph_index(tmp_path):
+    from cfg_server import _load_callgraph_index
+    cg_file = tmp_path / "cg.json"
+    cg_file.write_text(json.dumps({
+        "callsites": {
+            "<com.example.Foo: void bar()>": {
+                "<com.example.Baz: void qux()>": 42
+            }
+        }
+    }))
+    index = _load_callgraph_index(cg_file)
+    assert index[("com.example.Foo", "bar", 42)] == [("com.example.Baz", "qux")]
+
+
+def test_callgraph_endpoint_uses_cg(tmp_path):
+    _make_source(tmp_path, "com.example.Foo")
+    _make_source(tmp_path, "com.example.ServiceImpl")
+    cg_index = {("com.example.Foo", "bar", 1): [("com.example.ServiceImpl", "process")]}
+    configure(tmp_path, [], cg_index)
+
+    with patch.object(cfg_server, "_run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "_run_symbol_types", return_value=_fake_symbols("com.example.Foo", "bar")), \
          patch.object(cfg_server, "_render_svg", return_value=FAKE_SVG):
         client = TestClient(app)
         response = client.get("/cfg?class=com.example.Foo&method=bar")

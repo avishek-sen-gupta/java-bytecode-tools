@@ -32,25 +32,53 @@ def _href(name: str, declaring_type: str) -> str:
     return f"/cfg?class={declaring_type}&amp;method={name}"
 
 
-def _stmt_td(stmt: dict, calls_on_line: list[dict], source_index: frozenset[str]) -> str:
+def _stmt_td(
+    stmt: dict,
+    calls_on_line: list[dict],
+    source_index: frozenset[str],
+    cg_candidates: list[tuple[str, str]],
+) -> str:
     text = html.escape(stmt.get("text", ""))
     resolved = [c for c in calls_on_line if c.get("resolved") is not None]
-    if not resolved:
-        return f'<TD ALIGN="LEFT">{text}</TD>'
-    primary = resolved[0]
-    declaring_type = primary["resolved"]["declaring_type"]
-    if _source_in_index(declaring_type, source_index):
-        href = _href(primary["name"], declaring_type)
+
+    # Priority 1: JavaParser resolved + local source
+    jp_with_source = [c for c in resolved if _source_in_index(c["resolved"]["declaring_type"], source_index)]
+    if jp_with_source:
+        primary = jp_with_source[0]
+        href = _href(primary["name"], primary["resolved"]["declaring_type"])
         return f'<TD ALIGN="LEFT" HREF="{href}" TARGET="_top"><U>{text}</U></TD>'
-    return f'<TD ALIGN="LEFT"><FONT COLOR="{_LIBRARY_CALL_COLOR}">{text}</FONT></TD>'
+
+    # Priority 2: call graph callee + local source
+    cg_with_source = [(cls, meth) for cls, meth in cg_candidates if _source_in_index(cls, source_index)]
+    if cg_with_source:
+        cls, meth = cg_with_source[0]
+        href = _href(meth, cls)
+        return f'<TD ALIGN="LEFT" HREF="{href}" TARGET="_top"><U>{text}</U></TD>'
+
+    # Priority 3: grey — known call but no local source
+    if resolved or cg_candidates:
+        return f'<TD ALIGN="LEFT"><FONT COLOR="{_LIBRARY_CALL_COLOR}">{text}</FONT></TD>'
+
+    # Priority 4: plain
+    return f'<TD ALIGN="LEFT">{text}</TD>'
 
 
-def _node_label(block: dict, calls_by_line: dict[int, list[dict]], source_index: frozenset[str]) -> str:
+def _node_label(
+    block: dict,
+    calls_by_line: dict[int, list[dict]],
+    source_index: frozenset[str],
+    cg_by_line: dict[int, list[tuple[str, str]]],
+) -> str:
     block_id = block["id"]
     rows = [
         f"<TR>"
         f'<TD ALIGN="RIGHT"><FONT COLOR="{_LINE_NUM_COLOR}">{stmt.get("line", "?")}</FONT></TD>'
-        + _stmt_td(stmt, calls_by_line.get(stmt.get("line", -1), []), source_index)
+        + _stmt_td(
+            stmt,
+            calls_by_line.get(stmt.get("line", -1), []),
+            source_index,
+            cg_by_line.get(stmt.get("line", -1), []),
+        )
         + f"</TR>"
         for stmt in block.get("stmts", [])
     ]
@@ -64,11 +92,16 @@ def _node_label(block: dict, calls_by_line: dict[int, list[dict]], source_index:
     )
 
 
-def _node_def(block: dict, calls_by_line: dict[int, list[dict]], source_index: frozenset[str]) -> str:
+def _node_def(
+    block: dict,
+    calls_by_line: dict[int, list[dict]],
+    source_index: frozenset[str],
+    cg_by_line: dict[int, list[tuple[str, str]]],
+) -> str:
     bid = block["id"]
     if not block.get("stmts"):
         return f'{bid} [shape=point width=0.15 style=filled fillcolor="{_EMPTY_NODE_COLOR}"]'
-    return f"{bid} [label={_node_label(block, calls_by_line, source_index)}]"
+    return f"{bid} [label={_node_label(block, calls_by_line, source_index, cg_by_line)}]"
 
 
 def _edge_line(edge: dict) -> str:
@@ -96,6 +129,7 @@ def _cluster_lines(
     blocks_by_id: dict,
     calls_by_line: dict[int, list[dict]],
     source_index: frozenset[str],
+    cg_by_line: dict[int, list[tuple[str, str]]],
 ) -> list[str]:
     kind = region["kind"]
     block_ids = [bid for bid in region.get("blocks", []) if bid in blocks_by_id]
@@ -103,7 +137,7 @@ def _cluster_lines(
         return []
     color = _region_color(kind)
     node_defs = [
-        f"    {_node_def(blocks_by_id[bid], calls_by_line, source_index)};"
+        f"    {_node_def(blocks_by_id[bid], calls_by_line, source_index, cg_by_line)};"
         for bid in block_ids
     ]
     return (
@@ -119,7 +153,12 @@ def _cluster_lines(
     )
 
 
-def build_dot(trace: dict, calls: list[dict], source_root: Path) -> str:
+def build_dot(
+    trace: dict,
+    calls: list[dict],
+    source_root: Path,
+    cg_by_line: dict[int, list[tuple[str, str]]] = {},
+) -> str:
     """Render enriched Graphviz DOT for a java-src-cfg trace."""
     source_index = _build_source_index(source_root)
     calls_by_line: dict[int, list[dict]] = {
@@ -146,11 +185,11 @@ def build_dot(trace: dict, calls: list[dict], source_root: Path) -> str:
     cluster_sections = [
         line
         for idx, region in enumerate(regions)
-        for line in _cluster_lines(region, idx, blocks_by_id, calls_by_line, source_index)
+        for line in _cluster_lines(region, idx, blocks_by_id, calls_by_line, source_index, cg_by_line)
     ]
 
     top_level_nodes = [
-        f"  {_node_def(blocks_by_id[bid], calls_by_line, source_index)};"
+        f"  {_node_def(blocks_by_id[bid], calls_by_line, source_index, cg_by_line)};"
         for bid in blocks_by_id
         if bid not in clustered
     ]

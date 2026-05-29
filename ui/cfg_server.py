@@ -12,6 +12,7 @@ API:
 import argparse
 import json
 import subprocess
+from itertools import groupby as _groupby
 from pathlib import Path
 
 import uvicorn
@@ -24,13 +25,49 @@ app = FastAPI()
 
 _REPO_ROOT = Path(__file__).parent.parent
 _BYTECODE_CMD = str(_REPO_ROOT / "scripts" / "bytecode.sh")
-_config: dict = {"source_root": Path("."), "jars": []}
+_config: dict = {"source_root": Path("."), "jars": [], "callgraph_index": {}}
 _TRACE_KEY = "trace"
 
 
-def configure(source_root: Path, jars: list[Path]) -> None:
+def configure(source_root: Path, jars: list[Path], callgraph_index: dict = {}) -> None:
     _config["source_root"] = source_root
     _config["jars"] = list(jars)
+    _config["callgraph_index"] = callgraph_index
+
+
+def _parse_sig(sig: str) -> tuple[str, str]:
+    """'<com.example.Foo: void bar(X, Y)>' → ('com.example.Foo', 'bar')"""
+    inner = sig.strip("<>")
+    cls, rest = inner.split(": ", 1)
+    method_name = rest.split("(")[0].split()[-1]
+    return cls, method_name
+
+
+def _load_callgraph_index(path: Path) -> dict[tuple[str, str, int], list[tuple[str, str]]]:
+    """Build (caller_class, caller_method, line) → [(callee_class, callee_method)] index."""
+    callsites = json.loads(path.read_text()).get("callsites", {})
+    pairs = sorted(
+        [
+            ((caller_cls, caller_method, line), _parse_sig(callee_sig))
+            for caller_sig, callee_lines in callsites.items()
+            for callee_sig, line in callee_lines.items()
+            for caller_cls, caller_method in (_parse_sig(caller_sig),)
+        ],
+        key=lambda p: p[0],
+    )
+    return {
+        key: [callee for _, callee in group]
+        for key, group in _groupby(pairs, key=lambda p: p[0])
+    }
+
+
+def _cg_by_line(callgraph_index: dict, cls: str, method: str) -> dict[int, list[tuple[str, str]]]:
+    """Extract call graph entries for a specific class+method, keyed by line."""
+    return {
+        line: candidates
+        for (c, m, line), candidates in callgraph_index.items()
+        if c == cls and m == method
+    }
 
 
 def _find_source_file(source_root: Path, cls: str) -> Path:
@@ -130,7 +167,11 @@ def dot_endpoint(
     calls = _extract_calls(symbols, method)
 
     trace = cfg_data.get(_TRACE_KEY, cfg_data)
-    dot_src = build_dot(trace, calls, source_root)
+    cg_index = _config.get("callgraph_index", {})
+    trace_cls = trace.get("class", "")
+    trace_method = trace.get("method", "")
+    cg = _cg_by_line(cg_index, trace_cls, trace_method)
+    dot_src = build_dot(trace, calls, source_root, cg)
 
     header = f"// source_file: {source_file}\n// calls found: {len(calls)}\n// HREFs in DOT: {'HREF' in dot_src}\n\n"
     return HTMLResponse(content=header + dot_src, media_type="text/plain")
@@ -158,7 +199,11 @@ def cfg_endpoint(
     calls = _extract_calls(symbols, method)
 
     trace = cfg_data.get(_TRACE_KEY, cfg_data)
-    dot_src = build_dot(trace, calls, source_root)
+    cg_index = _config.get("callgraph_index", {})
+    trace_cls = trace.get("class", "")
+    trace_method = trace.get("method", "")
+    cg = _cg_by_line(cg_index, trace_cls, trace_method)
+    dot_src = build_dot(trace, calls, source_root, cg)
 
     try:
         svg = _render_svg(dot_src)
@@ -173,10 +218,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Interactive CFG web UI")
     parser.add_argument("--source-root", required=True, type=Path, help="Java source root")
     parser.add_argument("--jar", dest="jars", type=Path, action="append", default=[])
+    parser.add_argument("--call-graph", dest="call_graph", type=Path, default=None)
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--host", default="127.0.0.1")
     args = parser.parse_args()
-    configure(args.source_root, args.jars)
+    cg_index = _load_callgraph_index(args.call_graph) if args.call_graph else {}
+    configure(args.source_root, args.jars, cg_index)
     uvicorn.run(app, host=args.host, port=args.port)
 
 

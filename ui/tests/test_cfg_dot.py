@@ -94,3 +94,45 @@ def test_does_not_mutate_input(tmp_path):
     build_dot(trace, calls, tmp_path)
     assert trace == original_trace
     assert calls == original_calls
+
+
+def test_cg_callee_with_source_gets_href(tmp_path):
+    """Call graph callee whose source exists → clickable link."""
+    _make_source(tmp_path, "com.example.ServiceImpl")
+    cg_by_line = {10: [("com.example.ServiceImpl", "process")]}
+    dot = build_dot(_trace(10), [], tmp_path, cg_by_line)
+    assert 'HREF="/cfg?class=com.example.ServiceImpl&amp;method=process"' in dot
+
+
+def test_cg_callee_no_source_is_grey(tmp_path):
+    """Call graph callee with no local source → grey."""
+    cg_by_line = {10: [("com.example.ServiceImpl", "process")]}
+    dot = build_dot(_trace(10), [], tmp_path, cg_by_line)
+    assert "HREF" not in dot
+    assert "#888888" in dot
+
+
+def test_jp_resolution_takes_priority_over_cg(tmp_path):
+    """JP-resolved call with source beats call graph callee."""
+    _make_source(tmp_path, "com.example.Service")
+    _make_source(tmp_path, "com.example.ServiceImpl")
+    calls = [_call(10, "save", "com.example.Service")]
+    cg_by_line = {10: [("com.example.ServiceImpl", "save")]}
+    dot = build_dot(_trace(10), calls, tmp_path, cg_by_line)
+    assert 'class=com.example.Service' in dot
+    assert 'class=com.example.ServiceImpl' not in dot
+
+
+def test_cg_on_different_line_ignored(tmp_path):
+    """Call graph callee for a different line doesn't affect this statement."""
+    _make_source(tmp_path, "com.example.ServiceImpl")
+    cg_by_line = {99: [("com.example.ServiceImpl", "process")]}
+    dot = build_dot(_trace(10), [], tmp_path, cg_by_line)
+    assert "HREF" not in dot
+
+
+def test_empty_cg_by_line_unchanged(tmp_path):
+    """Empty cg_by_line produces same output as no call graph."""
+    dot_without = build_dot(_trace(10), [], tmp_path)
+    dot_with = build_dot(_trace(10), [], tmp_path, {})
+    assert dot_without == dot_with

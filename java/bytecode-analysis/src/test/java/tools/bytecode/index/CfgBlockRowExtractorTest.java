@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
@@ -27,11 +29,16 @@ class CfgBlockRowExtractorTest {
     AnalysisInputLocation loc = new JavaClassPathAnalysisInputLocation(fixtures);
     JavaView view = new JavaView(List.of(loc));
 
-    SootClass orderService =
+    // Collect both needed classes in a single pass; view.getClasses() may be one-shot on Linux.
+    Set<String> needed = Set.of("com.example.app.OrderService", "com.example.app.ExceptionService");
+    Map<String, SootClass> classes =
         view.getClasses()
-            .filter(c -> c.getType().getFullyQualifiedName().equals("com.example.app.OrderService"))
-            .findFirst()
-            .orElseThrow();
+            .filter(c -> needed.contains(c.getType().getFullyQualifiedName()))
+            .collect(Collectors.toMap(c -> c.getType().getFullyQualifiedName(), c -> c));
+
+    SootClass orderService =
+        Objects.requireNonNull(
+            classes.get("com.example.app.OrderService"), "OrderService not found in fixtures");
     processOrder =
         orderService.getMethods().stream()
             .filter(m -> m.getName().equals("processOrder"))
@@ -39,11 +46,9 @@ class CfgBlockRowExtractorTest {
             .orElseThrow();
 
     SootClass exceptionService =
-        view.getClasses()
-            .filter(
-                c -> c.getType().getFullyQualifiedName().equals("com.example.app.ExceptionService"))
-            .findFirst()
-            .orElseThrow();
+        Objects.requireNonNull(
+            classes.get("com.example.app.ExceptionService"),
+            "ExceptionService not found in fixtures");
     handleException =
         exceptionService.getMethods().stream()
             .filter(m -> m.getName().equals("handleException") && m.hasBody())

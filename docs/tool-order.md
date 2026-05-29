@@ -27,12 +27,6 @@ flowchart LR
     ddgcfg[ddg-inter-cfg]:::entry
     ddgslice[ddg-slice]:::entry
     ddgfmt[ddg-format]:::view
-    symtypes[symbol-types]:::entry
-    astemit[ast-emit]:::entry
-    prologemit[prolog-emit]:::entry
-    prologrunner[prolog-runner]:::entry
-    swipl[swipl]:::view
-
     cp --> dump
     cp --> buildcg
     cp --> cfgindex
@@ -46,11 +40,8 @@ flowchart LR
 
     xslice --> sem
     xslice --> flatpaths
-    xslice --> prologemit
 
     src --> flatpaths
-    src --> symtypes
-    src --> astemit
 
     sem --> semdot
     sem --> validate
@@ -59,17 +50,9 @@ flowchart LR
     calltree --> fpview
     calltree --> dotview
     calltree --> ddgcfg
-    calltree --> astemit
 
     ddgcfg --> ddgslice
     ddgslice --> ddgfmt
-    ddgslice --> prologemit
-
-    symtypes --> prologemit
-
-    astemit --> prologemit
-    prologemit --> prologrunner
-    prologrunner --> swipl
 ```
 
 ## Tool Index

@@ -222,6 +222,89 @@ class SymbolTypesCommandIntegrationTest {
     assertTrue(hasUnknown, "At least one symbol should degrade to 'unknown'");
   }
 
+  private static final String CALLS_SOURCE =
+      """
+      package com.example;
+
+      public class CallsAction {
+          public void process(String input) {
+              int len = input.length();
+              String upper = input.toUpperCase();
+          }
+      }
+      """;
+
+  private Path writeNamedSourceFile(String source, String pkg, String className) throws Exception {
+    Path sourceRoot = tempDir.resolve("calls-src");
+    Path pkgDir = sourceRoot.resolve(pkg.replace('.', '/'));
+    Files.createDirectories(pkgDir);
+    Files.writeString(pkgDir.resolve(className + ".java"), source);
+    return sourceRoot;
+  }
+
+  @Test
+  void callsListIsPresentPerMethod() throws Exception {
+    Path sourceRoot = writeNamedSourceFile(CALLS_SOURCE, "com.example", "CallsAction");
+    JsonNode result = runCommand(sourceRoot, "com.example.CallsAction");
+    JsonNode processMethod = findMethod(result, "process");
+    assertNotNull(processMethod);
+    assertTrue(processMethod.has("calls"), "method entry must have 'calls' field");
+    assertTrue(processMethod.get("calls").isArray());
+  }
+
+  @Test
+  void resolvedCallHasDeclaringTypeAndSignature() throws Exception {
+    Path sourceRoot = writeNamedSourceFile(CALLS_SOURCE, "com.example", "CallsAction");
+    JsonNode result = runCommand(sourceRoot, "com.example.CallsAction");
+    JsonNode calls = findMethod(result, "process").get("calls");
+    JsonNode lengthCall =
+        StreamSupport.stream(calls.spliterator(), false)
+            .filter(c -> "length".equals(c.get("name").asText()))
+            .findFirst()
+            .orElse(null);
+    assertNotNull(lengthCall, "Should find length() call");
+    JsonNode resolved = lengthCall.get("resolved");
+    assertNotNull(resolved, "length() should resolve");
+    assertEquals("java.lang.String", resolved.get("declaring_type").asText());
+    assertNotNull(resolved.get("signature"));
+    assertNotNull(resolved.get("return_type"));
+  }
+
+  @Test
+  void callEntryHasLineAndCol() throws Exception {
+    Path sourceRoot = writeNamedSourceFile(CALLS_SOURCE, "com.example", "CallsAction");
+    JsonNode result = runCommand(sourceRoot, "com.example.CallsAction");
+    JsonNode calls = findMethod(result, "process").get("calls");
+    for (JsonNode call : calls) {
+      assertTrue(call.has("line"), "call must have line");
+      assertTrue(call.has("col"), "call must have col");
+      assertTrue(call.has("name"), "call must have name");
+    }
+  }
+
+  @Test
+  void unresolvedCallHasNullResolved() throws Exception {
+    String src =
+        """
+        package com.example;
+        public class UnresolvedAction {
+            public void run(com.external.Foo foo) {
+                foo.doSomething();
+            }
+        }
+        """;
+    Path sourceRoot = writeNamedSourceFile(src, "com.example", "UnresolvedAction");
+    JsonNode result = runCommand(sourceRoot, "com.example.UnresolvedAction");
+    JsonNode calls = findMethod(result, "run").get("calls");
+    JsonNode call =
+        StreamSupport.stream(calls.spliterator(), false)
+            .filter(c -> "doSomething".equals(c.get("name").asText()))
+            .findFirst()
+            .orElse(null);
+    assertNotNull(call, "Should find doSomething() call");
+    assertTrue(call.get("resolved").isNull(), "Unresolved call should have null resolved");
+  }
+
   private JsonNode findMethod(JsonNode result, String methodName) {
     JsonNode methods = result.get("methods");
     return StreamSupport.stream(methods.spliterator(), false)

@@ -7,14 +7,17 @@ import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
+import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.stmt.BlockStmt;
 import com.github.javaparser.resolution.UnsolvedSymbolException;
+import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.CombinedTypeSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.JarTypeSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -134,7 +137,35 @@ class SymbolTypesCommand extends BaseCommand {
     List<Map<String, Object>> symbols =
         Stream.concat(Stream.concat(thisStream, paramStream), localStream).toList();
 
-    return Map.of("method", method.getNameAsString(), "symbols", symbols);
+    List<Map<String, Object>> calls = collectCalls(method);
+
+    return Map.of("method", method.getNameAsString(), "symbols", symbols, "calls", calls);
+  }
+
+  private List<Map<String, Object>> collectCalls(MethodDeclaration method) {
+    return method.findAll(MethodCallExpr.class).stream().map(this::callEntry).toList();
+  }
+
+  private Map<String, Object> callEntry(MethodCallExpr call) {
+    Range range = call.getRange().orElseThrow();
+    Map<String, Object> entry = new HashMap<>();
+    entry.put("line", range.begin.line);
+    entry.put("col", range.begin.column);
+    entry.put("name", call.getNameAsString());
+    entry.put("resolved", resolvedEntry(call));
+    return entry;
+  }
+
+  private Map<String, Object> resolvedEntry(MethodCallExpr call) {
+    try {
+      ResolvedMethodDeclaration decl = call.resolve();
+      return Map.of(
+          "declaring_type", decl.declaringType().getQualifiedName(),
+          "signature", decl.getSignature(),
+          "return_type", decl.getReturnType().describe());
+    } catch (UnsolvedSymbolException | UnsupportedOperationException e) {
+      return null;
+    }
   }
 
   private String resolveParamType(com.github.javaparser.ast.body.Parameter param) {

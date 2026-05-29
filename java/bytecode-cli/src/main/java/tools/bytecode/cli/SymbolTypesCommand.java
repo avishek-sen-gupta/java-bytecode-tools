@@ -7,7 +7,9 @@ import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
+import com.github.javaparser.ast.expr.FieldAccessExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.expr.NameExpr;
 import com.github.javaparser.ast.stmt.BlockStmt;
 import com.github.javaparser.resolution.UnsolvedSymbolException;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
@@ -20,6 +22,8 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -131,8 +135,10 @@ class SymbolTypesCommand extends BaseCommand {
     Stream<Map<String, Object>> thisStream =
         method.isStatic() ? Stream.empty() : Stream.of(symbolEntry("this", fqcn, bodyRange));
 
+    Set<String> referencedFields = referencedFieldNames(body, fieldDecls);
     Stream<Map<String, Object>> fieldStream =
         fieldDecls.stream()
+            .filter(d -> referencedFields.contains(d.getNameAsString()))
             .map(d -> symbolEntry(d.getNameAsString(), resolveLocalType(d), bodyRange));
 
     Stream<Map<String, Object>> paramStream =
@@ -177,6 +183,20 @@ class SymbolTypesCommand extends BaseCommand {
     } catch (UnsolvedSymbolException | UnsupportedOperationException e) {
       return null;
     }
+  }
+
+  private Set<String> referencedFieldNames(BlockStmt body, List<VariableDeclarator> fieldDecls) {
+    Set<String> fieldNames =
+        fieldDecls.stream().map(VariableDeclarator::getNameAsString).collect(Collectors.toSet());
+    Stream<String> fromNameExprs =
+        body.findAll(NameExpr.class).stream()
+            .map(NameExpr::getNameAsString)
+            .filter(fieldNames::contains);
+    Stream<String> fromFieldAccess =
+        body.findAll(FieldAccessExpr.class).stream()
+            .map(FieldAccessExpr::getNameAsString)
+            .filter(fieldNames::contains);
+    return Stream.concat(fromNameExprs, fromFieldAccess).collect(Collectors.toSet());
   }
 
   private String resolveParamType(com.github.javaparser.ast.body.Parameter param) {

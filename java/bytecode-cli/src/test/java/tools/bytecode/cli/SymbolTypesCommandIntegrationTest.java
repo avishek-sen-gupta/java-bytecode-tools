@@ -234,6 +234,14 @@ class SymbolTypesCommandIntegrationTest {
               return name;
           }
 
+          public int getCount() {
+              return count;
+          }
+
+          public String getBoth() {
+              return name + count;
+          }
+
           public static int getStatic() {
               return 42;
           }
@@ -241,7 +249,7 @@ class SymbolTypesCommandIntegrationTest {
       """;
 
   @Test
-  void fieldsAppearInEveryMethodSymbolList() throws Exception {
+  void referencedFieldAppearsInSymbols() throws Exception {
     Path sourceRoot = writeNamedSourceFile(FIELDS_SOURCE, "com.example", "WithFields");
     JsonNode result = runCommand(sourceRoot, "com.example.WithFields");
 
@@ -249,12 +257,33 @@ class SymbolTypesCommandIntegrationTest {
     assertNotNull(getNameMethod, "Should find 'getName' method");
     JsonNode symbols = getNameMethod.get("symbols");
     JsonNode nameField = findSymbol(symbols, "name");
-    assertNotNull(nameField, "Should find 'name' field in getName symbols");
+    assertNotNull(nameField, "Should find referenced 'name' field in getName symbols");
     assertEquals("java.lang.String", nameField.get("type").asText());
+  }
 
-    JsonNode countField = findSymbol(symbols, "count");
-    assertNotNull(countField, "Should find 'count' field in getName symbols");
-    assertEquals("int", countField.get("type").asText());
+  @Test
+  void unreferencedFieldDoesNotAppear() throws Exception {
+    Path sourceRoot = writeNamedSourceFile(FIELDS_SOURCE, "com.example", "WithFields");
+    JsonNode result = runCommand(sourceRoot, "com.example.WithFields");
+
+    // getName() only references 'name', not 'count'
+    JsonNode getNameMethod = findMethod(result, "getName");
+    assertNotNull(getNameMethod);
+    JsonNode symbols = getNameMethod.get("symbols");
+    assertNull(
+        findSymbol(symbols, "count"), "'count' is not referenced in getName, must not appear");
+  }
+
+  @Test
+  void bothReferencedFieldsAppear() throws Exception {
+    Path sourceRoot = writeNamedSourceFile(FIELDS_SOURCE, "com.example", "WithFields");
+    JsonNode result = runCommand(sourceRoot, "com.example.WithFields");
+
+    JsonNode getBothMethod = findMethod(result, "getBoth");
+    assertNotNull(getBothMethod);
+    JsonNode symbols = getBothMethod.get("symbols");
+    assertNotNull(findSymbol(symbols, "name"), "'name' referenced in getBoth must appear");
+    assertNotNull(findSymbol(symbols, "count"), "'count' referenced in getBoth must appear");
   }
 
   @Test
@@ -267,22 +296,21 @@ class SymbolTypesCommandIntegrationTest {
     JsonNode symbols = getNameMethod.get("symbols");
     JsonNode nameField = findSymbol(symbols, "name");
     assertNotNull(nameField);
-
-    // Field scope must have 4 elements
-    JsonNode scope = nameField.get("scope");
-    assertEquals(4, scope.size(), "field scope must have 4 elements");
+    assertEquals(4, nameField.get("scope").size(), "field scope must have 4 elements");
   }
 
   @Test
-  void fieldsAppearInStaticMethods() throws Exception {
+  void unreferencedFieldsAbsentFromStaticMethod() throws Exception {
     Path sourceRoot = writeNamedSourceFile(FIELDS_SOURCE, "com.example", "WithFields");
     JsonNode result = runCommand(sourceRoot, "com.example.WithFields");
 
+    // getStatic() references no fields
     JsonNode staticMethod = findMethod(result, "getStatic");
     assertNotNull(staticMethod, "Should find 'getStatic' method");
     JsonNode symbols = staticMethod.get("symbols");
-    JsonNode nameField = findSymbol(symbols, "name");
-    assertNotNull(nameField, "Should find 'name' field even in static method");
+    assertNull(findSymbol(symbols, "name"), "'name' not referenced in getStatic, must not appear");
+    assertNull(
+        findSymbol(symbols, "count"), "'count' not referenced in getStatic, must not appear");
   }
 
   private static final String CALLS_SOURCE =

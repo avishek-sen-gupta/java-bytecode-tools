@@ -9,7 +9,7 @@ section() { printf '\n━━━ %s ━━━\n' "$1"; }
 
 section "Compile test fixtures"
 mkdir -p "$ROOT/test-fixtures/classes"
-javac -g -d "$ROOT/test-fixtures/classes" \
+javac --release 21 -g -d "$ROOT/test-fixtures/classes" \
   "$ROOT"/test-fixtures/src/com/example/app/*.java
 echo "  ✓ Test fixtures compiled"
 

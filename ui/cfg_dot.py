@@ -9,6 +9,7 @@ Enriches statement <TD> cells:
 """
 
 import html
+import subprocess
 from itertools import groupby
 from pathlib import Path
 
@@ -204,3 +205,14 @@ def build_dot(
     return "\n".join(
         header + cluster_sections + [""] + top_level_nodes + [""] + edge_lines + ["}"]
     )
+
+
+def render_svg(dot_src: str) -> str:
+    result = subprocess.run(
+        ["dot", "-Tsvg"],
+        input=dot_src.encode(),
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"dot failed: {result.stderr.decode()}")
+    return result.stdout.decode()

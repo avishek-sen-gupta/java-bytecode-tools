@@ -16,7 +16,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
-from cfg_dot import build_dot
+from cfg_dot import build_dot, render_svg
 from cfg_html import cfg_page, no_cfg_page
 from cfg_lookup import (
     cg_by_line,
@@ -24,7 +24,6 @@ from cfg_lookup import (
     find_concrete_implementations,
     find_source_file,
     load_callgraph_index,
-    render_svg,
     run_java_src_cfg,
     run_symbol_types,
 )

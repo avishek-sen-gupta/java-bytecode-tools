@@ -117,12 +117,3 @@ def extract_calls(symbols: dict, method: str) -> list[dict]:
     )
 
 
-def render_svg(dot_src: str) -> str:
-    result = subprocess.run(
-        ["dot", "-Tsvg"],
-        input=dot_src.encode(),
-        capture_output=True,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"dot failed: {result.stderr.decode()}")
-    return result.stdout.decode()

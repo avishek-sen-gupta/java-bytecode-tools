@@ -33,10 +33,10 @@ def configure(source_root: Path, jars: list[Path]) -> None:
 
 def _find_source_file(source_root: Path, cls: str) -> Path:
     suffix = cls.replace(".", "/") + ".java"
-    candidate = source_root / suffix
-    if not candidate.exists():
+    matches = [p for p in source_root.rglob("*.java") if p.as_posix().endswith(suffix)]
+    if not matches:
         raise FileNotFoundError(f"Source not found for class: {cls}")
-    return candidate
+    return matches[0]
 
 
 def _run_java_src_cfg(source_file: Path, cls: str, method: str) -> dict:

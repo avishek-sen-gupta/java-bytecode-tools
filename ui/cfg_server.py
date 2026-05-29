@@ -22,6 +22,8 @@ from cfg_dot import build_dot
 
 app = FastAPI()
 
+_REPO_ROOT = Path(__file__).parent.parent
+_BYTECODE_CMD = str(_REPO_ROOT / "scripts" / "bytecode.sh")
 _config: dict = {"source_root": Path("."), "jars": []}
 _TRACE_KEY = "trace"
 
@@ -57,7 +59,7 @@ def _run_symbol_types(source_root: Path, cls: str, jars: list[Path]) -> dict:
     jar_args = [arg for jar in jars for arg in ("--jar", str(jar))]
     try:
         result = subprocess.run(
-            ["bytecode", "symbol-types", "--source-root", str(source_root), "--class", cls] + jar_args,
+            [_BYTECODE_CMD, "symbol-types", "--source-root", str(source_root), "--class", cls] + jar_args,
             capture_output=True,
             text=True,
         )

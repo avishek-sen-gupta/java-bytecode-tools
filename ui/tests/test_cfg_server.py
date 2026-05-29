@@ -114,12 +114,26 @@ def test_find_concrete_implementations_returns_unique():
     from cfg_server import _find_concrete_implementations
     index = {
         ("A", "m", 1): [("ImplX", "process"), ("ImplY", "process")],
-        ("B", "n", 2): [("ImplX", "process")],  # duplicate
+        ("B", "n", 2): [("ImplX", "process")],  # duplicate callee
     }
     result = _find_concrete_implementations(index, "process")
     assert ("ImplX", "process") in result
     assert ("ImplY", "process") in result
     assert result.count(("ImplX", "process")) == 1
+
+
+def test_find_concrete_implementations_finds_caller_keys():
+    """Caller keys (concrete method bodies) are the primary implementation source."""
+    from cfg_server import _find_concrete_implementations
+    # ConcreteImpl.process has a body (it's a caller key), interface is only a callee
+    index = {
+        ("IFoo", "caller", 5): [("IFoo", "process")],         # dispatch to interface
+        ("ConcreteImpl", "process", 1): [("Dep", "helper")],   # impl body calls Dep
+    }
+    result = _find_concrete_implementations(index, "process")
+    assert ("ConcreteImpl", "process") in result
+    assert ("IFoo", "process") in result
+    assert result.count(("ConcreteImpl", "process")) == 1
 
 
 def test_render_svg_failure_returns_500(tmp_path):

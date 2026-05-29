@@ -129,15 +129,34 @@ def _render_svg(dot_src: str) -> str:
 def _find_concrete_implementations(
     callgraph_index: dict, method: str
 ) -> list[tuple[str, str]]:
-    """Search all callee entries for concrete classes implementing the given method name."""
+    """Find classes that implement the given method name.
+
+    Searches both caller keys (classes whose method body is indexed — the
+    concrete implementations) and callee entries (dispatch targets recorded
+    by the call graph).  Caller keys are the primary source: a class appears
+    as a caller key only when its method body was analysed, so these are
+    always concrete implementations.
+    """
     seen: set[tuple[str, str]] = set()
-    return [
-        (callee_cls, callee_meth)
-        for callees in callgraph_index.values()
-        for callee_cls, callee_meth in callees
-        if callee_meth == method and (callee_cls, callee_meth) not in seen
-        and not seen.add((callee_cls, callee_meth))  # type: ignore[func-returns-value]
-    ]
+    results: list[tuple[str, str]] = []
+
+    def _add(cls: str, meth: str) -> None:
+        if (cls, meth) not in seen:
+            seen.add((cls, meth))
+            results.append((cls, meth))
+
+    # Caller keys: (cls, meth, line) — meth == method means this class implements it
+    for caller_cls, caller_meth, _line in callgraph_index:
+        if caller_meth == method:
+            _add(caller_cls, caller_meth)
+
+    # Callee entries: dispatch targets recorded by the CG
+    for callees in callgraph_index.values():
+        for callee_cls, callee_meth in callees:
+            if callee_meth == method:
+                _add(callee_cls, callee_meth)
+
+    return results
 
 
 def _no_cfg_page(

@@ -1,112 +1,75 @@
 # Tool Pipeline Order
 
-This diagram shows how all tools connect. Artifact nodes (cylinders) are the JSON/file outputs; tool nodes (rectangles) are the commands.
-
 Click any tool name to go to its full documentation.
 
 ```mermaid
 flowchart LR
-    classDef artifact fill:#f6f8fa,stroke:#6b7280,color:#111827
     classDef entry fill:#e0f2fe,stroke:#0369a1,color:#0f172a
     classDef view fill:#ecfccb,stroke:#4d7c0f,color:#1f2937
+    classDef input fill:#f6f8fa,stroke:#6b7280,color:#111827
 
-    subgraph inputs["Inputs"]
-        cp[(classpath)]:::artifact
-        src[(Java source)]:::artifact
-    end
+    cp([classpath]):::input
+    src([Java source]):::input
 
     dump[dump]:::entry
     buildcg[buildcg]:::entry
     cfgindex[cfg-index]:::entry
     cfgroot[cfg-root]:::entry
-
-    ranges[(method ranges JSON)]:::artifact
-    cg[(call graph JSON)]:::artifact
-    cfgindexout[(cfg-index JSON<br/>refIndex)]:::artifact
-    trace[(trace envelope JSON<br/>trace + refIndex)]:::artifact
-    flat[(flat graph JSON<br/>nodes + calls + metadata)]:::artifact
-    semantic[(semantic graph JSON)]:::artifact
-
     calltree[calltree]:::entry
-
     xslice[xtrace-slice]:::entry
     sem[ftrace-semantic]:::entry
-
+    flatpaths[ftrace-src-flat-paths]:::view
     cpview[calltree-print]:::view
     fpview[frames-print]:::view
     dotview[calltree-to-dot]:::view
     semdot[ftrace-semantic-to-dot]:::view
     validate[ftrace-validate]:::view
+    ddgcfg[ddg-inter-cfg]:::entry
+    ddgslice[ddg-slice]:::entry
+    ddgfmt[ddg-format]:::view
+    symtypes[symbol-types]:::entry
+    astemit[ast-emit]:::entry
+    prologemit[prolog-emit]:::entry
+    prologrunner[prolog-runner]:::entry
+    swipl[swipl]:::view
 
     cp --> dump
     cp --> buildcg
     cp --> cfgindex
-
-    dump --> ranges
-    buildcg --> cg
-    cg --> calltree
-    cg --> cfgindex
-
-    cfgindex --> cfgindexout
-    cfgindexout --> cfgroot
-    cfgroot --> trace
-    trace --> xslice
-    xslice --> sliced[(sliced trace JSON)]:::artifact
-    sliced --> sem
-    sem --> semantic
-    semantic --> semdot
-    semantic --> validate
-
-    flatpaths[ftrace-src-flat-paths]:::view
-    flatpathsjson[(flat paths JSON<br/>steps + branchOutcome)]:::artifact
-
-    xslice --> flatpaths
-    src --> flatpaths
-    flatpaths --> flatpathsjson
-
-    calltree --> flat
-    flat --> cpview
-    flat --> fpview
-    flat --> dotview
-
-    ddgcfg[ddg-inter-cfg]:::entry
-    ddgslice[ddg-slice]:::entry
-    ddgartifact[(ddg-inter-cfg artifact JSON<br/>ddgs + nodes + calls)]:::artifact
-    sliceresult[(slice JSON<br/>seed + nodes + edges)]:::artifact
-    ddgfmt[ddg-format]:::view
-
     cp --> ddgcfg
-    cp --> ddgslice
-    flat --> ddgcfg
-    ddgcfg --> ddgartifact
-    ddgartifact --> ddgslice
-    ddgslice --> sliceresult
-    sliceresult --> ddgfmt
 
-    symtypes[symbol-types]:::entry
-    symbolsjson[(symbols JSON<br/>methods + symbols + calls)]:::artifact
+    buildcg --> calltree
+    buildcg --> cfgindex
 
+    cfgindex --> cfgroot
+    cfgroot --> xslice
+
+    xslice --> sem
+    xslice --> flatpaths
+    xslice --> prologemit
+
+    src --> flatpaths
     src --> symtypes
-    symtypes --> symbolsjson
-
-    astemit[ast-emit]:::entry
-    astjson[(AST JSON)]:::artifact
-    prologemit[prolog-emit]:::entry
-    plfacts[(facts.pl)]:::artifact
-    prologrunner[prolog-runner]:::entry
-    transformedpl[(transformed facts.pl)]:::artifact
-    swipl[swipl]:::view
-
     src --> astemit
-    flat --> astemit
-    astemit --> astjson
-    sliced --> prologemit
-    ddgartifact --> prologemit
-    astjson --> prologemit
-    prologemit --> plfacts
-    plfacts --> prologrunner
-    prologrunner --> transformedpl
-    transformedpl --> swipl
+
+    sem --> semdot
+    sem --> validate
+
+    calltree --> cpview
+    calltree --> fpview
+    calltree --> dotview
+    calltree --> ddgcfg
+    calltree --> astemit
+
+    ddgcfg --> ddgslice
+    ddgslice --> ddgfmt
+    ddgslice --> prologemit
+
+    symtypes --> prologemit
+
+    astemit --> prologemit
+    prologemit --> prologrunner
+    prologrunner --> swipl
 ```
 
 ## Tool Index

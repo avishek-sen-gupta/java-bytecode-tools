@@ -41,18 +41,18 @@ def _stmt_td(
     text = html.escape(stmt.get("text", ""))
     resolved = [c for c in calls_on_line if c.get("resolved") is not None]
 
-    # Priority 1: JavaParser resolved + local source
-    jp_with_source = [c for c in resolved if _source_in_index(c["resolved"]["declaring_type"], source_index)]
-    if jp_with_source:
-        primary = jp_with_source[0]
-        href = _href(primary["name"], primary["resolved"]["declaring_type"])
-        return f'<TD ALIGN="LEFT" HREF="{href}" TARGET="_top"><U>{text}</U></TD>'
-
-    # Priority 2: call graph callee + local source
+    # Priority 1: call graph callee + local source (concrete bytecode target beats declared type)
     cg_with_source = [(cls, meth) for cls, meth in cg_candidates if _source_in_index(cls, source_index)]
     if cg_with_source:
         cls, meth = cg_with_source[0]
         href = _href(meth, cls)
+        return f'<TD ALIGN="LEFT" HREF="{href}" TARGET="_top"><U>{text}</U></TD>'
+
+    # Priority 2: JavaParser resolved + local source (declared type fallback)
+    jp_with_source = [c for c in resolved if _source_in_index(c["resolved"]["declaring_type"], source_index)]
+    if jp_with_source:
+        primary = jp_with_source[0]
+        href = _href(primary["name"], primary["resolved"]["declaring_type"])
         return f'<TD ALIGN="LEFT" HREF="{href}" TARGET="_top"><U>{text}</U></TD>'
 
     # Priority 3: grey — known call but no local source

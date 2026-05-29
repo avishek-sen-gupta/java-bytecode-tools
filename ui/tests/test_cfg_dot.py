@@ -121,15 +121,15 @@ def test_cg_callee_no_source_is_grey(tmp_path):
     assert "#888888" in dot
 
 
-def test_jp_resolution_takes_priority_over_cg(tmp_path):
-    """JP-resolved call with source beats call graph callee."""
+def test_cg_takes_priority_over_jp(tmp_path):
+    """Call graph callee (concrete bytecode target) beats JP-resolved declared type."""
     _make_source(tmp_path, "com.example.Service")
     _make_source(tmp_path, "com.example.ServiceImpl")
     calls = [_call(10, "save", "com.example.Service")]
     cg_by_line = {10: [("com.example.ServiceImpl", "save")]}
     dot = build_dot(_trace(10), calls, tmp_path, cg_by_line)
-    assert 'class=com.example.Service' in dot
-    assert 'class=com.example.ServiceImpl' not in dot
+    assert 'class=com.example.ServiceImpl' in dot
+    assert 'class=com.example.Service&amp;' not in dot
 
 
 def test_cg_on_different_line_ignored(tmp_path):

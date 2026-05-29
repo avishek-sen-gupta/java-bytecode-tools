@@ -125,6 +125,25 @@ def _render_svg(dot_src: str) -> str:
     return result.stdout.decode()
 
 
+def _no_cfg_page(cls: str, method: str, reason: str) -> str:
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>{cls}.{method}()</title>
+  <style>
+    body {{ margin: 0; background: #fff; font-family: monospace; }}
+    .header {{ padding: 8px 16px; background: #f5f5f5; border-bottom: 1px solid #ddd; }}
+    .msg {{ padding: 16px; color: #888; }}
+  </style>
+</head>
+<body>
+  <div class="header">{cls}.{method}()</div>
+  <div class="msg">{reason}</div>
+</body>
+</html>"""
+
+
 def _wrap_svg(svg: str, cls: str, method: str) -> str:
     return f"""<!DOCTYPE html>
 <html>
@@ -155,13 +174,13 @@ def dot_endpoint(
 
     try:
         source_file = _find_source_file(source_root, cls)
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    except FileNotFoundError:
+        return HTMLResponse(content=_no_cfg_page(cls, method, "Source file not found."))
 
     try:
         cfg_data = _run_java_src_cfg(source_file, cls, method)
-    except RuntimeError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    except RuntimeError:
+        return HTMLResponse(content=_no_cfg_page(cls, method, "No CFG available (interface or abstract method)."))
 
     symbols = _run_symbol_types(source_root, cls, jars)
     calls = _extract_calls(symbols, method)
@@ -187,13 +206,13 @@ def cfg_endpoint(
 
     try:
         source_file = _find_source_file(source_root, cls)
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    except FileNotFoundError:
+        return HTMLResponse(content=_no_cfg_page(cls, method, "Source file not found."))
 
     try:
         cfg_data = _run_java_src_cfg(source_file, cls, method)
-    except RuntimeError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    except RuntimeError:
+        return HTMLResponse(content=_no_cfg_page(cls, method, "No CFG available (interface or abstract method)."))
 
     symbols = _run_symbol_types(source_root, cls, jars)
     calls = _extract_calls(symbols, method)

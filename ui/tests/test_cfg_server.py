@@ -76,22 +76,24 @@ def test_cfg_response_contains_inline_svg(tmp_path):
     assert "<img" not in response.text
 
 
-def test_unknown_class_returns_404(tmp_path):
+def test_unknown_class_returns_no_cfg_page(tmp_path):
     configure(tmp_path, [])
     client = TestClient(app)
     response = client.get("/cfg?class=com.example.Unknown&method=bar")
-    assert response.status_code == 404
+    assert response.status_code == 200
+    assert "Source file not found" in response.text
 
 
-def test_failed_cfg_subprocess_returns_404(tmp_path):
+def test_interface_method_returns_no_cfg_page(tmp_path):
     _make_source(tmp_path, "com.example.Foo")
     configure(tmp_path, [])
 
     with patch.object(cfg_server, "_run_java_src_cfg", side_effect=RuntimeError("java-src-cfg failed")):
         client = TestClient(app)
-        response = client.get("/cfg?class=com.example.Foo&method=missingMethod")
+        response = client.get("/cfg?class=com.example.Foo&method=abstractMethod")
 
-    assert response.status_code == 404
+    assert response.status_code == 200
+    assert "No CFG available" in response.text
 
 
 def test_render_svg_failure_returns_500(tmp_path):

@@ -1,6 +1,5 @@
 import copy
 from pathlib import Path
-import pytest
 from cfg_dot import build_dot
 
 
@@ -16,14 +15,14 @@ def _trace(line: int, text: str = "service.save(x)") -> dict:
     }
 
 
-def _call(line: int, name: str, declaring_type: str | None) -> dict:
+def _call(line: int, name: str, declaring_type: str) -> dict:
     resolved = (
         {
             "declaring_type": declaring_type,
             "signature": f"{name}()",
             "return_type": "void",
         }
-        if declaring_type is not None
+        if declaring_type
         else None
     )
     return {"line": line, "col": 8, "name": name, "resolved": resolved}
@@ -58,7 +57,7 @@ def test_resolved_call_no_source_is_grey(tmp_path):
 
 
 def test_unresolved_call_leaves_stmt_plain(tmp_path):
-    calls = [_call(10, "save", None)]
+    calls = [_call(10, "save", "")]
     dot = build_dot(_trace(10), calls, tmp_path)
     assert "HREF" not in dot
     assert "#888888" not in dot

@@ -9,7 +9,12 @@ Enriches statement <TD> cells:
 """
 
 import html
+from itertools import groupby
 from pathlib import Path
+
+_LINE_NUM_COLOR = "gray"
+_LIBRARY_CALL_COLOR = "#888888"
+_EMPTY_NODE_COLOR = "#888888"
 
 
 def _source_path(declaring_type: str, source_root: Path) -> Path:
@@ -40,10 +45,6 @@ def _stmt_td(stmt: dict, calls_on_line: list[dict], source_root: Path) -> str:
     return f'<TD ALIGN="LEFT"><FONT COLOR="{_LIBRARY_CALL_COLOR}">{text}</FONT></TD>'
 
 
-_LINE_NUM_COLOR = "gray"
-_LIBRARY_CALL_COLOR = "#888888"
-
-
 def _node_label(block: dict, calls_by_line: dict[int, list[dict]], source_root: Path) -> str:
     block_id = block["id"]
     rows = [
@@ -66,7 +67,7 @@ def _node_label(block: dict, calls_by_line: dict[int, list[dict]], source_root: 
 def _node_def(block: dict, calls_by_line: dict[int, list[dict]], source_root: Path) -> str:
     bid = block["id"]
     if not block.get("stmts"):
-        return f'{bid} [shape=point width=0.15 style=filled fillcolor="#888888"]'
+        return f'{bid} [shape=point width=0.15 style=filled fillcolor="{_EMPTY_NODE_COLOR}"]'
     return f"{bid} [label={_node_label(block, calls_by_line, source_root)}]"
 
 
@@ -120,9 +121,10 @@ def _cluster_lines(
 
 def build_dot(trace: dict, calls: list[dict], source_root: Path) -> str:
     """Render enriched Graphviz DOT for a java-src-cfg trace."""
-    calls_by_line: dict[int, list[dict]] = {}
-    for c in calls:
-        calls_by_line.setdefault(c["line"], []).append(c)
+    calls_by_line: dict[int, list[dict]] = {
+        line: list(group)
+        for line, group in groupby(sorted(calls, key=lambda c: c["line"]), key=lambda c: c["line"])
+    }
 
     class_name = html.escape(trace.get("class", ""))
     method_name = html.escape(trace.get("method", ""))

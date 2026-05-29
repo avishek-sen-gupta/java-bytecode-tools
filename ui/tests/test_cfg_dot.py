@@ -71,6 +71,15 @@ def test_href_encodes_ampersand(tmp_path):
     assert "&method=" not in dot
 
 
+def test_href_escapes_angle_brackets_in_method_name(tmp_path):
+    """<init> and <clinit> must be HTML-escaped in HREF attributes."""
+    _make_source(tmp_path, "com.example.Service")
+    calls = [_call(10, "<init>", "com.example.Service")]
+    dot = build_dot(_trace(10), calls, tmp_path)
+    assert "&lt;init&gt;" in dot
+    assert "<init>" not in dot
+
+
 def test_stmt_on_different_line_is_plain(tmp_path):
     _make_source(tmp_path, "com.example.Service")
     calls = [_call(99, "save", "com.example.Service")]

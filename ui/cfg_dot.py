@@ -29,7 +29,7 @@ def _source_in_index(declaring_type: str, source_index: frozenset[str]) -> bool:
 
 
 def _href(name: str, declaring_type: str) -> str:
-    return f"/cfg?class={declaring_type}&amp;method={name}"
+    return f"/cfg?class={declaring_type}&amp;method={html.escape(name)}"
 
 
 def _stmt_td(

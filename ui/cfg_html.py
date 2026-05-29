@@ -40,13 +40,49 @@ def cfg_page(svg: str, cls: str, method: str) -> str:
   <meta charset="utf-8">
   <title>{cls}.{method}()</title>
   <style>
-    body {{ margin: 0; background: #fff; font-family: monospace; }}
+    body {{ margin: 0; overflow: hidden; background: #fff; font-family: monospace; }}
     .header {{ padding: 8px 16px; background: #f5f5f5; border-bottom: 1px solid #ddd; }}
-    .cfg {{ padding: 16px; }}
+    .cfg {{ position: fixed; top: 37px; left: 0; right: 0; bottom: 0; overflow: hidden; cursor: grab; }}
+    .cfg.dragging {{ cursor: grabbing; }}
+    .cfg svg {{ transform-origin: 0 0; display: block; }}
   </style>
 </head>
 <body>
   <div class="header">{cls}.{method}()</div>
-  <div class="cfg">{svg}</div>
+  <div class="cfg" id="viewport">{svg}</div>
+  <script>
+    (function () {{
+      const vp = document.getElementById('viewport');
+      const svg = vp.querySelector('svg');
+      let scale = 1, tx = 0, ty = 0, dragging = false, ox = 0, oy = 0;
+
+      function apply() {{
+        svg.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+      }}
+
+      vp.addEventListener('wheel', function (e) {{
+        e.preventDefault();
+        const rect = vp.getBoundingClientRect();
+        const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+        tx = mx - (mx - tx) * factor;
+        ty = my - (my - ty) * factor;
+        scale *= factor;
+        apply();
+      }}, {{ passive: false }});
+
+      vp.addEventListener('mousedown', function (e) {{
+        dragging = true; ox = e.clientX - tx; oy = e.clientY - ty;
+        vp.classList.add('dragging');
+      }});
+      window.addEventListener('mousemove', function (e) {{
+        if (!dragging) return;
+        tx = e.clientX - ox; ty = e.clientY - oy; apply();
+      }});
+      window.addEventListener('mouseup', function () {{
+        dragging = false; vp.classList.remove('dragging');
+      }});
+    }})();
+  </script>
 </body>
 </html>"""

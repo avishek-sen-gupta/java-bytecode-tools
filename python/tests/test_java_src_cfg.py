@@ -612,3 +612,209 @@ def test_build_method_cfg_raises_for_unknown_method():
     tree = _parse("public class X { void foo() {} }")
     with pytest.raises(ValueError, match="Method not found"):
         build_method_cfg(tree.root_node, b"", "X", "missing")
+
+
+# ── build_method_cfg: do-while ────────────────────────────────────────────────
+
+
+class TestDoWhile:
+    _DO_WHILE = """\
+public class DoLoop {
+    public void run(int n) {
+        int i = 0;
+        do {
+            process(i);
+            i++;
+        } while (i < n);
+        done();
+    }
+}"""
+
+    _DO_WHILE_BREAK = """\
+public class DoBreak {
+    public void run(int n) {
+        int i = 0;
+        do {
+            if (found(i)) {
+                break;
+            }
+            i++;
+        } while (i < n);
+        after();
+    }
+}"""
+
+    _DO_WHILE_CONTINUE = """\
+public class DoCont {
+    public void run(int n) {
+        int i = 0;
+        do {
+            if (skip(i)) {
+                continue;
+            }
+            process(i);
+            i++;
+        } while (i < n);
+        after();
+    }
+}"""
+
+    def _cfg(self, src, cls, method):
+        tree = _parse(src)
+        return build_method_cfg(tree.root_node, src.encode(), cls, method)
+
+    def test_do_while_has_back_edge(self):
+        """Condition block must have a back edge to the body (not to itself)."""
+        cfg = self._cfg(self._DO_WHILE, "DoLoop", "run")
+        block_index = {b.id: i for i, b in enumerate(cfg.blocks)}
+        back_edges = [
+            e for e in cfg.edges if block_index[e.from_id] > block_index[e.to_id]
+        ]
+        assert len(back_edges) >= 1
+
+    def test_do_while_condition_has_t_and_f_edges(self):
+        cfg = self._cfg(self._DO_WHILE, "DoLoop", "run")
+        labels = {e.label for e in cfg.edges}
+        assert "T" in labels
+        assert "F" in labels
+
+    def test_do_while_body_block_before_condition_block(self):
+        """Body must appear before condition in block order (body-first semantics)."""
+        cfg = self._cfg(self._DO_WHILE, "DoLoop", "run")
+        block_index = {b.id: i for i, b in enumerate(cfg.blocks)}
+        cond_block = next(
+            b.id for b in cfg.blocks if any("i < n" in s["text"] for s in b.stmts)
+        )
+        body_block = next(
+            b.id for b in cfg.blocks if any("process" in s["text"] for s in b.stmts)
+        )
+        assert block_index[body_block] < block_index[cond_block]
+
+    def test_do_while_t_edge_goes_back_to_body(self):
+        """The T edge from the condition must point to the body entry (back edge)."""
+        cfg = self._cfg(self._DO_WHILE, "DoLoop", "run")
+        block_index = {b.id: i for i, b in enumerate(cfg.blocks)}
+        t_edges = [e for e in cfg.edges if e.label == "T"]
+        assert any(block_index[e.from_id] > block_index[e.to_id] for e in t_edges)
+
+    def test_do_while_done_appears_after_loop(self):
+        cfg = self._cfg(self._DO_WHILE, "DoLoop", "run")
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("done" in t for t in all_texts)
+
+    def test_do_while_break_exits_to_after(self):
+        cfg = self._cfg(self._DO_WHILE_BREAK, "DoBreak", "run")
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("after" in t for t in all_texts)
+
+    def test_do_while_continue_reaches_condition(self):
+        """continue inside do-while must reach the condition block, not re-enter body."""
+        cfg = self._cfg(self._DO_WHILE_CONTINUE, "DoCont", "run")
+        # process(i) must still appear — the continue skips it for that iteration
+        # but after() must be reachable too
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("after" in t for t in all_texts)
+        # The continue target must be the condition block, verified by checking
+        # that the block containing "continue" has an edge to the condition block
+        cont_block = next(
+            (b.id for b in cfg.blocks if any("continue" in s["text"] for s in b.stmts)),
+            None,
+        )
+        cond_block = next(
+            b.id for b in cfg.blocks if any("i < n" in s["text"] for s in b.stmts)
+        )
+        assert cont_block is not None
+        assert any(e.from_id == cont_block and e.to_id == cond_block for e in cfg.edges)
+
+
+# ── build_method_cfg: switch arrow syntax ─────────────────────────────────────
+
+
+class TestSwitchArrow:
+    _SWITCH_ARROW = """\
+public class SwArrow {
+    public void run(int x) {
+        switch (x) {
+            case 1 -> doA();
+            case 2 -> doB();
+            default -> doC();
+        }
+        after();
+    }
+}"""
+
+    _SWITCH_EXPR = """\
+public class SwExpr {
+    public String classify(int x) {
+        String s = switch (x) {
+            case 1 -> "one";
+            case 2 -> "two";
+            default -> "other";
+        };
+        return s;
+    }
+}"""
+
+    _SWITCH_ARROW_BLOCK = """\
+public class SwArrowBlock {
+    public void run(int x) {
+        switch (x) {
+            case 1 -> { doA(); doB(); }
+            default -> doC();
+        }
+        after();
+    }
+}"""
+
+    def _cfg(self, src, cls, method):
+        tree = _parse(src)
+        return build_method_cfg(tree.root_node, src.encode(), cls, method)
+
+    def test_switch_arrow_has_case_labelled_edges(self):
+        cfg = self._cfg(self._SWITCH_ARROW, "SwArrow", "run")
+        labels = {e.label for e in cfg.edges}
+        assert any("case 1" in l for l in labels)
+        assert any("case 2" in l for l in labels)
+
+    def test_switch_arrow_has_default_labelled_edge(self):
+        cfg = self._cfg(self._SWITCH_ARROW, "SwArrow", "run")
+        labels = {e.label for e in cfg.edges}
+        assert any("default" in l for l in labels)
+
+    def test_switch_arrow_no_fallthrough(self):
+        """Arrow cases must NOT have edges between them (no fall-through)."""
+        cfg = self._cfg(self._SWITCH_ARROW, "SwArrow", "run")
+        doA_block = next(
+            (b.id for b in cfg.blocks if any("doA" in s["text"] for s in b.stmts)), None
+        )
+        doB_block = next(
+            (b.id for b in cfg.blocks if any("doB" in s["text"] for s in b.stmts)), None
+        )
+        assert doA_block is not None and doB_block is not None
+        assert not any(
+            e.from_id == doA_block and e.to_id == doB_block for e in cfg.edges
+        )
+
+    def test_switch_arrow_after_stmt_appears(self):
+        cfg = self._cfg(self._SWITCH_ARROW, "SwArrow", "run")
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("after" in t for t in all_texts)
+
+    def test_switch_arrow_case_edges_leave_same_condition_block(self):
+        cfg = self._cfg(self._SWITCH_ARROW, "SwArrow", "run")
+        case_edges = [e for e in cfg.edges if e.label and e.label not in ("T", "F")]
+        sources = {e.from_id for e in case_edges}
+        assert len(sources) == 1
+
+    def test_switch_expression_has_case_edges(self):
+        cfg = self._cfg(self._SWITCH_EXPR, "SwExpr", "classify")
+        labels = {e.label for e in cfg.edges}
+        assert any("case 1" in l for l in labels)
+        assert any("default" in l for l in labels)
+
+    def test_switch_arrow_block_body_expanded(self):
+        """A block body `case 1 -> { doA(); doB(); }` must have both stmts in the arm."""
+        cfg = self._cfg(self._SWITCH_ARROW_BLOCK, "SwArrowBlock", "run")
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("doA" in t for t in all_texts)
+        assert any("doB" in t for t in all_texts)

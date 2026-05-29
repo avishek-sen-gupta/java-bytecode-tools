@@ -166,6 +166,17 @@ def _block_children(node: Node) -> list[Node]:
     return [c for c in node.children if c.type in _STMT_TYPES]
 
 
+def _find_nested_switch_expr(node: Node) -> Node | None:
+    """Return the first switch_expression descendant, or None."""
+    for child in node.children:
+        if child.type == "switch_expression":
+            return child
+        found = _find_nested_switch_expr(child)
+        if found is not None:
+            return found
+    return None
+
+
 # ── CFG construction ──────────────────────────────────────────────────────────
 
 
@@ -209,6 +220,11 @@ def _build_stmts(
             if not exits:
                 return []
             current = _join(exits, ctx)
+        elif t == "do_statement":
+            exits = _build_do_while(stmt, current, ctx)
+            if not exits:
+                return []
+            current = _join(exits, ctx)
         elif t in ("try_statement", "try_with_resources_statement"):
             exits = _build_try(stmt, current, ctx)
             if not exits:
@@ -239,9 +255,19 @@ def _build_stmts(
                 ctx.builder.add_edge(current, ctx.continue_target)
             return []
         else:
-            ctx.builder.add_stmt(
-                current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
-            )
+            nested_sw = _find_nested_switch_expr(stmt)
+            if nested_sw is not None:
+                exits = _build_switch(nested_sw, current, ctx)
+                if not exits:
+                    return []
+                current = _join(exits, ctx)
+                ctx.builder.add_stmt(
+                    current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
+                )
+            else:
+                ctx.builder.add_stmt(
+                    current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
+                )
     return [current]
 
 
@@ -427,6 +453,36 @@ def _switch_label_text(label_node: Node, source: bytes) -> str:
     )
 
 
+def _build_do_while(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
+    after = ctx.builder.reserve_block()
+    # Reserve condition block now so continue_target can reference it,
+    # but register it only after the body blocks are built.
+    cond_block = ctx.builder.reserve_block()
+
+    body_block = ctx.builder.new_block()
+    ctx.builder.add_edge(entry, body_block)
+
+    body = node.child_by_field_name("body")
+    assert body is not None, "do_statement must have body"
+    body_ctx = replace(ctx, break_target=after, continue_target=cond_block)
+    body_exits = _build_stmts(_block_children(body), body_block, body_ctx)
+
+    ctx.builder.register_block(cond_block)
+    cond = node.child_by_field_name("condition")
+    assert cond is not None, "do_statement must have condition"
+    ctx.builder.add_stmt(
+        cond_block, cond.start_point[0] + 1, _stmt_text(cond, ctx.source)
+    )
+
+    for ex in body_exits:
+        ctx.builder.add_edge(ex, cond_block)
+    ctx.builder.add_edge(cond_block, body_block, "T")  # back edge to body
+    ctx.builder.add_edge(cond_block, after, "F")
+
+    ctx.builder.register_block(after)
+    return [after]
+
+
 def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     after = ctx.builder.reserve_block()
 
@@ -449,33 +505,60 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     groups = [
         c for c in switch_body.children if c.type == "switch_block_statement_group"
     ]
-    if not groups:
+    rules = [c for c in switch_body.children if c.type == "switch_rule"]
+
+    if not groups and not rules:
         ctx.builder.register_block(after)
         return [after]
 
-    # Reserve all case-entry blocks up front so fall-through wiring is possible
-    group_entries = [ctx.builder.reserve_block() for _ in groups]
-
     all_exits: list[str] = []
-    for i, (group, case_entry) in enumerate(zip(groups, group_entries)):
-        ctx.builder.register_block(case_entry)
 
-        labels = [c for c in group.children if c.type == "switch_label"]
+    # ── traditional colon-style cases (with fall-through) ─────────────────────
+    if groups:
+        # Reserve all case-entry blocks up front so fall-through wiring is possible
+        group_entries = [ctx.builder.reserve_block() for _ in groups]
+
+        for i, (group, case_entry) in enumerate(zip(groups, group_entries)):
+            ctx.builder.register_block(case_entry)
+
+            labels = [c for c in group.children if c.type == "switch_label"]
+            for label in labels:
+                ctx.builder.add_edge(
+                    cond_block, case_entry, _switch_label_text(label, ctx.source)
+                )
+
+            stmts = [c for c in group.children if c.type in _STMT_TYPES]
+            case_ctx = replace(ctx, break_target=after)
+            exits = _build_stmts(stmts, case_entry, case_ctx)
+
+            if exits:
+                if i + 1 < len(group_entries):
+                    for ex in exits:
+                        ctx.builder.add_edge(ex, group_entries[i + 1])
+                else:
+                    all_exits.extend(exits)
+
+    # ── arrow-style rules (no fall-through) ───────────────────────────────────
+    for rule in rules:
+        rule_entry = ctx.builder.new_block()
+        labels = [c for c in rule.children if c.type == "switch_label"]
         for label in labels:
             ctx.builder.add_edge(
-                cond_block, case_entry, _switch_label_text(label, ctx.source)
+                cond_block, rule_entry, _switch_label_text(label, ctx.source)
             )
-
-        stmts = [c for c in group.children if c.type in _STMT_TYPES]
-        case_ctx = replace(ctx, break_target=after)
-        exits = _build_stmts(stmts, case_entry, case_ctx)
-
-        if exits:
-            if i + 1 < len(group_entries):
-                for ex in exits:
-                    ctx.builder.add_edge(ex, group_entries[i + 1])
-            else:
-                all_exits.extend(exits)
+        body_node = next(
+            (c for c in rule.children if c.type == "block" or c.type in _STMT_TYPES),
+            None,
+        )
+        rule_ctx = replace(ctx, break_target=after)
+        if body_node is None:
+            all_exits.append(rule_entry)
+        elif body_node.type == "block":
+            all_exits.extend(
+                _build_stmts(_block_children(body_node), rule_entry, rule_ctx)
+            )
+        else:
+            all_exits.extend(_build_stmts([body_node], rule_entry, rule_ctx))
 
     for ex in all_exits:
         ctx.builder.add_edge(ex, after)

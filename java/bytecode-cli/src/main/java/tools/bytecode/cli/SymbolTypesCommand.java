@@ -52,6 +52,12 @@ class SymbolTypesCommand extends BaseCommand {
   @Option(names = "--output", description = "Write JSON to file instead of stdout")
   Path output;
 
+  @Option(
+      names = "--tab-size",
+      defaultValue = "4",
+      description = "Tab width for column number calculation (default: 4)")
+  int tabSize;
+
   @Override
   public void run() {
     try {
@@ -99,7 +105,9 @@ class SymbolTypesCommand extends BaseCommand {
   private CompilationUnit parseSourceFile(Path sourceFile, CombinedTypeSolver solver)
       throws Exception {
     ParserConfiguration config =
-        new ParserConfiguration().setSymbolResolver(new JavaSymbolSolver(solver));
+        new ParserConfiguration()
+            .setSymbolResolver(new JavaSymbolSolver(solver))
+            .setTabSize(tabSize);
     return new JavaParser(config)
         .parse(sourceFile)
         .getResult()

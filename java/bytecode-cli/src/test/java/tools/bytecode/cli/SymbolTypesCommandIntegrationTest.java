@@ -46,6 +46,10 @@ class SymbolTypesCommandIntegrationTest {
   }
 
   private JsonNode runCommand(Path sourceRoot, String className) throws Exception {
+    return runCommand(sourceRoot, className, 4);
+  }
+
+  private JsonNode runCommand(Path sourceRoot, String className, int tabSize) throws Exception {
     Path output = tempDir.resolve("output.json");
     SymbolTypesCommand cmd = new SymbolTypesCommand();
     CommandLine cli = new CommandLine(cmd);
@@ -53,6 +57,7 @@ class SymbolTypesCommandIntegrationTest {
         cli.execute(
             "--source-root", sourceRoot.toString(),
             "--class", className,
+            "--tab-size", String.valueOf(tabSize),
             "--output", output.toString());
     assertEquals(0, exit, "SymbolTypesCommand should exit 0");
     ObjectMapper mapper = new ObjectMapper();
@@ -394,6 +399,34 @@ class SymbolTypesCommandIntegrationTest {
             .orElse(null);
     assertNotNull(call, "Should find doSomething() call");
     assertTrue(call.get("resolved").isNull(), "Unresolved call should have null resolved");
+  }
+
+  // Source indented with tabs (2 tabs = class body + method body)
+  private static final String TAB_INDENTED_SOURCE =
+      "package com.example;\n"
+          + "public class TabAction {\n"
+          + "\tpublic void run() {\n"
+          + "\t\tint x = \"hi\".length();\n"
+          + "\t}\n"
+          + "}\n";
+
+  @Test
+  void tabSizeAffectsCallColumn() throws Exception {
+    Path sourceRoot = writeNamedSourceFile(TAB_INDENTED_SOURCE, "com.example", "TabAction");
+
+    // tabSize=1 (default JavaParser behaviour): each tab counts as 1
+    JsonNode result1 = runCommand(sourceRoot, "com.example.TabAction", 1);
+    int colWithTabSize1 = findMethod(result1, "run").get("calls").get(0).get("col").asInt();
+
+    // tabSize=4: each tab counts as 4
+    JsonNode result4 = runCommand(sourceRoot, "com.example.TabAction", 4);
+    int colWithTabSize4 = findMethod(result4, "run").get("calls").get(0).get("col").asInt();
+
+    // 2 tabs × (4−1) = 6 extra columns
+    assertEquals(
+        6,
+        colWithTabSize4 - colWithTabSize1,
+        "tabSize=4 should shift column by 2×(4−1)=6 vs tabSize=1");
   }
 
   private static final String CHAINED_CALLS_SOURCE =

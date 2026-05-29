@@ -15,7 +15,7 @@ import picocli.CommandLine.*;
       "            Without it, every class visible on the classpath is analyzed.",
       "  classpath Colon-separated compiled .class directories or jars.",
       "",
-      "Subcommands: buildcg  dump  cfg-index  ddg-inter-cfg  ddg-slice  build-index",
+      "Subcommands: buildcg  dump  cfg-index  ddg-inter-cfg  ddg-slice  build-index  symbol-types",
       "",
       "JSON-producing commands write to stdout by default; use --output <file> to write a file.",
       "cfg-index output feeds into the Python post-processing tools:",

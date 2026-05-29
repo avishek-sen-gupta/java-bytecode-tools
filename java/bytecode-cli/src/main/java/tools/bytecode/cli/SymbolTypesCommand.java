@@ -15,10 +15,9 @@ import com.github.javaparser.symbolsolver.resolution.typesolvers.JarTypeSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -110,36 +109,27 @@ class SymbolTypesCommand extends BaseCommand {
 
   private List<Map<String, Object>> extractMethods(
       ClassOrInterfaceDeclaration classDecl, String fqcn) {
-    return classDecl.getMethods().stream()
-        .map(method -> methodEntry(method, fqcn))
-        .collect(Collectors.toList());
+    return classDecl.getMethods().stream().map(method -> methodEntry(method, fqcn)).toList();
   }
 
   private Map<String, Object> methodEntry(MethodDeclaration method, String fqcn) {
-    List<Map<String, Object>> symbols = new ArrayList<>();
-    method
-        .getBody()
-        .ifPresent(
-            body -> {
-              Range bodyRange = body.getRange().orElseThrow();
-              if (!method.isStatic()) {
-                symbols.add(symbolEntry("this", fqcn, bodyRange));
-              }
-              method
-                  .getParameters()
-                  .forEach(
-                      param -> {
-                        String type = resolveParamType(param);
-                        symbols.add(symbolEntry(param.getNameAsString(), type, bodyRange));
-                      });
-              body.findAll(VariableDeclarator.class)
-                  .forEach(
-                      decl -> {
-                        String type = resolveLocalType(decl);
-                        Range scope = localScope(decl, body);
-                        symbols.add(symbolEntry(decl.getNameAsString(), type, scope));
-                      });
-            });
+    BlockStmt body = method.getBody().orElseThrow();
+    Range bodyRange = body.getRange().orElseThrow();
+
+    Stream<Map<String, Object>> thisStream =
+        method.isStatic() ? Stream.empty() : Stream.of(symbolEntry("this", fqcn, bodyRange));
+
+    Stream<Map<String, Object>> paramStream =
+        method.getParameters().stream()
+            .map(p -> symbolEntry(p.getNameAsString(), resolveParamType(p), bodyRange));
+
+    Stream<Map<String, Object>> localStream =
+        body.findAll(VariableDeclarator.class).stream()
+            .map(d -> symbolEntry(d.getNameAsString(), resolveLocalType(d), localScope(d, body)));
+
+    List<Map<String, Object>> symbols =
+        Stream.concat(Stream.concat(thisStream, paramStream), localStream).toList();
+
     return Map.of("method", method.getNameAsString(), "symbols", symbols);
   }
 

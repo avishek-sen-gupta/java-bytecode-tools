@@ -105,6 +105,35 @@ def _wrap_svg(svg: str, cls: str, method: str) -> str:
 </html>"""
 
 
+@app.get("/dot")
+def dot_endpoint(
+    cls: str = Query(..., alias="class"),
+    method: str = Query(...),
+) -> HTMLResponse:
+    """Debug endpoint: returns the raw enriched DOT source and call count as plain text."""
+    source_root: Path = _config["source_root"]
+    jars: list[Path] = _config["jars"]
+
+    try:
+        source_file = _find_source_file(source_root, cls)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+    try:
+        cfg_data = _run_java_src_cfg(source_file, cls, method)
+    except RuntimeError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+    symbols = _run_symbol_types(source_root, cls, jars)
+    calls = _extract_calls(symbols, method)
+
+    trace = cfg_data.get(_TRACE_KEY, cfg_data)
+    dot_src = build_dot(trace, calls, source_root)
+
+    header = f"// source_file: {source_file}\n// calls found: {len(calls)}\n// HREFs in DOT: {'HREF' in dot_src}\n\n"
+    return HTMLResponse(content=header + dot_src, media_type="text/plain")
+
+
 @app.get("/cfg")
 def cfg_endpoint(
     cls: str = Query(..., alias="class"),

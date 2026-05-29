@@ -40,11 +40,14 @@ def _find_source_file(source_root: Path, cls: str) -> Path:
 
 
 def _run_java_src_cfg(source_file: Path, cls: str, method: str) -> dict:
-    result = subprocess.run(
-        ["java-src-cfg", "--source-file", str(source_file), "--class", cls, "--method", method],
-        capture_output=True,
-        text=True,
-    )
+    try:
+        result = subprocess.run(
+            ["java-src-cfg", "--source-file", str(source_file), "--class", cls, "--method", method],
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        raise RuntimeError("java-src-cfg not found — is bytecode-tools installed in this venv?")
     if result.returncode != 0:
         raise RuntimeError(f"java-src-cfg failed for {cls}.{method}")
     return json.loads(result.stdout)
@@ -52,11 +55,14 @@ def _run_java_src_cfg(source_file: Path, cls: str, method: str) -> dict:
 
 def _run_symbol_types(source_root: Path, cls: str, jars: list[Path]) -> dict:
     jar_args = [arg for jar in jars for arg in ("--jar", str(jar))]
-    result = subprocess.run(
-        ["bytecode", "symbol-types", "--source-root", str(source_root), "--class", cls] + jar_args,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        result = subprocess.run(
+            ["bytecode", "symbol-types", "--source-root", str(source_root), "--class", cls] + jar_args,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        return {"class": cls, "methods": []}
     if result.returncode != 0:
         return {"class": cls, "methods": []}
     return json.loads(result.stdout)

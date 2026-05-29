@@ -40,4 +40,4 @@ fileignoreconfig:
   - filename: docs/superpowers/plans/2026-05-28-source-enrich.md
     checksum: 29ffb8f265b67b0b3ee729eafd6ed9247a4c6245eee49ecb2ecc0e43891886ad
   - filename: ui/uv.lock
-    checksum: e40b89b3d6ad82af132daf1897b4aefc6cd851e459625960bfd988e4d5ff7ee7
+    checksum: ea363ae6fae23666d591ecb8cfedeb13978bc0dc3d9cf668eeb91919c85372e8

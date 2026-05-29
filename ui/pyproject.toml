@@ -6,6 +6,7 @@ requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
+    "bytecode-tools",
 ]
 
 [dependency-groups]
@@ -16,6 +17,9 @@ dev = [
 
 [project.scripts]
 cfg-ui = "cfg_server:main"
+
+[tool.uv.sources]
+bytecode-tools = { path = "../python", editable = true }
 
 [build-system]
 requires = ["hatchling"]

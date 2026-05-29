@@ -96,6 +96,32 @@ def test_interface_method_returns_no_cfg_page(tmp_path):
     assert "No CFG available" in response.text
 
 
+def test_interface_method_shows_concrete_impls(tmp_path):
+    _make_source(tmp_path, "com.example.IFoo")
+    cg_index = {("com.example.Caller", "go", 5): [("com.example.FooImpl", "abstractMethod")]}
+    configure(tmp_path, [], cg_index)
+
+    with patch.object(cfg_server, "_run_java_src_cfg", side_effect=RuntimeError("java-src-cfg failed")):
+        client = TestClient(app)
+        response = client.get("/cfg?class=com.example.IFoo&method=abstractMethod")
+
+    assert response.status_code == 200
+    assert "com.example.FooImpl" in response.text
+    assert "/cfg?class=com.example.FooImpl" in response.text
+
+
+def test_find_concrete_implementations_returns_unique():
+    from cfg_server import _find_concrete_implementations
+    index = {
+        ("A", "m", 1): [("ImplX", "process"), ("ImplY", "process")],
+        ("B", "n", 2): [("ImplX", "process")],  # duplicate
+    }
+    result = _find_concrete_implementations(index, "process")
+    assert ("ImplX", "process") in result
+    assert ("ImplY", "process") in result
+    assert result.count(("ImplX", "process")) == 1
+
+
 def test_render_svg_failure_returns_500(tmp_path):
     _make_source(tmp_path, "com.example.Foo")
     configure(tmp_path, [])

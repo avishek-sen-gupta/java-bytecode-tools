@@ -10,6 +10,7 @@ API:
 """
 
 import argparse
+import html
 import json
 import subprocess
 from itertools import groupby as _groupby
@@ -125,7 +126,30 @@ def _render_svg(dot_src: str) -> str:
     return result.stdout.decode()
 
 
-def _no_cfg_page(cls: str, method: str, reason: str) -> str:
+def _find_concrete_implementations(
+    callgraph_index: dict, method: str
+) -> list[tuple[str, str]]:
+    """Search all callee entries for concrete classes implementing the given method name."""
+    seen: set[tuple[str, str]] = set()
+    return [
+        (callee_cls, callee_meth)
+        for callees in callgraph_index.values()
+        for callee_cls, callee_meth in callees
+        if callee_meth == method and (callee_cls, callee_meth) not in seen
+        and not seen.add((callee_cls, callee_meth))  # type: ignore[func-returns-value]
+    ]
+
+
+def _no_cfg_page(
+    cls: str, method: str, reason: str, impls: list[tuple[str, str]] = []
+) -> str:
+    impl_html = ""
+    if impls:
+        links = "".join(
+            f'<li><a href="/cfg?class={c}&amp;method={html.escape(m)}">{c}.{m}()</a></li>'
+            for c, m in impls
+        )
+        impl_html = f"<div class='impls'><b>Known implementations:</b><ul>{links}</ul></div>"
     return f"""<!DOCTYPE html>
 <html>
 <head>
@@ -135,11 +159,15 @@ def _no_cfg_page(cls: str, method: str, reason: str) -> str:
     body {{ margin: 0; background: #fff; font-family: monospace; }}
     .header {{ padding: 8px 16px; background: #f5f5f5; border-bottom: 1px solid #ddd; }}
     .msg {{ padding: 16px; color: #888; }}
+    .impls {{ padding: 0 16px 16px; }}
+    .impls ul {{ margin: 4px 0; padding-left: 20px; }}
+    .impls a {{ color: #0066cc; }}
   </style>
 </head>
 <body>
   <div class="header">{cls}.{method}()</div>
   <div class="msg">{reason}</div>
+  {impl_html}
 </body>
 </html>"""
 
@@ -212,7 +240,9 @@ def cfg_endpoint(
     try:
         cfg_data = _run_java_src_cfg(source_file, cls, method)
     except RuntimeError:
-        return HTMLResponse(content=_no_cfg_page(cls, method, "No CFG available (interface or abstract method)."))
+        cg_index = _config.get("callgraph_index", {})
+        impls = _find_concrete_implementations(cg_index, method)
+        return HTMLResponse(content=_no_cfg_page(cls, method, "No CFG available (interface or abstract method).", impls))
 
     symbols = _run_symbol_types(source_root, cls, jars)
     calls = _extract_calls(symbols, method)

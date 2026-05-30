@@ -47,14 +47,24 @@ The agent fails with an error if no config file is provided.
 | `-Dlogging.agent.enabled=true` | Call-site logging — logs the first String arg of every method listed in `method_patterns` |
 | `-Dlogging.agent.trace=true` | Line execution trace — logs every source line executed |
 | `-Dlogging.agent.branch=true` | Branch decision trace — logs every conditional jump with runtime operand values and TAKEN/NOT TAKEN outcome |
-| `-Dlogging.agent.json=true` | JSON output — replaces human-readable text with newline-delimited JSON prefixed `[J]` |
+| `-Dlogging.agent.json=true` | JSON output — replaces human-readable text with newline-delimited JSON events prefixed `[J]` |
 | `-Dlogging.agent.stack=true` | Include call stack (up to 12 frames) in every JSON event |
 
-Modes compose: you can combine `trace`, `branch`, and `json` in a single run.
+Modes compose freely: `enabled`, `trace`, `branch`, `json`, and `stack` can be combined in any combination.
 
-## JSON Event Schema
+## Output
 
-All events are written to stderr, one per line, prefixed `[J]`:
+Without `json=true`, events are human-readable lines on stderr:
+
+```
+[Enter] com.example.MyClass::myMethod @D=1
+[Trace] com.example.MyClass::myMethod:42 @D=1
+[Branch] com.example.MyClass::myMethod:58 IFEQ val=0 → TAKEN @D=1
+[SQL] com.example.MyClass::myMethod:89 prepareStatement → SELECT ... @D=1
+[Exit] com.example.MyClass::myMethod @D=1
+```
+
+With `json=true`, each event is a JSON object on stderr, prefixed `[J]`:
 
 ```
 [J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","depth":1}
@@ -62,9 +72,11 @@ All events are written to stderr, one per line, prefixed `[J]`:
 [J] {"t":"branch","cls":"...","m":"...","l":58,"op":"IFEQ","val":0,"taken":true,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":111,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"depth":1}
-[J] {"t":"sql","method":"prepareStatement","sql":"SELECT ...","depth":1}  ← enabled mode (field name "sql" holds the first String arg)
+[J] {"t":"sql","method":"prepareStatement","sql":"SELECT ...","depth":1}
 [J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","depth":1}
 ```
+
+Note: the `"t":"sql"` event type and `"sql"` field name are legacy from the original JDBC use case — they carry the first String arg of any matched method, not necessarily SQL.
 
 The `depth` field tracks call nesting. The optional `stk` field is an array of up to 12 frame strings (requires `-Dlogging.agent.stack=true`).
 
@@ -81,7 +93,7 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
     -Dlogging.agent.trace=true -Dlogging.agent.branch=true \
     -jar myapp.jar
 
-# SQL audit only
+# Call-site argument logging
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
     -Dlogging.agent.enabled=true \
     -jar myapp.jar

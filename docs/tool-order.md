@@ -132,12 +132,6 @@ flowchart LR
 |---|---|
 | `build-index-db`, `index-sanity-check`, `db-fw-calltree`, `compare-calltrees` | [tools/build-index-db.md](tools/build-index-db.md) |
 
-#### Utilities
-
-| Tool | Documentation |
-|---|---|
-| `jacoco-coverage` | [tools/jacoco-coverage.md](tools/jacoco-coverage.md) |
-
 ### Other
 
 | Tool | Documentation |

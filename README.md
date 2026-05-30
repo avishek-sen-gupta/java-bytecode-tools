@@ -152,12 +152,6 @@ Full pipeline guide: [docs/j2ee-pipeline.md](docs/j2ee-pipeline.md)
 
 Full schema and query API: [docs/db-index.md](docs/db-index.md)
 
-#### Utilities
-
-| Tool | Docs |
-|---|---|
-| `jacoco-coverage` | [docs/tools/jacoco-coverage.md](docs/tools/jacoco-coverage.md) |
-
 #### Infrastructure
 
 | Tool | Docs |

@@ -44,7 +44,7 @@ The agent fails with an error if no config file is provided.
 
 | Flag | Mode |
 |------|------|
-| `-Dlogging.agent.enabled=true` | SQL call-site logging — logs the first String arg of configured JDBC methods |
+| `-Dlogging.agent.enabled=true` | Call-site logging — logs the first String arg of every method listed in `method_patterns` |
 | `-Dlogging.agent.trace=true` | Line execution trace — logs every source line executed |
 | `-Dlogging.agent.branch=true` | Branch decision trace — logs every conditional jump with runtime operand values and TAKEN/NOT TAKEN outcome |
 | `-Dlogging.agent.json=true` | JSON output — replaces human-readable text with newline-delimited JSON prefixed `[J]` |
@@ -62,7 +62,7 @@ All events are written to stderr, one per line, prefixed `[J]`:
 [J] {"t":"branch","cls":"...","m":"...","l":58,"op":"IFEQ","val":0,"taken":true,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":111,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"depth":1}
-[J] {"t":"sql","method":"prepareStatement","sql":"SELECT ...","depth":1}
+[J] {"t":"sql","method":"prepareStatement","sql":"SELECT ...","depth":1}  ← enabled mode (field name "sql" holds the first String arg)
 [J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","depth":1}
 ```
 

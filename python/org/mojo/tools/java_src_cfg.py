@@ -142,10 +142,17 @@ class _Builder:
 
 
 def _find_all_methods(root: Node, method_name: str) -> list[Node]:
-    """DFS search for all method_declarations with the given name."""
+    """DFS search for all method_declarations with the given name.
+
+    When method_name is '<init>' (JVM constructor name), matches all
+    constructor_declaration nodes regardless of their class name.
+    """
     results = []
     for child in root.children:
-        if child.type in ("method_declaration", "constructor_declaration"):
+        if method_name == "<init>":
+            if child.type == "constructor_declaration":
+                results.append(child)
+        elif child.type == "method_declaration":
             name_node = child.child_by_field_name("name")
             if name_node and name_node.text and name_node.text.decode() == method_name:
                 results.append(child)

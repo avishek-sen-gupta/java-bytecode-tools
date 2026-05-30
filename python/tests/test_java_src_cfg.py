@@ -838,6 +838,61 @@ public class Svc {
 }"""
 
 
+_CTORS_SRC = """\
+public class Svc2 {
+    public Svc2() {
+        init();
+    }
+    public Svc2(int n) {
+        initWithN(n);
+    }
+    public void helper() {
+        noop();
+    }
+}"""
+
+
+class TestFindAllMethodsConstructors:
+    def test_finds_constructors_by_init_name(self):
+        tree = _parse(_CTORS_SRC)
+        nodes = _find_all_methods(tree.root_node, "<init>")
+        assert len(nodes) == 2
+
+    def test_constructor_nodes_have_correct_type(self):
+        tree = _parse(_CTORS_SRC)
+        nodes = _find_all_methods(tree.root_node, "<init>")
+        assert all(n.type == "constructor_declaration" for n in nodes)
+
+    def test_init_does_not_match_regular_methods(self):
+        tree = _parse(_CTORS_SRC)
+        nodes = _find_all_methods(tree.root_node, "<init>")
+        assert not any(n.type == "method_declaration" for n in nodes)
+
+    def test_overload_lines_for_ctors(self):
+        tree = _parse(_CTORS_SRC)
+        lines = find_method_overload_lines(tree.root_node, "<init>")
+        assert len(lines) == 2
+        assert 2 in lines  # Svc2()
+        assert 5 in lines  # Svc2(int n)
+
+    def test_build_cfg_for_first_ctor(self):
+        tree = _parse(_CTORS_SRC)
+        cfg = build_method_cfg(
+            tree.root_node, _CTORS_SRC.encode(), "Svc2", "<init>", line_hint=2
+        )
+        stmts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("init" in t for t in stmts)
+        assert not any("initWithN" in t for t in stmts)
+
+    def test_build_cfg_for_second_ctor(self):
+        tree = _parse(_CTORS_SRC)
+        cfg = build_method_cfg(
+            tree.root_node, _CTORS_SRC.encode(), "Svc2", "<init>", line_hint=5
+        )
+        stmts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("initWithN" in t for t in stmts)
+
+
 class TestFindAllMethods:
     def test_finds_single_unique_method(self):
         tree = _parse(_OVERLOADED_SRC)

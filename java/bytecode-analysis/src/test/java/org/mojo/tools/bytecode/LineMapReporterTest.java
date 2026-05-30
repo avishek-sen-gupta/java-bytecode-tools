@@ -4,10 +4,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Paths;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mojo.tools.bytecode.output.LineMapOutput;
 import org.mojo.tools.bytecode.output.MethodLineMap;
 import sootup.java.bytecode.frontend.inputlocation.JavaClassPathAnalysisInputLocation;
 import sootup.java.core.views.JavaView;
@@ -28,27 +28,22 @@ class LineMapReporterTest {
   class DumpLineMap {
     @Test
     void returnsClassNameAndMethodCount() {
-      Map<String, Object> result = reporter.dumpLineMap(ORDER_SERVICE);
-      assertEquals(ORDER_SERVICE, result.get("class"));
-      assertTrue(result.containsKey("methodCount"));
+      LineMapOutput result = reporter.dumpLineMap(ORDER_SERVICE);
+      assertEquals(ORDER_SERVICE, result.className());
+      assertTrue(result.methodCount() > 0);
     }
 
     @Test
     void methodsListHasExpectedSize() {
-      Map<String, Object> result = reporter.dumpLineMap(ORDER_SERVICE);
-      @SuppressWarnings("unchecked")
-      List<MethodLineMap> methods = (List<MethodLineMap>) result.get("methods");
-      int methodCount = (int) result.get("methodCount");
-      assertEquals(methodCount, methods.size());
+      LineMapOutput result = reporter.dumpLineMap(ORDER_SERVICE);
+      assertEquals(result.methodCount(), result.methods().size());
     }
 
     @Test
     void eachMethodEntryHasRequiredFields() {
-      Map<String, Object> result = reporter.dumpLineMap(ORDER_SERVICE);
-      @SuppressWarnings("unchecked")
-      List<MethodLineMap> methods = (List<MethodLineMap>) result.get("methods");
-      assertFalse(methods.isEmpty());
-      MethodLineMap first = methods.get(0);
+      LineMapOutput result = reporter.dumpLineMap(ORDER_SERVICE);
+      assertFalse(result.methods().isEmpty());
+      MethodLineMap first = result.methods().get(0);
       assertNotNull(first.method());
       assertTrue(first.lineStart() > 0);
       assertNotNull(first.lineMap());

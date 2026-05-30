@@ -1,11 +1,11 @@
 package org.mojo.tools.bytecode;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import org.mojo.tools.bytecode.output.LineMapOutput;
 import org.mojo.tools.bytecode.output.MethodLineMap;
 import sootup.core.graph.StmtGraph;
 import sootup.core.jimple.common.stmt.Stmt;
@@ -25,7 +25,7 @@ class LineMapReporter {
     this.stmtAnalyzer = stmtAnalyzer;
   }
 
-  Map<String, Object> dumpLineMap(String className) {
+  LineMapOutput dumpLineMap(String className) {
     ClassType classType = view.getIdentifierFactory().getClassType(className);
     JavaSootClass clazz =
         view.getClass(classType)
@@ -35,11 +35,7 @@ class LineMapReporter {
             .filter(SootMethod::hasBody)
             .map(this::buildMethodLineMap)
             .toList();
-    Map<String, Object> result = new LinkedHashMap<>();
-    result.put("class", className);
-    result.put("methodCount", methods.size());
-    result.put("methods", methods);
-    return result;
+    return new LineMapOutput(className, methods.size(), methods);
   }
 
   private MethodLineMap buildMethodLineMap(SootMethod method) {

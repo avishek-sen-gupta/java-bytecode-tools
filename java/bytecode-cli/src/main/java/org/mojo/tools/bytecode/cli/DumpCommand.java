@@ -1,7 +1,7 @@
 package org.mojo.tools.bytecode.cli;
 
 import java.nio.file.Path;
-import java.util.Map;
+import org.mojo.tools.bytecode.output.LineMapOutput;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -22,7 +22,7 @@ class DumpCommand extends BaseCommand {
   public void run() {
     try {
       var tracer = createTracer();
-      Map<String, Object> result = tracer.dumpLineMap(className);
+      LineMapOutput result = tracer.dumpLineMap(className);
       if (output != null) {
         writeJson(output, result, "Output");
       } else {

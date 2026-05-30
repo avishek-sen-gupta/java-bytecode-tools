@@ -3,9 +3,9 @@ package org.mojo.tools.bytecode;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Collectors;
 import org.mojo.tools.bytecode.output.IntraTrace;
+import org.mojo.tools.bytecode.output.LineMapOutput;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import sootup.core.inputlocation.AnalysisInputLocation;
@@ -123,7 +123,7 @@ public class BytecodeTracer {
     return slicer.trace(className, fromLine, toLine);
   }
 
-  public Map<String, Object> dumpLineMap(String className) {
+  public LineMapOutput dumpLineMap(String className) {
     return lineMapReporter.dumpLineMap(className);
   }
 

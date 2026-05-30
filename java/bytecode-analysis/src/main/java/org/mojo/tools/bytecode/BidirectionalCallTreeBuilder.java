@@ -32,23 +32,14 @@ public class BidirectionalCallTreeBuilder {
     Map<String, Object> fw =
         new ForwardCallTreeBuilder(tracer).build(seedClass, seedMethod, List.of(), maxDepth);
 
-    Map<String, Object> nodes = new LinkedHashMap<>();
-    nodes.putAll((Map<String, Object>) rev.get("nodes"));
+    Map<String, CallTreeNode> nodes = new LinkedHashMap<>();
+    nodes.putAll((Map<String, CallTreeNode>) rev.get("nodes"));
     nodes.putAll((Map<String, CallTreeNode>) fw.get("nodes"));
 
     List<CallTreeEdge> calls = new ArrayList<>();
     Set<String> seen = new HashSet<>();
-    for (Map<String, Object> call : (List<Map<String, Object>>) rev.get("calls")) {
-      String key = call.get("from") + "->" + call.get("to");
-      if (seen.add(key)) {
-        calls.add(
-            new CallTreeEdge(
-                (String) call.get("from"),
-                (String) call.get("to"),
-                call.get("callSiteLine") instanceof Integer i ? i : 0,
-                Map.of(),
-                null));
-      }
+    for (CallTreeEdge call : (List<CallTreeEdge>) rev.get("calls")) {
+      if (seen.add(call.fromSig() + "->" + call.to())) calls.add(call);
     }
     for (CallTreeEdge call : (List<CallTreeEdge>) fw.get("calls")) {
       if (seen.add(call.fromSig() + "->" + call.to())) calls.add(call);

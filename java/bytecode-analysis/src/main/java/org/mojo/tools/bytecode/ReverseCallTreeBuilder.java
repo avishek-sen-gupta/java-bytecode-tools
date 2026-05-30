@@ -1,6 +1,8 @@
 package org.mojo.tools.bytecode;
 
 import java.util.*;
+import org.mojo.tools.bytecode.output.CallTreeEdge;
+import org.mojo.tools.bytecode.output.CallTreeNode;
 import sootup.core.model.SootMethod;
 
 public class ReverseCallTreeBuilder {
@@ -25,8 +27,8 @@ public class ReverseCallTreeBuilder {
     Set<String> reachable = bfsBackward(targetSig, reverseMap, maxDepth);
     List<List<String>> chains = enumerateChains(targetSig, reachable, reverseMap, maxChains);
 
-    Map<String, Object> nodes = new LinkedHashMap<>();
-    List<Map<String, Object>> calls = new ArrayList<>();
+    Map<String, CallTreeNode> nodes = new LinkedHashMap<>();
+    List<CallTreeEdge> calls = new ArrayList<>();
     for (List<String> chain : chains) {
       for (int i = 0; i < chain.size(); i++) {
         String sig = chain.get(i);
@@ -139,32 +141,28 @@ public class ReverseCallTreeBuilder {
     }
   }
 
-  private Map<String, Object> buildNode(String sig) {
-    Map<String, Object> node = new LinkedHashMap<>();
-    node.put("node_type", "java_method");
-    node.put("class", extractClassName(sig));
-    node.put("method", extractMethodName(sig));
-    node.put("methodSignature", sig);
+  private CallTreeNode buildNode(String sig) {
+    String className = extractClassName(sig);
+    String methodName = extractMethodName(sig);
+    int lineStart = -1, lineEnd = -1, sourceLineCount = 0;
     try {
       var method = tracer.resolveMethod(sig);
       if (method.hasBody()) {
         var analyzer = new StmtAnalyzer();
         var stmts = method.getBody().getStmtGraph().getNodes();
-        int lineStart = analyzer.minLine(stmts);
-        int lineEnd = analyzer.maxLine(stmts);
-        node.put("lineStart", lineStart);
-        node.put("lineEnd", lineEnd);
-        node.put(
-            "sourceLineCount", lineEnd >= lineStart && lineStart > 0 ? lineEnd - lineStart + 1 : 0);
+        lineStart = analyzer.minLine(stmts);
+        lineEnd = analyzer.maxLine(stmts);
+        sourceLineCount = lineEnd >= lineStart && lineStart > 0 ? lineEnd - lineStart + 1 : 0;
       }
     } catch (Exception e) {
       /* best-effort */
     }
-    return node;
+    return new CallTreeNode(
+        "java_method", className, methodName, sig, lineStart, lineEnd, sourceLineCount);
   }
 
-  private Map<String, Object> buildCall(String from, String to) {
-    return Map.of("from", from, "to", to, "edge_info", Map.of());
+  private CallTreeEdge buildCall(String from, String to) {
+    return new CallTreeEdge(from, to, 0, Map.of(), null);
   }
 
   private static String extractClassName(String sig) {

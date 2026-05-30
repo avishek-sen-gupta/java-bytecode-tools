@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mojo.tools.bytecode.output.CallTreeEdge;
+import org.mojo.tools.bytecode.output.CallTreeNode;
 
 class BidirectionalCallTreeBuilderTest {
 
@@ -37,14 +38,14 @@ class BidirectionalCallTreeBuilderTest {
   @Test
   @SuppressWarnings("unchecked")
   void seed_method_present_in_nodes() {
-    Map<String, Object> nodes = (Map<String, Object>) result.get("nodes");
+    Map<String, CallTreeNode> nodes = (Map<String, CallTreeNode>) result.get("nodes");
     assertTrue(nodes.containsKey(SEED_SIG), "seed method must be in nodes");
   }
 
   @Test
   @SuppressWarnings("unchecked")
   void ancestor_present_in_nodes() {
-    Map<String, Object> nodes = (Map<String, Object>) result.get("nodes");
+    Map<String, CallTreeNode> nodes = (Map<String, CallTreeNode>) result.get("nodes");
     assertTrue(
         nodes.containsKey(ANCESTOR_SIG), "caller OrderController.handleGet must be in nodes");
   }
@@ -52,7 +53,7 @@ class BidirectionalCallTreeBuilderTest {
   @Test
   @SuppressWarnings("unchecked")
   void descendant_present_in_nodes() {
-    Map<String, Object> nodes = (Map<String, Object>) result.get("nodes");
+    Map<String, CallTreeNode> nodes = (Map<String, CallTreeNode>) result.get("nodes");
     assertTrue(
         nodes.containsKey(DESCENDANT_SIG), "callee OrderRepository.findById must be in nodes");
   }

@@ -11,9 +11,9 @@ cd logging-agent && mvn package
 # produces: logging-agent/target/logging-agent-1.0.jar (ASM shaded in)
 ```
 
-## Class Filter Config (required)
+## Config File (required)
 
-The agent requires a JSON config file specifying which classes to instrument. Each entry is a Java regex matched against the fully-qualified class name in dot notation.
+The agent requires a JSON config file. It is the single source of truth for all instrumentation parameters.
 
 ```json
 {
@@ -97,4 +97,4 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
 ## Notes
 
 - Bytecode compatibility: the agent uses ASM 9.7 which supports up to Java 23 (bytecode major version 67). Classes compiled with Java 24+ are silently skipped.
-- Class patterns match against dot-separated FQCNs; both slash and dot notation are accepted in the config.
+- `class_patterns` regexes are matched against dot-separated FQCNs; slash notation is also accepted.

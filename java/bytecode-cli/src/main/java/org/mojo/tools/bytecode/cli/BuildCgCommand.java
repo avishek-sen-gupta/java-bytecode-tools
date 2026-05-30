@@ -2,8 +2,8 @@ package org.mojo.tools.bytecode.cli;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
 import org.mojo.tools.bytecode.CallGraphBuilder;
+import org.mojo.tools.bytecode.cli.output.CallGraphOutput;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -29,10 +29,8 @@ class BuildCgCommand extends BaseCommand {
     try {
       var tracer = createTracer();
       CallGraphBuilder.CallGraphResult result = new CallGraphBuilder(tracer).buildCallGraph();
-      Map<String, Object> out = new java.util.LinkedHashMap<>();
-      out.put("callees", result.graph());
-      out.put("callsites", result.callsites());
-      out.put("methodLines", result.methodLines());
+      CallGraphOutput out =
+          new CallGraphOutput(result.graph(), result.callsites(), result.methodLines());
       if (output != null) {
         Path parentDir = output.getParent();
         if (parentDir != null) {

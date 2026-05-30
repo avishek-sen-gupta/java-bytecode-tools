@@ -6,6 +6,8 @@ import java.nio.file.Paths;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.mojo.tools.bytecode.output.CallTreeEdge;
+import org.mojo.tools.bytecode.output.CallTreeNode;
 
 class ForwardCallTreeBuilderTest {
 
@@ -24,18 +26,18 @@ class ForwardCallTreeBuilderTest {
     assertTrue(result.containsKey("calls"));
     assertTrue(result.containsKey("metadata"));
 
-    Map<String, Object> nodes = (Map<String, Object>) result.get("nodes");
+    Map<String, CallTreeNode> nodes = (Map<String, CallTreeNode>) result.get("nodes");
     assertFalse(nodes.isEmpty());
 
     String rootSig = "<com.example.app.OrderService: java.lang.String processOrder(int)>";
     assertTrue(nodes.containsKey(rootSig), "nodes must contain root sig");
 
-    Map<String, Object> rootNode = (Map<String, Object>) nodes.get(rootSig);
-    assertEquals("java_method", rootNode.get("node_type"));
-    assertEquals("com.example.app.OrderService", rootNode.get("class"));
-    assertEquals("processOrder", rootNode.get("method"));
+    CallTreeNode rootNode = nodes.get(rootSig);
+    assertEquals("java_method", rootNode.nodeType());
+    assertEquals("com.example.app.OrderService", rootNode.className());
+    assertEquals("processOrder", rootNode.method());
 
-    List<Map<String, Object>> calls = (List<Map<String, Object>>) result.get("calls");
+    List<CallTreeEdge> calls = (List<CallTreeEdge>) result.get("calls");
     assertFalse(calls.isEmpty(), "processOrder must produce at least one call edge");
 
     Map<String, Object> metadata = (Map<String, Object>) result.get("metadata");
@@ -54,8 +56,8 @@ class ForwardCallTreeBuilderTest {
     Map<String, Object> unlimited =
         builder.build("com.example.app.OrderService", "processOrder", List.of(), 0);
 
-    Map<String, Object> d1Nodes = (Map<String, Object>) depth1.get("nodes");
-    Map<String, Object> ulNodes = (Map<String, Object>) unlimited.get("nodes");
+    Map<String, CallTreeNode> d1Nodes = (Map<String, CallTreeNode>) depth1.get("nodes");
+    Map<String, CallTreeNode> ulNodes = (Map<String, CallTreeNode>) unlimited.get("nodes");
     assertTrue(
         ulNodes.size() >= d1Nodes.size(),
         "unlimited depth must visit at least as many nodes as depth=1");

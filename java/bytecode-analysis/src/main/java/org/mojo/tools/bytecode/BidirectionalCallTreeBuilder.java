@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.mojo.tools.bytecode.output.CallTreeEdge;
+import org.mojo.tools.bytecode.output.CallTreeNode;
 
 public class BidirectionalCallTreeBuilder {
 
@@ -32,15 +34,24 @@ public class BidirectionalCallTreeBuilder {
 
     Map<String, Object> nodes = new LinkedHashMap<>();
     nodes.putAll((Map<String, Object>) rev.get("nodes"));
-    nodes.putAll((Map<String, Object>) fw.get("nodes"));
+    nodes.putAll((Map<String, CallTreeNode>) fw.get("nodes"));
 
-    List<Map<String, Object>> calls = new ArrayList<>();
+    List<CallTreeEdge> calls = new ArrayList<>();
     Set<String> seen = new HashSet<>();
     for (Map<String, Object> call : (List<Map<String, Object>>) rev.get("calls")) {
-      if (seen.add(call.get("from") + "->" + call.get("to"))) calls.add(call);
+      String key = call.get("from") + "->" + call.get("to");
+      if (seen.add(key)) {
+        calls.add(
+            new CallTreeEdge(
+                (String) call.get("from"),
+                (String) call.get("to"),
+                call.get("callSiteLine") instanceof Integer i ? i : 0,
+                Map.of(),
+                null));
+      }
     }
-    for (Map<String, Object> call : (List<Map<String, Object>>) fw.get("calls")) {
-      if (seen.add(call.get("from") + "->" + call.get("to"))) calls.add(call);
+    for (CallTreeEdge call : (List<CallTreeEdge>) fw.get("calls")) {
+      if (seen.add(call.fromSig() + "->" + call.to())) calls.add(call);
     }
 
     Map<String, Object> metadata = new LinkedHashMap<>();

@@ -2,6 +2,8 @@ package org.mojo.tools.bytecode;
 
 import java.util.*;
 import java.util.regex.Pattern;
+import org.mojo.tools.bytecode.output.CallTreeEdge;
+import org.mojo.tools.bytecode.output.CallTreeNode;
 import sootup.core.jimple.common.stmt.Stmt;
 import sootup.core.model.SootMethod;
 
@@ -19,8 +21,8 @@ public class ForwardCallTreeBuilder {
     String rootSig = method.getSignature().toString();
     List<Pattern> compiled = patterns.stream().map(Pattern::compile).toList();
 
-    Map<String, Object> nodes = new LinkedHashMap<>();
-    List<Map<String, Object>> calls = new ArrayList<>();
+    Map<String, CallTreeNode> nodes = new LinkedHashMap<>();
+    List<CallTreeEdge> calls = new ArrayList<>();
     traverse(rootSig, compiled, new HashSet<>(), new LinkedHashSet<>(), nodes, calls, 0, maxDepth);
 
     Map<String, Object> metadata = new LinkedHashMap<>();
@@ -37,8 +39,8 @@ public class ForwardCallTreeBuilder {
       List<Pattern> patterns,
       Set<String> visited,
       Set<String> onPath,
-      Map<String, Object> nodes,
-      List<Map<String, Object>> calls,
+      Map<String, CallTreeNode> nodes,
+      List<CallTreeEdge> calls,
       int depth,
       int maxDepth) {
     if (visited.contains(sig)) return;
@@ -65,7 +67,7 @@ public class ForwardCallTreeBuilder {
     }
   }
 
-  private Map<String, Object> buildNode(String sig, SootMethod method) {
+  private CallTreeNode buildNode(String sig, SootMethod method) {
     String className = extractClassName(sig);
     String methodName = extractMethodName(sig);
     int lineStart = -1;
@@ -76,26 +78,13 @@ public class ForwardCallTreeBuilder {
       lineStart = analyzer.minLine(stmts);
       lineEnd = analyzer.maxLine(stmts);
     }
-    Map<String, Object> node = new LinkedHashMap<>();
-    node.put("node_type", "java_method");
-    node.put("class", className);
-    node.put("method", methodName);
-    node.put("methodSignature", sig);
-    node.put("lineStart", lineStart);
-    node.put("lineEnd", lineEnd);
-    node.put(
-        "sourceLineCount", lineEnd >= lineStart && lineStart > 0 ? lineEnd - lineStart + 1 : 0);
-    return node;
+    int sourceLineCount = lineEnd >= lineStart && lineStart > 0 ? lineEnd - lineStart + 1 : 0;
+    return new CallTreeNode(
+        "java_method", className, methodName, sig, lineStart, lineEnd, sourceLineCount);
   }
 
-  private Map<String, Object> buildCall(String from, String to, int callSiteLine, boolean cycle) {
-    Map<String, Object> call = new LinkedHashMap<>();
-    call.put("from", from);
-    call.put("to", to);
-    call.put("callSiteLine", callSiteLine);
-    call.put("edge_info", Map.of());
-    if (cycle) call.put("cycle", true);
-    return call;
+  private CallTreeEdge buildCall(String from, String to, int callSiteLine, boolean cycle) {
+    return new CallTreeEdge(from, to, callSiteLine, Map.of(), cycle ? Boolean.TRUE : null);
   }
 
   private record CalleeSite(String sig, int callSiteLine) {}

@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mojo.tools.bytecode.output.CallTreeEdge;
 
 class BidirectionalCallTreeBuilderTest {
 
@@ -59,9 +60,9 @@ class BidirectionalCallTreeBuilderTest {
   @Test
   @SuppressWarnings("unchecked")
   void no_duplicate_calls() {
-    List<Map<String, Object>> calls = (List<Map<String, Object>>) result.get("calls");
+    List<CallTreeEdge> calls = (List<CallTreeEdge>) result.get("calls");
     Set<String> keys =
-        calls.stream().map(c -> c.get("from") + "->" + c.get("to")).collect(Collectors.toSet());
+        calls.stream().map(c -> c.fromSig() + "->" + c.to()).collect(Collectors.toSet());
     assertEquals(keys.size(), calls.size(), "no duplicate from->to call edges");
   }
 

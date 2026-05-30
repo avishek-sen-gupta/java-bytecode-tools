@@ -20,6 +20,7 @@ java/bytecode-cli/target/
 java/bytecode-api/target/
 java/per-test-jacoco/target/
 java/dependency-reduced-pom.xml
+java/trace-agent/dependency-reduced-pom.xml
 
 # Eclipse project files (flat layout)
 java/.classpath
@@ -75,6 +76,9 @@ logging-agent/.settings/
 test-fixtures/classes/
 test-fixtures/target/
 test-fixtures/out/
+
+# mutmut mutation testing output
+python/mutants/
 
 # Output artifacts
 scripts/target/

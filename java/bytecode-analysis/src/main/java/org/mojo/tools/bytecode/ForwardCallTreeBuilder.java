@@ -84,7 +84,7 @@ public class ForwardCallTreeBuilder {
   }
 
   private CallTreeEdge buildCall(String from, String to, int callSiteLine, boolean cycle) {
-    return new CallTreeEdge(from, to, callSiteLine, Map.of(), cycle ? Boolean.TRUE : null);
+    return new CallTreeEdge(from, to, callSiteLine, cycle ? Boolean.TRUE : null);
   }
 
   private record CalleeSite(String sig, int callSiteLine) {}

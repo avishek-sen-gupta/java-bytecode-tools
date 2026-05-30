@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class OutputRecordSerializationTest {
@@ -32,18 +31,18 @@ class OutputRecordSerializationTest {
   }
 
   @Test
-  void callTreeEdge_from_key_and_edge_info_key() throws Exception {
-    var edge = new CallTreeEdge("<Foo: void a()>", "<Bar: void b()>", 42, Map.of(), null);
+  void callTreeEdge_has_no_edgeInfo_field() throws Exception {
+    var edge = new CallTreeEdge("<Foo: void a()>", "<Bar: void b()>", 42, null);
     String json = mapper.writeValueAsString(edge);
     assertTrue(json.contains("\"from\""), "must serialize as 'from'");
     assertTrue(json.contains("\"to\""), "must serialize as 'to'");
-    assertTrue(json.contains("\"edge_info\""), "must serialize as 'edge_info'");
+    assertFalse(json.contains("\"edge_info\""), "edgeInfo must be removed from CallTreeEdge");
     assertFalse(json.contains("\"cycle\""), "null cycle must be absent");
   }
 
   @Test
   void callTreeEdge_cycle_present_when_true() throws Exception {
-    var edge = new CallTreeEdge("<Foo: void a()>", "<Bar: void b()>", 42, Map.of(), Boolean.TRUE);
+    var edge = new CallTreeEdge("<Foo: void a()>", "<Bar: void b()>", 42, Boolean.TRUE);
     String json = mapper.writeValueAsString(edge);
     assertTrue(json.contains("\"cycle\""));
   }

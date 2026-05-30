@@ -163,7 +163,7 @@ public class ReverseCallTreeBuilder {
   }
 
   private CallTreeEdge buildCall(String from, String to) {
-    return new CallTreeEdge(from, to, 0, Map.of(), null);
+    return new CallTreeEdge(from, to, 0, null);
   }
 
   private static String extractClassName(String sig) {

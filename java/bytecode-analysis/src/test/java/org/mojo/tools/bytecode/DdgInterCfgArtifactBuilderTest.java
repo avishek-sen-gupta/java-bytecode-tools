@@ -44,7 +44,7 @@ class DdgInterCfgArtifactBuilderTest {
   }
 
   private static CallTreeEdge call(String from, String to) {
-    return new CallTreeEdge(from, to, 0, Map.of(), null);
+    return new CallTreeEdge(from, to, 0, null);
   }
 
   @Test

@@ -19,7 +19,7 @@ class InterProcEdgeBuilderTest {
   private final InterProcEdgeBuilder builder = new InterProcEdgeBuilder();
 
   private static CallTreeEdge call(String from, String to) {
-    return new CallTreeEdge(from, to, 0, Map.of(), null);
+    return new CallTreeEdge(from, to, 0, null);
   }
 
   private static DdgNode node(String method, String localId, String stmt, StmtKind kind) {

@@ -5,6 +5,13 @@ import subprocess
 from itertools import groupby as _groupby
 from pathlib import Path
 
+import tree_sitter_java as tsjava
+from tree_sitter import Language, Parser
+
+from org.mojo.tools.java_src_cfg import find_method_overload_lines as _overload_lines
+
+_JAVA_LANGUAGE = Language(tsjava.language())
+
 _REPO_ROOT = Path(__file__).parent.parent
 _BYTECODE_CMD = str(_REPO_ROOT / "scripts" / "bytecode.sh")
 
@@ -81,13 +88,19 @@ def find_concrete_implementations(
     return results
 
 
-def run_java_src_cfg(source_file: Path, cls: str, method: str) -> dict:
+def find_overload_lines(source_file: Path, cls: str, method: str) -> list[int]:
+    """Return sorted declaration start lines for all overloads of method in source_file."""
+    source = source_file.read_bytes()
+    tree = Parser(_JAVA_LANGUAGE).parse(source)
+    return _overload_lines(tree.root_node, method)
+
+
+def run_java_src_cfg(source_file: Path, cls: str, method: str, line: int = 0) -> dict:
+    cmd = ["java-src-cfg", "--source-file", str(source_file), "--class", cls, "--method", method]
+    if line:
+        cmd += ["--line", str(line)]
     try:
-        result = subprocess.run(
-            ["java-src-cfg", "--source-file", str(source_file), "--class", cls, "--method", method],
-            capture_output=True,
-            text=True,
-        )
+        result = subprocess.run(cmd, capture_output=True, text=True)
     except FileNotFoundError:
         raise RuntimeError("java-src-cfg not found — is bytecode-tools installed in this venv?")
     if result.returncode != 0:

@@ -17,11 +17,12 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
 from cfg_dot import build_dot, render_svg
-from cfg_html import cfg_page, no_cfg_page
+from cfg_html import cfg_page, no_cfg_page, overloads_page
 from cfg_lookup import (
     cg_by_line,
     extract_calls,
     find_concrete_implementations,
+    find_overload_lines,
     find_source_file,
     load_callgraph_index,
     run_java_src_cfg,
@@ -44,6 +45,7 @@ def configure(source_root: Path, jars: list[Path], callgraph_index: dict = {}) -
 def dot_endpoint(
     cls: str = Query(..., alias="class"),
     method: str = Query(...),
+    line: int = Query(default=0),
 ) -> HTMLResponse:
     """Debug endpoint: returns the raw enriched DOT source and call count as plain text."""
     source_root: Path = _config["source_root"]
@@ -54,8 +56,13 @@ def dot_endpoint(
     except FileNotFoundError:
         return HTMLResponse(content=no_cfg_page(cls, method, "Source file not found."))
 
+    if line == 0:
+        overload_lines = find_overload_lines(source_file, cls, method)
+        if len(overload_lines) > 1:
+            return HTMLResponse(content=overloads_page(cls, method, overload_lines))
+
     try:
-        cfg_data = run_java_src_cfg(source_file, cls, method)
+        cfg_data = run_java_src_cfg(source_file, cls, method, line)
     except RuntimeError:
         return HTMLResponse(content=no_cfg_page(cls, method, "No CFG available (interface or abstract method)."))
 
@@ -75,6 +82,7 @@ def dot_endpoint(
 def cfg_endpoint(
     cls: str = Query(..., alias="class"),
     method: str = Query(...),
+    line: int = Query(default=0),
 ) -> HTMLResponse:
     source_root: Path = _config["source_root"]
     jars: list[Path] = _config["jars"]
@@ -84,8 +92,13 @@ def cfg_endpoint(
     except FileNotFoundError:
         return HTMLResponse(content=no_cfg_page(cls, method, "Source file not found."))
 
+    if line == 0:
+        overload_lines = find_overload_lines(source_file, cls, method)
+        if len(overload_lines) > 1:
+            return HTMLResponse(content=overloads_page(cls, method, overload_lines))
+
     try:
-        cfg_data = run_java_src_cfg(source_file, cls, method)
+        cfg_data = run_java_src_cfg(source_file, cls, method, line)
     except RuntimeError:
         cg_index = _config.get("callgraph_index", {})
         impls = find_concrete_implementations(cg_index, method)

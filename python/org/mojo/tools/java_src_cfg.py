@@ -141,17 +141,27 @@ class _Builder:
 # ── Tree-sitter helpers ───────────────────────────────────────────────────────
 
 
-def _find_method(root: Node, method_name: str) -> Node | None:
-    """DFS search for a method_declaration with the given name."""
+def _find_all_methods(root: Node, method_name: str) -> list[Node]:
+    """DFS search for all method_declarations with the given name."""
+    results = []
     for child in root.children:
         if child.type in ("method_declaration", "constructor_declaration"):
             name_node = child.child_by_field_name("name")
             if name_node and name_node.text and name_node.text.decode() == method_name:
-                return child
-        result = _find_method(child, method_name)
-        if result is not None:
-            return result
-    return None
+                results.append(child)
+        results.extend(_find_all_methods(child, method_name))
+    return results
+
+
+def _find_method(root: Node, method_name: str) -> Node | None:
+    """DFS search for the first method_declaration with the given name."""
+    matches = _find_all_methods(root, method_name)
+    return matches[0] if matches else None
+
+
+def find_method_overload_lines(root: Node, method_name: str) -> list[int]:
+    """Return sorted declaration start lines for all overloads of method_name."""
+    return sorted(m.start_point[0] + 1 for m in _find_all_methods(root, method_name))
 
 
 def _stmt_text(node: Node, source: bytes) -> str:
@@ -570,12 +580,22 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
 
 
 def build_method_cfg(
-    root: Node, source: bytes, class_name: str, method_name: str
+    root: Node, source: bytes, class_name: str, method_name: str, line_hint: int = 0
 ) -> MethodCfg:
-    """Build an intraprocedural CFG for the named method."""
-    method_node = _find_method(root, method_name)
-    if method_node is None:
+    """Build an intraprocedural CFG for the named method.
+
+    When multiple overloads exist and line_hint > 0, selects the overload whose
+    declaration starts at that line. Falls back to the first overload if no match.
+    """
+    matches = _find_all_methods(root, method_name)
+    if not matches:
         raise ValueError(f"Method not found: {method_name}")
+    if line_hint > 0:
+        method_node = next(
+            (m for m in matches if m.start_point[0] + 1 == line_hint), matches[0]
+        )
+    else:
+        method_node = matches[0]
     body = method_node.child_by_field_name("body")
     assert body is not None, f"Method {method_name} has no body"
     builder = _Builder()
@@ -630,13 +650,21 @@ def main() -> None:
     )
     parser.add_argument("--method", required=True, help="Method name (first match)")
     parser.add_argument(
+        "--line",
+        type=int,
+        default=0,
+        help="Declaration start line to select a specific overload (default: first match)",
+    )
+    parser.add_argument(
         "--output", type=Path, default=None, help="Output JSON file (default: stdout)"
     )
     args = parser.parse_args()
 
     source = args.source_file.read_bytes()
     tree = Parser(JAVA_LANGUAGE).parse(source)
-    cfg = build_method_cfg(tree.root_node, source, args.class_name, args.method)
+    cfg = build_method_cfg(
+        tree.root_node, source, args.class_name, args.method, args.line
+    )
     payload = json.dumps(cfg_to_json(cfg), indent=2)
 
     if args.output:

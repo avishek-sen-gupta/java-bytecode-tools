@@ -3,6 +3,35 @@
 import html as _html
 
 
+def overloads_page(cls: str, method: str, lines: list[int]) -> str:
+    """Disambiguation page listing each overload as a link with its declaration line."""
+    links = "".join(
+        f'<li><a href="/cfg?class={_html.escape(cls)}&amp;method={_html.escape(method)}&amp;line={line}">'
+        f"{_html.escape(method)}() at line {line}"
+        f"</a></li>"
+        for line in lines
+    )
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>{_html.escape(cls)}.{_html.escape(method)}() — choose overload</title>
+  <style>
+    body {{ margin: 0; background: #fff; font-family: monospace; }}
+    .header {{ padding: 8px 16px; background: #f5f5f5; border-bottom: 1px solid #ddd; }}
+    .msg {{ padding: 16px; }}
+    ul {{ padding-left: 20px; margin: 0 0 16px 16px; }}
+    a {{ color: #0066cc; }}
+  </style>
+</head>
+<body>
+  <div class="header">{_html.escape(cls)}.{_html.escape(method)}()</div>
+  <div class="msg">Multiple overloads found. Choose one:</div>
+  <ul>{links}</ul>
+</body>
+</html>"""
+
+
 def no_cfg_page(cls: str, method: str, reason: str, impls: list[tuple[str, str]] = []) -> str:
     impl_html = ""
     if impls:

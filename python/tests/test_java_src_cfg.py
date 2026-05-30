@@ -9,10 +9,12 @@ from org.mojo.tools.java_src_cfg import (
     CfgEdge,
     MethodCfg,
     _Builder,
+    _find_all_methods,
     _find_method,
     _stmt_text,
     build_method_cfg,
     cfg_to_json,
+    find_method_overload_lines,
 )
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -818,3 +820,93 @@ public class SwArrowBlock {
         all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
         assert any("doA" in t for t in all_texts)
         assert any("doB" in t for t in all_texts)
+
+
+# ── overload disambiguation ───────────────────────────────────────────────────
+
+_OVERLOADED_SRC = """\
+public class Svc {
+    public void process(String s) {
+        log(s);
+    }
+    public void process(int n) {
+        count(n);
+    }
+    public void other() {
+        noop();
+    }
+}"""
+
+
+class TestFindAllMethods:
+    def test_finds_single_unique_method(self):
+        tree = _parse(_OVERLOADED_SRC)
+        nodes = _find_all_methods(tree.root_node, "other")
+        assert len(nodes) == 1
+
+    def test_finds_all_overloads(self):
+        tree = _parse(_OVERLOADED_SRC)
+        nodes = _find_all_methods(tree.root_node, "process")
+        assert len(nodes) == 2
+
+    def test_returns_empty_for_unknown_method(self):
+        tree = _parse(_OVERLOADED_SRC)
+        assert _find_all_methods(tree.root_node, "missing") == []
+
+    def test_nodes_have_correct_type(self):
+        tree = _parse(_OVERLOADED_SRC)
+        nodes = _find_all_methods(tree.root_node, "process")
+        assert all(n.type == "method_declaration" for n in nodes)
+
+
+class TestFindMethodOverloadLines:
+    def test_returns_sorted_start_lines_for_overloads(self):
+        tree = _parse(_OVERLOADED_SRC)
+        lines = find_method_overload_lines(tree.root_node, "process")
+        assert lines == sorted(lines)
+        assert len(lines) == 2
+
+    def test_returns_single_line_for_unique_method(self):
+        tree = _parse(_OVERLOADED_SRC)
+        lines = find_method_overload_lines(tree.root_node, "other")
+        assert len(lines) == 1
+
+    def test_returns_empty_for_unknown_method(self):
+        tree = _parse(_OVERLOADED_SRC)
+        assert find_method_overload_lines(tree.root_node, "missing") == []
+
+    def test_line_numbers_match_source(self):
+        tree = _parse(_OVERLOADED_SRC)
+        lines = find_method_overload_lines(tree.root_node, "process")
+        # "process(String s)" starts at line 2, "process(int n)" starts at line 5
+        assert 2 in lines
+        assert 5 in lines
+
+
+class TestBuildMethodCfgWithLineHint:
+    def test_line_hint_selects_first_overload(self):
+        tree = _parse(_OVERLOADED_SRC)
+        cfg = build_method_cfg(
+            tree.root_node, _OVERLOADED_SRC.encode(), "Svc", "process", line_hint=2
+        )
+        stmts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("log" in t for t in stmts)
+        assert not any("count" in t for t in stmts)
+
+    def test_line_hint_selects_second_overload(self):
+        tree = _parse(_OVERLOADED_SRC)
+        cfg = build_method_cfg(
+            tree.root_node, _OVERLOADED_SRC.encode(), "Svc", "process", line_hint=5
+        )
+        stmts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("count" in t for t in stmts)
+        assert not any("log" in t for t in stmts)
+
+    def test_no_line_hint_uses_first_overload(self):
+        tree = _parse(_OVERLOADED_SRC)
+        cfg = build_method_cfg(
+            tree.root_node, _OVERLOADED_SRC.encode(), "Svc", "process"
+        )
+        stmts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        # First overload is "process(String s)" with log(s)
+        assert any("log" in t for t in stmts)

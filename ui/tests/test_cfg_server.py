@@ -198,3 +198,50 @@ def test_find_concrete_implementations_finds_caller_keys():
     assert ("ConcreteImpl", "process") in result
     assert ("IFoo", "process") in result
     assert result.count(("ConcreteImpl", "process")) == 1
+
+
+# ── overload disambiguation ───────────────────────────────────────────────────
+
+def test_disambiguation_page_shown_for_multiple_overloads(tmp_path):
+    _make_source(tmp_path, "com.example.Foo")
+    configure(tmp_path, [])
+
+    with patch.object(cfg_server, "find_overload_lines", return_value=[5, 12]):
+        client = TestClient(app)
+        response = client.get("/cfg?class=com.example.Foo&method=bar")
+
+    assert response.status_code == 200
+    assert "disambiguate" in response.text or "overload" in response.text.lower()
+    assert "line=5" in response.text
+    assert "line=12" in response.text
+
+
+def test_no_disambiguation_for_single_overload(tmp_path):
+    _make_source(tmp_path, "com.example.Foo")
+    configure(tmp_path, [])
+
+    with patch.object(cfg_server, "find_overload_lines", return_value=[5]), \
+         patch.object(cfg_server, "run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "run_symbol_types", return_value=_fake_symbols("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "render_svg", return_value=FAKE_SVG):
+        client = TestClient(app)
+        response = client.get("/cfg?class=com.example.Foo&method=bar")
+
+    assert response.status_code == 200
+    assert "<svg" in response.text
+
+
+def test_line_param_bypasses_disambiguation(tmp_path):
+    _make_source(tmp_path, "com.example.Foo")
+    configure(tmp_path, [])
+
+    with patch.object(cfg_server, "run_java_src_cfg", return_value=_fake_cfg("com.example.Foo", "bar")) as mock_run, \
+         patch.object(cfg_server, "run_symbol_types", return_value=_fake_symbols("com.example.Foo", "bar")), \
+         patch.object(cfg_server, "render_svg", return_value=FAKE_SVG):
+        client = TestClient(app)
+        response = client.get("/cfg?class=com.example.Foo&method=bar&line=5")
+
+    assert response.status_code == 200
+    mock_run.assert_called_once()
+    _, kwargs = mock_run.call_args
+    assert kwargs.get("line") == 5 or mock_run.call_args[0][3] == 5

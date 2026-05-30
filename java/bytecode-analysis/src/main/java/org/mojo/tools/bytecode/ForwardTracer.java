@@ -9,6 +9,11 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.mojo.tools.bytecode.output.BlockTrace;
+import org.mojo.tools.bytecode.output.CfgBlock;
+import org.mojo.tools.bytecode.output.CfgBlockStmt;
+import org.mojo.tools.bytecode.output.CfgEdge;
+import org.mojo.tools.bytecode.output.TrapHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import sootup.core.graph.BasicBlock;
@@ -138,16 +143,43 @@ public class ForwardTracer {
     node.put(F_SOURCE_LINE_COUNT, frame.exitLine() - frame.entryLine() + 1);
     node.put(F_SOURCE_TRACE, frame.sourceTrace());
 
-    Map<String, Object> blockInfo = buildBlockTrace(method);
-    @SuppressWarnings("unchecked")
-    List<Map<String, Object>> blocks =
-        new ArrayList<>((List<Map<String, Object>>) blockInfo.get("blocks"));
-    @SuppressWarnings("unchecked")
-    List<Map<String, Object>> edges =
-        new ArrayList<>((List<Map<String, Object>>) blockInfo.get("edges"));
+    BlockTrace blockInfo = buildBlockTrace(method);
+    List<Map<String, Object>> blocks = new ArrayList<>();
+    for (CfgBlock block : blockInfo.blocks()) {
+      Map<String, Object> blockMap = new LinkedHashMap<>();
+      blockMap.put("id", block.id());
+      List<Map<String, Object>> stmts = new ArrayList<>();
+      for (CfgBlockStmt stmt : block.stmts()) {
+        Map<String, Object> s = new LinkedHashMap<>();
+        s.put("stmtId", stmt.stmtId());
+        s.put("line", stmt.line());
+        stmts.add(s);
+      }
+      blockMap.put("stmts", stmts);
+      blocks.add(blockMap);
+    }
+    List<Map<String, Object>> edges = new ArrayList<>();
+    for (CfgEdge edge : blockInfo.edges()) {
+      Map<String, Object> edgeMap = new LinkedHashMap<>();
+      edgeMap.put("fromBlock", edge.fromBlock());
+      edgeMap.put("toBlock", edge.toBlock());
+      if (edge.label() != null) edgeMap.put("label", edge.label());
+      if (edge.kind() != null) edgeMap.put(F_KIND, edge.kind());
+      if (edge.trapType() != null) edgeMap.put("trapType", edge.trapType());
+      edges.add(edgeMap);
+    }
+    List<Map<String, Object>> traps = new ArrayList<>();
+    for (TrapHandler trap : blockInfo.traps()) {
+      Map<String, Object> trapMap = new LinkedHashMap<>();
+      trapMap.put("handler", trap.handler());
+      trapMap.put("type", trap.type());
+      trapMap.put("coveredBlocks", trap.coveredBlocks());
+      trapMap.put("handlerBlocks", trap.handlerBlocks());
+      traps.add(trapMap);
+    }
     node.put(F_BLOCKS, blocks);
     node.put(F_EDGES, edges);
-    node.put(F_TRAPS, blockInfo.get("traps"));
+    node.put(F_TRAPS, traps);
 
     List<DiscoveryResult.CalleeEntry> callees = discovery.calleeMap().getOrDefault(sig, List.of());
     List<Map<String, Object>> children = new ArrayList<>();
@@ -333,11 +365,11 @@ public class ForwardTracer {
   }
 
   /** Build block-level CFG trace from a method body. */
-  public Map<String, Object> buildBlockTrace(SootMethod method) {
+  public BlockTrace buildBlockTrace(SootMethod method) {
     Body body = method.getBody();
     StmtGraph<?> stmtGraph = body.getStmtGraph();
     List<? extends BasicBlock<?>> blocks = stmtGraph.getBlocksSorted();
-    if (blocks.isEmpty()) return Map.of("blocks", List.of(), "traps", List.of());
+    if (blocks.isEmpty()) return new BlockTrace(List.of(), List.of(), List.of());
     StatementIdIndex statementIdIndex = StatementIdIndex.create(method);
 
     Map<Stmt, String> stmtToBlockId = new LinkedHashMap<>();
@@ -519,7 +551,54 @@ public class ForwardTracer {
     }
 
     result.put("traps", new ArrayList<>(trapsMap.values()));
-    return result;
+
+    List<CfgBlock> typedBlocks =
+        blockList.stream()
+            .map(
+                m -> {
+                  @SuppressWarnings("unchecked")
+                  List<Map<String, Object>> rawStmts = (List<Map<String, Object>>) m.get("stmts");
+                  List<CfgBlockStmt> stmts =
+                      rawStmts.stream()
+                          .map(
+                              s ->
+                                  new CfgBlockStmt(
+                                      (String) s.get("stmtId"),
+                                      ((Number) s.get("line")).intValue()))
+                          .toList();
+                  return new CfgBlock((String) m.get("id"), stmts);
+                })
+            .toList();
+
+    List<CfgEdge> typedEdges =
+        edgeList.stream()
+            .map(
+                m ->
+                    new CfgEdge(
+                        (String) m.get("fromBlock"),
+                        (String) m.get("toBlock"),
+                        (String) m.get("label"),
+                        (String) m.get("kind"),
+                        (String) m.get("trapType")))
+            .toList();
+
+    List<TrapHandler> typedTraps =
+        trapsMap.values().stream()
+            .map(
+                m -> {
+                  @SuppressWarnings("unchecked")
+                  List<String> covered = (List<String>) m.get("coveredBlocks");
+                  @SuppressWarnings("unchecked")
+                  List<String> handlerBlocks = (List<String>) m.get("handlerBlocks");
+                  return new TrapHandler(
+                      (String) m.get("handler"),
+                      (String) m.get("type"),
+                      new ArrayList<>(covered),
+                      handlerBlocks != null ? new ArrayList<>(handlerBlocks) : List.of());
+                })
+            .toList();
+
+    return new BlockTrace(typedBlocks, typedEdges, typedTraps);
   }
 
   /** Extract positive source line numbers from a block's stmts. */

@@ -10,6 +10,10 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mojo.tools.bytecode.output.BlockTrace;
+import org.mojo.tools.bytecode.output.CfgBlock;
+import org.mojo.tools.bytecode.output.CfgEdge;
+import org.mojo.tools.bytecode.output.TrapHandler;
 import sootup.core.model.SootMethod;
 import sootup.core.types.ClassType;
 import sootup.java.bytecode.frontend.inputlocation.JavaClassPathAnalysisInputLocation;
@@ -81,7 +85,6 @@ class ForwardTracerTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void returnsBlocksAndEdgesKeys() {
       ForwardTracer ft =
           new ForwardTracer(
@@ -89,18 +92,14 @@ class ForwardTracerTest {
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
                   "com.example.app",
                   null));
-      Map<String, Object> result = ft.buildBlockTrace(processOrderMethod);
+      BlockTrace result = ft.buildBlockTrace(processOrderMethod);
 
-      assertTrue(result.containsKey("blocks"));
-      assertTrue(result.containsKey("edges"));
-      List<Map<String, Object>> blocks = (List<Map<String, Object>>) result.get("blocks");
-      assertFalse(blocks.isEmpty(), "should have at least one block");
-      assertTrue(blocks.get(0).containsKey("id"), "each block should have an id");
-      assertTrue(blocks.get(0).containsKey("stmts"), "each block should have stmts");
+      assertFalse(result.blocks().isEmpty(), "should have at least one block");
+      assertFalse(result.blocks().get(0).id().isEmpty(), "each block should have an id");
+      assertFalse(result.blocks().get(0).stmts().isEmpty(), "each block should have stmts");
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void blocksHaveHeadStmtIdAsBlockId() {
       ForwardTracer ft =
           new ForwardTracer(
@@ -108,20 +107,16 @@ class ForwardTracerTest {
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
                   "com.example.app",
                   null));
-      Map<String, Object> result = ft.buildBlockTrace(processOrderMethod);
+      BlockTrace result = ft.buildBlockTrace(processOrderMethod);
 
-      List<Map<String, Object>> blocks = (List<Map<String, Object>>) result.get("blocks");
-      for (Map<String, Object> block : blocks) {
-        String blockId = (String) block.get("id");
-        List<Map<String, Object>> stmts = (List<Map<String, Object>>) block.get("stmts");
-        assertFalse(stmts.isEmpty(), "block must have statements");
-        assertEquals(stmts.get(0).get("stmtId"), blockId, "block id must equal head stmt id");
-        assertTrue(blockId.contains("#s"), "block id must be a stmtId (contains #s)");
+      for (CfgBlock block : result.blocks()) {
+        assertFalse(block.stmts().isEmpty(), "block must have statements");
+        assertEquals(block.stmts().get(0).stmtId(), block.id(), "block id must equal head stmt id");
+        assertTrue(block.id().contains("#s"), "block id must be a stmtId (contains #s)");
       }
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void edgesReferenceValidBlockIds() {
       ForwardTracer ft =
           new ForwardTracer(
@@ -129,22 +124,17 @@ class ForwardTracerTest {
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
                   "com.example.app",
                   null));
-      Map<String, Object> result = ft.buildBlockTrace(processOrderMethod);
+      BlockTrace result = ft.buildBlockTrace(processOrderMethod);
 
-      List<Map<String, Object>> blocks = (List<Map<String, Object>>) result.get("blocks");
-      List<Map<String, Object>> edges = (List<Map<String, Object>>) result.get("edges");
-      java.util.Set<String> blockIds = new java.util.HashSet<>();
-      for (Map<String, Object> b : blocks) {
-        blockIds.add((String) b.get("id"));
-      }
-      for (Map<String, Object> edge : edges) {
-        assertTrue(blockIds.contains(edge.get("fromBlock")), "fromBlock must be a valid block ID");
-        assertTrue(blockIds.contains(edge.get("toBlock")), "toBlock must be a valid block ID");
+      Set<String> blockIds =
+          result.blocks().stream().map(CfgBlock::id).collect(java.util.stream.Collectors.toSet());
+      for (CfgEdge edge : result.edges()) {
+        assertTrue(blockIds.contains(edge.fromBlock()), "fromBlock must be a valid block ID");
+        assertTrue(blockIds.contains(edge.toBlock()), "toBlock must be a valid block ID");
       }
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void emittedStatementsIncludeDeterministicGlobalStmtIds() {
       ForwardTracer ft =
           new ForwardTracer(
@@ -152,16 +142,13 @@ class ForwardTracerTest {
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
                   "com.example.app",
                   null));
-      Map<String, Object> result = ft.buildBlockTrace(processOrderMethod);
+      BlockTrace result = ft.buildBlockTrace(processOrderMethod);
 
-      List<Map<String, Object>> blocks = (List<Map<String, Object>>) result.get("blocks");
       String methodSignature = processOrderMethod.getSignature().toString();
       int stmtCount = 0;
-      for (Map<String, Object> block : blocks) {
-        List<Map<String, Object>> stmts = (List<Map<String, Object>>) block.get("stmts");
-        for (int i = 0; i < stmts.size(); i++) {
-          Map<String, Object> stmt = stmts.get(i);
-          assertEquals(methodSignature + "#s" + stmtCount, stmt.get("stmtId"));
+      for (CfgBlock block : result.blocks()) {
+        for (int i = 0; i < block.stmts().size(); i++) {
+          assertEquals(methodSignature + "#s" + stmtCount, block.stmts().get(i).stmtId());
           stmtCount++;
         }
       }
@@ -189,7 +176,6 @@ class ForwardTracerTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void trapEdgesAppearsInEdgesList() {
       ForwardTracer ft =
           new ForwardTracer(
@@ -197,17 +183,15 @@ class ForwardTracerTest {
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
                   "com.example.app",
                   null));
-      Map<String, Object> result = ft.buildBlockTrace(handleExceptionMethod);
+      BlockTrace result = ft.buildBlockTrace(handleExceptionMethod);
 
-      List<Map<String, Object>> edges = (List<Map<String, Object>>) result.get("edges");
-      List<Map<String, Object>> trapEdges =
-          edges.stream().filter(e -> "trap".equals(e.get("kind"))).toList();
+      List<CfgEdge> trapEdges =
+          result.edges().stream().filter(e -> "trap".equals(e.kind())).toList();
 
       assertFalse(trapEdges.isEmpty(), "edges should contain at least one trap edge");
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void trapEdgesHaveTrapTypeField() {
       ForwardTracer ft =
           new ForwardTracer(
@@ -215,20 +199,18 @@ class ForwardTracerTest {
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
                   "com.example.app",
                   null));
-      Map<String, Object> result = ft.buildBlockTrace(handleExceptionMethod);
+      BlockTrace result = ft.buildBlockTrace(handleExceptionMethod);
 
-      List<Map<String, Object>> edges = (List<Map<String, Object>>) result.get("edges");
-      List<Map<String, Object>> trapEdges =
-          edges.stream().filter(e -> "trap".equals(e.get("kind"))).toList();
+      List<CfgEdge> trapEdges =
+          result.edges().stream().filter(e -> "trap".equals(e.kind())).toList();
 
-      for (Map<String, Object> e : trapEdges) {
-        assertNotNull(e.get("trapType"), "trap edge must have trapType");
-        assertFalse(((String) e.get("trapType")).isEmpty(), "trapType must not be empty");
+      for (CfgEdge e : trapEdges) {
+        assertNotNull(e.trapType(), "trap edge must have trapType");
+        assertFalse(e.trapType().isEmpty(), "trapType must not be empty");
       }
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void coveredBlocksIncludesFirstTryBlockAndExcludesPreTryPreamble() {
       // B0 is the method preamble (loads parameter i) — it precedes the try body and must NOT
       // be in coveredBlocks for any trap.
@@ -239,25 +221,23 @@ class ForwardTracerTest {
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
                   "com.example.app",
                   null));
-      Map<String, Object> result = ft.buildBlockTrace(handleExceptionMethod);
-      List<Map<String, Object>> blocks = (List<Map<String, Object>>) result.get("blocks");
-      List<Map<String, Object>> traps = (List<Map<String, Object>>) result.get("traps");
+      BlockTrace result = ft.buildBlockTrace(handleExceptionMethod);
+      List<CfgBlock> blocks = result.blocks();
+      List<TrapHandler> traps = result.traps();
       assertFalse(traps.isEmpty(), "should have traps");
-      String preambleId = (String) blocks.get(0).get("id");
-      String firstTryBlockId = (String) blocks.get(1).get("id");
-      for (Map<String, Object> trap : traps) {
-        List<String> covered = (List<String>) trap.get("coveredBlocks");
+      String preambleId = blocks.get(0).id();
+      String firstTryBlockId = blocks.get(1).id();
+      for (TrapHandler trap : traps) {
         assertFalse(
-            covered.contains(preambleId),
-            "pre-try preamble must not be in covered for trap: " + trap.get("type"));
+            trap.coveredBlocks().contains(preambleId),
+            "pre-try preamble must not be in covered for trap: " + trap.type());
         assertTrue(
-            covered.contains(firstTryBlockId),
-            "first try block must be in covered for trap: " + trap.get("type"));
+            trap.coveredBlocks().contains(firstTryBlockId),
+            "first try block must be in covered for trap: " + trap.type());
       }
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void trapEdgesHaveValidBlockIds() {
       ForwardTracer ft =
           new ForwardTracer(
@@ -265,23 +245,35 @@ class ForwardTracerTest {
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
                   "com.example.app",
                   null));
-      Map<String, Object> result = ft.buildBlockTrace(handleExceptionMethod);
+      BlockTrace result = ft.buildBlockTrace(handleExceptionMethod);
 
-      List<Map<String, Object>> blocks = (List<Map<String, Object>>) result.get("blocks");
-      List<Map<String, Object>> edges = (List<Map<String, Object>>) result.get("edges");
-      java.util.Set<String> blockIds = new java.util.HashSet<>();
-      for (Map<String, Object> b : blocks) {
-        blockIds.add((String) b.get("id"));
-      }
+      Set<String> blockIds =
+          result.blocks().stream().map(CfgBlock::id).collect(java.util.stream.Collectors.toSet());
 
-      List<Map<String, Object>> trapEdges =
-          edges.stream().filter(e -> "trap".equals(e.get("kind"))).toList();
-      for (Map<String, Object> e : trapEdges) {
+      List<CfgEdge> trapEdges =
+          result.edges().stream().filter(e -> "trap".equals(e.kind())).toList();
+      for (CfgEdge e : trapEdges) {
         assertTrue(
-            blockIds.contains(e.get("fromBlock")), "trap edge fromBlock must be a valid block ID");
-        assertTrue(
-            blockIds.contains(e.get("toBlock")), "trap edge toBlock must be a valid block ID");
+            blockIds.contains(e.fromBlock()), "trap edge fromBlock must be a valid block ID");
+        assertTrue(blockIds.contains(e.toBlock()), "trap edge toBlock must be a valid block ID");
       }
+    }
+
+    @Test
+    void trapEdgesHaveSeparateKindAndTrapType() {
+      ForwardTracer ft =
+          new ForwardTracer(
+              new BytecodeTracer(
+                  Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
+                  "com.example.app",
+                  null));
+      BlockTrace result = ft.buildBlockTrace(handleExceptionMethod);
+      List<CfgEdge> trapEdges =
+          result.edges().stream().filter(e -> "trap".equals(e.kind())).toList();
+      assertFalse(trapEdges.isEmpty(), "method with try-catch must have trap edges");
+      assertEquals("trap", trapEdges.get(0).kind());
+      assertNotNull(trapEdges.get(0).trapType(), "trap edge must have trapType");
+      assertFalse(trapEdges.get(0).trapType().isBlank());
     }
   }
 

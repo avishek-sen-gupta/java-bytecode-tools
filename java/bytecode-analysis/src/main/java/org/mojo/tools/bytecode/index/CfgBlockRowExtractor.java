@@ -2,10 +2,12 @@ package org.mojo.tools.bytecode.index;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.mojo.tools.bytecode.ForwardTracer;
 import org.mojo.tools.bytecode.StmtAnalyzer;
+import org.mojo.tools.bytecode.output.BlockTrace;
+import org.mojo.tools.bytecode.output.CfgEdge;
+import org.mojo.tools.bytecode.output.TrapHandler;
 import sootup.core.model.SootMethod;
 
 /**
@@ -28,59 +30,42 @@ public class CfgBlockRowExtractor {
    *
    * <p>kind: "normal" | "trap"; label: "T" | "F" | "" (empty for unconditional edges)
    */
-  @SuppressWarnings("unchecked")
   public List<List<String>> cfgBlockEdgeRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
     String sig = method.getSignature().toString();
-    Map<String, Object> trace = forwardTracer.buildBlockTrace(method);
-    List<Map<String, Object>> edges = (List<Map<String, Object>>) trace.get("edges");
+    BlockTrace trace = forwardTracer.buildBlockTrace(method);
     List<List<String>> rows = new ArrayList<>();
-    for (Map<String, Object> edge : edges) {
-      String kind = (String) edge.getOrDefault("kind", "normal");
-      String label = (String) edge.getOrDefault("label", "");
+    for (CfgEdge edge : trace.edges()) {
+      String kind = edge.kind() != null ? edge.kind() : "normal";
+      String label = edge.label() != null ? edge.label() : "";
       rows.add(
           List.of(
-              UUID.randomUUID().toString(),
-              sig,
-              (String) edge.get("fromBlock"),
-              (String) edge.get("toBlock"),
-              kind,
-              label == null ? "" : label));
+              UUID.randomUUID().toString(), sig, edge.fromBlock(), edge.toBlock(), kind, label));
     }
     return rows;
   }
 
   /** Columns: id, method_sig, exception_type, handler_block_id */
-  @SuppressWarnings("unchecked")
   public List<List<String>> cfgTrapRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
     String sig = method.getSignature().toString();
-    Map<String, Object> trace = forwardTracer.buildBlockTrace(method);
-    List<Map<String, Object>> traps = (List<Map<String, Object>>) trace.get("traps");
+    BlockTrace trace = forwardTracer.buildBlockTrace(method);
     List<List<String>> rows = new ArrayList<>();
-    for (Map<String, Object> trap : traps) {
-      rows.add(
-          List.of(
-              UUID.randomUUID().toString(),
-              sig,
-              (String) trap.get("type"),
-              (String) trap.get("handler")));
+    for (TrapHandler trap : trace.traps()) {
+      rows.add(List.of(UUID.randomUUID().toString(), sig, trap.type(), trap.handler()));
     }
     return rows;
   }
 
   /** Columns: id, method_sig, handler_block_id, covered_block_id */
-  @SuppressWarnings("unchecked")
   public List<List<String>> cfgTrapCoversRows(SootMethod method) {
     if (!method.hasBody()) return List.of();
     String sig = method.getSignature().toString();
-    Map<String, Object> trace = forwardTracer.buildBlockTrace(method);
-    List<Map<String, Object>> traps = (List<Map<String, Object>>) trace.get("traps");
+    BlockTrace trace = forwardTracer.buildBlockTrace(method);
     List<List<String>> rows = new ArrayList<>();
-    for (Map<String, Object> trap : traps) {
-      String handlerId = (String) trap.get("handler");
-      List<String> covered = (List<String>) trap.get("coveredBlocks");
-      for (String coveredBlockId : covered) {
+    for (TrapHandler trap : trace.traps()) {
+      String handlerId = trap.handler();
+      for (String coveredBlockId : trap.coveredBlocks()) {
         rows.add(List.of(UUID.randomUUID().toString(), sig, handlerId, coveredBlockId));
       }
     }

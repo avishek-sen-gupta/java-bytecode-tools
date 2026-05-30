@@ -3,7 +3,6 @@ package tools.bytecode.agent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import jdk.jfr.Recording;
 import jdk.jfr.consumer.RecordedClass;
@@ -32,12 +31,12 @@ public class JfrExceptionRecorder {
   private static Recording recording;
   private static Path jfrOutput;
   private static Path jsonOutput;
-  private static String[] classPrefixes;
+  private static ClassPatterns classPatterns;
 
-  public static void start(Path jfrFile, Path jsonFile, String[] prefixes) throws IOException {
+  public static void start(Path jfrFile, Path jsonFile, ClassPatterns patterns) throws IOException {
     jfrOutput = jfrFile;
     jsonOutput = jsonFile;
-    classPrefixes = prefixes;
+    classPatterns = patterns;
 
     recording = new Recording();
     recording.enable(JFR_EVENT_EXCEPTION).withStackTrace();
@@ -52,36 +51,30 @@ public class JfrExceptionRecorder {
     recording.close();
     recording = null;
 
-    List<RecordedEvent> events = readMatchingEvents(jfrOutput, classPrefixes);
+    List<RecordedEvent> events = readMatchingEvents(jfrOutput, classPatterns);
     writeJson(events, jsonOutput);
   }
 
-  private static List<RecordedEvent> readMatchingEvents(Path jfrFile, String[] prefixes)
+  private static List<RecordedEvent> readMatchingEvents(Path jfrFile, ClassPatterns patterns)
       throws IOException {
-    // Convert slash-separated agent prefixes (com/example) to dot-separated (com.example)
-    String[] dotPrefixes =
-        Arrays.stream(prefixes).map(p -> p.replace('/', '.')).toArray(String[]::new);
-
     List<RecordedEvent> matched = new ArrayList<>();
     try (RecordingFile rf = new RecordingFile(jfrFile)) {
       while (rf.hasMoreEvents()) {
         RecordedEvent event = rf.readEvent();
         String name = event.getEventType().getName();
         if (!name.equals(JFR_EVENT_EXCEPTION) && !name.equals(JFR_EVENT_ERROR)) continue;
-        if (matchesPrefix(event, dotPrefixes)) matched.add(event);
+        if (matchesPatterns(event, patterns)) matched.add(event);
       }
     }
     return matched;
   }
 
-  private static boolean matchesPrefix(RecordedEvent event, String[] dotPrefixes) {
+  private static boolean matchesPatterns(RecordedEvent event, ClassPatterns patterns) {
     RecordedStackTrace stackTrace = event.getStackTrace();
     if (stackTrace == null) return false;
     for (RecordedFrame frame : stackTrace.getFrames()) {
-      String cls = frame.getMethod().getType().getName().replace('/', '.');
-      for (String prefix : dotPrefixes) {
-        if (cls.startsWith(prefix)) return true;
-      }
+      String cls = frame.getMethod().getType().getName();
+      if (patterns.matches(cls)) return true;
     }
     return false;
   }

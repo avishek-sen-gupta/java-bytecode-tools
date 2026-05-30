@@ -19,7 +19,6 @@
         <module>bytecode-cli</module>
         <module>per-test-jacoco</module>
         <module>catch-recorder</module>
-        <module>trace-agent</module>
     </modules>
 
     <properties>

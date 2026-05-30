@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -16,7 +18,7 @@ class JfrExceptionRecorderTest {
     Path jfrFile = tmp.resolve("test.jfr");
     Path jsonFile = tmp.resolve("test.json");
 
-    JfrExceptionRecorder.start(jfrFile, jsonFile, new String[] {"tools/bytecode/agent"});
+    JfrExceptionRecorder.start(jfrFile, jsonFile, new ClassPatterns(List.of(Pattern.compile("tools\\.bytecode\\.agent\\..*"))));
     try {
       throwForTest();
     } catch (RuntimeException ignored) {
@@ -34,8 +36,8 @@ class JfrExceptionRecorderTest {
     Path jfrFile = tmp.resolve("empty.jfr");
     Path jsonFile = tmp.resolve("empty.json");
 
-    // prefix that won't match anything thrown in this test
-    JfrExceptionRecorder.start(jfrFile, jsonFile, new String[] {"com/no/such/package"});
+    // pattern that won't match anything thrown in this test
+    JfrExceptionRecorder.start(jfrFile, jsonFile, new ClassPatterns(List.of(Pattern.compile("com\\.no\\.such\\.package\\..*"))));
     JfrExceptionRecorder.stopAndWrite();
 
     assertTrue(Files.exists(jsonFile), "JSON output file should exist even when empty");
@@ -48,7 +50,7 @@ class JfrExceptionRecorderTest {
     Path jfrFile = tmp.resolve("struct.jfr");
     Path jsonFile = tmp.resolve("struct.json");
 
-    JfrExceptionRecorder.start(jfrFile, jsonFile, new String[] {"tools/bytecode/agent"});
+    JfrExceptionRecorder.start(jfrFile, jsonFile, new ClassPatterns(List.of(Pattern.compile("tools\\.bytecode\\.agent\\..*"))));
     try {
       throwForTest();
     } catch (RuntimeException ignored) {

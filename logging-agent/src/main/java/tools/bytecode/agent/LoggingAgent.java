@@ -108,7 +108,7 @@ public class LoggingAgent {
     private static final String PROP_TRACE       = "logging.agent.trace";
     private static final String PROP_BRANCH      = "logging.agent.branch";
     private static final String PROP_STACK       = "logging.agent.stack";
-    private static final String PROP_PREFIX      = "logging.agent.prefix";
+    private static final String PROP_CLASS_PATTERNS = "logging.agent.class-patterns";
     private static final String PROP_METHODS     = "logging.agent.methods";
     private static final String PROP_JFR         = "logging.agent.jfr";
     private static final String PROP_JFR_OUTPUT  = "logging.agent.jfr.output";
@@ -172,9 +172,9 @@ public class LoggingAgent {
     /** Re-entrancy guard: prevents recursive log calls (e.g. agent logging → instrumented write()). */
     private static final ThreadLocal<Boolean> IN_LOG = ThreadLocal.withInitial(() -> false);
 
-    public static void premain(String agentArgs, Instrumentation inst) {
+    public static void premain(String agentArgs, Instrumentation inst) throws Exception {
         Set<String> targetMethods = new HashSet<>(Arrays.asList(DEFAULT_METHODS.split(",")));
-        String classPrefix = null;
+        String classPatternsPath = null;
 
         if (agentArgs != null && !agentArgs.isEmpty()) {
             for (String kv : agentArgs.split(";")) {
@@ -188,15 +188,15 @@ public class LoggingAgent {
                             if (!trimmed.isEmpty()) targetMethods.add(trimmed);
                         }
                         break;
-                    case "prefix":
-                        classPrefix = parts[1].trim();
+                    case "class_patterns":
+                        classPatternsPath = parts[1].trim();
                         break;
                 }
             }
         }
         // System property overrides agent-arg values (set via -D flags)
-        String sysPfx = System.getProperty(PROP_PREFIX);
-        if (sysPfx != null && !sysPfx.isEmpty()) classPrefix = sysPfx;
+        String sysPatternsPath = System.getProperty(PROP_CLASS_PATTERNS);
+        if (sysPatternsPath != null && !sysPatternsPath.isEmpty()) classPatternsPath = sysPatternsPath;
         String sysMethods = System.getProperty(PROP_METHODS);
         if (sysMethods != null && !sysMethods.isEmpty()) {
             targetMethods.clear();
@@ -206,18 +206,18 @@ public class LoggingAgent {
             }
         }
 
-        if (classPrefix == null || classPrefix.isEmpty()) {
-            System.err.println("[LoggingAgent] WARNING: no prefix configured — agent will not instrument any classes.");
-            System.err.println("[LoggingAgent] Set prefix via agent arg:  -javaagent:logging-agent.jar=prefix=com/example");
-            System.err.println("[LoggingAgent] Or system property:        -Dlogging.agent.prefix=com/example");
-            return;
+        if (classPatternsPath == null || classPatternsPath.isEmpty()) {
+            System.err.println("[LoggingAgent] ERROR: no class-patterns config provided — cannot instrument.");
+            System.err.println("[LoggingAgent] Set via agent arg:    -javaagent:logging-agent.jar=class_patterns=/path/to/patterns.json");
+            System.err.println("[LoggingAgent] Or system property:   -Dlogging.agent.class-patterns=/path/to/patterns.json");
+            throw new IllegalStateException("logging-agent: class-patterns config is required");
         }
 
+        final ClassPatterns classPatterns = ClassPatterns.fromJson(Path.of(classPatternsPath));
         final Set<String> methods = targetMethods;
-        final String[] prefixes = classPrefix.split(",");
 
         System.err.println("[LoggingAgent] loaded — call-site methods: " + methods
-                + " | prefixes: " + Arrays.asList(prefixes));
+                + " | class-patterns: " + classPatternsPath + " (" + classPatterns.size() + " pattern(s))");
         System.err.println("[LoggingAgent] -Dlogging.agent.enabled=true        → SQL logging");
         System.err.println("[LoggingAgent] -Dlogging.agent.trace=true           → line execution trace");
         System.err.println("[LoggingAgent] -Dlogging.agent.branch=true          → branch decision trace with runtime values");
@@ -232,7 +232,7 @@ public class LoggingAgent {
             Path jfrFile = Path.of(System.getProperty(PROP_JFR_OUTPUT, DEFAULT_JFR_FILE));
             Path jsonFile = Path.of(System.getProperty(PROP_JFR_JSON, DEFAULT_JFR_JSON));
             try {
-                JfrExceptionRecorder.start(jfrFile, jsonFile, prefixes);
+                JfrExceptionRecorder.start(jfrFile, jsonFile, classPatterns);
                 Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                     try {
                         JfrExceptionRecorder.stopAndWrite();
@@ -254,9 +254,7 @@ public class LoggingAgent {
                                     ProtectionDomain protectionDomain,
                                     byte[] classfileBuffer) {
                 if (className == null) return null;
-                boolean matched = false;
-                for (String p : prefixes) { if (className.startsWith(p)) { matched = true; break; } }
-                if (!matched) return null;
+                if (!classPatterns.matches(className)) return null;
                 if (className.startsWith("tools/bytecode/agent/")) return null;
 
                 try {

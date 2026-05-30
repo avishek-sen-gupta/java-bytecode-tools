@@ -11,27 +11,35 @@ cd logging-agent && mvn package
 # produces: logging-agent/target/logging-agent-1.0.jar (ASM shaded in)
 ```
 
+## Class Filter Config (required)
+
+The agent requires a JSON config file specifying which classes to instrument. Each entry is a Java regex matched against the fully-qualified class name in dot notation.
+
+```json
+{
+  "patterns": [
+    "com\\.example\\.app\\..*",
+    "com\\.example\\.service\\.(Order|Payment).*"
+  ]
+}
+```
+
+Save this as e.g. `patterns.json`. An empty `patterns` array instruments nothing.
+
 ## Attach
 
 ```bash
-java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
-     -jar your-app.jar
-```
-
-`prefix` is **required** — the agent instruments nothing and warns if it is not set.
-
-### Multiple prefixes
-
-```bash
-java -javaagent:logging-agent.jar=prefix=com/example,com/other \
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=/path/to/patterns.json \
      -jar your-app.jar
 ```
 
 ### Via system property (takes precedence over agent arg)
 
 ```bash
--Dlogging.agent.prefix=com/example
+-Dlogging.agent.class-patterns=/path/to/patterns.json
 ```
+
+The agent fails with an error if no config file is provided.
 
 ## Feature Flags (all default off)
 
@@ -47,7 +55,7 @@ Modes compose: you can combine `trace`, `branch`, and `json` in a single run.
 
 ### Additional agent arg
 
-`methods=prepareStatement,executeQuery` — JDBC methods to intercept (default: `prepareStatement`).
+`methods=prepareStatement,executeQuery` — JDBC methods to intercept for `enabled` mode (default: `prepareStatement`).
 
 ## JSON Event Schema
 
@@ -69,22 +77,22 @@ The `depth` field tracks call nesting. The optional `stk` field is an array of u
 
 ```bash
 # JSON trace with call stacks
-java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
     -Dlogging.agent.json=true -Dlogging.agent.stack=true \
     -jar myapp.jar
 
 # Human-readable line + branch trace
-java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
     -Dlogging.agent.trace=true -Dlogging.agent.branch=true \
     -jar myapp.jar
 
 # SQL audit only
-java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
     -Dlogging.agent.enabled=true \
     -jar myapp.jar
 
 # Parse JSON events
-java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
     -Dlogging.agent.branch=true \
     -Dlogging.agent.json=true \
     -jar myapp.jar \
@@ -93,5 +101,5 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
 
 ## Notes
 
-- `prefix` uses slash-separated internal class name format (`com/example`, not `com.example`)
 - Bytecode compatibility: the agent uses ASM 9.7 which supports up to Java 23 (bytecode major version 67). Classes compiled with Java 24+ are silently skipped.
+- Class patterns match against dot-separated FQCNs; both slash and dot notation are accepted in the config.

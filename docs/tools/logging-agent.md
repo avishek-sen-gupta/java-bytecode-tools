@@ -108,5 +108,5 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
 
 ## Notes
 
-- Bytecode compatibility: the agent uses ASM 9.10.1 which supports up to Java 27 (bytecode major version 71). Classes compiled with Java 28+ are silently skipped.
+- Bytecode compatibility: the agent uses ASM 9.10.1 which supports up to Java 27 (bytecode major version 71).
 - `class_patterns` regexes are matched against dot-separated FQCNs; slash notation is also accepted.

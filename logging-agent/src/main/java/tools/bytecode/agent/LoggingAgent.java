@@ -105,7 +105,6 @@ public class LoggingAgent {
     private static final String PROP_TRACE       = "logging.agent.trace";
     private static final String PROP_BRANCH      = "logging.agent.branch";
     private static final String PROP_STACK       = "logging.agent.stack";
-    private static final String PROP_CLASS_PATTERNS = "logging.agent.class-patterns";
     private static final String PROP_JFR         = "logging.agent.jfr";
     private static final String PROP_JFR_OUTPUT  = "logging.agent.jfr.output";
     private static final String PROP_JFR_JSON    = "logging.agent.jfr.json.output";
@@ -180,13 +179,9 @@ public class LoggingAgent {
                 }
             }
         }
-        String sysPatternsPath = System.getProperty(PROP_CLASS_PATTERNS);
-        if (sysPatternsPath != null && !sysPatternsPath.isEmpty()) classPatternsPath = sysPatternsPath;
-
         if (classPatternsPath == null || classPatternsPath.isEmpty()) {
             System.err.println("[LoggingAgent] ERROR: no class-patterns config provided — cannot instrument.");
-            System.err.println("[LoggingAgent] Set via agent arg:    -javaagent:logging-agent.jar=class_patterns=/path/to/patterns.json");
-            System.err.println("[LoggingAgent] Or system property:   -Dlogging.agent.class-patterns=/path/to/patterns.json");
+            System.err.println("[LoggingAgent] Set via agent arg: -javaagent:logging-agent.jar=class_patterns=/path/to/patterns.json");
             throw new IllegalStateException("logging-agent: class-patterns config is required");
         }
 

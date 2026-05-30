@@ -38,12 +38,6 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=/path/
      -jar your-app.jar
 ```
 
-### Via system property (takes precedence over agent arg)
-
-```bash
--Dlogging.agent.class-patterns=/path/to/patterns.json
-```
-
 The agent fails with an error if no config file is provided.
 
 ## Feature Flags (all default off)

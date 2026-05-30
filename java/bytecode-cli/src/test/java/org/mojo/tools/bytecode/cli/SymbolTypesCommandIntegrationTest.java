@@ -402,7 +402,7 @@ class SymbolTypesCommandIntegrationTest {
             .findFirst()
             .orElse(null);
     assertNotNull(call, "Should find doSomething() call");
-    assertTrue(call.get("resolved").isNull(), "Unresolved call should have null resolved");
+    assertFalse(call.has("resolved"), "Unresolved call must not have 'resolved' field");
   }
 
   // Source indented with tabs (2 tabs = class body + method body)

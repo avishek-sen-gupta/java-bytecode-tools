@@ -8,6 +8,7 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mojo.tools.bytecode.output.UsageEntry;
 
 class UsagesBuilderTest {
 
@@ -29,18 +30,17 @@ class UsagesBuilderTest {
     void findsFieldReadAndWriteUsages() {
       Map<String, Object> result = builder.buildForField("com.example.app.OrderService", "repo");
 
-      List<Map<String, Object>> usages = (List<Map<String, Object>>) result.get("usages");
+      List<UsageEntry> usages = (List<UsageEntry>) result.get("usages");
       assertFalse(usages.isEmpty(), "should find at least one usage");
 
       // constructor writes to repo
       assertTrue(
-          usages.stream().anyMatch(u -> "write".equals(u.get("kind"))),
+          usages.stream().anyMatch(u -> "write".equals(u.kind())),
           "should have at least one write");
 
       // processOrder and orderExists read repo
       assertTrue(
-          usages.stream().anyMatch(u -> "read".equals(u.get("kind"))),
-          "should have at least one read");
+          usages.stream().anyMatch(u -> "read".equals(u.kind())), "should have at least one read");
     }
 
     @Test
@@ -48,15 +48,15 @@ class UsagesBuilderTest {
     void usageRecordHasRequiredFields() {
       Map<String, Object> result = builder.buildForField("com.example.app.OrderService", "repo");
 
-      List<Map<String, Object>> usages = (List<Map<String, Object>>) result.get("usages");
+      List<UsageEntry> usages = (List<UsageEntry>) result.get("usages");
       assertFalse(usages.isEmpty(), "expected at least one usage for field lookup");
-      Map<String, Object> first = usages.get(0);
+      UsageEntry first = usages.get(0);
 
-      assertTrue(first.containsKey("class"), "must have class");
-      assertTrue(first.containsKey("method"), "must have method");
-      assertTrue(first.containsKey("method_signature"), "must have method_signature");
-      assertTrue(first.containsKey("line"), "must have line");
-      assertTrue(first.containsKey("kind"), "must have kind");
+      assertNotNull(first.className(), "must have class");
+      assertNotNull(first.method(), "must have method");
+      assertNotNull(first.methodSig(), "must have method_signature");
+      assertTrue(first.line() >= 0, "must have line");
+      assertNotNull(first.kind(), "must have kind");
     }
 
     @Test
@@ -65,7 +65,7 @@ class UsagesBuilderTest {
       Map<String, Object> result =
           builder.buildForField("com.example.app.OrderService", "nonExistentField");
 
-      List<Map<String, Object>> usages = (List<Map<String, Object>>) result.get("usages");
+      List<UsageEntry> usages = (List<UsageEntry>) result.get("usages");
       assertTrue(usages.isEmpty(), "unknown field should yield no usages");
     }
 
@@ -97,15 +97,15 @@ class UsagesBuilderTest {
       Map<String, Object> result =
           builder.buildForMethod("com.example.app.OrderRepository", "findById");
 
-      List<Map<String, Object>> usages = (List<Map<String, Object>>) result.get("usages");
+      List<UsageEntry> usages = (List<UsageEntry>) result.get("usages");
       assertFalse(usages.isEmpty(), "findById should have callers");
 
       // processOrder and orderExists both call findById
       assertTrue(
-          usages.stream().anyMatch(u -> "processOrder".equals(u.get("method"))),
+          usages.stream().anyMatch(u -> "processOrder".equals(u.method())),
           "processOrder must appear");
       assertTrue(
-          usages.stream().anyMatch(u -> "orderExists".equals(u.get("method"))),
+          usages.stream().anyMatch(u -> "orderExists".equals(u.method())),
           "orderExists must appear");
     }
 
@@ -115,9 +115,9 @@ class UsagesBuilderTest {
       Map<String, Object> result =
           builder.buildForMethod("com.example.app.OrderRepository", "findById");
 
-      List<Map<String, Object>> usages = (List<Map<String, Object>>) result.get("usages");
+      List<UsageEntry> usages = (List<UsageEntry>) result.get("usages");
       assertTrue(
-          usages.stream().allMatch(u -> "invoke".equals(u.get("kind"))),
+          usages.stream().allMatch(u -> "invoke".equals(u.kind())),
           "all method usages must have kind=invoke");
     }
 
@@ -127,7 +127,7 @@ class UsagesBuilderTest {
       Map<String, Object> result =
           builder.buildForMethod("com.example.app.OrderRepository", "nonExistentMethod");
 
-      List<Map<String, Object>> usages = (List<Map<String, Object>>) result.get("usages");
+      List<UsageEntry> usages = (List<UsageEntry>) result.get("usages");
       assertTrue(usages.isEmpty(), "unknown method should yield no usages");
     }
 

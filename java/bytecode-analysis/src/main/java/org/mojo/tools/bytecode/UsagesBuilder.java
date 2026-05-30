@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.mojo.tools.bytecode.output.UsageEntry;
 import sootup.core.jimple.common.ref.JInstanceFieldRef;
 import sootup.core.jimple.common.ref.JStaticFieldRef;
 import sootup.core.jimple.common.stmt.JAssignStmt;
@@ -21,7 +22,7 @@ public class UsagesBuilder {
   }
 
   public Map<String, Object> buildForField(String className, String fieldName) {
-    List<Map<String, Object>> usages = new ArrayList<>();
+    List<UsageEntry> usages = new ArrayList<>();
 
     tracer
         .getProjectClasses()
@@ -85,7 +86,7 @@ public class UsagesBuilder {
   }
 
   public Map<String, Object> buildForMethod(String className, String methodName) {
-    List<Map<String, Object>> usages = new ArrayList<>();
+    List<UsageEntry> usages = new ArrayList<>();
 
     tracer
         .getProjectClasses()
@@ -140,13 +141,7 @@ public class UsagesBuilder {
         && sig.getName().equals(fieldName);
   }
 
-  private Map<String, Object> entry(String cls, String method, String sig, int line, String kind) {
-    Map<String, Object> e = new LinkedHashMap<>();
-    e.put("class", cls);
-    e.put("method", method);
-    e.put("method_signature", sig);
-    e.put("line", line);
-    e.put("kind", kind);
-    return e;
+  private UsageEntry entry(String cls, String method, String sig, int line, String kind) {
+    return new UsageEntry(cls, method, sig, line, kind);
   }
 }

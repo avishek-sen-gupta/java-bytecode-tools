@@ -31,9 +31,9 @@ public class JfrExceptionRecorder {
   private static Recording recording;
   private static Path jfrOutput;
   private static Path jsonOutput;
-  private static ClassPatterns classPatterns;
+  private static TracePatterns classPatterns;
 
-  public static void start(Path jfrFile, Path jsonFile, ClassPatterns patterns) throws IOException {
+  public static void start(Path jfrFile, Path jsonFile, TracePatterns patterns) throws IOException {
     jfrOutput = jfrFile;
     jsonOutput = jsonFile;
     classPatterns = patterns;
@@ -55,7 +55,7 @@ public class JfrExceptionRecorder {
     writeJson(events, jsonOutput);
   }
 
-  private static List<RecordedEvent> readMatchingEvents(Path jfrFile, ClassPatterns patterns)
+  private static List<RecordedEvent> readMatchingEvents(Path jfrFile, TracePatterns patterns)
       throws IOException {
     List<RecordedEvent> matched = new ArrayList<>();
     try (RecordingFile rf = new RecordingFile(jfrFile)) {
@@ -69,12 +69,12 @@ public class JfrExceptionRecorder {
     return matched;
   }
 
-  private static boolean matchesPatterns(RecordedEvent event, ClassPatterns patterns) {
+  private static boolean matchesPatterns(RecordedEvent event, TracePatterns patterns) {
     RecordedStackTrace stackTrace = event.getStackTrace();
     if (stackTrace == null) return false;
     for (RecordedFrame frame : stackTrace.getFrames()) {
       String cls = frame.getMethod().getType().getName();
-      if (patterns.matches(cls)) return true;
+      if (patterns.matchesClass(cls)) return true;
     }
     return false;
   }

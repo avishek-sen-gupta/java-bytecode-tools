@@ -4,7 +4,6 @@ import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
 import java.nio.file.Path;
 import java.security.ProtectionDomain;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -100,8 +99,6 @@ import org.objectweb.asm.Type;
  */
 public class LoggingAgent {
 
-    private static final String DEFAULT_METHODS = "prepareStatement";
-
     // System property keys
     private static final String PROP_ENABLED     = "logging.agent.enabled";
     private static final String PROP_JSON        = "logging.agent.json";
@@ -173,8 +170,8 @@ public class LoggingAgent {
     private static final ThreadLocal<Boolean> IN_LOG = ThreadLocal.withInitial(() -> false);
 
     public static void premain(String agentArgs, Instrumentation inst) throws Exception {
-        Set<String> targetMethods = new HashSet<>(Arrays.asList(DEFAULT_METHODS.split(",")));
         String classPatternsPath = null;
+        Set<String> methodOverride = new HashSet<>();
 
         if (agentArgs != null && !agentArgs.isEmpty()) {
             for (String kv : agentArgs.split(";")) {
@@ -182,10 +179,9 @@ public class LoggingAgent {
                 if (parts.length != 2) continue;
                 switch (parts[0].trim()) {
                     case "methods":
-                        targetMethods.clear();
                         for (String m : parts[1].split(",")) {
                             String trimmed = m.trim();
-                            if (!trimmed.isEmpty()) targetMethods.add(trimmed);
+                            if (!trimmed.isEmpty()) methodOverride.add(trimmed);
                         }
                         break;
                     case "class_patterns":
@@ -199,10 +195,10 @@ public class LoggingAgent {
         if (sysPatternsPath != null && !sysPatternsPath.isEmpty()) classPatternsPath = sysPatternsPath;
         String sysMethods = System.getProperty(PROP_METHODS);
         if (sysMethods != null && !sysMethods.isEmpty()) {
-            targetMethods.clear();
+            methodOverride.clear();
             for (String m : sysMethods.split(",")) {
                 String trimmed = m.trim();
-                if (!trimmed.isEmpty()) targetMethods.add(trimmed);
+                if (!trimmed.isEmpty()) methodOverride.add(trimmed);
             }
         }
 
@@ -213,11 +209,13 @@ public class LoggingAgent {
             throw new IllegalStateException("logging-agent: class-patterns config is required");
         }
 
-        final ClassPatterns classPatterns = ClassPatterns.fromJson(Path.of(classPatternsPath));
-        final Set<String> methods = targetMethods;
+        final TracePatterns tracePatterns = TracePatterns.fromJson(Path.of(classPatternsPath));
+        final Set<String> methods = methodOverride.isEmpty()
+                ? new HashSet<>(tracePatterns.methods())
+                : methodOverride;
 
         System.err.println("[LoggingAgent] loaded — call-site methods: " + methods
-                + " | class-patterns: " + classPatternsPath + " (" + classPatterns.size() + " pattern(s))");
+                + " | class-patterns: " + classPatternsPath + " (" + tracePatterns.classPatternCount() + " pattern(s))");
         System.err.println("[LoggingAgent] -Dlogging.agent.enabled=true        → SQL logging");
         System.err.println("[LoggingAgent] -Dlogging.agent.trace=true           → line execution trace");
         System.err.println("[LoggingAgent] -Dlogging.agent.branch=true          → branch decision trace with runtime values");
@@ -232,7 +230,7 @@ public class LoggingAgent {
             Path jfrFile = Path.of(System.getProperty(PROP_JFR_OUTPUT, DEFAULT_JFR_FILE));
             Path jsonFile = Path.of(System.getProperty(PROP_JFR_JSON, DEFAULT_JFR_JSON));
             try {
-                JfrExceptionRecorder.start(jfrFile, jsonFile, classPatterns);
+                JfrExceptionRecorder.start(jfrFile, jsonFile, tracePatterns);
                 Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                     try {
                         JfrExceptionRecorder.stopAndWrite();
@@ -254,7 +252,7 @@ public class LoggingAgent {
                                     ProtectionDomain protectionDomain,
                                     byte[] classfileBuffer) {
                 if (className == null) return null;
-                if (!classPatterns.matches(className)) return null;
+                if (!tracePatterns.matchesClass(className)) return null;
                 if (className.startsWith("tools/bytecode/agent/")) return null;
 
                 try {

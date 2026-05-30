@@ -17,14 +17,19 @@ The agent requires a JSON config file specifying which classes to instrument. Ea
 
 ```json
 {
-  "patterns": [
+  "class_patterns": [
     "com\\.example\\.app\\..*",
     "com\\.example\\.service\\.(Order|Payment).*"
+  ],
+  "method_patterns": [
+    "prepareStatement",
+    "executeQuery"
   ]
 }
 ```
 
-Save this as e.g. `patterns.json`. An empty `patterns` array instruments nothing.
+- `class_patterns` — required, non-empty. Java regexes matched against FQCNs in dot notation.
+- `method_patterns` — optional. If present, must be non-empty. Method names intercepted by `enabled` mode. Overridden by `methods=` agent arg or `-Dlogging.agent.methods` system property.
 
 ## Attach
 

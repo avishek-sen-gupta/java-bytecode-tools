@@ -18,7 +18,7 @@ class JfrExceptionRecorderTest {
     Path jfrFile = tmp.resolve("test.jfr");
     Path jsonFile = tmp.resolve("test.json");
 
-    JfrExceptionRecorder.start(jfrFile, jsonFile, new ClassPatterns(List.of(Pattern.compile("tools\\.bytecode\\.agent\\..*"))));
+    JfrExceptionRecorder.start(jfrFile, jsonFile, new TracePatterns(List.of(Pattern.compile("tools\\.bytecode\\.agent\\..*")), List.of()));
     try {
       throwForTest();
     } catch (RuntimeException ignored) {
@@ -37,7 +37,7 @@ class JfrExceptionRecorderTest {
     Path jsonFile = tmp.resolve("empty.json");
 
     // pattern that won't match anything thrown in this test
-    JfrExceptionRecorder.start(jfrFile, jsonFile, new ClassPatterns(List.of(Pattern.compile("com\\.no\\.such\\.package\\..*"))));
+    JfrExceptionRecorder.start(jfrFile, jsonFile, new TracePatterns(List.of(Pattern.compile("com\\.no\\.such\\.package\\..*")), List.of()));
     JfrExceptionRecorder.stopAndWrite();
 
     assertTrue(Files.exists(jsonFile), "JSON output file should exist even when empty");
@@ -50,7 +50,7 @@ class JfrExceptionRecorderTest {
     Path jfrFile = tmp.resolve("struct.jfr");
     Path jsonFile = tmp.resolve("struct.json");
 
-    JfrExceptionRecorder.start(jfrFile, jsonFile, new ClassPatterns(List.of(Pattern.compile("tools\\.bytecode\\.agent\\..*"))));
+    JfrExceptionRecorder.start(jfrFile, jsonFile, new TracePatterns(List.of(Pattern.compile("tools\\.bytecode\\.agent\\..*")), List.of()));
     try {
       throwForTest();
     } catch (RuntimeException ignored) {

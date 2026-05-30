@@ -2,13 +2,17 @@ package org.mojo.tools.bytecode.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mojo.tools.bytecode.cli.output.ClassSymbols;
+import org.mojo.tools.bytecode.cli.output.MethodEntry;
 import picocli.CommandLine;
 
 class SymbolTypesCommandIntegrationTest {
@@ -469,6 +473,31 @@ class SymbolTypesCommandIntegrationTest {
     assertTrue(
         lengthCall.get("col").asInt() > upperCall.get("col").asInt(),
         "length() appears after toUpperCase() so its column must be greater");
+  }
+
+  @Test
+  void run_produces_typed_ClassSymbols() throws Exception {
+    Path sourceRoot = writeSourceFile(SAMPLE_SOURCE);
+    Path outputFile = tempDir.resolve("typed-output.json");
+    SymbolTypesCommand cmd = new SymbolTypesCommand();
+    CommandLine cli = new CommandLine(cmd);
+    int exit =
+        cli.execute(
+            "--source-root", sourceRoot.toString(),
+            "--class", "com.example.OrderAction",
+            "--output", outputFile.toString());
+    assertEquals(0, exit, "SymbolTypesCommand should exit 0");
+
+    ObjectMapper mapper =
+        new ObjectMapper()
+            .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    ClassSymbols result = mapper.readValue(outputFile.toFile(), ClassSymbols.class);
+
+    assertEquals("com.example.OrderAction", result.className());
+    assertFalse(result.methods().isEmpty(), "methods list must not be empty");
+    MethodEntry first = result.methods().get(0);
+    assertFalse(first.method().isBlank(), "method name must not be blank");
   }
 
   private JsonNode findMethod(JsonNode result, String methodName) {

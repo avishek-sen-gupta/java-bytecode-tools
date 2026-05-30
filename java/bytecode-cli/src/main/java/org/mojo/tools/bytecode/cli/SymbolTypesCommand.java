@@ -19,12 +19,15 @@ import com.github.javaparser.symbolsolver.resolution.typesolvers.JarTypeSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.mojo.tools.bytecode.cli.output.CallEntry;
+import org.mojo.tools.bytecode.cli.output.ClassSymbols;
+import org.mojo.tools.bytecode.cli.output.MethodEntry;
+import org.mojo.tools.bytecode.cli.output.ResolvedCall;
+import org.mojo.tools.bytecode.cli.output.SymbolEntry;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -66,8 +69,7 @@ class SymbolTypesCommand extends BaseCommand {
       CompilationUnit cu = parseSourceFile(sourceFile, solver);
       String simpleName = simpleNameOf(className);
       ClassOrInterfaceDeclaration classDecl = findClassDeclaration(cu, simpleName);
-      List<Map<String, Object>> methods = extractMethods(classDecl, className);
-      Map<String, Object> result = Map.of("class", className, "methods", methods);
+      ClassSymbols result = new ClassSymbols(className, extractMethods(classDecl, className));
       if (output != null) {
         writeJson(output, result, "[symbol-types]");
       } else {
@@ -126,8 +128,7 @@ class SymbolTypesCommand extends BaseCommand {
         .orElseThrow(() -> new RuntimeException("Class not found: " + simpleName));
   }
 
-  private List<Map<String, Object>> extractMethods(
-      ClassOrInterfaceDeclaration classDecl, String fqcn) {
+  private List<MethodEntry> extractMethods(ClassOrInterfaceDeclaration classDecl, String fqcn) {
     List<VariableDeclarator> fieldDecls =
         classDecl.getFields().stream().flatMap(fd -> fd.getVariables().stream()).toList();
     return classDecl.getMethods().stream()
@@ -135,59 +136,55 @@ class SymbolTypesCommand extends BaseCommand {
         .toList();
   }
 
-  private Map<String, Object> methodEntry(
+  private MethodEntry methodEntry(
       MethodDeclaration method, String fqcn, List<VariableDeclarator> fieldDecls) {
     BlockStmt body = method.getBody().orElseThrow();
     Range bodyRange = body.getRange().orElseThrow();
 
-    Stream<Map<String, Object>> thisStream =
+    Stream<SymbolEntry> thisStream =
         method.isStatic() ? Stream.empty() : Stream.of(symbolEntry("this", fqcn, bodyRange));
 
     Set<String> referencedFields = referencedFieldNames(body, fieldDecls);
-    Stream<Map<String, Object>> fieldStream =
+    Stream<SymbolEntry> fieldStream =
         fieldDecls.stream()
             .filter(d -> referencedFields.contains(d.getNameAsString()))
             .map(d -> symbolEntry(d.getNameAsString(), resolveLocalType(d), bodyRange));
 
-    Stream<Map<String, Object>> paramStream =
+    Stream<SymbolEntry> paramStream =
         method.getParameters().stream()
             .map(p -> symbolEntry(p.getNameAsString(), resolveParamType(p), bodyRange));
 
-    Stream<Map<String, Object>> localStream =
+    Stream<SymbolEntry> localStream =
         body.findAll(VariableDeclarator.class).stream()
             .map(d -> symbolEntry(d.getNameAsString(), resolveLocalType(d), localScope(d, body)));
 
-    List<Map<String, Object>> symbols =
+    List<SymbolEntry> symbols =
         Stream.concat(
                 Stream.concat(Stream.concat(thisStream, fieldStream), paramStream), localStream)
             .toList();
 
-    List<Map<String, Object>> calls = collectCalls(method);
+    List<CallEntry> calls = collectCalls(method);
 
-    return Map.of("method", method.getNameAsString(), "symbols", symbols, "calls", calls);
+    return new MethodEntry(method.getNameAsString(), symbols, calls);
   }
 
-  private List<Map<String, Object>> collectCalls(MethodDeclaration method) {
+  private List<CallEntry> collectCalls(MethodDeclaration method) {
     return method.findAll(MethodCallExpr.class).stream().map(this::callEntry).toList();
   }
 
-  private Map<String, Object> callEntry(MethodCallExpr call) {
+  private CallEntry callEntry(MethodCallExpr call) {
     Range range = call.getName().getRange().orElseThrow();
-    Map<String, Object> entry = new HashMap<>();
-    entry.put("line", range.begin.line);
-    entry.put("col", range.begin.column);
-    entry.put("name", call.getNameAsString());
-    entry.put("resolved", resolvedEntry(call));
-    return entry;
+    return new CallEntry(
+        range.begin.line, range.begin.column, call.getNameAsString(), resolvedEntry(call));
   }
 
-  private Map<String, Object> resolvedEntry(MethodCallExpr call) {
+  private ResolvedCall resolvedEntry(MethodCallExpr call) {
     try {
       ResolvedMethodDeclaration decl = call.resolve();
-      return Map.of(
-          "declaring_type", decl.declaringType().getQualifiedName(),
-          "signature", decl.getSignature(),
-          "return_type", decl.getReturnType().describe());
+      return new ResolvedCall(
+          decl.declaringType().getQualifiedName(),
+          decl.getSignature(),
+          decl.getReturnType().describe());
     } catch (UnsolvedSymbolException | UnsupportedOperationException e) {
       return null;
     }
@@ -231,13 +228,10 @@ class SymbolTypesCommand extends BaseCommand {
     return new Range(declBegin, blockEnd);
   }
 
-  private Map<String, Object> symbolEntry(String name, String type, Range range) {
-    return Map.of(
-        "name",
+  private SymbolEntry symbolEntry(String name, String type, Range range) {
+    return new SymbolEntry(
         name,
-        "type",
         type,
-        "scope",
         List.of(range.begin.line, range.begin.column, range.end.line, range.end.column));
   }
 }

@@ -83,6 +83,8 @@ python/mutants/
 # Output artifacts
 scripts/target/
 python/output/
+*-callgraph.json
+callgraph-*.json
 java/catch-recorder/target/
 logging-agent/target/
 

@@ -34,7 +34,7 @@ class LineMapReporter {
         clazz.getMethods().stream()
             .filter(SootMethod::hasBody)
             .map(this::buildMethodLineMap)
-            .collect(Collectors.toList());
+            .toList();
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("class", className);
     result.put("methodCount", methods.size());
@@ -45,10 +45,10 @@ class LineMapReporter {
   private MethodLineMap buildMethodLineMap(SootMethod method) {
     Body body = method.getBody();
     StmtGraph<?> graph = body.getStmtGraph();
-    List<Stmt> nodes = new ArrayList<>(graph.getNodes());
     Map<Integer, Integer> lineCounts =
-        nodes.stream()
+        graph.getNodes().stream()
             .collect(Collectors.toMap(stmtAnalyzer::stmtLine, s -> 1, Integer::sum, TreeMap::new));
+    List<Stmt> nodes = new ArrayList<>(graph.getNodes());
     int minLine = stmtAnalyzer.minLine(nodes);
     int maxLine = stmtAnalyzer.maxLine(nodes);
     return new MethodLineMap(

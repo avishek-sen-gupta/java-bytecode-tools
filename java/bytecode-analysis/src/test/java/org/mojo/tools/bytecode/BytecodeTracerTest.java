@@ -35,13 +35,13 @@ class BytecodeTracerTest {
     IntraTrace result = tracer.trace("com.example.app.OrderService", -1, anyLineInProcessOrder());
     assertFalse(result.traces().isEmpty());
     MethodTrace mt = result.traces().get(0);
-    assertNotNull(mt.method());
-    assertNotNull(mt.methodSignature());
-    assertFalse(mt.paths().isEmpty());
+    assertEquals("processOrder", mt.method());
+    assertTrue(mt.methodSignature().contains("processOrder"), "signature must contain method name");
+    assertTrue(mt.paths().size() > 0, "paths must be non-empty");
     TracePath path = mt.paths().get(0);
-    assertTrue(path.stmtCount() > 0);
-    assertFalse(path.sourceTrace().isEmpty());
-    assertFalse(path.stmtDetails().isEmpty());
+    assertTrue(path.stmtCount() > 0, "stmtCount must be positive");
+    assertFalse(path.sourceTrace().isEmpty(), "sourceTrace must not be empty");
+    assertFalse(path.stmtDetails().isEmpty(), "stmtDetails must not be empty");
   }
 
   /** Returns the maximum source line in OrderService.processOrder from bytecode. */

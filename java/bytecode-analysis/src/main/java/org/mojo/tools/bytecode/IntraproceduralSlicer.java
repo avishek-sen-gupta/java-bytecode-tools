@@ -137,7 +137,7 @@ class IntraproceduralSlicer {
     }
   }
 
-  private static List<Stmt> reversed(List<Stmt> path) {
+  private List<Stmt> reversed(List<Stmt> path) {
     List<Stmt> copy = new ArrayList<>(path);
     Collections.reverse(copy);
     return copy;

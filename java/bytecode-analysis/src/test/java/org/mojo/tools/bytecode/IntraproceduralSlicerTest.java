@@ -53,11 +53,11 @@ class IntraproceduralSlicerTest {
       int toLine = anyLineIn(ORDER_SERVICE, "processOrder");
       IntraTrace result = slicer.trace(ORDER_SERVICE, -1, toLine);
       MethodTrace first = result.traces().get(0);
-      assertNotNull(first.method());
-      assertFalse(first.paths().isEmpty());
+      assertEquals("processOrder", first.method());
+      assertTrue(first.paths().size() > 0, "paths must be non-empty");
       TracePath path = first.paths().get(0);
-      assertNotNull(path.sourceTrace());
-      assertNotNull(path.stmtDetails());
+      assertFalse(path.sourceTrace().isEmpty(), "sourceTrace must not be empty");
+      assertFalse(path.stmtDetails().isEmpty(), "stmtDetails must not be empty");
     }
 
     @Test
@@ -127,12 +127,14 @@ class IntraproceduralSlicerTest {
     @Test
     void eachPath_hasStmtCountAndSourceTrace() {
       IntraTrace result = slicer.trace(FIXTURE, -1, maxLineIn(FIXTURE, "branchThenSink"));
-      List<TracePath> paths = result.traces().get(0).paths();
-      for (TracePath path : paths) {
-        assertTrue(path.stmtCount() > 0, "each path must have positive stmtCount");
-        assertFalse(path.sourceTrace().isEmpty(), "each path must have sourceTrace");
-        assertFalse(path.stmtDetails().isEmpty(), "each path must have stmtDetails");
-      }
+      result.traces().stream()
+          .flatMap(mt -> mt.paths().stream())
+          .forEach(
+              path -> {
+                assertTrue(path.stmtCount() > 0, "stmtCount must be positive");
+                assertFalse(path.sourceTrace().isEmpty(), "sourceTrace must not be empty");
+                assertFalse(path.stmtDetails().isEmpty(), "stmtDetails must not be empty");
+              });
     }
   }
 

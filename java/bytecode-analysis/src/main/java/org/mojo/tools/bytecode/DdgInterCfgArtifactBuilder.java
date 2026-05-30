@@ -14,6 +14,9 @@ import org.mojo.tools.bytecode.artifact.DdgGraph;
 import org.mojo.tools.bytecode.artifact.DdgNode;
 import org.mojo.tools.bytecode.artifact.ReflectiveTypeResolver;
 import org.mojo.tools.bytecode.artifact.SootSignatureParser;
+import org.mojo.tools.bytecode.output.CallTree;
+import org.mojo.tools.bytecode.output.CallTreeEdge;
+import org.mojo.tools.bytecode.output.CallTreeNode;
 import sootup.core.model.SootMethod;
 
 public class DdgInterCfgArtifactBuilder {
@@ -33,14 +36,12 @@ public class DdgInterCfgArtifactBuilder {
     this(tracer, null, null);
   }
 
-  @SuppressWarnings("unchecked")
-  public Artifact build(Map<String, Object> input) {
-    Map<String, Object> nodes = (Map<String, Object>) input.get("nodes");
+  public Artifact build(CallTree input) {
+    Map<String, CallTreeNode> nodes = input.nodes();
     if (nodes == null) throw new IllegalArgumentException("Missing 'nodes' in input");
     if (nodes.isEmpty()) throw new IllegalArgumentException("'nodes' must not be empty");
 
-    Map<String, Object> inputMetadata =
-        (Map<String, Object>) input.getOrDefault("metadata", Map.of());
+    Map<String, Object> inputMetadata = input.metadata() != null ? input.metadata() : Map.of();
     String root = (String) inputMetadata.getOrDefault("root", "");
     String inputTool = (String) inputMetadata.getOrDefault("tool", "");
 
@@ -51,15 +52,15 @@ public class DdgInterCfgArtifactBuilder {
       metadata.put("inputTool", inputTool);
     }
 
-    List<Map<String, Object>> calls =
-        (List<Map<String, Object>>) input.getOrDefault("calls", List.of());
+    List<CallTreeEdge> calls = input.calls() != null ? input.calls() : List.of();
 
     // Build calltree
     List<CalltreeNode> calltreeNodes = new ArrayList<>();
-    for (String sig : nodes.keySet()) {
-      Map<String, Object> nodeInfo = (Map<String, Object>) nodes.get(sig);
-      String className = (String) nodeInfo.getOrDefault("class", "");
-      String methodName = (String) nodeInfo.getOrDefault("method", "");
+    for (Map.Entry<String, CallTreeNode> entry : nodes.entrySet()) {
+      String sig = entry.getKey();
+      CallTreeNode nodeInfo = entry.getValue();
+      String className = nodeInfo.className() != null ? nodeInfo.className() : "";
+      String methodName = nodeInfo.method() != null ? nodeInfo.method() : "";
 
       ReflectiveTypeResolver.MethodTypes methodTypes =
           typeResolver != null
@@ -75,10 +76,8 @@ public class DdgInterCfgArtifactBuilder {
               methodTypes != null ? methodTypes.returnType() : null,
               methodTypes != null ? methodTypes.paramTypes() : List.of()));
     }
-    List<CalltreeEdge> calltreeEdges = new ArrayList<>();
-    for (Map<String, Object> call : calls) {
-      calltreeEdges.add(new CalltreeEdge((String) call.get("from"), (String) call.get("to")));
-    }
+    List<CalltreeEdge> calltreeEdges =
+        calls.stream().map(call -> new CalltreeEdge(call.fromSig(), call.to())).toList();
     CalltreeGraph calltree = new CalltreeGraph(calltreeNodes, calltreeEdges);
 
     // Build DDG: global flat lists across all methods

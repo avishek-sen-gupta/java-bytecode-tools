@@ -12,10 +12,15 @@ import org.mojo.tools.bytecode.artifact.LocalEdge;
 import org.mojo.tools.bytecode.artifact.ParamEdge;
 import org.mojo.tools.bytecode.artifact.ReturnEdge;
 import org.mojo.tools.bytecode.artifact.StmtKind;
+import org.mojo.tools.bytecode.output.CallTreeEdge;
 
 class InterProcEdgeBuilderTest {
 
   private final InterProcEdgeBuilder builder = new InterProcEdgeBuilder();
+
+  private static CallTreeEdge call(String from, String to) {
+    return new CallTreeEdge(from, to, 0, Map.of(), null);
+  }
 
   private static DdgNode node(String method, String localId, String stmt, StmtKind kind) {
     return new DdgNode(
@@ -48,7 +53,7 @@ class InterProcEdgeBuilderTest {
         callNode(caller, "invoke_1", "$i0 = baz.qux()", StmtKind.ASSIGN_INVOKE, callee);
 
     List<DdgNode> nodes = List.of(returnNode, assignInvokeNode);
-    List<Map<String, Object>> calls = List.of(Map.of("from", caller, "to", callee));
+    List<CallTreeEdge> calls = List.of(call(caller, callee));
 
     List<DdgEdge> edges = builder.buildReturnEdges(nodes, calls);
 
@@ -69,7 +74,7 @@ class InterProcEdgeBuilderTest {
     DdgNode invokeNode = callNode(caller, "invoke_1", "baz.qux()", StmtKind.INVOKE, callee);
 
     List<DdgNode> nodes = List.of(returnNode, invokeNode);
-    List<Map<String, Object>> calls = List.of(Map.of("from", caller, "to", callee));
+    List<CallTreeEdge> calls = List.of(call(caller, callee));
 
     List<DdgEdge> edges = builder.buildReturnEdges(nodes, calls);
 
@@ -86,7 +91,7 @@ class InterProcEdgeBuilderTest {
         callNode(caller, "invoke_1", "$i0 = foo.missing()", StmtKind.ASSIGN_INVOKE, missingCallee);
 
     List<DdgNode> nodes = List.of(assignInvokeNode);
-    List<Map<String, Object>> calls = List.of(Map.of("from", caller, "to", callee));
+    List<CallTreeEdge> calls = List.of(call(caller, callee));
 
     List<DdgEdge> edges = builder.buildReturnEdges(nodes, calls);
 
@@ -104,7 +109,7 @@ class InterProcEdgeBuilderTest {
         callNode(caller, "invoke_1", "$i0 = baz.qux(5)", StmtKind.ASSIGN_INVOKE, callee);
 
     List<DdgNode> nodes = List.of(returnNode1, returnNode2, assignInvokeNode);
-    List<Map<String, Object>> calls = List.of(Map.of("from", caller, "to", callee));
+    List<CallTreeEdge> calls = List.of(call(caller, callee));
 
     List<DdgEdge> edges = builder.buildReturnEdges(nodes, calls);
 
@@ -134,7 +139,7 @@ class InterProcEdgeBuilderTest {
             interfaceCallee);
 
     List<DdgNode> nodes = List.of(returnNode, assignInvokeNode);
-    List<Map<String, Object>> calls = List.of(Map.of("from", caller, "to", concreteCallee));
+    List<CallTreeEdge> calls = List.of(call(caller, concreteCallee));
 
     List<DdgEdge> edges = builder.buildReturnEdges(nodes, calls);
 
@@ -352,7 +357,7 @@ class InterProcEdgeBuilderTest {
     DdgNode identity = node(CALLEE2, "p0", "r1 := @parameter0: int", StmtKind.IDENTITY);
     List<DdgNode> nodes = List.of(defNode, callSite, identity);
     List<DdgEdge> localEdges = List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge()));
-    List<Map<String, Object>> calls = List.of(Map.of("from", CALLER2, "to", CALLEE2));
+    List<CallTreeEdge> calls = List.of(call(CALLER2, CALLEE2));
 
     List<DdgEdge> result = builder.buildParamEdges(nodes, localEdges, calls);
 
@@ -374,7 +379,7 @@ class InterProcEdgeBuilderTest {
             CALLEE2);
     DdgNode identity = node(CALLEE2, "p0", "r1 := @parameter0: int", StmtKind.IDENTITY);
     List<DdgNode> nodes = List.of(callSite, identity);
-    List<Map<String, Object>> calls = List.of(Map.of("from", CALLER2, "to", CALLEE2));
+    List<CallTreeEdge> calls = List.of(call(CALLER2, CALLEE2));
 
     List<DdgEdge> result = builder.buildParamEdges(nodes, List.of(), calls);
 
@@ -397,7 +402,7 @@ class InterProcEdgeBuilderTest {
 
     List<DdgNode> nodes = List.of(defA, callSite, thisIdentity, paramIdentity);
     List<DdgEdge> localEdges = List.of(new DdgEdge(defA.id(), callSite.id(), new LocalEdge()));
-    List<Map<String, Object>> calls = List.of(Map.of("from", CALLER2, "to", CALLEE2));
+    List<CallTreeEdge> calls = List.of(call(CALLER2, CALLEE2));
 
     List<DdgEdge> result = builder.buildParamEdges(nodes, localEdges, calls);
 
@@ -426,7 +431,7 @@ class InterProcEdgeBuilderTest {
         List.of(
             new DdgEdge(defA.id(), callSite.id(), new LocalEdge()),
             new DdgEdge(defB.id(), callSite.id(), new LocalEdge()));
-    List<Map<String, Object>> calls = List.of(Map.of("from", CALLER2, "to", callee3));
+    List<CallTreeEdge> calls = List.of(call(CALLER2, callee3));
 
     List<DdgEdge> result = builder.buildParamEdges(nodes, localEdges, calls);
 
@@ -451,7 +456,7 @@ class InterProcEdgeBuilderTest {
             CALLEE2);
     DdgNode identity = node(CALLEE2, "p0", "r1 := @parameter0: int", StmtKind.IDENTITY);
     List<DdgNode> nodes = List.of(callSite, identity);
-    List<Map<String, Object>> calls = List.of(Map.of("from", CALLER2, "to", CALLEE2));
+    List<CallTreeEdge> calls = List.of(call(CALLER2, CALLEE2));
 
     List<DdgEdge> result = builder.buildParamEdges(nodes, List.of(), calls);
 
@@ -476,7 +481,7 @@ class InterProcEdgeBuilderTest {
 
     List<DdgNode> nodes = List.of(defNode, callSite, paramIdentity);
     List<DdgEdge> localEdges = List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge()));
-    List<Map<String, Object>> calls = List.of(Map.of("from", caller, "to", concreteCallee));
+    List<CallTreeEdge> calls = List.of(call(caller, concreteCallee));
 
     List<DdgEdge> result = builder.buildParamEdges(nodes, localEdges, calls);
 
@@ -506,7 +511,7 @@ class InterProcEdgeBuilderTest {
 
     List<DdgNode> nodes = List.of(defA, callSite, paramIdentity, retNode);
     List<DdgEdge> localEdges = List.of(new DdgEdge(defA.id(), callSite.id(), new LocalEdge()));
-    List<Map<String, Object>> calls = List.of(Map.of("from", caller, "to", callee));
+    List<CallTreeEdge> calls = List.of(call(caller, callee));
 
     List<DdgEdge> result = builder.build(nodes, localEdges, calls);
 

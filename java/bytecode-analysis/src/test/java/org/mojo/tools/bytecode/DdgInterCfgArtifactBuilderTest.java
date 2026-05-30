@@ -15,6 +15,9 @@ import org.mojo.tools.bytecode.artifact.LocalEdge;
 import org.mojo.tools.bytecode.artifact.ParamEdge;
 import org.mojo.tools.bytecode.artifact.ReturnEdge;
 import org.mojo.tools.bytecode.artifact.StmtKind;
+import org.mojo.tools.bytecode.output.CallTree;
+import org.mojo.tools.bytecode.output.CallTreeEdge;
+import org.mojo.tools.bytecode.output.CallTreeNode;
 
 class DdgInterCfgArtifactBuilderTest {
 
@@ -36,25 +39,22 @@ class DdgInterCfgArtifactBuilderTest {
     tracer = new BytecodeTracer(classpath, "com.example.app", null);
   }
 
+  private static CallTreeNode methodNode(String className, String method, String methodSignature) {
+    return new CallTreeNode("java_method", className, method, methodSignature, 0, 0, 0);
+  }
+
+  private static CallTreeEdge call(String from, String to) {
+    return new CallTreeEdge(from, to, 0, Map.of(), null);
+  }
+
   @Test
   void preservesNodesAndCallsAndBuildsArtifact() {
-    Map<String, Object> input =
-        Map.of(
-            "nodes",
+    CallTree input =
+        new CallTree(
             Map.of(
                 PROCESS_ORDER_SIG,
-                Map.of(
-                    "node_type",
-                    "java_method",
-                    "class",
-                    "com.example.app.OrderService",
-                    "method",
-                    "processOrder",
-                    "methodSignature",
-                    PROCESS_ORDER_SIG)),
-            "calls",
+                methodNode("com.example.app.OrderService", "processOrder", PROCESS_ORDER_SIG)),
             List.of(),
-            "metadata",
             Map.of("root", PROCESS_ORDER_SIG));
 
     Artifact artifact = new DdgInterCfgArtifactBuilder(tracer).build(input);
@@ -76,7 +76,9 @@ class DdgInterCfgArtifactBuilderTest {
     IllegalArgumentException ex =
         assertThrows(
             IllegalArgumentException.class,
-            () -> new DdgInterCfgArtifactBuilder(tracer).build(Map.of("calls", List.of())));
+            () ->
+                new DdgInterCfgArtifactBuilder(tracer)
+                    .build(new CallTree(null, List.of(), Map.of())));
     assertTrue(ex.getMessage().contains("nodes"), ex.getMessage());
   }
 
@@ -85,7 +87,9 @@ class DdgInterCfgArtifactBuilderTest {
     IllegalArgumentException ex =
         assertThrows(
             IllegalArgumentException.class,
-            () -> new DdgInterCfgArtifactBuilder(tracer).build(Map.of("nodes", Map.of())));
+            () ->
+                new DdgInterCfgArtifactBuilder(tracer)
+                    .build(new CallTree(Map.of(), List.of(), Map.of())));
     assertTrue(ex.getMessage().contains("nodes"), ex.getMessage());
   }
 
@@ -94,19 +98,12 @@ class DdgInterCfgArtifactBuilderTest {
     // Reproduces the last-writer-wins bug in buildDdgEdges:
     // `value = value.replace(...)` must produce edge (identity_node → replace_node),
     // NOT a self-edge (replace_node → replace_node).
-    Map<String, Object> input =
-        Map.of(
-            "nodes",
+    CallTree input =
+        new CallTree(
             Map.of(
                 SANITIZE_SIG,
-                Map.of(
-                    "node_type", "java_method",
-                    "class", "com.example.app.VarReassignService",
-                    "method", "sanitize",
-                    "methodSignature", SANITIZE_SIG)),
-            "calls",
+                methodNode("com.example.app.VarReassignService", "sanitize", SANITIZE_SIG)),
             List.of(),
-            "metadata",
             Map.of("root", SANITIZE_SIG));
 
     DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer).build(input).ddg();
@@ -180,11 +177,15 @@ class DdgInterCfgArtifactBuilderTest {
             () ->
                 new DdgInterCfgArtifactBuilder(tracer)
                     .build(
-                        Map.of(
-                            "nodes",
+                        new CallTree(
                             Map.of(
                                 REPO_FIND_BY_ID_SIG,
-                                Map.of("methodSignature", REPO_FIND_BY_ID_SIG)))));
+                                methodNode(
+                                    "com.example.app.OrderRepository",
+                                    "findById",
+                                    REPO_FIND_BY_ID_SIG)),
+                            List.of(),
+                            Map.of())));
     assertTrue(
         artifact.ddg().nodes().stream().noneMatch(n -> n.method().equals(REPO_FIND_BY_ID_SIG)),
         "Bodiless interface method must produce no DDG nodes");
@@ -194,23 +195,14 @@ class DdgInterCfgArtifactBuilderTest {
   void skipsInterfaceMethodsWithNoBody() {
     // OrderRepository is an interface — findById has no body.
     // The builder must skip it silently rather than throw.
-    Map<String, Object> input =
-        Map.of(
-            "nodes",
+    CallTree input =
+        new CallTree(
             Map.of(
                 PROCESS_ORDER_SIG,
-                Map.of(
-                    "class", "com.example.app.OrderService",
-                    "method", "processOrder",
-                    "methodSignature", PROCESS_ORDER_SIG),
+                methodNode("com.example.app.OrderService", "processOrder", PROCESS_ORDER_SIG),
                 REPO_FIND_BY_ID_SIG,
-                Map.of(
-                    "class", "com.example.app.OrderRepository",
-                    "method", "findById",
-                    "methodSignature", REPO_FIND_BY_ID_SIG)),
-            "calls",
-            List.of(Map.of("from", PROCESS_ORDER_SIG, "to", REPO_FIND_BY_ID_SIG)),
-            "metadata",
+                methodNode("com.example.app.OrderRepository", "findById", REPO_FIND_BY_ID_SIG)),
+            List.of(call(PROCESS_ORDER_SIG, REPO_FIND_BY_ID_SIG)),
             Map.of("root", PROCESS_ORDER_SIG));
 
     Artifact artifact =
@@ -228,31 +220,24 @@ class DdgInterCfgArtifactBuilderTest {
             () ->
                 new DdgInterCfgArtifactBuilder(tracer)
                     .build(
-                        Map.of(
-                            "nodes", Map.of(MISSING_SIG, Map.of("methodSignature", MISSING_SIG)))));
+                        new CallTree(
+                            Map.of(
+                                MISSING_SIG,
+                                methodNode("com.example.app.MissingService", "nope", MISSING_SIG)),
+                            List.of(),
+                            Map.of())));
     assertTrue(ex.getMessage().contains("Method not found"), ex.getMessage());
     assertTrue(ex.getMessage().contains(MISSING_SIG), ex.getMessage());
   }
 
   @Test
   void enricherIsAppliedToRawDdg() {
-    Map<String, Object> input =
-        Map.of(
-            "nodes",
+    CallTree input =
+        new CallTree(
             Map.of(
                 PROCESS_ORDER_SIG,
-                Map.of(
-                    "node_type",
-                    "java_method",
-                    "class",
-                    "com.example.app.OrderService",
-                    "method",
-                    "processOrder",
-                    "methodSignature",
-                    PROCESS_ORDER_SIG)),
-            "calls",
+                methodNode("com.example.app.OrderService", "processOrder", PROCESS_ORDER_SIG)),
             List.of(),
-            "metadata",
             Map.of("root", PROCESS_ORDER_SIG));
 
     // Use a test enricher that records the inScopeMethodSigs
@@ -268,23 +253,12 @@ class DdgInterCfgArtifactBuilderTest {
 
   @Test
   void nullEnricherLeavesRawDdg() {
-    Map<String, Object> input =
-        Map.of(
-            "nodes",
+    CallTree input =
+        new CallTree(
             Map.of(
                 PROCESS_ORDER_SIG,
-                Map.of(
-                    "node_type",
-                    "java_method",
-                    "class",
-                    "com.example.app.OrderService",
-                    "method",
-                    "processOrder",
-                    "methodSignature",
-                    PROCESS_ORDER_SIG)),
-            "calls",
+                methodNode("com.example.app.OrderService", "processOrder", PROCESS_ORDER_SIG)),
             List.of(),
-            "metadata",
             Map.of("root", PROCESS_ORDER_SIG));
 
     Artifact artifact = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input);
@@ -297,19 +271,12 @@ class DdgInterCfgArtifactBuilderTest {
 
   @Test
   void ddgContainsParamAndReturnEdges() {
-    Map<String, Object> input =
-        Map.of(
-            "nodes",
+    CallTree input =
+        new CallTree(
             Map.of(
                 PROCESS_ORDER_SIG,
-                Map.of(
-                    "node_type", "java_method",
-                    "class", "com.example.app.OrderService",
-                    "method", "processOrder",
-                    "methodSignature", PROCESS_ORDER_SIG)),
-            "calls",
+                methodNode("com.example.app.OrderService", "processOrder", PROCESS_ORDER_SIG)),
             List.of(),
-            "metadata",
             Map.of("root", PROCESS_ORDER_SIG));
 
     // Single method — no inter-proc edges expected, but verify no crash
@@ -327,19 +294,12 @@ class DdgInterCfgArtifactBuilderTest {
 
   @Test
   void classifiesAssignInvokeWithSsaVersionedLocal() {
-    Map<String, Object> input =
-        Map.of(
-            "nodes",
+    CallTree input =
+        new CallTree(
             Map.of(
                 PROCESS_ORDER_SIG,
-                Map.of(
-                    "node_type", "java_method",
-                    "class", "com.example.app.OrderService",
-                    "method", "processOrder",
-                    "methodSignature", PROCESS_ORDER_SIG)),
-            "calls",
+                methodNode("com.example.app.OrderService", "processOrder", PROCESS_ORDER_SIG)),
             List.of(),
-            "metadata",
             Map.of("root", PROCESS_ORDER_SIG));
 
     DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input).ddg();
@@ -367,25 +327,14 @@ class DdgInterCfgArtifactBuilderTest {
     // Calltree resolves to JdbcOrderRepository (concrete).
     // Jimple call site will reference OrderRepository (interface).
     // Sub-signature matching should bridge the gap.
-    Map<String, Object> input =
-        Map.of(
-            "nodes",
+    CallTree input =
+        new CallTree(
             Map.of(
                 PROCESS_ORDER_SIG,
-                Map.of(
-                    "node_type", "java_method",
-                    "class", "com.example.app.OrderService",
-                    "method", "processOrder",
-                    "methodSignature", PROCESS_ORDER_SIG),
+                methodNode("com.example.app.OrderService", "processOrder", PROCESS_ORDER_SIG),
                 JDBC_FIND_BY_ID_SIG,
-                Map.of(
-                    "node_type", "java_method",
-                    "class", "com.example.app.JdbcOrderRepository",
-                    "method", "findById",
-                    "methodSignature", JDBC_FIND_BY_ID_SIG)),
-            "calls",
-            List.of(Map.of("from", PROCESS_ORDER_SIG, "to", JDBC_FIND_BY_ID_SIG)),
-            "metadata",
+                methodNode("com.example.app.JdbcOrderRepository", "findById", JDBC_FIND_BY_ID_SIG)),
+            List.of(call(PROCESS_ORDER_SIG, JDBC_FIND_BY_ID_SIG)),
             Map.of("root", PROCESS_ORDER_SIG));
 
     DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input).ddg();
@@ -416,19 +365,12 @@ class DdgInterCfgArtifactBuilderTest {
     // reachingDef, and no LOCAL edge is created from the cast to the call-site use.
     // Similarly, extractLocalsFromExpr uses [a-z$] as first char, missing #l0 in the
     // RHS of the replace() call.
-    Map<String, Object> input =
-        Map.of(
-            "nodes",
+    CallTree input =
+        new CallTree(
             Map.of(
                 SANITIZE_SIG,
-                Map.of(
-                    "node_type", "java_method",
-                    "class", "com.example.app.VarReassignService",
-                    "method", "sanitize",
-                    "methodSignature", SANITIZE_SIG)),
-            "calls",
+                methodNode("com.example.app.VarReassignService", "sanitize", SANITIZE_SIG)),
             List.of(),
-            "metadata",
             Map.of("root", SANITIZE_SIG));
 
     DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input).ddg();
@@ -478,19 +420,12 @@ class DdgInterCfgArtifactBuilderTest {
     // even though they are in different basic blocks.
     // The current single-pass analysis fails this because it walks blocks linearly
     // and loses the reaching-def across the branch merge point.
-    Map<String, Object> input =
-        Map.of(
-            "nodes",
+    CallTree input =
+        new CallTree(
             Map.of(
                 SANITIZE_SIG,
-                Map.of(
-                    "node_type", "java_method",
-                    "class", "com.example.app.VarReassignService",
-                    "method", "sanitize",
-                    "methodSignature", SANITIZE_SIG)),
-            "calls",
+                methodNode("com.example.app.VarReassignService", "sanitize", SANITIZE_SIG)),
             List.of(),
-            "metadata",
             Map.of("root", SANITIZE_SIG));
 
     DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input).ddg();
@@ -532,19 +467,12 @@ class DdgInterCfgArtifactBuilderTest {
 
   @Test
   void classifyStmtMatchesForAllStmtKinds() {
-    Map<String, Object> input =
-        Map.of(
-            "nodes",
+    CallTree input =
+        new CallTree(
             Map.of(
                 PROCESS_ORDER_SIG,
-                Map.of(
-                    "node_type", "java_method",
-                    "class", "com.example.app.OrderService",
-                    "method", "processOrder",
-                    "methodSignature", PROCESS_ORDER_SIG)),
-            "calls",
+                methodNode("com.example.app.OrderService", "processOrder", PROCESS_ORDER_SIG)),
             List.of(),
-            "metadata",
             Map.of("root", PROCESS_ORDER_SIG));
 
     DdgGraph ddg = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input).ddg();

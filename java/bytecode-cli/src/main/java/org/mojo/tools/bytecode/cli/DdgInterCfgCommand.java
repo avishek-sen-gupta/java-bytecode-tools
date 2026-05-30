@@ -6,12 +6,12 @@ import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
-import java.util.Map;
 import org.mojo.tools.bytecode.BytecodeTracer;
 import org.mojo.tools.bytecode.DdgInterCfgArtifactBuilder;
 import org.mojo.tools.bytecode.FieldDepEnricher;
 import org.mojo.tools.bytecode.artifact.Artifact;
 import org.mojo.tools.bytecode.artifact.ReflectiveTypeResolver;
+import org.mojo.tools.bytecode.output.CallTree;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -40,9 +40,9 @@ class DdgInterCfgCommand extends BaseCommand {
   @Override
   public void run() {
     try {
-      Map<String, Object> inputGraph = readInputGraph();
+      CallTree inputGraph = readInputGraph();
       BytecodeTracer tracer = createTracer();
-      FieldDepEnricher enricher = buildEnricher(tracer, inputGraph);
+      FieldDepEnricher enricher = buildEnricher(tracer);
       ReflectiveTypeResolver typeResolver = buildTypeResolver();
       Artifact artifact =
           new DdgInterCfgArtifactBuilder(tracer, enricher, typeResolver).build(inputGraph);
@@ -57,7 +57,7 @@ class DdgInterCfgCommand extends BaseCommand {
     }
   }
 
-  private FieldDepEnricher buildEnricher(BytecodeTracer tracer, Map<String, Object> input) {
+  private FieldDepEnricher buildEnricher(BytecodeTracer tracer) {
     if (!unbounded) {
       return null;
     }
@@ -80,11 +80,10 @@ class DdgInterCfgCommand extends BaseCommand {
     return new ReflectiveTypeResolver(new URLClassLoader(urls, getClass().getClassLoader()));
   }
 
-  @SuppressWarnings("unchecked")
-  private Map<String, Object> readInputGraph() throws IOException {
+  private CallTree readInputGraph() throws IOException {
     if (input != null) {
-      return mapper.readValue(input.toFile(), Map.class);
+      return mapper.readValue(input.toFile(), CallTree.class);
     }
-    return mapper.readValue(System.in, Map.class);
+    return mapper.readValue(System.in, CallTree.class);
   }
 }

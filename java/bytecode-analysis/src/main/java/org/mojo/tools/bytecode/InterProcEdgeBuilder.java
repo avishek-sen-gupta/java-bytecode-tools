@@ -13,6 +13,7 @@ import org.mojo.tools.bytecode.artifact.LocalEdge;
 import org.mojo.tools.bytecode.artifact.ParamEdge;
 import org.mojo.tools.bytecode.artifact.ReturnEdge;
 import org.mojo.tools.bytecode.artifact.StmtKind;
+import org.mojo.tools.bytecode.output.CallTreeEdge;
 
 public class InterProcEdgeBuilder {
 
@@ -26,7 +27,7 @@ public class InterProcEdgeBuilder {
    * Build all inter-procedural edges (PARAM + RETURN) from DDG nodes, LOCAL edges, and call list.
    */
   public List<DdgEdge> build(
-      List<DdgNode> nodes, List<DdgEdge> localEdges, List<Map<String, Object>> calls) {
+      List<DdgNode> nodes, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
     List<DdgEdge> result = new ArrayList<>();
     result.addAll(buildParamEdges(nodes, localEdges, calls));
     result.addAll(buildReturnEdges(nodes, calls));
@@ -41,15 +42,15 @@ public class InterProcEdgeBuilder {
    * pair, emit a RETURN edge
    *
    * @param nodes List of DdgNode objects across all methods
-   * @param calls List of call maps with "from" (caller) and "to" (callee) signatures
+   * @param calls List of CallTreeEdge objects with caller (fromSig) and callee (to) signatures
    * @return List of DdgEdge objects representing RETURN edges
    */
-  public List<DdgEdge> buildReturnEdges(List<DdgNode> nodes, List<Map<String, Object>> calls) {
+  public List<DdgEdge> buildReturnEdges(List<DdgNode> nodes, List<CallTreeEdge> calls) {
     return calls.stream()
         .flatMap(
             call -> {
-              String caller = (String) call.get("from");
-              String callee = (String) call.get("to");
+              String caller = call.fromSig();
+              String callee = call.to();
 
               // Find RETURN nodes in callee
               List<DdgNode> returnNodes =
@@ -156,16 +157,16 @@ public class InterProcEdgeBuilder {
    *     <p>Skips: @this identity, constant arguments, arguments with no reaching-def.
    */
   public List<DdgEdge> buildParamEdges(
-      List<DdgNode> nodes, List<DdgEdge> localEdges, List<Map<String, Object>> calls) {
+      List<DdgNode> nodes, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
 
     Map<String, DdgNode> nodeIndex = new HashMap<>();
     for (DdgNode n : nodes) nodeIndex.put(n.id(), n);
 
     List<DdgEdge> edges = new ArrayList<>();
 
-    for (Map<String, Object> call : calls) {
-      String callerSig = (String) call.get("from");
-      String calleeSig = (String) call.get("to");
+    for (CallTreeEdge call : calls) {
+      String callerSig = call.fromSig();
+      String calleeSig = call.to();
 
       // Find @parameterN IDENTITY nodes in callee (skip @this)
       List<ParamTarget> paramTargets =

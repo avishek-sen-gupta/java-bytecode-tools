@@ -223,8 +223,8 @@ class DdgSliceBuilderTest {
             edges);
 
     DdgSlice result = new DdgSliceBuilder().build(art, M, "r1");
-    assertNotNull(result.nodes(), "result should have nodes list");
-    assertNotNull(result.edges(), "result should have edges list");
+    assertFalse(result.nodes().isEmpty(), "DdgSlice must have nodes");
+    assertFalse(result.edges().isEmpty(), "DdgSlice must have edges");
   }
 
   @Test

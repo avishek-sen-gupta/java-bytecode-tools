@@ -1,6 +1,7 @@
 package org.mojo.tools.bytecode;
 
 import java.util.*;
+import java.util.stream.Collectors;
 import org.mojo.tools.bytecode.artifact.*;
 import org.mojo.tools.bytecode.output.*;
 
@@ -55,9 +56,7 @@ public class DdgSliceBuilder {
   }
 
   private Map<String, DdgNode> buildNodeIndex(List<DdgNode> nodes) {
-    Map<String, DdgNode> index = new HashMap<>();
-    for (DdgNode node : nodes) index.put(node.id(), node);
-    return index;
+    return nodes.stream().collect(Collectors.toMap(DdgNode::id, n -> n));
   }
 
   private List<DdgEdge> incomingEdges(List<DdgEdge> edges, String nodeId) {

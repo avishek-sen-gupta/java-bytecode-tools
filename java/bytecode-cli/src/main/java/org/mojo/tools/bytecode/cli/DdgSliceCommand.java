@@ -2,9 +2,9 @@ package org.mojo.tools.bytecode.cli;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.Map;
 import org.mojo.tools.bytecode.DdgSliceBuilder;
 import org.mojo.tools.bytecode.artifact.Artifact;
+import org.mojo.tools.bytecode.output.DdgSlice;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -34,7 +34,7 @@ class DdgSliceCommand extends BaseCommand {
   public void run() {
     try {
       Artifact artifact = readArtifact();
-      Map<String, Object> result = new DdgSliceBuilder().build(artifact, method, localVar);
+      DdgSlice result = new DdgSliceBuilder().build(artifact, method, localVar);
       if (output != null) {
         writeJson(output, result, "Output");
       } else {

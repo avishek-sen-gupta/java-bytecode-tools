@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.mojo.tools.bytecode.artifact.*;
+import org.mojo.tools.bytecode.output.*;
 
 class DdgSliceBuilderTest {
 
@@ -82,7 +83,6 @@ class DdgSliceBuilderTest {
   // --- tests ---
 
   @Test
-  @SuppressWarnings("unchecked")
   void singleMethodArithmeticSlice() {
     // s0: a = 1
     // s1: b = 2
@@ -103,21 +103,16 @@ class DdgSliceBuilderTest {
             nodes,
             edges);
 
-    Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "$i0");
+    DdgSlice result = new DdgSliceBuilder().build(art, METHOD, "$i0");
 
-    List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
-    List<Map<String, Object>> resultEdges = (List<Map<String, Object>>) result.get("edges");
-
-    assertEquals(3, resultNodes.size());
-    List<String> stmtIds =
-        resultNodes.stream().map(n -> (String) n.get("stmtId")).sorted().toList();
+    assertEquals(3, result.nodes().size());
+    List<String> stmtIds = result.nodes().stream().map(SliceNode::stmtId).sorted().toList();
     assertEquals(List.of("s0", "s1", "s2"), stmtIds);
-    assertEquals(2, resultEdges.size());
-    resultNodes.forEach(n -> assertEquals(METHOD, n.get("method")));
+    assertEquals(2, result.edges().size());
+    result.nodes().forEach(n -> assertEquals(METHOD, n.method()));
 
-    Map<String, Object> seed = (Map<String, Object>) result.get("seed");
-    assertEquals(METHOD, seed.get("method"));
-    assertEquals("$i0", seed.get("local_var"));
+    assertEquals(METHOD, result.seed().method());
+    assertEquals("$i0", result.seed().localVar());
   }
 
   @Test
@@ -130,14 +125,13 @@ class DdgSliceBuilderTest {
             nodes,
             List.of());
 
-    Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "nonexistent");
+    DdgSlice result = new DdgSliceBuilder().build(art, METHOD, "nonexistent");
 
-    assertTrue(((List<?>) result.get("nodes")).isEmpty());
-    assertTrue(((List<?>) result.get("edges")).isEmpty());
+    assertTrue(result.nodes().isEmpty());
+    assertTrue(result.edges().isEmpty());
   }
 
   @Test
-  @SuppressWarnings("unchecked")
   void crossMethodParameterCrossing() {
     String CALLER = "<com.example.Caller: void main()>";
     String CALLEE = "<com.example.Bar: void bar(int)>";
@@ -162,29 +156,19 @@ class DdgSliceBuilderTest {
             List.of(defNode, callSiteNode, identityNode),
             edges);
 
-    Map<String, Object> result = new DdgSliceBuilder().build(art, CALLEE, "r1");
-
-    List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
-    List<Map<String, Object>> resultEdges = (List<Map<String, Object>>) result.get("edges");
+    DdgSlice result = new DdgSliceBuilder().build(art, CALLEE, "r1");
 
     // Should reach: p0 (identity), then via PARAM edge to s1 (def of a)
-    assertEquals(2, resultNodes.size());
-    List<String> stmtIds =
-        resultNodes.stream().map(n -> (String) n.get("stmtId")).sorted().toList();
+    assertEquals(2, result.nodes().size());
+    List<String> stmtIds = result.nodes().stream().map(SliceNode::stmtId).sorted().toList();
     assertEquals(List.of("p0", "s1"), stmtIds);
 
     boolean hasParamEdge =
-        resultEdges.stream()
-            .anyMatch(
-                e -> {
-                  Map<?, ?> info = (Map<?, ?>) e.get("edge_info");
-                  return "PARAM".equals(info.get("kind"));
-                });
+        result.edges().stream().anyMatch(e -> "PARAM".equals(e.edgeInfo().kind()));
     assertTrue(hasParamEdge, "param edge expected");
   }
 
   @Test
-  @SuppressWarnings("unchecked")
   void crossMethodReturnCrossing() {
     String CALLER = "<com.example.Caller: void main()>";
     String CALLEE = "<com.example.Foo: int compute()>";
@@ -209,20 +193,12 @@ class DdgSliceBuilderTest {
             List.of(callSiteNode, defNode, returnNode),
             edges);
 
-    Map<String, Object> result = new DdgSliceBuilder().build(art, CALLER, "r2");
+    DdgSlice result = new DdgSliceBuilder().build(art, CALLER, "r2");
 
-    List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
-    List<Map<String, Object>> resultEdges = (List<Map<String, Object>>) result.get("edges");
-
-    assertEquals(3, resultNodes.size());
+    assertEquals(3, result.nodes().size());
 
     boolean hasReturnEdge =
-        resultEdges.stream()
-            .anyMatch(
-                e -> {
-                  Map<?, ?> info = (Map<?, ?>) e.get("edge_info");
-                  return "RETURN".equals(info.get("kind"));
-                });
+        result.edges().stream().anyMatch(e -> "RETURN".equals(e.edgeInfo().kind()));
     assertTrue(hasReturnEdge, "return edge expected");
   }
 
@@ -246,13 +222,12 @@ class DdgSliceBuilderTest {
             List.of(identityNode, callSiteNode),
             edges);
 
-    Map<String, Object> result = new DdgSliceBuilder().build(art, M, "r1");
-    assertTrue(result.containsKey("nodes"), "result should contain 'nodes' key");
-    assertTrue(result.containsKey("edges"), "result should contain 'edges' key");
+    DdgSlice result = new DdgSliceBuilder().build(art, M, "r1");
+    assertNotNull(result.nodes(), "result should have nodes list");
+    assertNotNull(result.edges(), "result should have edges list");
   }
 
   @Test
-  @SuppressWarnings("unchecked")
   void bareLocalVarMatchesSsaRenamedDefinition() {
     // Jimple SSA renames locals: "exportData#0 = ..." should be matched by bare name "exportData"
     List<DdgNode> nodes =
@@ -268,16 +243,13 @@ class DdgSliceBuilderTest {
             nodes,
             edges);
 
-    Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "exportData");
+    DdgSlice result = new DdgSliceBuilder().build(art, METHOD, "exportData");
 
-    List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
-    List<String> stmtIds =
-        resultNodes.stream().map(n -> (String) n.get("stmtId")).sorted().toList();
+    List<String> stmtIds = result.nodes().stream().map(SliceNode::stmtId).sorted().toList();
     assertEquals(List.of("s0", "s1"), stmtIds, "bare name should match SSA-renamed definition");
   }
 
   @Test
-  @SuppressWarnings("unchecked")
   void exactSsaNameStillMatches() {
     // Passing the exact SSA name "exportData#0" should still work (backward compat)
     List<DdgNode> nodes = List.of(node(METHOD, "s0", "exportData#0 = null", StmtKind.ASSIGN));
@@ -289,15 +261,13 @@ class DdgSliceBuilderTest {
             nodes,
             List.of());
 
-    Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "exportData#0");
+    DdgSlice result = new DdgSliceBuilder().build(art, METHOD, "exportData#0");
 
-    List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
-    assertEquals(1, resultNodes.size());
-    assertEquals("s0", resultNodes.get(0).get("stmtId"));
+    assertEquals(1, result.nodes().size());
+    assertEquals("s0", result.nodes().get(0).stmtId());
   }
 
   @Test
-  @SuppressWarnings("unchecked")
   void bareNameDoesNotMatchDifferentVariable() {
     // "export" should NOT match "exportData#0"
     List<DdgNode> nodes = List.of(node(METHOD, "s0", "exportData#0 = null", StmtKind.ASSIGN));
@@ -309,13 +279,12 @@ class DdgSliceBuilderTest {
             nodes,
             List.of());
 
-    Map<String, Object> result = new DdgSliceBuilder().build(art, METHOD, "export");
+    DdgSlice result = new DdgSliceBuilder().build(art, METHOD, "export");
 
-    assertTrue(((List<?>) result.get("nodes")).isEmpty(), "partial name should not match");
+    assertTrue(result.nodes().isEmpty(), "partial name should not match");
   }
 
   @Test
-  @SuppressWarnings("unchecked")
   void followsHeapEdgeBackwardToFieldWrite() {
     // MethodA writes field; MethodB reads field; bwd-slice seeds at read, must reach write
     String MA = "<com.example.A: void setCount(int)>";
@@ -341,25 +310,15 @@ class DdgSliceBuilderTest {
             edges);
 
     // Seed at result = $count in MB
-    Map<String, Object> result = new DdgSliceBuilder().build(art, MB, "result");
-
-    List<Map<String, Object>> resultNodes = (List<Map<String, Object>>) result.get("nodes");
-    List<Map<String, Object>> resultEdges = (List<Map<String, Object>>) result.get("edges");
+    DdgSlice result = new DdgSliceBuilder().build(art, MB, "result");
 
     // Should reach: r1 (seed), r0 (local upstream), w0 (heap upstream)
-    List<String> stmtIds =
-        resultNodes.stream().map(n -> (String) n.get("stmtId")).sorted().toList();
+    List<String> stmtIds = result.nodes().stream().map(SliceNode::stmtId).sorted().toList();
     assertTrue(stmtIds.contains("w0"), "write node must be in slice: " + stmtIds);
     assertTrue(stmtIds.contains("r0"), "read node must be in slice: " + stmtIds);
     assertTrue(stmtIds.contains("r1"), "seed node must be in slice: " + stmtIds);
 
-    boolean hasHeapEdge =
-        resultEdges.stream()
-            .anyMatch(
-                e -> {
-                  Map<?, ?> info = (Map<?, ?>) e.get("edge_info");
-                  return "HEAP".equals(info.get("kind"));
-                });
+    boolean hasHeapEdge = result.edges().stream().anyMatch(e -> "HEAP".equals(e.edgeInfo().kind()));
     assertTrue(hasHeapEdge, "HEAP edge must appear in slice output");
   }
 }

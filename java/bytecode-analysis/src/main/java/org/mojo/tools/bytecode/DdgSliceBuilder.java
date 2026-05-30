@@ -2,14 +2,15 @@ package org.mojo.tools.bytecode;
 
 import java.util.*;
 import org.mojo.tools.bytecode.artifact.*;
+import org.mojo.tools.bytecode.output.*;
 
 public class DdgSliceBuilder {
 
-  public Map<String, Object> build(Artifact artifact, String methodSig, String localVar) {
+  public DdgSlice build(Artifact artifact, String methodSig, String localVar) {
     Map<String, DdgNode> nodeIndex = buildNodeIndex(artifact.ddg().nodes());
 
-    List<Map<String, Object>> resultNodes = new ArrayList<>();
-    List<Map<String, Object>> resultEdges = new ArrayList<>();
+    List<SliceNode> resultNodes = new ArrayList<>();
+    List<SliceEdge> resultEdges = new ArrayList<>();
     Set<String> visited = new HashSet<>();
     Deque<WorklistItem> worklist = new ArrayDeque<>();
 
@@ -35,7 +36,7 @@ public class DdgSliceBuilder {
         if (fromNode == null) continue;
 
         String fromLocal;
-        if (edge.edgeInfo() instanceof HeapEdge heapEdge) {
+        if (edge.edgeInfo() instanceof HeapEdge) {
           fromLocal = extractFieldWriteRhs(fromNode.stmt());
         } else if (edge.edgeInfo() instanceof ReturnEdge) {
           fromLocal = extractReturnedLocal(fromNode.stmt());
@@ -50,11 +51,7 @@ public class DdgSliceBuilder {
       }
     }
 
-    Map<String, Object> result = new LinkedHashMap<>();
-    result.put("seed", Map.of("method", methodSig, "local_var", localVar));
-    result.put("nodes", resultNodes);
-    result.put("edges", resultEdges);
-    return result;
+    return new DdgSlice(new SliceSeed(methodSig, localVar), resultNodes, resultEdges);
   }
 
   private Map<String, DdgNode> buildNodeIndex(List<DdgNode> nodes) {
@@ -98,27 +95,19 @@ public class DdgSliceBuilder {
     return trimmed.substring("return ".length()).trim();
   }
 
-  private Map<String, Object> buildResultNode(DdgNode node, String localVar) {
-    Map<String, Object> n = new LinkedHashMap<>();
-    n.put("method", node.method());
-    n.put("stmtId", node.stmtId());
-    n.put("stmt", node.stmt());
-    n.put("local_var", localVar);
-    n.put("line", node.line());
-    n.put("kind", node.kind().name());
-    return n;
+  private SliceNode buildResultNode(DdgNode node, String localVar) {
+    return new SliceNode(
+        node.method(), node.stmtId(), node.stmt(), localVar, node.line(), node.kind().name());
   }
 
-  private Map<String, Object> buildEdge(
+  private SliceEdge buildEdge(
       String fromId, String fromMethod, String toId, String toMethod, EdgeInfo edgeInfo) {
     String kind = edgeInfo.kindName();
-    Map<String, Object> edgeInfoMap = new LinkedHashMap<>();
-    edgeInfoMap.put("kind", kind);
-    if (edgeInfo instanceof HeapEdge he) edgeInfoMap.put("field", he.field());
-    return Map.of(
-        "from", Map.of("method", fromMethod, "stmtId", extractLocalId(fromId)),
-        "to", Map.of("method", toMethod, "stmtId", extractLocalId(toId)),
-        "edge_info", edgeInfoMap);
+    String field = edgeInfo instanceof HeapEdge he ? he.field() : null;
+    return new SliceEdge(
+        new SliceEndpoint(fromMethod, extractLocalId(fromId)),
+        new SliceEndpoint(toMethod, extractLocalId(toId)),
+        new SliceEdgeInfo(kind, field));
   }
 
   private String extractLocalId(String compoundId) {

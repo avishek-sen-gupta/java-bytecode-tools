@@ -191,22 +191,16 @@ class StmtAnalyzerTest {
   class TypedRecords {
     @Test
     void buildStmtDetails_returns_typed_records() {
-      var tracer = new BytecodeTracer(CP, "com.example.app", null);
-      var method = tracer.resolveMethodByName("com.example.app.OrderService", "processOrder");
-      var stmts = new ArrayList<>(method.getBody().getStmtGraph().getNodes());
-      List<StmtDetail> details = analyzer.buildStmtDetails(stmts);
+      List<StmtDetail> details = analyzer.buildStmtDetails(orderServiceStmts);
       assertFalse(details.isEmpty());
       StmtDetail first = details.get(0);
       assertTrue(first.line() > 0);
-      assertNotNull(first.jimple());
+      assertFalse(first.jimple().isBlank());
     }
 
     @Test
     void deduplicateToSourceLines_returns_typed_records() {
-      var tracer = new BytecodeTracer(CP, "com.example.app", null);
-      var method = tracer.resolveMethodByName("com.example.app.OrderService", "processOrder");
-      var stmts = new ArrayList<>(method.getBody().getStmtGraph().getNodes());
-      List<StmtDetail> details = analyzer.buildStmtDetails(stmts);
+      List<StmtDetail> details = analyzer.buildStmtDetails(orderServiceStmts);
       List<SourceLine> lines = analyzer.deduplicateToSourceLines(details);
       assertFalse(lines.isEmpty());
       assertTrue(lines.stream().allMatch(l -> l.line() > 0));

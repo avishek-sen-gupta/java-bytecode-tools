@@ -2,6 +2,8 @@ package org.mojo.tools.bytecode;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.mojo.tools.bytecode.output.SourceLine;
 import org.mojo.tools.bytecode.output.StmtDetail;
 import sootup.core.graph.StmtGraph;
@@ -12,13 +14,6 @@ import sootup.core.jimple.javabytecode.stmt.JSwitchStmt;
 import sootup.core.model.Position;
 
 public final class StmtAnalyzer {
-
-  static final String KEY_LINE = "line";
-  static final String KEY_JIMPLE = "jimple";
-  static final String KEY_CALL_TARGET = "callTarget";
-  static final String KEY_CALL_ARGS = "callArgCount";
-  static final String KEY_CALLS = "calls";
-  static final String KEY_BRANCH = "branch";
 
   public int stmtLine(Stmt stmt) {
     StmtPositionInfo posInfo = stmt.getPositionInfo();
@@ -74,37 +69,36 @@ public final class StmtAnalyzer {
   }
 
   /**
-   * Merges consecutive statements at the same source line into one entry. Uses a fold via
-   * Stream.collect — accumulates into a growing list, merging into the last element when lines are
-   * consecutive.
+   * Merges consecutive statements at the same source line into one entry. Uses a sequential fold
+   * that groups adjacent same-line entries — the calls list for each line accumulates all call
+   * targets found across statements on that line.
    */
   List<SourceLine> deduplicateToSourceLines(List<StmtDetail> stmtDetails) {
-    return stmtDetails.stream().collect(ArrayList::new, this::foldDetail, List::addAll);
-  }
-
-  private void foldDetail(List<SourceLine> acc, StmtDetail detail) {
-    if (!acc.isEmpty() && acc.get(acc.size() - 1).line() == detail.line()) {
-      SourceLine last = acc.remove(acc.size() - 1);
-      acc.add(mergeDetail(last, detail));
-    } else {
-      acc.add(toSourceLine(detail));
+    if (stmtDetails.isEmpty()) return List.of();
+    List<SourceLine> result = new ArrayList<>();
+    for (StmtDetail detail : stmtDetails) {
+      if (!result.isEmpty() && result.get(result.size() - 1).line() == detail.line()) {
+        SourceLine merged = mergeDetail(result.remove(result.size() - 1), detail);
+        result.add(merged);
+      } else {
+        result.add(toSourceLine(detail));
+      }
     }
+    return Collections.unmodifiableList(result);
   }
 
   private SourceLine toSourceLine(StmtDetail detail) {
-    List<String> calls =
-        detail.callTarget() != null ? new ArrayList<>(List.of(detail.callTarget())) : null;
+    List<String> calls = detail.callTarget() != null ? List.of(detail.callTarget()) : List.of();
     return new SourceLine(detail.line(), calls, detail.branch());
   }
 
   private SourceLine mergeDetail(SourceLine existing, StmtDetail detail) {
-    List<String> calls = existing.calls() != null ? new ArrayList<>(existing.calls()) : null;
-    if (detail.callTarget() != null) {
-      if (calls == null) calls = new ArrayList<>();
-      calls.add(detail.callTarget());
-    }
+    List<String> newCalls =
+        detail.callTarget() != null
+            ? Stream.concat(existing.calls().stream(), Stream.of(detail.callTarget())).toList()
+            : existing.calls();
     String branch = detail.branch() != null ? detail.branch() : existing.branch();
-    return new SourceLine(existing.line(), calls, branch);
+    return new SourceLine(existing.line(), newCalls, branch);
   }
 
   int findCallSiteLine(CallFrame caller, CallFrame callee) {
@@ -113,13 +107,12 @@ public final class StmtAnalyzer {
     // Exact match attempt
     int line =
         caller.sourceTrace().stream()
-            .filter(entry -> entry.calls() != null)
             .flatMapToInt(
                 entry -> {
                   if (entry.calls().stream().anyMatch(call -> call.equals(calleeTarget))) {
-                    return java.util.stream.IntStream.of(entry.line());
+                    return IntStream.of(entry.line());
                   }
-                  return java.util.stream.IntStream.empty();
+                  return IntStream.empty();
                 })
             .findFirst()
             .orElse(-1);
@@ -128,14 +121,13 @@ public final class StmtAnalyzer {
 
     // Fallback: match by method name only (interface→impl dispatch)
     return caller.sourceTrace().stream()
-        .filter(entry -> entry.calls() != null)
         .flatMapToInt(
             entry -> {
               if (entry.calls().stream()
                   .anyMatch(call -> call.endsWith("." + callee.methodName()))) {
-                return java.util.stream.IntStream.of(entry.line());
+                return IntStream.of(entry.line());
               }
-              return java.util.stream.IntStream.empty();
+              return IntStream.empty();
             })
         .findFirst()
         .orElse(-1);

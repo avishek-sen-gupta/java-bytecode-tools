@@ -2,14 +2,14 @@
 
 from pathlib import Path
 
-from ast_extract import (
+from org.mojo.tools.ast_extract import (
     extract_seed_classes,
     locate_source_file,
     parse_java_file,
     extract_type_references,
     extract_ast,
 )
-from ast_model import (
+from org.mojo.tools.ast_model import (
     AstClass,
     ClassDeclarations,
     FieldDecl,

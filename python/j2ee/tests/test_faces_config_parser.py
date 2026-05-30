@@ -9,7 +9,7 @@ Uses permanent fixture files in fixtures/. Tests drive implementation of:
 import json
 from pathlib import Path
 
-from j2ee.faces_config_parser import parse_faces_config
+from org.mojo.tools.j2ee.faces_config_parser import parse_faces_config
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

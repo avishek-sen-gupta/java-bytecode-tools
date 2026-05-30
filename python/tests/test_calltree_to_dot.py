@@ -15,7 +15,7 @@ def _node(cls: str, method: str) -> dict:
 
 class TestCollectNodesFlat:
     def test_all_in_scope_nodes_included(self):
-        from calltree_to_dot import collect_nodes_flat
+        from org.mojo.tools.calltree_to_dot import collect_nodes_flat
 
         nodes = {
             SIG_A: _node("com.example.A", "foo"),
@@ -26,7 +26,7 @@ class TestCollectNodesFlat:
         assert SIG_B in result
 
     def test_returns_frozenset(self):
-        from calltree_to_dot import collect_nodes_flat
+        from org.mojo.tools.calltree_to_dot import collect_nodes_flat
 
         result = collect_nodes_flat({SIG_A: _node("com.example.A", "foo")})
         assert isinstance(result, frozenset)
@@ -34,21 +34,21 @@ class TestCollectNodesFlat:
 
 class TestCollectEdgesFlat:
     def test_normal_calls_included(self):
-        from calltree_to_dot import collect_edges_flat
+        from org.mojo.tools.calltree_to_dot import collect_edges_flat
 
         calls = [{"from": SIG_A, "to": SIG_B, "callSiteLine": 10}]
         edges, cycle_edges = collect_edges_flat(calls)
         assert (SIG_A, SIG_B) in edges
 
     def test_filtered_calls_excluded(self):
-        from calltree_to_dot import collect_edges_flat
+        from org.mojo.tools.calltree_to_dot import collect_edges_flat
 
         calls = [{"from": SIG_A, "to": SIG_B, "filtered": True}]
         edges, cycle_edges = collect_edges_flat(calls)
         assert (SIG_A, SIG_B) not in edges
 
     def test_cycle_calls_in_cycle_set(self):
-        from calltree_to_dot import collect_edges_flat
+        from org.mojo.tools.calltree_to_dot import collect_edges_flat
 
         calls = [{"from": SIG_A, "to": SIG_B, "cycle": True}]
         edges, cycle_edges = collect_edges_flat(calls)
@@ -58,7 +58,7 @@ class TestCollectEdgesFlat:
 
 class TestRenderDotFlat:
     def test_includes_node_labels(self):
-        from calltree_to_dot import render_dot
+        from org.mojo.tools.calltree_to_dot import render_dot
 
         node_sigs = frozenset({SIG_A})
         label_map = {SIG_A: "A.foo"}
@@ -66,7 +66,7 @@ class TestRenderDotFlat:
         assert 'label="A.foo"' in dot
 
     def test_normal_edges_solid(self):
-        from calltree_to_dot import render_dot
+        from org.mojo.tools.calltree_to_dot import render_dot
 
         sigs = frozenset({SIG_A, SIG_B})
         edges = frozenset({(SIG_A, SIG_B)})
@@ -75,7 +75,7 @@ class TestRenderDotFlat:
         assert "dashed" not in dot
 
     def test_cycle_edges_dashed(self):
-        from calltree_to_dot import render_dot
+        from org.mojo.tools.calltree_to_dot import render_dot
 
         sigs = frozenset({SIG_A})
         cycle_edges = frozenset({(SIG_A, SIG_A)})
@@ -83,7 +83,7 @@ class TestRenderDotFlat:
         assert "dashed" in dot
 
     def test_roots_get_distinct_shape(self):
-        from calltree_to_dot import render_dot, find_roots, _sanitize_id
+        from org.mojo.tools.calltree_to_dot import render_dot, find_roots, _sanitize_id
 
         # SIG_A has no incoming edges → root; SIG_B is a callee → non-root
         nodes = frozenset({SIG_A, SIG_B})
@@ -148,7 +148,7 @@ class TestDotFromCalltreeOutput:
         return nodes, calls
 
     def test_both_nodes_in_dot(self):
-        from calltree_to_dot import (
+        from org.mojo.tools.calltree_to_dot import (
             collect_nodes_flat,
             collect_edges_flat,
             find_roots,
@@ -169,7 +169,7 @@ class TestDotFromCalltreeOutput:
         assert "Leaf.work" in dot
 
     def test_edge_rendered_in_dot(self):
-        from calltree_to_dot import (
+        from org.mojo.tools.calltree_to_dot import (
             collect_nodes_flat,
             collect_edges_flat,
             find_roots,
@@ -189,7 +189,7 @@ class TestDotFromCalltreeOutput:
         assert "->" in dot
 
     def test_edge_info_field_does_not_break_rendering(self):
-        from calltree_to_dot import collect_edges_flat
+        from org.mojo.tools.calltree_to_dot import collect_edges_flat
 
         calls = [{"from": SIG_ROOT, "to": SIG_LEAF, "edge_info": {}}]
         edges, cycle_edges = collect_edges_flat(calls)
@@ -213,7 +213,7 @@ class TestDotFromFramesOutput:
         return nodes, calls
 
     def test_both_nodes_rendered(self):
-        from calltree_to_dot import (
+        from org.mojo.tools.calltree_to_dot import (
             collect_nodes_flat,
             collect_edges_flat,
             find_roots,
@@ -231,7 +231,7 @@ class TestDotFromFramesOutput:
         assert "save" in dot
 
     def test_node_type_field_ignored_cleanly(self):
-        from calltree_to_dot import collect_nodes_flat
+        from org.mojo.tools.calltree_to_dot import collect_nodes_flat
 
         SIG_SVC = "<com.example.Svc: void handle()>"
         nodes = {SIG_SVC: _java_node(SIG_SVC, "com.example.Svc", "handle")}
@@ -273,7 +273,7 @@ class TestDotFromJspmapOutput:
         return nodes, calls
 
     def test_all_four_node_types_in_dot(self):
-        from calltree_to_dot import (
+        from org.mojo.tools.calltree_to_dot import (
             collect_nodes_flat,
             collect_edges_flat,
             find_roots,
@@ -293,13 +293,13 @@ class TestDotFromJspmapOutput:
             or "order" in dot
         )
         # All 4 sigs must appear as sanitized IDs
-        from calltree_to_dot import _sanitize_id
+        from org.mojo.tools.calltree_to_dot import _sanitize_id
 
         for sig in [self.JSP_KEY, self.EL_KEY, self.ENTRY_SIG, self.DAO_SIG]:
             assert _sanitize_id(sig) in dot
 
     def test_all_three_edges_rendered(self):
-        from calltree_to_dot import (
+        from org.mojo.tools.calltree_to_dot import (
             collect_nodes_flat,
             collect_edges_flat,
             find_roots,
@@ -320,7 +320,7 @@ class TestDotFromJspmapOutput:
         assert f"{_sanitize_id(self.ENTRY_SIG)} -> {_sanitize_id(self.DAO_SIG)}" in dot
 
     def test_edge_info_typed_edges_not_filtered(self):
-        from calltree_to_dot import collect_edges_flat
+        from org.mojo.tools.calltree_to_dot import collect_edges_flat
 
         nodes, calls = self._make_data()
         edges, cycle_edges = collect_edges_flat(calls)
@@ -329,7 +329,7 @@ class TestDotFromJspmapOutput:
         assert (self.ENTRY_SIG, self.DAO_SIG) in edges
 
     def test_jsp_node_is_root(self):
-        from calltree_to_dot import collect_nodes_flat, find_roots
+        from org.mojo.tools.calltree_to_dot import collect_nodes_flat, find_roots
 
         nodes, calls = self._make_data()
         node_sigs = collect_nodes_flat(nodes)
@@ -337,7 +337,7 @@ class TestDotFromJspmapOutput:
         assert self.JSP_KEY in roots
 
     def test_dot_output_is_valid_digraph(self):
-        from calltree_to_dot import (
+        from org.mojo.tools.calltree_to_dot import (
             collect_nodes_flat,
             collect_edges_flat,
             find_roots,

@@ -1,6 +1,6 @@
 from enum import StrEnum
 
-from node_types import NodeType
+from org.mojo.tools.node_types import NodeType
 
 
 class TestNodeType:

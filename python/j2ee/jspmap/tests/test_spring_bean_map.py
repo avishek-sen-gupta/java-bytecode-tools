@@ -4,8 +4,8 @@ import textwrap
 
 import pytest
 
-from j2ee.jspmap.protocols import BeanInfo
-from j2ee.jspmap.spring_bean_map import SpringBeanResolver
+from org.mojo.tools.j2ee.jspmap.protocols import BeanInfo
+from org.mojo.tools.j2ee.jspmap.spring_bean_map import SpringBeanResolver
 
 SPRING_BASIC = textwrap.dedent("""\
     <?xml version="1.0"?>

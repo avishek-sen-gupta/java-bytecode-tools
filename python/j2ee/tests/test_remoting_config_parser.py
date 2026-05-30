@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from j2ee.remoting_config_parser import parse_remoting_config
+from org.mojo.tools.j2ee.remoting_config_parser import parse_remoting_config
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

@@ -11,7 +11,7 @@ class TestFtracePathsCLI:
         self, args: list[str], input_json: dict, cwd: str = "."
     ) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, "-m", "ftrace_src_flat_paths", *args],
+            [sys.executable, "-m", "org.mojo.tools.ftrace_src_flat_paths", *args],
             input=json.dumps(input_json),
             capture_output=True,
             text=True,

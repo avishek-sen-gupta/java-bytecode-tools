@@ -11,7 +11,7 @@ import copy
 import json
 from pathlib import Path
 
-from j2ee.scan_getbean import scan_getbean
+from org.mojo.tools.j2ee.scan_getbean import scan_getbean
 
 
 def _unified_beans(*fqcns: str) -> dict:

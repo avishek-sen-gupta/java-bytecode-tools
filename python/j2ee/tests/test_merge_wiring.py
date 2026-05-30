@@ -2,7 +2,7 @@
 
 import json
 
-from j2ee.merge_wiring import merge_wiring
+from org.mojo.tools.j2ee.merge_wiring import merge_wiring
 
 
 def _spring_beans(*beans):

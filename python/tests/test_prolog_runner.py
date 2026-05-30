@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from prolog_runner import Pass, resolve_passes, run_pipeline, PASSES
+from org.mojo.tools.prolog_runner import Pass, resolve_passes, run_pipeline, PASSES
 
 
 class TestPassStructure:
@@ -72,7 +72,7 @@ class TestRunPipeline:
             self._make_pass("p2", "pass02.pl"),
         )
 
-        with patch("prolog_runner.subprocess.run") as mock_run:
+        with patch("org.mojo.tools.prolog_runner.subprocess.run") as mock_run:
 
             def side_effect(*args, **kwargs):
                 cmd = args[0]
@@ -98,7 +98,7 @@ class TestRunPipeline:
 
         passes = (self._make_pass("p1", "pass01.pl"),)
 
-        with patch("prolog_runner.subprocess.run") as mock_run:
+        with patch("org.mojo.tools.prolog_runner.subprocess.run") as mock_run:
             mock_run.return_value = subprocess.CompletedProcess(
                 args=[], returncode=1, stderr="Error in pass"
             )
@@ -119,7 +119,7 @@ class TestRunPipeline:
 
         passes = (self._make_pass("p1", "pass01.pl"),)
 
-        with patch("prolog_runner.subprocess.run") as mock_run:
+        with patch("org.mojo.tools.prolog_runner.subprocess.run") as mock_run:
 
             def side_effect(*args, **kwargs):
                 cmd = args[0]

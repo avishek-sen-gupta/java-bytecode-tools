@@ -5,7 +5,7 @@ import textwrap
 
 import pytest
 
-from j2ee.jspmap.jspmap import (
+from org.mojo.tools.j2ee.jspmap.jspmap import (
     _collect_jsp_includes,
     _collect_jsp_set,
     _extract_include_paths,

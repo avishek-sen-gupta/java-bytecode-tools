@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from ftrace_src_flat_paths_assemble import assemble_intra_paths
+from org.mojo.tools.ftrace_src_flat_paths_assemble import assemble_intra_paths
 
 
 class TestAssembleIntraPaths:
@@ -187,7 +187,7 @@ class TestAssembleIntraPaths:
         assert outcomes == ["False", "True"]
 
 
-from ftrace_src_flat_paths_assemble import assemble_inter_paths
+from org.mojo.tools.ftrace_src_flat_paths_assemble import assemble_inter_paths
 
 
 class TestAssembleInterPaths:

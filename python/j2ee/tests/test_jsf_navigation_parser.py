@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from j2ee.jsf_navigation_parser import parse_jsf_navigation
+from org.mojo.tools.j2ee.jsf_navigation_parser import parse_jsf_navigation
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

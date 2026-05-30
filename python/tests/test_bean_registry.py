@@ -5,8 +5,8 @@ import textwrap
 
 import pytest
 
-from j2ee.bean_registry import merge_beans, build_output, main as br_main
-from j2ee.jspmap.protocols import BeanInfo
+from org.mojo.tools.j2ee.bean_registry import merge_beans, build_output, main as br_main
+from org.mojo.tools.j2ee.jspmap.protocols import BeanInfo
 
 
 class TestMergeBeans:

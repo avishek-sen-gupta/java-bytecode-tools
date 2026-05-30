@@ -1,6 +1,6 @@
 """Tests for pass 4: build_semantic_graph."""
 
-from ftrace_types import (
+from org.mojo.tools.ftrace_types import (
     SemanticNode,
     SemanticEdge,
     SemanticCluster,
@@ -13,7 +13,7 @@ from ftrace_types import (
 
 class TestResolveInputs:
     def test_extracts_all_fields(self):
-        from ftrace_semantic import _resolve_inputs
+        from org.mojo.tools.ftrace_semantic import _resolve_inputs
 
         tree = {
             "class": "Svc",
@@ -39,7 +39,7 @@ class TestResolveInputs:
         assert result["cluster_assignment"] == metadata["clusterAssignment"]
 
     def test_defaults_when_fields_missing(self):
-        from ftrace_semantic import _resolve_inputs
+        from org.mojo.tools.ftrace_semantic import _resolve_inputs
 
         result = _resolve_inputs({"class": "Svc"}, {})
         assert result["blocks"] == []
@@ -68,7 +68,7 @@ def _make_enriched_method(blocks, traps, cluster_assignment, children=(), edges=
 
 class TestBuildNodes:
     def test_single_block_single_stmt(self):
-        from ftrace_semantic import _build_nodes
+        from org.mojo.tools.ftrace_semantic import _build_nodes
 
         blocks = [
             {
@@ -87,7 +87,7 @@ class TestBuildNodes:
         assert result["node_counter"] == 1
 
     def test_empty_merged_stmts_produces_placeholder(self):
-        from ftrace_semantic import _build_nodes
+        from org.mojo.tools.ftrace_semantic import _build_nodes
 
         blocks = [{"id": "B0", "stmts": [], "mergedStmts": []}]
         result = _build_nodes(blocks, 0)
@@ -97,7 +97,7 @@ class TestBuildNodes:
         assert result["nodes"][0]["lines"] == []
 
     def test_branch_block_last_node_is_branch_kind(self):
-        from ftrace_semantic import _build_nodes
+        from org.mojo.tools.ftrace_semantic import _build_nodes
 
         blocks = [
             {
@@ -113,7 +113,7 @@ class TestBuildNodes:
         assert "L6" in result["nodes"][0]["label"]
 
     def test_next_id_offsets_node_ids(self):
-        from ftrace_semantic import _build_nodes
+        from org.mojo.tools.ftrace_semantic import _build_nodes
 
         blocks = [
             {
@@ -127,7 +127,7 @@ class TestBuildNodes:
         assert result["node_counter"] == 43
 
     def test_multi_stmt_block_produces_sequential_nodes(self):
-        from ftrace_semantic import _build_nodes
+        from org.mojo.tools.ftrace_semantic import _build_nodes
 
         blocks = [
             {
@@ -148,7 +148,7 @@ class TestBuildNodes:
 
 class TestBuildEdges:
     def test_intra_block_sequential_edges(self):
-        from ftrace_semantic import _build_edges
+        from org.mojo.tools.ftrace_semantic import _build_edges
 
         result = _build_edges(
             raw_edges=[],
@@ -159,7 +159,7 @@ class TestBuildEdges:
         assert result["edges"] == [{"from": "n0", "to": "n1"}]
 
     def test_inter_block_unconditional_edge(self):
-        from ftrace_semantic import _build_edges
+        from org.mojo.tools.ftrace_semantic import _build_edges
 
         result = _build_edges(
             raw_edges=[{"fromBlock": "B0", "toBlock": "B1"}],
@@ -171,7 +171,7 @@ class TestBuildEdges:
         assert {"from": "n0", "to": "n1"} in unconditional
 
     def test_branch_edges_with_labels(self):
-        from ftrace_semantic import _build_edges
+        from org.mojo.tools.ftrace_semantic import _build_edges
 
         result = _build_edges(
             raw_edges=[
@@ -187,7 +187,7 @@ class TestBuildEdges:
         assert labels == {"T", "F"}
 
     def test_self_loop_suppressed(self):
-        from ftrace_semantic import _build_edges
+        from org.mojo.tools.ftrace_semantic import _build_edges
 
         result = _build_edges(
             raw_edges=[{"fromBlock": "B0", "toBlock": "B0"}],
@@ -199,7 +199,7 @@ class TestBuildEdges:
         assert self_loops == []
 
     def test_duplicate_edges_deduplicated(self):
-        from ftrace_semantic import _build_edges
+        from org.mojo.tools.ftrace_semantic import _build_edges
 
         result = _build_edges(
             raw_edges=[
@@ -215,7 +215,7 @@ class TestBuildEdges:
 
     def test_branch_both_targets_same_keeps_both_labels(self):
         """When T and F edges target the same block, both labels should be kept."""
-        from ftrace_semantic import _build_edges
+        from org.mojo.tools.ftrace_semantic import _build_edges
 
         result = _build_edges(
             raw_edges=[
@@ -234,7 +234,7 @@ class TestBuildEdges:
 
 class TestBuildClusters:
     def test_single_trap_produces_try_and_handler_clusters(self):
-        from ftrace_semantic import _build_clusters
+        from org.mojo.tools.ftrace_semantic import _build_clusters
 
         traps = [
             {
@@ -265,7 +265,7 @@ class TestBuildClusters:
         assert handler_cluster["entryNodeId"] == "n1"
 
     def test_exception_edge_emitted(self):
-        from ftrace_semantic import _build_clusters
+        from org.mojo.tools.ftrace_semantic import _build_clusters
 
         traps = [
             {
@@ -292,7 +292,7 @@ class TestBuildClusters:
         assert ee["toCluster"] == 1
 
     def test_no_traps_produces_empty(self):
-        from ftrace_semantic import _build_clusters
+        from org.mojo.tools.ftrace_semantic import _build_clusters
 
         result = _build_clusters([], {}, {}, {})
         assert result["clusters"] == []
@@ -301,7 +301,7 @@ class TestBuildClusters:
 
 class TestBuildSemanticGraphPass:
     def test_simple_linear_chain(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
 
         tree = _make_enriched_method(
             blocks=[
@@ -346,7 +346,7 @@ class TestBuildSemanticGraphPass:
         assert result["edges"][0]["to"] == result["nodes"][1]["id"]
 
     def test_branch_edges(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
 
         tree = _make_enriched_method(
             blocks=[
@@ -382,7 +382,7 @@ class TestBuildSemanticGraphPass:
         assert labels == {"T", "F"}
 
     def test_self_loops_suppressed(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
 
         tree = _make_enriched_method(
             blocks=[
@@ -402,7 +402,7 @@ class TestBuildSemanticGraphPass:
         assert self_loops == []
 
     def test_clusters_emitted(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
 
         tree = _make_enriched_method(
             blocks=[
@@ -442,7 +442,7 @@ class TestBuildSemanticGraphPass:
         assert handler_cluster["entryNodeId"] == handler_cluster["nodeIds"][0]
 
     def test_exception_edges_emitted(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
 
         tree = _make_enriched_method(
             blocks=[
@@ -477,7 +477,7 @@ class TestBuildSemanticGraphPass:
         assert ee["trapType"] == "RuntimeException"
 
     def test_raw_fields_removed(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
 
         tree = _make_enriched_method(
             blocks=[
@@ -500,7 +500,7 @@ class TestBuildSemanticGraphPass:
             assert field not in result, f"{field} should be removed"
 
     def test_preserves_tree_metadata(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
 
         tree = _make_enriched_method(
             blocks=[
@@ -521,7 +521,7 @@ class TestBuildSemanticGraphPass:
         assert result["lineEnd"] == 20
 
     def test_leaf_ref_node(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
 
         tree = {
             "class": "com.example.Svc",
@@ -534,7 +534,7 @@ class TestBuildSemanticGraphPass:
         assert "nodes" not in result
 
     def test_leaf_cycle_node(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
 
         tree = {
             "class": "com.example.Svc",
@@ -546,7 +546,7 @@ class TestBuildSemanticGraphPass:
         assert result.get("cycle") is True
 
     def test_leaf_filtered_node(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
 
         tree = {
             "class": "com.example.Svc",
@@ -558,7 +558,7 @@ class TestBuildSemanticGraphPass:
         assert result.get("filtered") is True
 
     def test_does_not_mutate_input(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
         import copy
 
         tree = _make_enriched_method(
@@ -579,7 +579,7 @@ class TestBuildSemanticGraphPass:
 
 class TestTransform:
     def test_transform_runs_all_passes(self):
-        from ftrace_semantic import transform
+        from org.mojo.tools.ftrace_semantic import transform
 
         tree = {
             "class": "Svc",
@@ -611,7 +611,7 @@ class TestTransform:
         assert violations == []
 
     def test_transform_leaf_node(self):
-        from ftrace_semantic import transform
+        from org.mojo.tools.ftrace_semantic import transform
 
         tree = {"class": "Svc", "method": "run", "methodSignature": "sig", "ref": True}
         result, violations = transform(tree)
@@ -623,7 +623,7 @@ class TestTransform:
         """Blocks with identical content in the same cluster must produce
         separate nodes. Aliasing was removed because it hides structurally
         distinct control flow."""
-        from ftrace_semantic import transform
+        from org.mojo.tools.ftrace_semantic import transform
 
         tree = {
             "class": "Svc",
@@ -677,7 +677,7 @@ class TestTransform:
 
 class TestBuildFromBlocks:
     def test_produces_nodes_and_edges(self):
-        from ftrace_semantic import _build_from_blocks
+        from org.mojo.tools.ftrace_semantic import _build_from_blocks
 
         tree = {
             "blocks": [
@@ -709,7 +709,7 @@ class TestBuildFromBlocks:
         )
 
     def test_includes_clusters_when_traps_present(self):
-        from ftrace_semantic import _build_from_blocks
+        from org.mojo.tools.ftrace_semantic import _build_from_blocks
 
         tree = {
             "blocks": [
@@ -744,7 +744,7 @@ class TestBuildFromBlocks:
         assert len(result["clusters"]) >= 1
 
     def test_returns_correct_counter(self):
-        from ftrace_semantic import _build_from_blocks
+        from org.mojo.tools.ftrace_semantic import _build_from_blocks
 
         tree = {
             "blocks": [
@@ -764,7 +764,7 @@ class TestBuildFromBlocks:
     def test_does_not_mutate_input(self):
         import copy
 
-        from ftrace_semantic import _build_from_blocks
+        from org.mojo.tools.ftrace_semantic import _build_from_blocks
 
         tree = {
             "blocks": [
@@ -787,7 +787,7 @@ class TestBuildFromBlocks:
 
 class TestAssembleResult:
     def test_drops_specified_fields(self):
-        from ftrace_semantic import _assemble_result
+        from org.mojo.tools.ftrace_semantic import _assemble_result
 
         tree = {
             "class": "Svc",
@@ -811,7 +811,7 @@ class TestAssembleResult:
         assert "metadata" not in result
 
     def test_preserves_identity_fields(self):
-        from ftrace_semantic import _assemble_result
+        from org.mojo.tools.ftrace_semantic import _assemble_result
 
         tree = {
             "class": "Svc",
@@ -834,7 +834,7 @@ class TestAssembleResult:
         assert result["lineEnd"] == 10
 
     def test_sets_entry_node_id_when_nodes_present(self):
-        from ftrace_semantic import _assemble_result
+        from org.mojo.tools.ftrace_semantic import _assemble_result
 
         tree = {"class": "Svc", "method": "run"}
         build_result = {
@@ -851,7 +851,7 @@ class TestAssembleResult:
         assert result["entryNodeId"] == "n0"
 
     def test_no_entry_node_id_when_no_nodes(self):
-        from ftrace_semantic import _assemble_result
+        from org.mojo.tools.ftrace_semantic import _assemble_result
 
         tree = {"class": "Svc", "method": "run"}
         build_result = {
@@ -865,7 +865,7 @@ class TestAssembleResult:
         assert "entryNodeId" not in result
 
     def test_recurses_children(self):
-        from ftrace_semantic import _assemble_result
+        from org.mojo.tools.ftrace_semantic import _assemble_result
 
         child = {
             "class": "Svc",
@@ -891,7 +891,7 @@ class TestAssembleResult:
 
 class TestResolveEdgeTriples:
     def test_resolves_block_ids_to_node_ids(self):
-        from ftrace_semantic import _resolve_edge_triples
+        from org.mojo.tools.ftrace_semantic import _resolve_edge_triples
 
         raw_edges = [{"fromBlock": "B0", "toBlock": "B1"}]
         result = _resolve_edge_triples(
@@ -905,7 +905,7 @@ class TestResolveEdgeTriples:
         assert result[0]["to_block"] == "B1"
 
     def test_filters_missing_node_edges(self):
-        from ftrace_semantic import _resolve_edge_triples
+        from org.mojo.tools.ftrace_semantic import _resolve_edge_triples
 
         raw_edges = [{"fromBlock": "B0", "toBlock": "B_missing"}]
         result = _resolve_edge_triples(
@@ -916,7 +916,7 @@ class TestResolveEdgeTriples:
         assert result == []
 
     def test_filters_self_loops(self):
-        from ftrace_semantic import _resolve_edge_triples
+        from org.mojo.tools.ftrace_semantic import _resolve_edge_triples
 
         raw_edges = [{"fromBlock": "B0", "toBlock": "B1"}]
         result = _resolve_edge_triples(
@@ -927,7 +927,7 @@ class TestResolveEdgeTriples:
         assert result == []
 
     def test_preserves_label(self):
-        from ftrace_semantic import _resolve_edge_triples
+        from org.mojo.tools.ftrace_semantic import _resolve_edge_triples
 
         raw_edges = [{"fromBlock": "B0", "toBlock": "B1", "label": "T"}]
         result = _resolve_edge_triples(
@@ -938,7 +938,7 @@ class TestResolveEdgeTriples:
         assert result[0]["label"] == "T"
 
     def test_preserves_edge_order(self):
-        from ftrace_semantic import _resolve_edge_triples
+        from org.mojo.tools.ftrace_semantic import _resolve_edge_triples
 
         raw_edges = [
             {"fromBlock": "B0", "toBlock": "B1"},
@@ -955,7 +955,7 @@ class TestResolveEdgeTriples:
     def test_does_not_mutate_input(self):
         import copy
 
-        from ftrace_semantic import _resolve_edge_triples
+        from org.mojo.tools.ftrace_semantic import _resolve_edge_triples
 
         raw_edges = [{"fromBlock": "B0", "toBlock": "B1", "label": "T"}]
         original = copy.deepcopy(raw_edges)
@@ -969,7 +969,7 @@ class TestResolveEdgeTriples:
 
 class TestClassifyConvergence:
     def test_single_labeled_edge_kept(self):
-        from ftrace_semantic import _classify_convergence
+        from org.mojo.tools.ftrace_semantic import _classify_convergence
 
         resolved = [{"from_nid": "n0", "to_nid": "n1", "label": "T", "to_block": "B1"}]
         result = _classify_convergence(resolved)
@@ -979,7 +979,7 @@ class TestClassifyConvergence:
         assert result[0]["branch"] == "T"
 
     def test_single_unlabeled_edge_kept(self):
-        from ftrace_semantic import _classify_convergence
+        from org.mojo.tools.ftrace_semantic import _classify_convergence
 
         resolved = [{"from_nid": "n0", "to_nid": "n1", "label": "", "to_block": "B1"}]
         result = _classify_convergence(resolved)
@@ -989,7 +989,7 @@ class TestClassifyConvergence:
         assert "branch" not in result[0]
 
     def test_natural_convergence_keeps_both_labels(self):
-        from ftrace_semantic import _classify_convergence
+        from org.mojo.tools.ftrace_semantic import _classify_convergence
 
         resolved = [
             {"from_nid": "n0", "to_nid": "n1", "label": "T", "to_block": "B1"},
@@ -1001,7 +1001,7 @@ class TestClassifyConvergence:
         assert labels == {"T", "F"}
 
     def test_multiple_independent_groups(self):
-        from ftrace_semantic import _classify_convergence
+        from org.mojo.tools.ftrace_semantic import _classify_convergence
 
         resolved = [
             {"from_nid": "n0", "to_nid": "n1", "label": "T", "to_block": "B1"},
@@ -1013,7 +1013,7 @@ class TestClassifyConvergence:
     def test_does_not_mutate_input(self):
         import copy
 
-        from ftrace_semantic import _classify_convergence
+        from org.mojo.tools.ftrace_semantic import _classify_convergence
 
         resolved = [
             {"from_nid": "n0", "to_nid": "n1", "label": "T", "to_block": "B1"},
@@ -1025,7 +1025,7 @@ class TestClassifyConvergence:
 
 class TestBuildClusterPair:
     def test_try_cluster_contains_covered_block_nodes(self):
-        from ftrace_semantic import _build_cluster_pair
+        from org.mojo.tools.ftrace_semantic import _build_cluster_pair
 
         result = _build_cluster_pair(
             trap={
@@ -1047,7 +1047,7 @@ class TestBuildClusterPair:
         assert result["try_cluster"]["trapType"] == "Exception"
 
     def test_handler_cluster_contains_handler_block_nodes(self):
-        from ftrace_semantic import _build_cluster_pair
+        from org.mojo.tools.ftrace_semantic import _build_cluster_pair
 
         result = _build_cluster_pair(
             trap={
@@ -1068,7 +1068,7 @@ class TestBuildClusterPair:
         assert result["handler_cluster"]["role"] == ClusterRole.HANDLER
 
     def test_handler_entry_node_set_when_present(self):
-        from ftrace_semantic import _build_cluster_pair
+        from org.mojo.tools.ftrace_semantic import _build_cluster_pair
 
         result = _build_cluster_pair(
             trap={
@@ -1089,7 +1089,7 @@ class TestBuildClusterPair:
         assert result["handler_entry_nid"] == "n2"
 
     def test_handler_entry_node_absent_when_missing(self):
-        from ftrace_semantic import _build_cluster_pair
+        from org.mojo.tools.ftrace_semantic import _build_cluster_pair
 
         result = _build_cluster_pair(
             trap={
@@ -1110,7 +1110,7 @@ class TestBuildClusterPair:
 
     def test_does_not_mutate_input(self):
         import copy
-        from ftrace_semantic import _build_cluster_pair
+        from org.mojo.tools.ftrace_semantic import _build_cluster_pair
 
         trap = {
             "type": "java.lang.Exception",
@@ -1136,7 +1136,7 @@ class TestBuildClusterPair:
 
 class TestResolveExceptionEdgeSource:
     def test_returns_empty_when_no_handler_entry(self):
-        from ftrace_semantic import _resolve_exception_edge_source
+        from org.mojo.tools.ftrace_semantic import _resolve_exception_edge_source
 
         result = _resolve_exception_edge_source(
             try_bids=["B0"],
@@ -1152,7 +1152,7 @@ class TestResolveExceptionEdgeSource:
         assert result == ""
 
     def test_returns_first_try_bid_when_present(self):
-        from ftrace_semantic import _resolve_exception_edge_source
+        from org.mojo.tools.ftrace_semantic import _resolve_exception_edge_source
 
         result = _resolve_exception_edge_source(
             try_bids=["B0", "B1"],
@@ -1168,7 +1168,7 @@ class TestResolveExceptionEdgeSource:
         assert result == "n0"
 
     def test_falls_back_to_covered_blocks(self):
-        from ftrace_semantic import _resolve_exception_edge_source
+        from org.mojo.tools.ftrace_semantic import _resolve_exception_edge_source
 
         result = _resolve_exception_edge_source(
             try_bids=[],
@@ -1184,7 +1184,7 @@ class TestResolveExceptionEdgeSource:
         assert result == "n1"
 
     def test_returns_empty_when_no_covered_blocks_found(self):
-        from ftrace_semantic import _resolve_exception_edge_source
+        from org.mojo.tools.ftrace_semantic import _resolve_exception_edge_source
 
         result = _resolve_exception_edge_source(
             try_bids=[],
@@ -1202,7 +1202,7 @@ class TestResolveExceptionEdgeSource:
 
 class TestBuildExceptionEdge:
     def test_builds_edge_with_correct_cluster_offsets(self):
-        from ftrace_semantic import _build_exception_edge
+        from org.mojo.tools.ftrace_semantic import _build_exception_edge
 
         result = _build_exception_edge(
             src_nid="n0",
@@ -1219,7 +1219,7 @@ class TestBuildExceptionEdge:
         assert ee["toCluster"] == 5
 
     def test_returns_empty_when_no_source(self):
-        from ftrace_semantic import _build_exception_edge
+        from org.mojo.tools.ftrace_semantic import _build_exception_edge
 
         result = _build_exception_edge(
             src_nid="",
@@ -1231,7 +1231,7 @@ class TestBuildExceptionEdge:
 
     def test_does_not_mutate_input(self):
         """No mutable args to mutate — this just verifies the pure-function contract."""
-        from ftrace_semantic import _build_exception_edge
+        from org.mojo.tools.ftrace_semantic import _build_exception_edge
 
         result1 = _build_exception_edge("n0", "n5", "X", 0)
         result2 = _build_exception_edge("n0", "n5", "X", 0)
@@ -1253,8 +1253,8 @@ class TestNodeCounterThreading:
         The old `i * 100` stride causes collisions when a child has >100 nodes.
         With sequential counter threading, all IDs must be globally unique.
         """
-        from ftrace_semantic import build_semantic_graph_pass
-        from ftrace_types import NodeCounter
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_types import NodeCounter
 
         # Build a child with 3 blocks (3 nodes) — simple enough to construct
         def _make_child(method_name: str, call_site_line: int):
@@ -1337,8 +1337,8 @@ class TestNodeCounterThreading:
 
     def test_build_semantic_graph_pass_returns_tuple(self):
         """build_semantic_graph_pass must return (MethodSemanticCFG, NodeCounter)."""
-        from ftrace_semantic import build_semantic_graph_pass
-        from ftrace_types import NodeCounter
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_types import NodeCounter
 
         tree = _make_enriched_method(
             blocks=[
@@ -1360,8 +1360,8 @@ class TestNodeCounterThreading:
 
     def test_leaf_returns_zero_advance_counter(self):
         """Leaf nodes consume no IDs — counter should pass through unchanged."""
-        from ftrace_semantic import build_semantic_graph_pass
-        from ftrace_types import NodeCounter
+        from org.mojo.tools.ftrace_semantic import build_semantic_graph_pass
+        from org.mojo.tools.ftrace_types import NodeCounter
 
         tree = {
             "class": "Svc",

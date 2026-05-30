@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from ftrace_semantic_to_dot import (
+from org.mojo.tools.ftrace_semantic_to_dot import (
     _count_tree,
     _render_edge,
     _render_exception_edge,
@@ -12,7 +12,7 @@ from ftrace_semantic_to_dot import (
     build_dot,
     escape,
 )
-from ftrace_types import (
+from org.mojo.tools.ftrace_types import (
     ClusterRole,
     ExceptionEdge,
     MethodSemanticCFG,

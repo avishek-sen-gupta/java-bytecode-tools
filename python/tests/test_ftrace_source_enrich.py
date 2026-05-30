@@ -4,15 +4,15 @@ from pathlib import Path
 
 import pytest
 
-import ftrace_source_enrich
-from ftrace_source_enrich import (
+from org.mojo.tools import ftrace_source_enrich
+from org.mojo.tools.ftrace_source_enrich import (
     discover_source_dirs,
     find_java_file,
     find_statement_at_line,
     PARSER,
     enrich_graph,
 )
-from ftrace_types import FlatSemanticGraph, SemanticNode
+from org.mojo.tools.ftrace_types import FlatSemanticGraph, SemanticNode
 
 # A small Java fixture used by find_statement_at_line tests
 FIXTURE_SRC = """\
@@ -201,7 +201,9 @@ class TestEnrichGraph:
         real_parse = ftrace_source_enrich.PARSER.parse
         mock_parser = unittest.mock.MagicMock(wraps=ftrace_source_enrich.PARSER)
         mock_parser.parse.side_effect = real_parse
-        with unittest.mock.patch("ftrace_source_enrich.PARSER", mock_parser):
+        with unittest.mock.patch(
+            "org.mojo.tools.ftrace_source_enrich.PARSER", mock_parser
+        ):
             result = enrich_graph(graph, (tmp_path,))
         assert mock_parser.parse.call_count == 1
         assert result["nodes"][0]["source"] == "int x = 1;"
@@ -232,14 +234,18 @@ class TestEnrichGraphLogging:
         import logging
 
         self._write_java(tmp_path, "com/example/Foo", self._JAVA)
-        with caplog.at_level(logging.DEBUG, logger="ftrace_source_enrich"):
+        with caplog.at_level(
+            logging.DEBUG, logger="org.mojo.tools.ftrace_source_enrich"
+        ):
             enrich_graph(_make_graph([_make_node(line=4)]), (tmp_path,))
         assert any("[parsed]" in r.message for r in caplog.records)
 
     def test_logs_not_found_class_at_debug(self, tmp_path, caplog):
         import logging
 
-        with caplog.at_level(logging.DEBUG, logger="ftrace_source_enrich"):
+        with caplog.at_level(
+            logging.DEBUG, logger="org.mojo.tools.ftrace_source_enrich"
+        ):
             enrich_graph(
                 _make_graph([_make_node(class_name="com.example.Missing")]), (tmp_path,)
             )
@@ -252,7 +258,9 @@ class TestEnrichGraphLogging:
         import logging
 
         self._write_java(tmp_path, "com/example/Foo", self._JAVA)
-        with caplog.at_level(logging.DEBUG, logger="ftrace_source_enrich"):
+        with caplog.at_level(
+            logging.DEBUG, logger="org.mojo.tools.ftrace_source_enrich"
+        ):
             enrich_graph(_make_graph([_make_node(line=999)]), (tmp_path,))
         assert any("[no-stmt]" in r.message for r in caplog.records)
 
@@ -264,7 +272,9 @@ class TestEnrichGraphLogging:
             _make_node("n0", 4),
             _make_node("n1", class_name="com.example.Missing"),
         ]
-        with caplog.at_level(logging.INFO, logger="ftrace_source_enrich"):
+        with caplog.at_level(
+            logging.INFO, logger="org.mojo.tools.ftrace_source_enrich"
+        ):
             enrich_graph(_make_graph(nodes), (tmp_path,))
         info_msgs = [r.message for r in caplog.records if r.levelno == logging.INFO]
         assert len(info_msgs) == 1

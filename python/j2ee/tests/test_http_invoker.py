@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from j2ee.http_invoker import extract_http_invokers
+from org.mojo.tools.j2ee.http_invoker import extract_http_invokers
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -26,7 +26,7 @@ def _unified_beans(*bean_defs: tuple[str, dict]) -> dict:
 
 def _spring_beans_output() -> dict:
     """Simulate parse-spring-beans output from applicationContext-basic.xml."""
-    from j2ee.spring_beans_parser import parse_spring_beans
+    from org.mojo.tools.j2ee.spring_beans_parser import parse_spring_beans
 
     return parse_spring_beans(FIXTURES / "applicationContext-basic.xml")
 

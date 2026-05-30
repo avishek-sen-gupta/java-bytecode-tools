@@ -1,6 +1,11 @@
 """Tests for java_src_cfg_to_dot: DOT/SVG visualiser for java-src-cfg output."""
 
-from java_src_cfg_to_dot import _edge_line, _node_def, _node_label, render_dot
+from org.mojo.tools.java_src_cfg_to_dot import (
+    _edge_line,
+    _node_def,
+    _node_label,
+    render_dot,
+)
 
 
 class TestNodeLabel:

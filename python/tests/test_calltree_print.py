@@ -20,7 +20,7 @@ NODES = {
 
 class TestRenderFlat:
     def test_single_root_no_children(self):
-        from calltree_print import render_flat
+        from org.mojo.tools.calltree_print import render_flat
 
         nodes = {SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle")}
         calls = []
@@ -28,7 +28,7 @@ class TestRenderFlat:
         assert lines == ["com.example.Svc.handle"]
 
     def test_root_with_one_child(self):
-        from calltree_print import render_flat
+        from org.mojo.tools.calltree_print import render_flat
 
         nodes = {
             SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle"),
@@ -39,7 +39,7 @@ class TestRenderFlat:
         assert lines == ["com.example.Svc.handle", "└── com.example.Dao.save:42"]
 
     def test_root_with_multiple_children_last_uses_corner(self):
-        from calltree_print import render_flat
+        from org.mojo.tools.calltree_print import render_flat
 
         nodes = {
             SIG_FOO: _node(SIG_FOO, "com.example.A", "foo"),
@@ -56,7 +56,7 @@ class TestRenderFlat:
         assert "└── com.example.C.baz:20" in lines
 
     def test_cycle_edges_shown_with_marker(self):
-        from calltree_print import render_flat
+        from org.mojo.tools.calltree_print import render_flat
 
         nodes = {SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle")}
         calls = [{"from": SIG_SVC, "to": SIG_SVC, "cycle": True}]
@@ -64,14 +64,14 @@ class TestRenderFlat:
         assert any("[↻]" in line for line in lines)
 
     def test_no_callsite_line_no_suffix(self):
-        from calltree_print import render_flat
+        from org.mojo.tools.calltree_print import render_flat
 
         nodes = {SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle")}
         calls = []
         assert render_flat(nodes, calls) == ["com.example.Svc.handle"]
 
     def test_grandchildren_correct_prefix(self):
-        from calltree_print import render_flat
+        from org.mojo.tools.calltree_print import render_flat
 
         nodes = {
             SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle"),
@@ -95,7 +95,7 @@ class TestRenderFlat:
 
     def test_does_not_mutate_inputs(self):
         from copy import deepcopy
-        from calltree_print import render_flat
+        from org.mojo.tools.calltree_print import render_flat
 
         nodes = {SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle")}
         calls = [{"from": SIG_SVC, "to": SIG_DAO, "callSiteLine": 42}]

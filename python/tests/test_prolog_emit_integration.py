@@ -5,8 +5,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from prolog_extract import extract_combined
-from prolog_render import render_fact_base
+from org.mojo.tools.prolog_extract import extract_combined
+from org.mojo.tools.prolog_render import render_fact_base
 
 # === Fixtures ===
 
@@ -158,7 +158,9 @@ class TestCliEntryPoint:
             ddg_path.write_text(json.dumps(_ddg_json()))
             ast_path.write_text(json.dumps(_EMPTY_AST_JSON))
 
-            script = str(Path(__file__).resolve().parent.parent / "prolog_emit.py")
+            script = str(
+                Path(__file__).resolve().parent.parent / "org/mojo/tools/prolog_emit.py"
+            )
             result = subprocess.run(
                 [
                     "uv",
@@ -233,7 +235,9 @@ class TestPrologEmitWithAst:
                 )
             )
 
-            script = str(Path(__file__).resolve().parent.parent / "prolog_emit.py")
+            script = str(
+                Path(__file__).resolve().parent.parent / "org/mojo/tools/prolog_emit.py"
+            )
             result = subprocess.run(
                 [
                     "uv",

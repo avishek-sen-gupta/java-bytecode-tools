@@ -2,7 +2,7 @@
 
 import json
 
-from ast_model import (
+from org.mojo.tools.ast_model import (
     AstClass,
     AstMetadata,
     AstNode,
@@ -14,7 +14,7 @@ from ast_model import (
     MethodDecl,
     ParamDecl,
 )
-from ast_render import render_ast_json
+from org.mojo.tools.ast_render import render_ast_json
 
 
 def _minimal_class() -> AstClass:

@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from ddg_format import (
+from org.mojo.tools.ddg_format import (
     _build_children,
     _node_label,
     _short_method,

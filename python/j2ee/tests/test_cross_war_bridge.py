@@ -4,7 +4,7 @@ import io
 import json
 from pathlib import Path
 
-from j2ee.cross_war_bridge import bridge_cross_war
+from org.mojo.tools.j2ee.cross_war_bridge import bridge_cross_war
 
 PROXIES = {
     "proxies": {

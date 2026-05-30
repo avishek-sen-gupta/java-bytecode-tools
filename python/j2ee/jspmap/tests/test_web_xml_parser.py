@@ -4,7 +4,7 @@ import textwrap
 
 import pytest
 
-from j2ee.jspmap.web_xml_parser import parse_web_xml, WebXmlConfig
+from org.mojo.tools.j2ee.jspmap.web_xml_parser import parse_web_xml, WebXmlConfig
 
 
 class TestJsfConfigExtraction:

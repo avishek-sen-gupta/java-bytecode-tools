@@ -29,13 +29,13 @@ CALLS = [
 
 class TestFindRoots:
     def test_node_with_no_incoming_is_root(self):
-        from frames_print import find_roots
+        from org.mojo.tools.frames_print import find_roots
 
         roots = find_roots(set(NODES.keys()), CALLS)
         assert SIG_MAIN in roots
 
     def test_non_root_excluded(self):
-        from frames_print import find_roots
+        from org.mojo.tools.frames_print import find_roots
 
         roots = find_roots(set(NODES.keys()), CALLS)
         assert SIG_SVC not in roots
@@ -44,13 +44,13 @@ class TestFindRoots:
 
 class TestCollectPaths:
     def test_single_chain_collected(self):
-        from frames_print import collect_paths
+        from org.mojo.tools.frames_print import collect_paths
 
         paths = collect_paths({SIG_MAIN}, SIG_DAO, CALLS)
         assert [SIG_MAIN, SIG_SVC, SIG_DAO] in paths
 
     def test_no_path_returns_empty(self):
-        from frames_print import collect_paths
+        from org.mojo.tools.frames_print import collect_paths
 
         paths = collect_paths({SIG_MAIN}, SIG_MAIN, CALLS)
         assert paths == []
@@ -58,7 +58,7 @@ class TestCollectPaths:
 
 class TestFormatFrame:
     def test_format_shows_class_method_lines(self):
-        from frames_print import format_frame
+        from org.mojo.tools.frames_print import format_frame
 
         result = format_frame(NODES[SIG_DAO])
         assert "com.example.Dao.save" in result
@@ -68,21 +68,21 @@ class TestFormatFrame:
 
 class TestFormatPath:
     def test_single_frame_no_callsite(self):
-        from frames_print import format_path
+        from org.mojo.tools.frames_print import format_path
 
         result = format_path([SIG_MAIN], NODES, CALLS, 0)
         assert "Chain 1:" in result
         assert "@L" not in result
 
     def test_second_frame_shows_callsite(self):
-        from frames_print import format_path
+        from org.mojo.tools.frames_print import format_path
 
         result = format_path([SIG_MAIN, SIG_SVC, SIG_DAO], NODES, CALLS, 0)
         assert "@L10" in result
         assert "@L35" in result
 
     def test_chain_index_in_header(self):
-        from frames_print import format_path
+        from org.mojo.tools.frames_print import format_path
 
         result = format_path([SIG_MAIN], NODES, CALLS, 2)
         assert "Chain 3:" in result
@@ -90,7 +90,7 @@ class TestFormatPath:
 
 class TestFormatFrames:
     def test_header_shows_target(self):
-        from frames_print import format_frames
+        from org.mojo.tools.frames_print import format_frames
 
         data = {
             "nodes": NODES,
@@ -102,7 +102,7 @@ class TestFormatFrames:
         assert "55" in result
 
     def test_shows_chain_count(self):
-        from frames_print import format_frames
+        from org.mojo.tools.frames_print import format_frames
 
         data = {
             "nodes": NODES,
@@ -113,7 +113,7 @@ class TestFormatFrames:
         assert "1 chain" in result
 
     def test_no_paths_message(self):
-        from frames_print import format_frames
+        from org.mojo.tools.frames_print import format_frames
 
         data = {
             "nodes": {},
@@ -124,7 +124,7 @@ class TestFormatFrames:
         assert "no paths" in result
 
     def test_from_class_shown_when_present(self):
-        from frames_print import format_frames
+        from org.mojo.tools.frames_print import format_frames
 
         data = {
             "nodes": NODES,

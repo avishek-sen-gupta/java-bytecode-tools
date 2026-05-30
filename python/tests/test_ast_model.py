@@ -3,7 +3,7 @@
 import copy
 import pytest
 
-from ast_model import (
+from org.mojo.tools.ast_model import (
     AstNode,
     FieldDecl,
     ParamDecl,

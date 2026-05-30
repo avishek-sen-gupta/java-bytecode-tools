@@ -14,9 +14,12 @@ from pathlib import Path
 
 import pytest
 
-from j2ee.jspmap.protocols import BeanInfo
-from j2ee.jspmap.spring_bean_map import SpringBeanResolver
-from j2ee.spring_beans_parser import _split_properties, parse_spring_beans
+from org.mojo.tools.j2ee.jspmap.protocols import BeanInfo
+from org.mojo.tools.j2ee.jspmap.spring_bean_map import SpringBeanResolver
+from org.mojo.tools.j2ee.spring_beans_parser import (
+    _split_properties,
+    parse_spring_beans,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

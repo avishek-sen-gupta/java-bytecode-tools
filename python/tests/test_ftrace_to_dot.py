@@ -3,20 +3,20 @@
 
 class TestShortLabel:
     def test_extracts_short_class_and_method(self):
-        from ftrace_to_dot import short_label
+        from org.mojo.tools.ftrace_to_dot import short_label
 
         node = {"class": "com.example.OrderService", "method": "processOrder"}
         assert short_label(node) == "OrderService.processOrder"
 
     def test_handles_missing_fields(self):
-        from ftrace_to_dot import short_label
+        from org.mojo.tools.ftrace_to_dot import short_label
 
         assert short_label({}) == "?.?"
 
 
 class TestBlockLabel:
     def test_includes_stmt_lines(self):
-        from ftrace_to_dot import block_label
+        from org.mojo.tools.ftrace_to_dot import block_label
 
         block = {"id": "B0", "stmts": [{"line": 18, "text": "x = arg0"}]}
         label = block_label(block)
@@ -24,7 +24,7 @@ class TestBlockLabel:
         assert "x = arg0" in label
 
     def test_includes_branch_condition(self):
-        from ftrace_to_dot import block_label
+        from org.mojo.tools.ftrace_to_dot import block_label
 
         block = {
             "id": "B0",
@@ -35,7 +35,7 @@ class TestBlockLabel:
         assert "x > 0" in label
 
     def test_truncates_at_five_stmts(self):
-        from ftrace_to_dot import block_label
+        from org.mojo.tools.ftrace_to_dot import block_label
 
         stmts = [{"line": i, "text": f"stmt{i}"} for i in range(8)]
         block = {"id": "B0", "stmts": stmts}
@@ -44,7 +44,7 @@ class TestBlockLabel:
         assert "stmt4" in label
 
     def test_falls_back_to_block_id_when_empty(self):
-        from ftrace_to_dot import block_label
+        from org.mojo.tools.ftrace_to_dot import block_label
 
         block = {"id": "B0", "stmts": []}
         assert block_label(block) == "B0"
@@ -52,7 +52,7 @@ class TestBlockLabel:
 
 class TestFindBlockForLine:
     def test_returns_block_id_when_line_present(self):
-        from ftrace_to_dot import find_block_for_line
+        from org.mojo.tools.ftrace_to_dot import find_block_for_line
 
         blocks = [
             {"id": "B0", "stmts": [{"line": 18, "text": "x = 1"}]},
@@ -61,32 +61,32 @@ class TestFindBlockForLine:
         assert find_block_for_line(blocks, 22) == "B1"
 
     def test_returns_empty_string_when_no_match(self):
-        from ftrace_to_dot import find_block_for_line
+        from org.mojo.tools.ftrace_to_dot import find_block_for_line
 
         blocks = [{"id": "B0", "stmts": [{"line": 18, "text": "x = 1"}]}]
         assert find_block_for_line(blocks, 99) == ""
 
     def test_returns_empty_string_for_empty_blocks(self):
-        from ftrace_to_dot import find_block_for_line
+        from org.mojo.tools.ftrace_to_dot import find_block_for_line
 
         assert find_block_for_line([], 18) == ""
 
 
 class TestNodeId:
     def test_produces_stable_id(self):
-        from ftrace_to_dot import _node_id
+        from org.mojo.tools.ftrace_to_dot import _node_id
 
         assert _node_id(3, "B0") == "b_3_B0"
 
     def test_sanitizes_special_chars(self):
-        from ftrace_to_dot import _node_id
+        from org.mojo.tools.ftrace_to_dot import _node_id
 
         assert _node_id(0, "B-0") == "b_0_B_0"
 
 
 class TestRenderBlock:
     def test_plain_block_uses_box_shape(self):
-        from ftrace_to_dot import _render_block
+        from org.mojo.tools.ftrace_to_dot import _render_block
 
         block = {"id": "B0", "stmts": [{"line": 10, "text": "x = 1"}]}
         line = _render_block(block, 0)
@@ -94,7 +94,7 @@ class TestRenderBlock:
         assert "b_0_B0" in line
 
     def test_branch_block_uses_box_shape(self):
-        from ftrace_to_dot import _render_block
+        from org.mojo.tools.ftrace_to_dot import _render_block
 
         block = {
             "id": "B0",
@@ -104,7 +104,7 @@ class TestRenderBlock:
         assert "shape=box" in line
 
     def test_does_not_mutate_input(self):
-        from ftrace_to_dot import _render_block
+        from org.mojo.tools.ftrace_to_dot import _render_block
 
         block = {"id": "B0", "stmts": [{"line": 1, "text": "x"}]}
         original = dict(block)
@@ -114,7 +114,7 @@ class TestRenderBlock:
 
 class TestRenderCfEdges:
     def test_true_branch_edge_is_green(self):
-        from ftrace_to_dot import _render_cf_edges
+        from org.mojo.tools.ftrace_to_dot import _render_cf_edges
 
         edges = [{"fromBlock": "B0", "toBlock": "B1", "label": "T"}]
         lines = _render_cf_edges(edges, 0)
@@ -124,7 +124,7 @@ class TestRenderCfEdges:
         assert "penwidth=3.0" in lines[0]
 
     def test_false_branch_edge_is_red(self):
-        from ftrace_to_dot import _render_cf_edges
+        from org.mojo.tools.ftrace_to_dot import _render_cf_edges
 
         edges = [{"fromBlock": "B0", "toBlock": "B1", "label": "F"}]
         lines = _render_cf_edges(edges, 0)
@@ -132,21 +132,21 @@ class TestRenderCfEdges:
         assert "penwidth=3.0" in lines[0]
 
     def test_unconditional_edge_has_no_label(self):
-        from ftrace_to_dot import _render_cf_edges
+        from org.mojo.tools.ftrace_to_dot import _render_cf_edges
 
         edges = [{"fromBlock": "B0", "toBlock": "B1"}]
         lines = _render_cf_edges(edges, 0)
         assert "label" not in lines[0]
 
     def test_returns_empty_list_for_no_edges(self):
-        from ftrace_to_dot import _render_cf_edges
+        from org.mojo.tools.ftrace_to_dot import _render_cf_edges
 
         assert _render_cf_edges([], 0) == []
 
 
 class TestRenderRefLeaf:
     def test_label_includes_ref_suffix(self):
-        from ftrace_to_dot import _render_ref_leaf
+        from org.mojo.tools.ftrace_to_dot import _render_ref_leaf
 
         node = {
             "class": "com.example.PaymentService",
@@ -160,7 +160,7 @@ class TestRenderRefLeaf:
         assert "PaymentService.charge" in full
 
     def test_uses_dashed_grey_style(self):
-        from ftrace_to_dot import _render_ref_leaf
+        from org.mojo.tools.ftrace_to_dot import _render_ref_leaf
 
         node = {"class": "com.example.X", "method": "m", "ref": True}
         lines, _, _ = _render_ref_leaf(node, 0)
@@ -170,14 +170,14 @@ class TestRenderRefLeaf:
         assert "#999999" in full
 
     def test_returns_incremented_counter(self):
-        from ftrace_to_dot import _render_ref_leaf
+        from org.mojo.tools.ftrace_to_dot import _render_ref_leaf
 
         node = {"class": "X", "method": "m", "ref": True}
         _, _, next_counter = _render_ref_leaf(node, 7)
         assert next_counter == 8
 
     def test_does_not_mutate_input(self):
-        from ftrace_to_dot import _render_ref_leaf
+        from org.mojo.tools.ftrace_to_dot import _render_ref_leaf
 
         import copy
 
@@ -211,7 +211,7 @@ class TestRenderMethodSingleNoChildren:
         }
 
     def test_returns_cluster_subgraph(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         lines, cross, entry, next_c = render_method(self._method(), 0)
         full = "\n".join(lines)
@@ -219,13 +219,13 @@ class TestRenderMethodSingleNoChildren:
         assert "OrderService.processOrder" in full
 
     def test_entry_block_id_is_first_block(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         _, _, entry, _ = render_method(self._method(), 0)
         assert entry == "b_0_B0"
 
     def test_blocks_are_rendered(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         lines, _, _, _ = render_method(self._method(), 0)
         full = "\n".join(lines)
@@ -233,7 +233,7 @@ class TestRenderMethodSingleNoChildren:
         assert "b_0_B1" in full
 
     def test_cf_edges_are_rendered(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         lines, _, _, _ = render_method(self._method(), 0)
         full = "\n".join(lines)
@@ -241,19 +241,19 @@ class TestRenderMethodSingleNoChildren:
         assert "#dc3545" in full  # F edge red
 
     def test_no_cross_edges_for_no_children(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         _, cross, _, _ = render_method(self._method(), 0)
         assert cross == []
 
     def test_counter_advances(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         _, _, _, next_c = render_method(self._method(), 0)
         assert next_c == 1  # no children consumed extra counters
 
     def test_ref_node_dispatches_to_leaf(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         node = {
             "class": "com.example.PaymentService",
@@ -267,7 +267,7 @@ class TestRenderMethodSingleNoChildren:
         assert next_c == 4
 
     def test_does_not_mutate_input(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         import copy
 
@@ -315,7 +315,7 @@ class TestRenderMethodWithChildren:
         }
 
     def test_ref_child_rendered_as_leaf(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         lines, cross, _, _ = render_method(self._parent(self._ref_child()), 0)
         full = "\n".join(lines)
@@ -323,7 +323,7 @@ class TestRenderMethodWithChildren:
         assert "PaymentService.charge" in full
 
     def test_ref_child_has_cross_edge(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         _, cross, _, _ = render_method(self._parent(self._ref_child()), 0)
         assert len(cross) == 1
@@ -331,14 +331,14 @@ class TestRenderMethodWithChildren:
         assert "dashed" in cross[0]
 
     def test_ref_child_cross_edge_from_call_site_block(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         # Parent B0 contains line 22 (callSiteLine) → source of cross edge
         _, cross, _, _ = render_method(self._parent(self._ref_child()), 0)
         assert "b_0_B0" in cross[0]  # source is parent's B0
 
     def test_concrete_child_rendered_as_cluster(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         lines, _, _, _ = render_method(self._parent(self._concrete_child()), 0)
         full = "\n".join(lines)
@@ -346,19 +346,19 @@ class TestRenderMethodWithChildren:
         assert "InventoryService.reserve" in full
 
     def test_concrete_child_cross_edge_uses_lhead_ltail(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         _, cross, _, _ = render_method(self._parent(self._concrete_child()), 0)
         assert any("lhead" in e and "ltail" in e for e in cross)
 
     def test_counter_advances_past_children(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         _, _, _, next_c = render_method(self._parent(self._concrete_child()), 0)
         assert next_c == 2  # parent=0, child=1
 
     def test_call_site_fallback_to_entry_block(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
 
         # child with callSiteLine not matching any block
         child = dict(self._ref_child())
@@ -368,7 +368,7 @@ class TestRenderMethodWithChildren:
         assert "b_0_B0" in cross[0]
 
     def test_does_not_mutate_input(self):
-        from ftrace_to_dot import render_method
+        from org.mojo.tools.ftrace_to_dot import render_method
         import copy
 
         parent = self._parent(self._concrete_child())
@@ -398,25 +398,25 @@ class TestBuildDot:
         }
 
     def test_starts_with_digraph(self):
-        from ftrace_to_dot import build_dot
+        from org.mojo.tools.ftrace_to_dot import build_dot
 
         dot = build_dot(self._root())
         assert dot.startswith("digraph ftrace {")
 
     def test_ends_with_closing_brace(self):
-        from ftrace_to_dot import build_dot
+        from org.mojo.tools.ftrace_to_dot import build_dot
 
         dot = build_dot(self._root())
         assert dot.strip().endswith("}")
 
     def test_contains_compound_true(self):
-        from ftrace_to_dot import build_dot
+        from org.mojo.tools.ftrace_to_dot import build_dot
 
         dot = build_dot(self._root())
         assert "compound=true" in dot
 
     def test_cross_edges_at_top_level(self):
-        from ftrace_to_dot import build_dot
+        from org.mojo.tools.ftrace_to_dot import build_dot
 
         dot = build_dot(self._root())
         # Cross edge must appear after all subgraph declarations
@@ -425,7 +425,7 @@ class TestBuildDot:
         assert cross_edge_pos > last_subgraph_pos
 
     def test_does_not_mutate_input(self):
-        from ftrace_to_dot import build_dot
+        from org.mojo.tools.ftrace_to_dot import build_dot
 
         import copy
 

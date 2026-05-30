@@ -4,10 +4,10 @@ import json
 import re
 from pathlib import Path
 
-from ast_extract import extract_ast
-from ast_render import render_ast_json
-from prolog_extract import extract_combined
-from prolog_render import render_fact_base
+from org.mojo.tools.ast_extract import extract_ast
+from org.mojo.tools.ast_render import render_ast_json
+from org.mojo.tools.prolog_extract import extract_combined
+from org.mojo.tools.prolog_render import render_fact_base
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

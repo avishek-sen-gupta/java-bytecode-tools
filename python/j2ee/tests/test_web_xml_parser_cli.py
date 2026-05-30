@@ -2,7 +2,10 @@
 
 from pathlib import Path
 
-from j2ee.web_xml_parser_cli import emit_faces_config, emit_spring_configs
+from org.mojo.tools.j2ee.web_xml_parser_cli import (
+    emit_faces_config,
+    emit_spring_configs,
+)
 
 
 class TestEmitFacesConfig:

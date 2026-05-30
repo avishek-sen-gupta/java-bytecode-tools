@@ -1,7 +1,7 @@
 from pathlib import Path
 import duckdb
 
-from db_index.build_index_db import load_all_tables, TABLE_NAMES
+from org.mojo.tools.db_index.build_index_db import load_all_tables, TABLE_NAMES
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

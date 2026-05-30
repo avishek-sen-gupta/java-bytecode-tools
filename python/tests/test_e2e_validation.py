@@ -114,7 +114,7 @@ def test_e2e_pipeline_with_cli():
             [
                 sys.executable,
                 "-m",
-                "ftrace_semantic",
+                "org.mojo.tools.ftrace_semantic",
                 "--input",
                 str(raw_file),
                 "--output",
@@ -131,7 +131,7 @@ def test_e2e_pipeline_with_cli():
             [
                 sys.executable,
                 "-m",
-                "ftrace_validate",
+                "org.mojo.tools.ftrace_validate",
                 "--input",
                 str(semantic_file),
                 "--output",
@@ -208,7 +208,7 @@ def test_ftrace_slice_output_flows_directly_into_ftrace_semantic():
             [
                 sys.executable,
                 "-m",
-                "xtrace_slice",
+                "org.mojo.tools.xtrace_slice",
                 "--input",
                 str(xtrace_file),
                 "--to",
@@ -231,7 +231,7 @@ def test_ftrace_slice_output_flows_directly_into_ftrace_semantic():
             [
                 sys.executable,
                 "-m",
-                "ftrace_semantic",
+                "org.mojo.tools.ftrace_semantic",
                 "--input",
                 str(slice_file),
                 "--output",
@@ -253,7 +253,7 @@ def test_ftrace_slice_output_flows_directly_into_ftrace_semantic():
 def transform_to_semantic(raw_trace):
     """Transform raw trace to semantic graph (mimics ftrace-semantic)."""
     # Import locally to avoid circular imports
-    from ftrace_semantic import transform
+    from org.mojo.tools.ftrace_semantic import transform
 
     result, _violations = transform(raw_trace)
     return result
@@ -261,7 +261,7 @@ def transform_to_semantic(raw_trace):
 
 def validate_semantic(semantic_graph):
     """Validate semantic graph (mimics ftrace-validate)."""
-    from ftrace_validate import validate_tree
+    from org.mojo.tools.ftrace_validate import validate_tree
 
     return validate_tree(semantic_graph)
 

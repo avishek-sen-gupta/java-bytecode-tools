@@ -26,24 +26,24 @@ def _pat(pattern: str) -> re.Pattern:
 
 class TestExtractClass:
     def test_extracts_class_from_sig(self):
-        from calltree import extract_class
+        from org.mojo.tools.calltree import extract_class
 
         assert extract_class("<com.example.Foo: void bar()>") == "com.example.Foo"
 
     def test_returns_empty_for_invalid_sig(self):
-        from calltree import extract_class
+        from org.mojo.tools.calltree import extract_class
 
         assert extract_class("not-a-sig") == ""
 
 
 class TestExtractMethod:
     def test_extracts_method_name(self):
-        from calltree import extract_method
+        from org.mojo.tools.calltree import extract_method
 
         assert extract_method("<com.example.Foo: void bar()>") == "bar"
 
     def test_extracts_method_from_complex_sig(self):
-        from calltree import extract_method
+        from org.mojo.tools.calltree import extract_method
 
         assert (
             extract_method("<com.example.Foo: java.lang.String processOrder(int)>")
@@ -51,7 +51,7 @@ class TestExtractMethod:
         )
 
     def test_returns_empty_for_invalid_sig(self):
-        from calltree import extract_method
+        from org.mojo.tools.calltree import extract_method
 
         assert extract_method("not-a-sig") == ""
 
@@ -59,27 +59,27 @@ class TestExtractMethod:
 class TestNodeEntry:
     def test_reads_snake_case_line_keys_from_method_lines(self):
         """_node_entry reads line_start/line_end (snake_case) from the JSON dict."""
-        from calltree import _node_entry
+        from org.mojo.tools.calltree import _node_entry
 
         node = _node_entry(SIG_A, METHOD_LINES)
         assert node["lineStart"] == 10
         assert node["lineEnd"] == 20
 
     def test_no_line_fields_when_sig_absent(self):
-        from calltree import _node_entry
+        from org.mojo.tools.calltree import _node_entry
 
         node = _node_entry(SIG_A, {})
         assert "lineStart" not in node
         assert "lineEnd" not in node
 
     def test_node_type_is_java_method(self):
-        from calltree import _node_entry
+        from org.mojo.tools.calltree import _node_entry
 
         node = _node_entry(SIG_A, {})
         assert node["node_type"] == "java_method"
 
     def test_class_and_method_fields(self):
-        from calltree import _node_entry
+        from org.mojo.tools.calltree import _node_entry
 
         node = _node_entry(SIG_A, {})
         assert node["class"] == "com.example.A"
@@ -87,7 +87,7 @@ class TestNodeEntry:
         assert node["methodSignature"] == SIG_A
 
     def test_does_not_mutate_input(self):
-        from calltree import _node_entry
+        from org.mojo.tools.calltree import _node_entry
 
         method_lines = {SIG_A: {"line_start": 10, "line_end": 20}}
         original = {SIG_A: {"line_start": 10, "line_end": 20}}
@@ -100,22 +100,22 @@ ALL_SIGS = frozenset({SIG_A, SIG_B, SIG_C, SIG_D})
 
 class TestFindTargetSig:
     def test_finds_by_class_and_method(self):
-        from calltree import find_target_sig
+        from org.mojo.tools.calltree import find_target_sig
 
         assert find_target_sig("com.example.A", "foo", ALL_SIGS) == SIG_A
 
     def test_returns_empty_when_class_not_found(self):
-        from calltree import find_target_sig
+        from org.mojo.tools.calltree import find_target_sig
 
         assert find_target_sig("com.example.Missing", "foo", ALL_SIGS) == ""
 
     def test_returns_empty_when_method_not_found(self):
-        from calltree import find_target_sig
+        from org.mojo.tools.calltree import find_target_sig
 
         assert find_target_sig("com.example.A", "nonexistent", ALL_SIGS) == ""
 
     def test_matches_method_name_in_overloaded_class(self):
-        from calltree import find_target_sig
+        from org.mojo.tools.calltree import find_target_sig
 
         sig_overload = "<com.example.A: int foo(int)>"
         sigs = frozenset({SIG_A, sig_overload})
@@ -126,7 +126,7 @@ class TestFindTargetSig:
 
 class TestBuildGraph:
     def test_single_root_no_children_emits_node(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         nodes, calls = {}, []
         build_graph(
@@ -150,7 +150,7 @@ class TestBuildGraph:
         assert nodes[SIG_A]["lineEnd"] == 20
 
     def test_normal_call_edge_emitted(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         nodes, calls = {}, []
         build_graph(
@@ -170,7 +170,7 @@ class TestBuildGraph:
         assert any(c["from"] == SIG_A and c["to"] == SIG_B for c in calls)
 
     def test_callsite_line_on_edge(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         nodes, calls = {}, []
         build_graph(
@@ -191,7 +191,7 @@ class TestBuildGraph:
         assert edge["callSiteLine"] == 15
 
     def test_cycle_edge_flagged(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         nodes, calls = {}, []
         build_graph(
@@ -211,7 +211,7 @@ class TestBuildGraph:
         assert any(c.get("cycle") is True and c["to"] == SIG_A for c in calls)
 
     def test_out_of_scope_callee_emits_filtered_edge(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         sig_other = "<other.pkg.X: void run()>"
         nodes, calls = {}, []
@@ -233,7 +233,7 @@ class TestBuildGraph:
         assert sig_other not in nodes
 
     def test_deduplicated_nodes_via_visited(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         nodes, calls = {}, []
         build_graph(
@@ -253,7 +253,7 @@ class TestBuildGraph:
         assert list(nodes.keys()).count(SIG_C) == 1
 
     def test_no_linestart_when_method_lines_missing(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         nodes, calls = {}, []
         build_graph(
@@ -273,7 +273,7 @@ class TestBuildGraph:
         assert "lineStart" not in nodes[SIG_A]
 
     def test_does_not_mutate_inputs(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         callsites_in = {SIG_A: {SIG_B: 15}}
         orig_callsites = {SIG_A: {SIG_B: 15}}
@@ -298,7 +298,7 @@ class TestBuildGraph:
         assert method_lines_in == orig_method_lines
 
     def test_normal_edge_has_edge_info(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         nodes, calls = {}, []
         build_graph(
@@ -319,7 +319,7 @@ class TestBuildGraph:
         assert edge["edge_info"] == {}
 
     def test_cycle_edge_has_edge_info(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         nodes, calls = {}, []
         build_graph(
@@ -340,7 +340,7 @@ class TestBuildGraph:
         assert cycle_edge["edge_info"] == {}
 
     def test_filtered_edge_has_edge_info(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         sig_other = "<other.pkg.X: void run()>"
         nodes, calls = {}, []
@@ -388,7 +388,7 @@ CALLSITES = {
 
 class TestBuildReverseMap:
     def test_inverts_callees(self):
-        from calltree import build_reverse_map
+        from org.mojo.tools.calltree import build_reverse_map
 
         callers = build_reverse_map(CALLEES)
         assert SIG_MAIN in callers.get(SIG_SVC, [])
@@ -396,27 +396,27 @@ class TestBuildReverseMap:
         assert SIG_SVC in callers.get(SIG_DAO, [])
 
     def test_root_has_no_entry(self):
-        from calltree import build_reverse_map
+        from org.mojo.tools.calltree import build_reverse_map
 
         callers = build_reverse_map(CALLEES)
         assert SIG_MAIN not in callers
 
     def test_does_not_mutate_input(self):
-        from calltree import build_reverse_map
+        from org.mojo.tools.calltree import build_reverse_map
 
         original = {SIG_MAIN: [SIG_SVC]}
         build_reverse_map(original)
         assert original == {SIG_MAIN: [SIG_SVC]}
 
     def test_empty_input(self):
-        from calltree import build_reverse_map
+        from org.mojo.tools.calltree import build_reverse_map
 
         assert build_reverse_map({}) == {}
 
 
 class TestBfsBackward:
     def test_finds_reachable_callers(self):
-        from calltree import bfs_backward
+        from org.mojo.tools.calltree import bfs_backward
 
         callers_map = {SIG_SVC: [SIG_MAIN], SIG_DAO: [SIG_SVC]}
         reachable = bfs_backward(SIG_DAO, callers_map, max_depth=10)
@@ -424,7 +424,7 @@ class TestBfsBackward:
         assert SIG_MAIN in reachable
 
     def test_stops_at_max_depth(self):
-        from calltree import bfs_backward
+        from org.mojo.tools.calltree import bfs_backward
 
         callers_map = {SIG_SVC: [SIG_MAIN], SIG_DAO: [SIG_SVC]}
         reachable = bfs_backward(SIG_DAO, callers_map, max_depth=1)
@@ -433,7 +433,7 @@ class TestBfsBackward:
 
     def test_stops_at_from_sig(self):
         """stop_at halts traversal at that node but includes it in the reachable set."""
-        from calltree import bfs_backward
+        from org.mojo.tools.calltree import bfs_backward
 
         callers_map = {SIG_SVC: [SIG_MAIN], SIG_DAO: [SIG_SVC]}
         reachable = bfs_backward(SIG_DAO, callers_map, max_depth=10, stop_at=SIG_SVC)
@@ -441,14 +441,14 @@ class TestBfsBackward:
         assert SIG_MAIN not in reachable
 
     def test_target_not_in_reachable(self):
-        from calltree import bfs_backward
+        from org.mojo.tools.calltree import bfs_backward
 
         callers_map = {SIG_DAO: [SIG_SVC]}
         reachable = bfs_backward(SIG_DAO, callers_map, max_depth=10)
         assert SIG_DAO not in reachable
 
     def test_finds_direct_caller(self):
-        from calltree import bfs_backward
+        from org.mojo.tools.calltree import bfs_backward
 
         callers_map = {SIG_DAO: [SIG_SVC]}
         result = bfs_backward(SIG_DAO, callers_map, max_depth=20)
@@ -457,7 +457,7 @@ class TestBfsBackward:
 
 class TestEnumerateChains:
     def test_single_chain(self):
-        from calltree import enumerate_chains
+        from org.mojo.tools.calltree import enumerate_chains
 
         reachable = {SIG_MAIN, SIG_SVC}
         chains = enumerate_chains(SIG_DAO, reachable, CALLEES, max_chains=10)
@@ -465,7 +465,7 @@ class TestEnumerateChains:
         assert chains[0] == [SIG_MAIN, SIG_SVC, SIG_DAO]
 
     def test_multiple_entry_points(self):
-        from calltree import enumerate_chains
+        from org.mojo.tools.calltree import enumerate_chains
 
         callees = {SIG_MAIN: [SIG_SVC], SIG_SVC: [SIG_DAO], SIG_UTIL: [SIG_DAO]}
         reachable = {SIG_MAIN, SIG_SVC, SIG_UTIL}
@@ -473,7 +473,7 @@ class TestEnumerateChains:
         assert len(chains) == 2
 
     def test_respects_max_chains(self):
-        from calltree import enumerate_chains
+        from org.mojo.tools.calltree import enumerate_chains
 
         callees = {SIG_MAIN: [SIG_SVC], SIG_SVC: [SIG_DAO], SIG_UTIL: [SIG_DAO]}
         reachable = {SIG_MAIN, SIG_SVC, SIG_UTIL}
@@ -481,7 +481,7 @@ class TestEnumerateChains:
         assert len(chains) == 1
 
     def test_unreachable_node_excluded(self):
-        from calltree import enumerate_chains
+        from org.mojo.tools.calltree import enumerate_chains
 
         # reachable set does not include SIG_DAO, so chains should not contain it
         reachable = {SIG_MAIN, SIG_SVC}
@@ -493,7 +493,7 @@ class TestEnumerateChains:
 
 class TestBuildFramesGraph:
     def test_nodes_include_all_sigs_in_chains(self):
-        from calltree import build_frames_graph
+        from org.mojo.tools.calltree import build_frames_graph
 
         nodes, calls = build_frames_graph(
             [[SIG_MAIN, SIG_SVC, SIG_DAO]], CALLSITES, METHOD_LINES_BACK
@@ -503,7 +503,7 @@ class TestBuildFramesGraph:
         assert SIG_DAO in nodes
 
     def test_calls_include_edges_with_callsite_lines(self):
-        from calltree import build_frames_graph
+        from org.mojo.tools.calltree import build_frames_graph
 
         nodes, calls = build_frames_graph(
             [[SIG_MAIN, SIG_SVC, SIG_DAO]], CALLSITES, METHOD_LINES_BACK
@@ -516,7 +516,7 @@ class TestBuildFramesGraph:
         assert dao_edge["callSiteLine"] == 35
 
     def test_node_has_line_metadata(self):
-        from calltree import build_frames_graph
+        from org.mojo.tools.calltree import build_frames_graph
 
         nodes, calls = build_frames_graph(
             [[SIG_MAIN, SIG_SVC, SIG_DAO]], CALLSITES, METHOD_LINES_BACK
@@ -525,14 +525,14 @@ class TestBuildFramesGraph:
         assert nodes[SIG_DAO]["lineEnd"] == 70
 
     def test_no_duplicate_nodes(self):
-        from calltree import build_frames_graph
+        from org.mojo.tools.calltree import build_frames_graph
 
         chains = [[SIG_MAIN, SIG_SVC, SIG_DAO], [SIG_UTIL, SIG_SVC, SIG_DAO]]
         nodes, calls = build_frames_graph(chains, CALLSITES, METHOD_LINES_BACK)
         assert list(nodes.keys()).count(SIG_SVC) == 1
 
     def test_node_type_is_java_method(self):
-        from calltree import build_frames_graph
+        from org.mojo.tools.calltree import build_frames_graph
 
         nodes, calls = build_frames_graph(
             [[SIG_MAIN, SIG_SVC, SIG_DAO]], CALLSITES, METHOD_LINES_BACK
@@ -540,7 +540,7 @@ class TestBuildFramesGraph:
         assert nodes[SIG_MAIN]["node_type"] == "java_method"
 
     def test_edge_has_edge_info(self):
-        from calltree import build_frames_graph
+        from org.mojo.tools.calltree import build_frames_graph
 
         nodes, calls = build_frames_graph(
             [[SIG_MAIN, SIG_SVC, SIG_DAO]], CALLSITES, METHOD_LINES_BACK
@@ -549,14 +549,14 @@ class TestBuildFramesGraph:
             assert edge["edge_info"] == {}
 
     def test_empty_chains_returns_empty(self):
-        from calltree import build_frames_graph
+        from org.mojo.tools.calltree import build_frames_graph
 
         nodes, calls = build_frames_graph([], {}, {})
         assert nodes == {}
         assert calls == []
 
     def test_does_not_mutate_inputs(self):
-        from calltree import build_frames_graph
+        from org.mojo.tools.calltree import build_frames_graph
 
         chains = [[SIG_MAIN, SIG_SVC, SIG_DAO]]
         callsites_copy = dict(CALLSITES)
@@ -568,7 +568,7 @@ class TestBuildFramesGraph:
 
 class TestBuildGraphScopeFilter:
     def test_scope_sigs_excludes_nodes_outside_set(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         nodes, calls = {}, []
         build_graph(
@@ -592,7 +592,7 @@ class TestBuildGraphScopeFilter:
         assert SIG_D not in nodes
 
     def test_scope_sigs_emits_filtered_edge_for_excluded_node(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         nodes, calls = {}, []
         build_graph(
@@ -613,7 +613,7 @@ class TestBuildGraphScopeFilter:
         assert any(c.get("filtered") and c["to"] == SIG_D for c in calls)
 
     def test_empty_scope_sigs_includes_all_pattern_matching_nodes(self):
-        from calltree import build_graph
+        from org.mojo.tools.calltree import build_graph
 
         nodes, calls = {}, []
         build_graph(

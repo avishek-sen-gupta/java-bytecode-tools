@@ -8,7 +8,7 @@ from pathlib import Path
 
 _PYTHON_DIR = Path(__file__).parent.parent
 
-from xtrace_slice import (
+from org.mojo.tools.xtrace_slice import (
     backward_reachable,
     blocks_containing_line,
     class_from_signature,
@@ -1008,7 +1008,7 @@ class TestIntraSliceWithTrapEdges:
 
 class TestPrunedConditionalEdges:
     def test_returns_labeled_edge_whose_target_was_removed(self):
-        from xtrace_slice import pruned_conditional_edges
+        from org.mojo.tools.xtrace_slice import pruned_conditional_edges
 
         edges = [_edge("b0", "b1", "T"), _edge("b0", "b2", "F")]
         kept = frozenset({"b0", "b1"})  # b2 removed
@@ -1018,7 +1018,7 @@ class TestPrunedConditionalEdges:
         assert result[0]["label"] == "F"
 
     def test_returns_t_labeled_edge_whose_target_was_removed(self):
-        from xtrace_slice import pruned_conditional_edges
+        from org.mojo.tools.xtrace_slice import pruned_conditional_edges
 
         edges = [_edge("b0", "b1", "T"), _edge("b0", "b2", "F")]
         kept = frozenset({"b0", "b2"})  # b1 (T branch) removed
@@ -1027,7 +1027,7 @@ class TestPrunedConditionalEdges:
         assert result[0]["label"] == "T"
 
     def test_ignores_unlabeled_pruned_edges(self):
-        from xtrace_slice import pruned_conditional_edges
+        from org.mojo.tools.xtrace_slice import pruned_conditional_edges
 
         edges = [_edge("b0", "b1"), _edge("b1", "b2")]
         kept = frozenset({"b0"})
@@ -1035,7 +1035,7 @@ class TestPrunedConditionalEdges:
         assert result == []
 
     def test_no_result_when_both_targets_kept(self):
-        from xtrace_slice import pruned_conditional_edges
+        from org.mojo.tools.xtrace_slice import pruned_conditional_edges
 
         edges = [_edge("b0", "b1", "T"), _edge("b0", "b2", "F")]
         kept = frozenset({"b0", "b1", "b2"})
@@ -1043,7 +1043,7 @@ class TestPrunedConditionalEdges:
         assert result == []
 
     def test_ignores_edges_from_pruned_source(self):
-        from xtrace_slice import pruned_conditional_edges
+        from org.mojo.tools.xtrace_slice import pruned_conditional_edges
 
         # b0 itself is not in kept — only warn about kept blocks losing a direction
         edges = [_edge("b0", "b1", "T"), _edge("b0", "b2", "F")]
@@ -1077,7 +1077,7 @@ class TestIntraSlicePrunedBranchLogging:
             _block("b3", [99]),
         ]
         edges = [_edge("b0", "b1", "T"), _edge("b0", "b3", "F")]
-        with caplog.at_level(logging.WARNING, logger="xtrace_slice"):
+        with caplog.at_level(logging.WARNING, logger="org.mojo.tools.xtrace_slice"):
             intra_slice(self._cfg(blocks, edges), 10, 20)
         assert any("pruned_branch" in r.message for r in caplog.records)
         assert any("b0" in r.message for r in caplog.records)
@@ -1099,7 +1099,7 @@ class TestIntraSlicePrunedBranchLogging:
             _edge("b1", "b3"),
             _edge("b2", "b3"),
         ]
-        with caplog.at_level(logging.WARNING, logger="xtrace_slice"):
+        with caplog.at_level(logging.WARNING, logger="org.mojo.tools.xtrace_slice"):
             intra_slice(self._cfg(blocks, edges), 10, 40)
         assert not any("pruned_branch" in r.message for r in caplog.records)
 
@@ -1109,7 +1109,7 @@ class TestIntraSlicePrunedBranchLogging:
         # F branch (b0→b3) is pruned; verify log message content is correct.
         blocks = [_block("b0", [10]), _block("b1", [20]), _block("b3", [99])]
         edges = [_edge("b0", "b1", "T"), _edge("b0", "b3", "F")]
-        with caplog.at_level(logging.WARNING, logger="xtrace_slice"):
+        with caplog.at_level(logging.WARNING, logger="org.mojo.tools.xtrace_slice"):
             intra_slice(self._cfg(blocks, edges), 10, 20)
         assert any(r.message.startswith("[pruned_branch]") for r in caplog.records)
         msg = next(r.message for r in caplog.records if "pruned" in r.message)
@@ -1126,7 +1126,7 @@ class TestIntraSlicePrunedBranchLogging:
 
 def _run_xtrace_slice(args: list[str], input_json: dict) -> dict:
     result = subprocess.run(
-        [sys.executable, "-m", "xtrace_slice", *args],
+        [sys.executable, "-m", "org.mojo.tools.xtrace_slice", *args],
         input=json.dumps(input_json),
         capture_output=True,
         text=True,
@@ -1244,7 +1244,7 @@ class TestXtraceSliceInterSliceCLI:
 
     def test_to_line_without_to_exits_nonzero(self):
         result = subprocess.run(
-            [sys.executable, "-m", "xtrace_slice", "--to-line", "10"],
+            [sys.executable, "-m", "org.mojo.tools.xtrace_slice", "--to-line", "10"],
             input=json.dumps(_inter_envelope()),
             capture_output=True,
             text=True,
@@ -1255,7 +1255,13 @@ class TestXtraceSliceInterSliceCLI:
 
     def test_from_not_found_exits_nonzero(self):
         result = subprocess.run(
-            [sys.executable, "-m", "xtrace_slice", "--from", "com.example.Missing"],
+            [
+                sys.executable,
+                "-m",
+                "org.mojo.tools.xtrace_slice",
+                "--from",
+                "com.example.Missing",
+            ],
             input=json.dumps(_inter_envelope()),
             capture_output=True,
             text=True,

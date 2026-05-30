@@ -2,8 +2,12 @@
 from pathlib import Path
 import duckdb
 import pytest
-from db_index.build_index_db import load_all_tables
-from db_index.calltree_loader import load_callees, load_callsites, load_method_lines
+from org.mojo.tools.db_index.build_index_db import load_all_tables
+from org.mojo.tools.db_index.calltree_loader import (
+    load_callees,
+    load_callsites,
+    load_method_lines,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 DOG_SPEAK = "<com.example.Dog: void speak()>"

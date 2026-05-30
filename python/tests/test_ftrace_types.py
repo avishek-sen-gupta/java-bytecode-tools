@@ -1,6 +1,6 @@
 """Smoke tests for shared type definitions."""
 
-from ftrace_types import (
+from org.mojo.tools.ftrace_types import (
     RawStmt,
     MergedStmt,
     RawBlock,
@@ -127,7 +127,7 @@ class TestTypeConstructors:
 
     def test_method_cfg_has_edges_field(self):
         import typing
-        from ftrace_types import MethodCFG
+        from org.mojo.tools.ftrace_types import MethodCFG
 
         hints = typing.get_type_hints(MethodCFG)
         assert "edges" in hints
@@ -140,60 +140,60 @@ class TestTypeConstructors:
 
 class TestShortClass:
     def test_fully_qualified(self):
-        from ftrace_types import short_class
+        from org.mojo.tools.ftrace_types import short_class
 
         assert short_class("java.lang.RuntimeException") == "RuntimeException"
 
     def test_deeply_nested(self):
-        from ftrace_types import short_class
+        from org.mojo.tools.ftrace_types import short_class
 
         assert short_class("com.example.service.UserService") == "UserService"
 
     def test_no_package(self):
-        from ftrace_types import short_class
+        from org.mojo.tools.ftrace_types import short_class
 
         assert short_class("Foo") == "Foo"
 
     def test_empty_string(self):
-        from ftrace_types import short_class
+        from org.mojo.tools.ftrace_types import short_class
 
         assert short_class("") == ""
 
     def test_single_dot(self):
-        from ftrace_types import short_class
+        from org.mojo.tools.ftrace_types import short_class
 
         assert short_class("pkg.Class") == "Class"
 
 
 class TestNodeCounter:
     def test_default_value(self):
-        from ftrace_types import NodeCounter
+        from org.mojo.tools.ftrace_types import NodeCounter
 
         c = NodeCounter()
         assert c.value == 0
 
     def test_custom_value(self):
-        from ftrace_types import NodeCounter
+        from org.mojo.tools.ftrace_types import NodeCounter
 
         c = NodeCounter(42)
         assert c.value == 42
 
     def test_advance(self):
-        from ftrace_types import NodeCounter
+        from org.mojo.tools.ftrace_types import NodeCounter
 
         c = NodeCounter(10)
         c2 = c.advance(5)
         assert c2.value == 15
 
     def test_advance_is_immutable(self):
-        from ftrace_types import NodeCounter
+        from org.mojo.tools.ftrace_types import NodeCounter
 
         c = NodeCounter(10)
         c.advance(5)
         assert c.value == 10
 
     def test_frozen(self):
-        from ftrace_types import NodeCounter
+        from org.mojo.tools.ftrace_types import NodeCounter
         import dataclasses
 
         c = NodeCounter(10)

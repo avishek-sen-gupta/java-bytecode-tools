@@ -4,7 +4,7 @@ import pytest
 import tree_sitter_java as tsjava
 from tree_sitter import Language, Parser
 
-from java_src_cfg import (
+from org.mojo.tools.java_src_cfg import (
     CfgBlock,
     CfgEdge,
     MethodCfg,

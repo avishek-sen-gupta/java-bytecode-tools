@@ -1,6 +1,6 @@
 """Tests for prolog_render: intermediate model → Prolog text."""
 
-from prolog_model import (
+from org.mojo.tools.prolog_model import (
     AssignExprStmt,
     AssignInvokeStmt,
     AstAnnotationFact,
@@ -49,7 +49,7 @@ from prolog_model import (
     TypeKind,
     TypeNode,
 )
-from prolog_render import render_fact_base
+from org.mojo.tools.prolog_render import render_fact_base
 
 # === Helpers ===
 

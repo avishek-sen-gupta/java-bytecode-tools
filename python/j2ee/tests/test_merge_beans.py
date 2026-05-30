@@ -3,7 +3,7 @@
 import copy
 import json
 
-from j2ee.merge_beans import merge_beans
+from org.mojo.tools.j2ee.merge_beans import merge_beans
 
 
 def _jsf_bean(fqcn: str) -> dict:

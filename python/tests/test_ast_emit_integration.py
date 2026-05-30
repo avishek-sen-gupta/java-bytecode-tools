@@ -4,8 +4,8 @@ import json
 import subprocess
 from pathlib import Path
 
-from ast_extract import extract_ast
-from ast_render import render_ast_json
+from org.mojo.tools.ast_extract import extract_ast
+from org.mojo.tools.ast_render import render_ast_json
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -52,7 +52,7 @@ class TestAstEmitEndToEnd:
                 "uv",
                 "run",
                 "python",
-                "ast_emit.py",
+                "org/mojo/tools/ast_emit.py",
                 "--calltree",
                 str(calltree_file),
                 "--source-dir",
@@ -77,7 +77,7 @@ class TestAstEmitEndToEnd:
                 "uv",
                 "run",
                 "python",
-                "ast_emit.py",
+                "org/mojo/tools/ast_emit.py",
                 "--calltree",
                 str(calltree_file),
                 "--source-dir",

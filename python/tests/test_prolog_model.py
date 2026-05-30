@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from prolog_model import (
+from org.mojo.tools.prolog_model import (
     AssignArrayStmt,
     AssignExprStmt,
     AssignFieldStmt,

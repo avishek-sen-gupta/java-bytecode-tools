@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from ftrace_source import build_class_file_map, read_source_line
+from org.mojo.tools.ftrace_source import build_class_file_map, read_source_line
 
 
 class TestBuildClassFileMap:

@@ -1,6 +1,6 @@
 """Tests for semantic graph validation."""
 
-from ftrace_types import (
+from org.mojo.tools.ftrace_types import (
     NodeKind,
     ViolationKind,
 )
@@ -37,7 +37,7 @@ def _node(nid, kind=NodeKind.PLAIN):
 
 class TestCheckUniqueIds:
     def test_no_duplicates_returns_empty(self):
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(nodes=[_node("n0"), _node("n1")], entry_node_id="n0")
         assert [
@@ -47,7 +47,7 @@ class TestCheckUniqueIds:
         ] == []
 
     def test_duplicate_ids_reported(self):
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(nodes=[_node("n0"), _node("n0")], entry_node_id="n0")
         violations = [
@@ -61,7 +61,7 @@ class TestCheckUniqueIds:
 
 class TestCheckEdgeRefs:
     def test_valid_edges_returns_empty(self):
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0"), _node("n1")],
@@ -75,7 +75,7 @@ class TestCheckEdgeRefs:
         ] == []
 
     def test_dangling_from_reported(self):
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0")],
@@ -91,7 +91,7 @@ class TestCheckEdgeRefs:
         assert "n99" in violations[0]["message"]
 
     def test_dangling_to_reported(self):
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0")],
@@ -109,7 +109,7 @@ class TestCheckEdgeRefs:
 
 class TestCheckClusterRefs:
     def test_valid_cluster_returns_empty(self):
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0")],
@@ -123,7 +123,7 @@ class TestCheckClusterRefs:
         ] == []
 
     def test_dangling_cluster_ref_reported(self):
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0")],
@@ -143,7 +143,7 @@ class TestCheckClusterRefs:
 
 class TestCheckEntryNode:
     def test_valid_entry_returns_empty(self):
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(nodes=[_node("n0")], entry_node_id="n0")
         assert [
@@ -153,7 +153,7 @@ class TestCheckEntryNode:
         ] == []
 
     def test_invalid_entry_reported(self):
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(nodes=[_node("n0")], entry_node_id="n99")
         violations = [
@@ -165,7 +165,7 @@ class TestCheckEntryNode:
         assert "n99" in violations[0]["message"]
 
     def test_no_entry_no_nodes_returns_empty(self):
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(nodes=[], entry_node_id="")
         assert [
@@ -178,7 +178,7 @@ class TestCheckEntryNode:
 class TestCheckBranchEdges:
     def test_valid_branch_node_returns_empty(self):
         """Branch node with exactly T and F outgoing edges."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0", NodeKind.BRANCH), _node("n1"), _node("n2")],
@@ -196,7 +196,7 @@ class TestCheckBranchEdges:
 
     def test_branch_node_missing_label_reported(self):
         """Branch node with only one outgoing edge."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0", NodeKind.BRANCH), _node("n1")],
@@ -213,7 +213,7 @@ class TestCheckBranchEdges:
 
     def test_branch_node_with_unlabeled_edge_reported(self):
         """Branch node with an unlabeled outgoing edge."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0", NodeKind.BRANCH), _node("n1")],
@@ -229,7 +229,7 @@ class TestCheckBranchEdges:
 
     def test_branch_converging_to_same_target_valid(self):
         """Branch node with T and F both pointing to same node is valid."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0", NodeKind.BRANCH), _node("n1")],
@@ -247,7 +247,7 @@ class TestCheckBranchEdges:
 
     def test_non_branch_with_labeled_edge_reported(self):
         """Plain node must not have T/F labeled edges."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0", NodeKind.PLAIN), _node("n1")],
@@ -263,7 +263,7 @@ class TestCheckBranchEdges:
 
     def test_non_branch_with_multiple_outgoing_reported(self):
         """Plain node must not have more than one outgoing edge."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0", NodeKind.PLAIN), _node("n1"), _node("n2")],
@@ -282,7 +282,7 @@ class TestCheckBranchEdges:
 
     def test_non_branch_with_single_unlabeled_edge_valid(self):
         """Plain node with one unlabeled outgoing edge is valid."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0"), _node("n1")],
@@ -297,7 +297,7 @@ class TestCheckBranchEdges:
 
     def test_trap_edge_on_branch_node_not_reported(self):
         """Trap edges must not count toward the branch edge invariant."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0", NodeKind.BRANCH), _node("n1"), _node("n2"), _node("n3")],
@@ -316,7 +316,7 @@ class TestCheckBranchEdges:
 
     def test_trap_edge_on_plain_node_not_reported(self):
         """Trap edges on plain nodes must not trigger non-branch violations."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0"), _node("n1"), _node("n2")],
@@ -336,7 +336,7 @@ class TestCheckBranchEdges:
 class TestCheckLeafFields:
     def test_leaf_node_with_no_graph_fields_valid(self):
         """Leaf node (ref) with no graph fields is valid."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(cls="MyClass", method="leafMethod")
         m["ref"] = True  # Mark as leaf node
@@ -353,7 +353,7 @@ class TestCheckLeafFields:
 
     def test_ref_node_with_edges_reported(self):
         """Ref node must not have edges field."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(cls="MyClass", method="leafMethod")
         m["ref"] = True
@@ -367,7 +367,7 @@ class TestCheckLeafFields:
 
     def test_cycle_node_with_nodes_reported(self):
         """Cycle node must not have nodes field."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(cls="MyClass", method="cycleMethod")
         m["cycle"] = True
@@ -383,7 +383,7 @@ class TestCheckLeafFields:
 class TestValidateTreeGlobalEdgeRefs:
     def test_drilldown_to_child_entry_no_violation(self):
         """Drilldown edge pointing to a child method's entry node is not dangling."""
-        from ftrace_validate import validate_tree
+        from org.mojo.tools.ftrace_validate import validate_tree
 
         child = _make_method(
             nodes=[_node("n99")],
@@ -408,7 +408,7 @@ class TestValidateTreeGlobalEdgeRefs:
 
     def test_genuinely_absent_node_violation(self):
         """Edge pointing to a node that exists nowhere in the tree is dangling."""
-        from ftrace_validate import validate_tree
+        from org.mojo.tools.ftrace_validate import validate_tree
 
         m = _make_method(
             nodes=[_node("n0")],
@@ -423,7 +423,7 @@ class TestValidateTreeGlobalEdgeRefs:
 
     def test_collect_all_node_ids_does_not_mutate(self):
         """_collect_all_node_ids is a pure function and does not mutate its input."""
-        from ftrace_validate import _collect_all_node_ids
+        from org.mojo.tools.ftrace_validate import _collect_all_node_ids
 
         child = _make_method(nodes=[_node("n5")], entry_node_id="n5")
         parent = _make_method(nodes=[_node("n0")], entry_node_id="n0")
@@ -438,7 +438,7 @@ class TestValidateTreeGlobalEdgeRefs:
 class TestCheckReachability:
     def test_all_nodes_reachable_valid(self):
         """All nodes with incoming edges are valid."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0"), _node("n1"), _node("n2")],
@@ -454,7 +454,7 @@ class TestCheckReachability:
 
     def test_unreachable_node_reported(self):
         """Node with no incoming edges (except entry) is unreachable."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0"), _node("n1"), _node("n2")],
@@ -469,7 +469,7 @@ class TestCheckReachability:
 
     def test_exception_edge_counts_as_incoming(self):
         """Node reached via exceptionEdge is reachable."""
-        from ftrace_validate import validate_method
+        from org.mojo.tools.ftrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0"), _node("n1")],

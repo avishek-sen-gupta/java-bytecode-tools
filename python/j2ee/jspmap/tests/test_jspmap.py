@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from j2ee.jspmap.jspmap import _candidate_names, run
+from org.mojo.tools.j2ee.jspmap.jspmap import _candidate_names, run
 
 # UnifiedBeans JSON — the format produced by merge-beans / parse-faces-config
 BEAN_REGISTRY = {

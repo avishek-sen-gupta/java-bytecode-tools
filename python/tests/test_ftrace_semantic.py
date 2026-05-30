@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from ftrace_semantic import (
+from org.mojo.tools.ftrace_semantic import (
     _classify_group,
     _resolve_edge_triples,
     assign_clusters_pass,
@@ -12,7 +12,7 @@ from ftrace_semantic import (
     merge_block_stmts,
     merge_stmts_pass,
 )
-from ftrace_types import (
+from org.mojo.tools.ftrace_types import (
     ClusterRole,
     NodeCounter,
     RawStmt,

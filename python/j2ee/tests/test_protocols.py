@@ -1,4 +1,4 @@
-from j2ee.protocols import (
+from org.mojo.tools.j2ee.protocols import (
     UnifiedBeans,
     UnifiedBean,
     WiringEntry,

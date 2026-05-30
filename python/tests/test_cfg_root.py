@@ -12,13 +12,13 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from cfg_root import (
+from org.mojo.tools.cfg_root import (
     build_envelope,
     collect_reachable,
     find_root_sig,
     load_ref_index_from_db,
 )
-from db_index._schema import CREATE_TABLES
+from org.mojo.tools.db_index._schema import CREATE_TABLES
 
 # ---------------------------------------------------------------------------
 # Fixtures / shared test data
@@ -228,7 +228,7 @@ def test_root_not_found_exits(tmp_path, monkeypatch):
         ],
     )
     with pytest.raises(SystemExit) as exc_info:
-        from cfg_root import main
+        from org.mojo.tools.cfg_root import main
 
         main()
     assert exc_info.value.code == 1
@@ -504,7 +504,7 @@ def test_db_and_input_mutually_exclusive(
         ],
     )
     with pytest.raises(SystemExit) as exc_info:
-        from cfg_root import main
+        from org.mojo.tools.cfg_root import main
 
         main()
     assert exc_info.value.code == 2  # argparse error exit code

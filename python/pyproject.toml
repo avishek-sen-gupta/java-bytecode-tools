@@ -18,52 +18,52 @@ dev = [
 ]
 
 [project.scripts]
-ftrace-semantic-to-dot = "ftrace_semantic_to_dot:main"
-xtrace-slice = "xtrace_slice:main"
-ftrace-semantic = "ftrace_semantic:main"
-ftrace-validate = "ftrace_validate:main"
-calltree = "calltree:main"
-frames-print = "frames_print:main"
-jspmap = "j2ee.jspmap.jspmap:main"
-reindex = "reindex:main"
-calltree-to-dot = "calltree_to_dot:main"
-calltree-print = "calltree_print:main"
-ddg-format = "ddg_format:main"
-parse-spring-beans = "j2ee.spring_beans_parser:main"
-parse-faces-config = "j2ee.faces_config_parser:main"
-parse-jsf-navigation = "j2ee.jsf_navigation_parser:main"
-extract-http-invokers = "j2ee.http_invoker:main"
-parse-remoting-config = "j2ee.remoting_config_parser:main"
-bridge-cross-war = "j2ee.cross_war_bridge:main"
-scan-getbean = "j2ee.scan_getbean:main"
-merge-beans = "j2ee.merge_beans:main"
-parse-web-xml = "j2ee.web_xml_parser_cli:main"
-prolog-emit = "prolog_emit:main"
-ast-emit = "ast_emit:main"
-prolog-runner = "prolog_runner:main"
-ftrace-src-flat-paths = "ftrace_src_flat_paths:main"
-reaching-conditions = "reaching_conditions:main"
-build-index-db = "db_index.build_index_db:main"
-index-sanity-check = "db_index.sanity_check:main"
-db-fw-calltree = "db_index.db_fw_calltree:main"
-compare-calltrees = "db_index.compare_calltrees:main"
-ftrace-to-dot = "ftrace_to_dot:main"
-cfg-root = "cfg_root:main"
-ftrace-source-enrich = "ftrace_source_enrich:main"
-java-src-cfg = "java_src_cfg:main"
-java-src-cfg-to-dot = "java_src_cfg_to_dot:main"
+ftrace-semantic-to-dot = "org.mojo.tools.ftrace_semantic_to_dot:main"
+xtrace-slice = "org.mojo.tools.xtrace_slice:main"
+ftrace-semantic = "org.mojo.tools.ftrace_semantic:main"
+ftrace-validate = "org.mojo.tools.ftrace_validate:main"
+calltree = "org.mojo.tools.calltree:main"
+frames-print = "org.mojo.tools.frames_print:main"
+jspmap = "org.mojo.tools.j2ee.jspmap.jspmap:main"
+reindex = "org.mojo.tools.reindex:main"
+calltree-to-dot = "org.mojo.tools.calltree_to_dot:main"
+calltree-print = "org.mojo.tools.calltree_print:main"
+ddg-format = "org.mojo.tools.ddg_format:main"
+parse-spring-beans = "org.mojo.tools.j2ee.spring_beans_parser:main"
+parse-faces-config = "org.mojo.tools.j2ee.faces_config_parser:main"
+parse-jsf-navigation = "org.mojo.tools.j2ee.jsf_navigation_parser:main"
+extract-http-invokers = "org.mojo.tools.j2ee.http_invoker:main"
+parse-remoting-config = "org.mojo.tools.j2ee.remoting_config_parser:main"
+bridge-cross-war = "org.mojo.tools.j2ee.cross_war_bridge:main"
+scan-getbean = "org.mojo.tools.j2ee.scan_getbean:main"
+merge-beans = "org.mojo.tools.j2ee.merge_beans:main"
+parse-web-xml = "org.mojo.tools.j2ee.web_xml_parser_cli:main"
+prolog-emit = "org.mojo.tools.prolog_emit:main"
+ast-emit = "org.mojo.tools.ast_emit:main"
+prolog-runner = "org.mojo.tools.prolog_runner:main"
+ftrace-src-flat-paths = "org.mojo.tools.ftrace_src_flat_paths:main"
+reaching-conditions = "org.mojo.tools.reaching_conditions:main"
+build-index-db = "org.mojo.tools.db_index.build_index_db:main"
+index-sanity-check = "org.mojo.tools.db_index.sanity_check:main"
+db-fw-calltree = "org.mojo.tools.db_index.db_fw_calltree:main"
+compare-calltrees = "org.mojo.tools.db_index.compare_calltrees:main"
+ftrace-to-dot = "org.mojo.tools.ftrace_to_dot:main"
+cfg-root = "org.mojo.tools.cfg_root:main"
+ftrace-source-enrich = "org.mojo.tools.ftrace_source_enrich:main"
+java-src-cfg = "org.mojo.tools.java_src_cfg:main"
+java-src-cfg-to-dot = "org.mojo.tools.java_src_cfg_to_dot:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.mutmut]
-paths_to_mutate = ["xtrace_slice.py"]
-also_copy = ["ftrace_types.py"]
+paths_to_mutate = ["org/mojo/tools/xtrace_slice.py"]
+also_copy = ["org/mojo/tools/ftrace_types.py"]
 pytest_add_cli_args = ["tests/test_xtrace_slice.py", "-x", "-k", "not CLI"]
 
 [tool.pyright]
 exclude = ["tests", ".venv", "mutants"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["."]
+packages = ["org"]

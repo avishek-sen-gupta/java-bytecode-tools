@@ -2,7 +2,7 @@
 
 import pytest
 
-from jimple_parse import (
+from org.mojo.tools.jimple_parse import (
     parse_rhs,
     parse_invoke_expr,
     parse_branch_condition,

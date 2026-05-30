@@ -1,13 +1,13 @@
 """Tests for prolog_extract: JSON → intermediate model."""
 
-from prolog_extract import (
+from org.mojo.tools.prolog_extract import (
     extract_cfg,
     extract_ddg,
     extract_combined,
     extract_ast_facts,
     parse_method_signature,
 )
-from prolog_model import (
+from org.mojo.tools.prolog_model import (
     AssignExprStmt,
     AssignInvokeStmt,
     AstFacts,

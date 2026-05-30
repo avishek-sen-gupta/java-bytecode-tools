@@ -4,7 +4,7 @@ import textwrap
 from pathlib import Path
 from unittest.mock import patch
 
-from reindex import (
+from org.mojo.tools.reindex import (
     parse_config_file,
     compile_sources,
     index_sources,
@@ -54,7 +54,9 @@ def test_encoding_flag_included_in_compile_when_set(tmp_path: Path) -> None:
     java_files = [tmp_path / "Foo.java"]
     java_files[0].touch()
 
-    with patch("reindex.run") as mock_run, patch("reindex.Path.mkdir"):
+    with patch("org.mojo.tools.reindex.run") as mock_run, patch(
+        "org.mojo.tools.reindex.Path.mkdir"
+    ):
         compile_sources(config, java_files)
 
     args = mock_run.call_args[0][0]
@@ -68,7 +70,9 @@ def test_encoding_flag_omitted_from_compile_when_empty(tmp_path: Path) -> None:
     java_files = [tmp_path / "Foo.java"]
     java_files[0].touch()
 
-    with patch("reindex.run") as mock_run, patch("reindex.Path.mkdir"):
+    with patch("org.mojo.tools.reindex.run") as mock_run, patch(
+        "org.mojo.tools.reindex.Path.mkdir"
+    ):
         compile_sources(config, java_files)
 
     args = mock_run.call_args[0][0]
@@ -81,7 +85,7 @@ def test_encoding_flag_omitted_from_compile_when_empty(tmp_path: Path) -> None:
 def test_encoding_flag_included_in_index_when_set(tmp_path: Path) -> None:
     config = _config(encoding="windows-874")
 
-    with patch("reindex.run") as mock_run:
+    with patch("org.mojo.tools.reindex.run") as mock_run:
         index_sources(config, [])
 
     args = mock_run.call_args[0][0]
@@ -93,7 +97,7 @@ def test_encoding_flag_included_in_index_when_set(tmp_path: Path) -> None:
 def test_encoding_flag_omitted_from_index_when_empty(tmp_path: Path) -> None:
     config = _config(encoding="")
 
-    with patch("reindex.run") as mock_run:
+    with patch("org.mojo.tools.reindex.run") as mock_run:
         index_sources(config, [])
 
     args = mock_run.call_args[0][0]
@@ -143,7 +147,9 @@ def test_lib_dir_jars_appear_on_classpath_in_compile(tmp_path: Path) -> None:
     jar.touch()
     config = _config(lib_dirs=(tmp_path,))
 
-    with patch("reindex.run") as mock_run, patch("reindex.Path.mkdir"):
+    with patch("org.mojo.tools.reindex.run") as mock_run, patch(
+        "org.mojo.tools.reindex.Path.mkdir"
+    ):
         compile_sources(config, [])
 
     cp_arg = mock_run.call_args[0][0]
@@ -156,7 +162,7 @@ def test_lib_dir_jars_appear_on_classpath_in_index(tmp_path: Path) -> None:
     jar.touch()
     config = _config(lib_dirs=(tmp_path,))
 
-    with patch("reindex.run") as mock_run:
+    with patch("org.mojo.tools.reindex.run") as mock_run:
         index_sources(config, [])
 
     cp_arg = mock_run.call_args[0][0]
@@ -271,7 +277,9 @@ def test_add_exports_flags_included_in_compile_when_set(tmp_path: Path) -> None:
     java_files = [tmp_path / "Foo.java"]
     java_files[0].touch()
 
-    with patch("reindex.run") as mock_run, patch("reindex.Path.mkdir"):
+    with patch("org.mojo.tools.reindex.run") as mock_run, patch(
+        "org.mojo.tools.reindex.Path.mkdir"
+    ):
         compile_sources(config, java_files)
 
     args = mock_run.call_args[0][0]
@@ -286,7 +294,9 @@ def test_add_exports_flags_omitted_from_compile_when_empty(tmp_path: Path) -> No
     java_files = [tmp_path / "Foo.java"]
     java_files[0].touch()
 
-    with patch("reindex.run") as mock_run, patch("reindex.Path.mkdir"):
+    with patch("org.mojo.tools.reindex.run") as mock_run, patch(
+        "org.mojo.tools.reindex.Path.mkdir"
+    ):
         compile_sources(config, java_files)
 
     args = mock_run.call_args[0][0]
@@ -296,7 +306,7 @@ def test_add_exports_flags_omitted_from_compile_when_empty(tmp_path: Path) -> No
 def test_add_exports_flags_included_in_index_when_set() -> None:
     config = _config_with_exports(add_exports=(_EXPORT,))
 
-    with patch("reindex.run") as mock_run:
+    with patch("org.mojo.tools.reindex.run") as mock_run:
         index_sources(config, [])
 
     args = mock_run.call_args[0][0]
@@ -308,7 +318,7 @@ def test_add_exports_flags_included_in_index_when_set() -> None:
 def test_add_exports_flags_omitted_from_index_when_empty() -> None:
     config = _config_with_exports()
 
-    with patch("reindex.run") as mock_run:
+    with patch("org.mojo.tools.reindex.run") as mock_run:
         index_sources(config, [])
 
     args = mock_run.call_args[0][0]

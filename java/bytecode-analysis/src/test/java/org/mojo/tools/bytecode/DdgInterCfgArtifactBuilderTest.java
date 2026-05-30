@@ -59,9 +59,8 @@ class DdgInterCfgArtifactBuilderTest {
 
     Artifact artifact = new DdgInterCfgArtifactBuilder(tracer).build(input);
 
-    assertNotNull(artifact, "Artifact should not be null");
-    assertNotNull(artifact.calltree(), "Calltree should not be null");
-    assertNotNull(artifact.ddg(), "DDG should not be null");
+    assertFalse(artifact.calltree().nodes().isEmpty(), "calltree must have nodes");
+    assertFalse(artifact.ddg().nodes().isEmpty(), "ddg must have nodes");
     assertEquals(
         PROCESS_ORDER_SIG,
         artifact.metadata().get("root"),
@@ -244,8 +243,8 @@ class DdgInterCfgArtifactBuilderTest {
     TestFieldDepEnricher testEnricher = new TestFieldDepEnricher();
     Artifact artifact = new DdgInterCfgArtifactBuilder(tracer, testEnricher, null).build(input);
 
-    assertNotNull(artifact, "Artifact should not be null");
-    assertNotNull(testEnricher.capturedScope, "Enricher should be called with inScopeMethodSigs");
+    assertFalse(
+        testEnricher.capturedScope.isEmpty(), "Enricher should be called with inScopeMethodSigs");
     assertTrue(
         testEnricher.capturedScope.contains(PROCESS_ORDER_SIG),
         "Enricher should receive PROCESS_ORDER_SIG in scope");
@@ -263,10 +262,8 @@ class DdgInterCfgArtifactBuilderTest {
 
     Artifact artifact = new DdgInterCfgArtifactBuilder(tracer, null, null).build(input);
 
-    assertNotNull(artifact, "Artifact should not be null");
-    assertNotNull(artifact.ddg(), "DDG should not be null");
     // With null enricher and single method with simple body, DDG should have some nodes
-    assertTrue(!artifact.ddg().nodes().isEmpty(), "DDG should have nodes from raw build");
+    assertFalse(artifact.ddg().nodes().isEmpty(), "DDG should have nodes from raw build");
   }
 
   @Test

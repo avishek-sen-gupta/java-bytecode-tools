@@ -1,11 +1,11 @@
 package org.mojo.tools.bytecode;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.mojo.tools.bytecode.artifact.DdgEdge;
 import org.mojo.tools.bytecode.artifact.DdgNode;
@@ -159,8 +159,7 @@ public class InterProcEdgeBuilder {
   public List<DdgEdge> buildParamEdges(
       List<DdgNode> nodes, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
 
-    Map<String, DdgNode> nodeIndex = new HashMap<>();
-    for (DdgNode n : nodes) nodeIndex.put(n.id(), n);
+    Map<String, DdgNode> nodeIndex = nodes.stream().collect(Collectors.toMap(DdgNode::id, n -> n));
 
     List<DdgEdge> edges = new ArrayList<>();
 

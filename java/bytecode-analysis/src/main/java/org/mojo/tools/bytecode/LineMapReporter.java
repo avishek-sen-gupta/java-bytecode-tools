@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import org.mojo.tools.bytecode.output.MethodLineMap;
 import sootup.core.graph.StmtGraph;
 import sootup.core.jimple.common.stmt.Stmt;
 import sootup.core.model.Body;
@@ -29,7 +30,7 @@ class LineMapReporter {
     JavaSootClass clazz =
         view.getClass(classType)
             .orElseThrow(() -> new RuntimeException("Class not found: " + className));
-    List<Map<String, Object>> methods =
+    List<MethodLineMap> methods =
         clazz.getMethods().stream()
             .filter(SootMethod::hasBody)
             .map(this::buildMethodLineMap)
@@ -41,7 +42,7 @@ class LineMapReporter {
     return result;
   }
 
-  private Map<String, Object> buildMethodLineMap(SootMethod method) {
+  private MethodLineMap buildMethodLineMap(SootMethod method) {
     Body body = method.getBody();
     StmtGraph<?> graph = body.getStmtGraph();
     List<Stmt> nodes = new ArrayList<>(graph.getNodes());
@@ -50,14 +51,13 @@ class LineMapReporter {
             .collect(Collectors.toMap(stmtAnalyzer::stmtLine, s -> 1, Integer::sum, TreeMap::new));
     int minLine = stmtAnalyzer.minLine(nodes);
     int maxLine = stmtAnalyzer.maxLine(nodes);
-    Map<String, Object> m = new LinkedHashMap<>();
-    m.put("method", method.getName());
-    m.put("signature", method.getSignature().toString());
-    m.put("lineStart", minLine);
-    m.put("lineEnd", maxLine);
-    m.put("stmtCount", nodes.size());
-    m.put("sourceLines", lineCounts.size());
-    m.put("lineMap", lineCounts);
-    return m;
+    return new MethodLineMap(
+        method.getName(),
+        method.getSignature().toString(),
+        minLine,
+        maxLine,
+        nodes.size(),
+        lineCounts.size(),
+        lineCounts);
   }
 }

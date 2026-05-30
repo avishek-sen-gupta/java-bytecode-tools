@@ -8,6 +8,7 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mojo.tools.bytecode.output.MethodLineMap;
 import sootup.java.bytecode.frontend.inputlocation.JavaClassPathAnalysisInputLocation;
 import sootup.java.core.views.JavaView;
 
@@ -36,23 +37,22 @@ class LineMapReporterTest {
     void methodsListHasExpectedSize() {
       Map<String, Object> result = reporter.dumpLineMap(ORDER_SERVICE);
       @SuppressWarnings("unchecked")
-      List<?> methods = (List<?>) result.get("methods");
+      List<MethodLineMap> methods = (List<MethodLineMap>) result.get("methods");
       int methodCount = (int) result.get("methodCount");
       assertEquals(methodCount, methods.size());
     }
 
     @Test
-    void eachMethodEntryHasRequiredKeys() {
+    void eachMethodEntryHasRequiredFields() {
       Map<String, Object> result = reporter.dumpLineMap(ORDER_SERVICE);
       @SuppressWarnings("unchecked")
-      List<Map<String, Object>> methods = (List<Map<String, Object>>) result.get("methods");
-      for (Map<String, Object> m : methods) {
-        assertTrue(m.containsKey("method"), "missing 'method'");
-        assertTrue(m.containsKey("lineStart"), "missing 'lineStart'");
-        assertTrue(m.containsKey("lineEnd"), "missing 'lineEnd'");
-        assertTrue(m.containsKey("stmtCount"), "missing 'stmtCount'");
-        assertTrue(m.containsKey("lineMap"), "missing 'lineMap'");
-      }
+      List<MethodLineMap> methods = (List<MethodLineMap>) result.get("methods");
+      assertFalse(methods.isEmpty());
+      MethodLineMap first = methods.get(0);
+      assertNotNull(first.method());
+      assertTrue(first.lineStart() > 0);
+      assertNotNull(first.lineMap());
+      assertFalse(first.lineMap().isEmpty());
     }
 
     @Test

@@ -14,4 +14,4 @@ exec java -Xss4m -Xmx8g \
   -Dorg.slf4j.simpleLogger.defaultLogLevel=info \
   -Dorg.slf4j.simpleLogger.showDateTime=true \
   -Dorg.slf4j.simpleLogger.dateTimeFormat="HH:mm:ss.SSS" \
-  -cp "$JAVA_CP" tools.bytecode.cli.CLI "$@"
+  -cp "$JAVA_CP" org.mojo.tools.bytecode.cli.CLI "$@"

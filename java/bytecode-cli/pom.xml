@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>tools.bytecode</groupId>
+        <groupId>org.mojo.tools.bytecode</groupId>
         <artifactId>java-bytecode-tools-parent</artifactId>
         <version>1.0-SNAPSHOT</version>
     </parent>
@@ -16,11 +16,11 @@
 
     <dependencies>
         <dependency>
-            <groupId>tools.bytecode</groupId>
+            <groupId>org.mojo.tools.bytecode</groupId>
             <artifactId>bytecode-model</artifactId>
         </dependency>
         <dependency>
-            <groupId>tools.bytecode</groupId>
+            <groupId>org.mojo.tools.bytecode</groupId>
             <artifactId>bytecode-analysis</artifactId>
         </dependency>
         <dependency>
@@ -28,7 +28,7 @@
             <artifactId>sootup.java.bytecode.frontend</artifactId>
         </dependency>
         <dependency>
-            <groupId>tools.bytecode</groupId>
+            <groupId>org.mojo.tools.bytecode</groupId>
             <artifactId>bytecode-el</artifactId>
         </dependency>
         <dependency>

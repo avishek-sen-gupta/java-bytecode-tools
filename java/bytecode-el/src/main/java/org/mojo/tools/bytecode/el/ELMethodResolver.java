@@ -1,0 +1,198 @@
+package org.mojo.tools.bytecode.el;
+
+import com.sun.el.parser.*;
+import java.beans.BeanInfo;
+import java.beans.IntrospectionException;
+import java.beans.Introspector;
+import java.beans.PropertyDescriptor;
+import java.io.StringReader;
+import java.lang.reflect.Method;
+import java.util.Map;
+
+/**
+ * Resolves JSF EL method binding expressions to their target class and method name using static
+ * type analysis against loaded class files.
+ *
+ * <p>Given an expression like "#{orderBean.customer.name}" and a bean registry mapping "orderBean"
+ * -> OrderBean.class, this resolver walks the property chain using Introspector to determine that
+ * "name" is a method on Customer.class.
+ */
+public class ELMethodResolver {
+
+  private final Map<String, Class<?>> beanRegistry;
+
+  public ELMethodResolver(Map<String, Class<?>> beanRegistry) {
+    this.beanRegistry = beanRegistry;
+  }
+
+  public ResolvedMethod resolve(String expression) {
+    Node ast;
+    try {
+      ELParser parser = new ELParser(new StringReader(expression));
+      ast = parser.CompositeExpression();
+    } catch (ParseException e) {
+      return null;
+    }
+
+    Node valueNode = extractAstValue(ast);
+    if (valueNode == null) return null;
+
+    int childCount = valueNode.jjtGetNumChildren();
+    if (childCount < 2) return null;
+
+    Node first = valueNode.jjtGetChild(0);
+    if (!(first instanceof AstIdentifier)) return null;
+
+    String beanName = first.getImage();
+    Class<?> currentType = beanRegistry.get(beanName);
+    if (currentType == null) return null;
+
+    for (int i = 1; i < childCount - 1; i++) {
+      currentType = resolveStep(currentType, valueNode.jjtGetChild(i));
+      if (currentType == null) return null;
+    }
+
+    Node lastSuffix = valueNode.jjtGetChild(childCount - 1);
+    if (!(lastSuffix instanceof AstDotSuffix)) return null;
+
+    String methodName = lastSuffix.getImage();
+    return new ResolvedMethod(currentType, methodName);
+  }
+
+  public ResolvedMethod resolveWithGenerics(String expression) {
+    Node ast;
+    try {
+      ELParser parser = new ELParser(new StringReader(expression));
+      ast = parser.CompositeExpression();
+    } catch (ParseException e) {
+      return null;
+    }
+
+    Node valueNode = extractAstValue(ast);
+    if (valueNode == null) return null;
+
+    int childCount = valueNode.jjtGetNumChildren();
+    if (childCount < 2) return null;
+
+    Node first = valueNode.jjtGetChild(0);
+    if (!(first instanceof AstIdentifier)) return null;
+
+    String beanName = first.getImage();
+    Class<?> currentType = beanRegistry.get(beanName);
+    if (currentType == null) return null;
+
+    String lastPropertyName = null;
+    Class<?> lastPropertyOwner = null;
+
+    for (int i = 1; i < childCount - 1; i++) {
+      Node suffix = valueNode.jjtGetChild(i);
+      if (suffix instanceof AstDotSuffix) {
+        lastPropertyOwner = currentType;
+        lastPropertyName = suffix.getImage();
+        currentType = resolveProperty(currentType, lastPropertyName);
+      } else if (suffix instanceof AstBracketSuffix) {
+        if (lastPropertyName != null && lastPropertyOwner != null) {
+          currentType = resolvePropertyThenElement(lastPropertyOwner, lastPropertyName);
+        } else {
+          currentType = resolveCollectionElement(currentType);
+        }
+        lastPropertyName = null;
+        lastPropertyOwner = null;
+      }
+      if (currentType == null) return null;
+    }
+
+    Node lastSuffix = valueNode.jjtGetChild(childCount - 1);
+    if (!(lastSuffix instanceof AstDotSuffix)) return null;
+
+    String methodName = lastSuffix.getImage();
+    return new ResolvedMethod(currentType, methodName);
+  }
+
+  private Node extractAstValue(Node root) {
+    if (root == null || root.jjtGetNumChildren() == 0) return null;
+
+    Node child = root.jjtGetChild(0);
+    if (child instanceof AstDeferredExpression || child instanceof AstDynamicExpression) {
+      if (child.jjtGetNumChildren() == 0) return null;
+      child = child.jjtGetChild(0);
+    }
+
+    if (child instanceof AstValue) return child;
+    return null;
+  }
+
+  private Class<?> resolveStep(Class<?> currentType, Node suffix) {
+    if (suffix instanceof AstDotSuffix) {
+      return resolveProperty(currentType, suffix.getImage());
+    } else if (suffix instanceof AstBracketSuffix) {
+      return resolveCollectionElement(currentType);
+    }
+    return null;
+  }
+
+  private Class<?> resolveProperty(Class<?> clazz, String propertyName) {
+    try {
+      BeanInfo beanInfo = Introspector.getBeanInfo(clazz);
+      for (PropertyDescriptor pd : beanInfo.getPropertyDescriptors()) {
+        if (pd.getName().equals(propertyName)) {
+          Method readMethod = pd.getReadMethod();
+          if (readMethod == null) return null;
+          Class<?> returnType = readMethod.getReturnType();
+          if (returnType == Object.class) return null;
+          return returnType;
+        }
+      }
+    } catch (IntrospectionException e) {
+      // Cannot introspect
+    }
+    return null;
+  }
+
+  private Class<?> resolveCollectionElement(Class<?> collectionType) {
+    if (collectionType.isArray()) {
+      Class<?> component = collectionType.getComponentType();
+      return component == Object.class ? null : component;
+    }
+    return null;
+  }
+
+  private Class<?> resolvePropertyThenElement(Class<?> clazz, String propertyName) {
+    try {
+      BeanInfo beanInfo = Introspector.getBeanInfo(clazz);
+      for (PropertyDescriptor pd : beanInfo.getPropertyDescriptors()) {
+        if (pd.getName().equals(propertyName)) {
+          Method readMethod = pd.getReadMethod();
+          if (readMethod == null) return null;
+          return GenericTypeResolver.resolveElementType(readMethod);
+        }
+      }
+    } catch (IntrospectionException e) {
+      // Cannot introspect
+    }
+    return null;
+  }
+
+  public static class ResolvedMethod {
+    private final Class<?> declaringClass;
+    private final String methodName;
+
+    public ResolvedMethod(Class<?> declaringClass, String methodName) {
+      this.declaringClass = declaringClass;
+      this.methodName = methodName;
+    }
+
+    public Class<?> getDeclaringClass() {
+      return declaringClass;
+    }
+
+    public String getMethodName() {
+      return methodName;
+    }
+
+    @Override
+    public String toString() {
+      return declaringClass.getName() + "." + methodName;
+    }
+  }
+}

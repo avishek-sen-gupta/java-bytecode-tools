@@ -12,7 +12,9 @@ import java.util.stream.Collectors;
 import org.mojo.tools.bytecode.output.BlockTrace;
 import org.mojo.tools.bytecode.output.CfgBlock;
 import org.mojo.tools.bytecode.output.CfgBlockStmt;
+import org.mojo.tools.bytecode.output.CfgChild;
 import org.mojo.tools.bytecode.output.CfgEdge;
+import org.mojo.tools.bytecode.output.MethodCfg;
 import org.mojo.tools.bytecode.output.TrapHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -73,24 +75,14 @@ public class ForwardTracer {
    * @param callSiteLine source line of the call site (omitted if <= 0)
    * @return map suitable for inclusion in the "children" list
    */
-  Map<String, Object> buildChildNode(
-      String calleeSig, Classification classification, int callSiteLine) {
-    Map<String, Object> node = new LinkedHashMap<>();
-    node.put(F_CLASS, extractClassName(calleeSig));
-    node.put(F_METHOD, extractMethodName(calleeSig));
-    node.put(F_METHOD_SIGNATURE, calleeSig);
-
-    if (callSiteLine > 0) {
-      node.put(F_CALL_SITE_LINE, callSiteLine);
-    }
-
-    switch (classification) {
-      case NORMAL -> node.put(F_REF, true);
-      case CYCLE -> node.put(F_CYCLE, true);
-      case FILTERED -> node.put(F_FILTERED, true);
-    }
-
-    return node;
+  CfgChild buildChildNode(String calleeSig, Classification classification, int callSiteLine) {
+    String className = extractClassName(calleeSig);
+    String method = extractMethodName(calleeSig);
+    Integer csLine = callSiteLine > 0 ? callSiteLine : null;
+    Boolean ref = classification == Classification.NORMAL ? Boolean.TRUE : null;
+    Boolean cycle = classification == Classification.CYCLE ? Boolean.TRUE : null;
+    Boolean filtered = classification == Classification.FILTERED ? Boolean.TRUE : null;
+    return new CfgChild(className, method, calleeSig, csLine, ref, cycle, filtered);
   }
 
   /** Return the ID of the first block whose stmts contain {@code line}, or {@code ""}. */
@@ -129,19 +121,10 @@ public class ForwardTracer {
    * <p>No recursion. Each callee becomes a ref/cycle/filtered leaf via {@link #buildChildNode}.
    * Called in a flat loop for all discovered methods.
    */
-  private Map<String, Object> buildMethodCFG(
+  private MethodCfg buildMethodCFG(
       String sig, Map<String, SootMethod> sigToMethod, DiscoveryResult discovery) {
     SootMethod method = sigToMethod.get(sig);
     CallFrame frame = tracer.buildFrame(method, sig);
-
-    Map<String, Object> node = new LinkedHashMap<>();
-    node.put(F_CLASS, frame.className());
-    node.put(F_METHOD, frame.methodName());
-    node.put(F_METHOD_SIGNATURE, sig);
-    node.put(F_LINE_START, frame.entryLine());
-    node.put(F_LINE_END, frame.exitLine());
-    node.put(F_SOURCE_LINE_COUNT, frame.exitLine() - frame.entryLine() + 1);
-    node.put(F_SOURCE_TRACE, frame.sourceTrace());
 
     BlockTrace blockInfo = buildBlockTrace(method);
     List<Map<String, Object>> blocks = new ArrayList<>();
@@ -168,21 +151,9 @@ public class ForwardTracer {
       if (edge.trapType() != null) edgeMap.put("trapType", edge.trapType());
       edges.add(edgeMap);
     }
-    List<Map<String, Object>> traps = new ArrayList<>();
-    for (TrapHandler trap : blockInfo.traps()) {
-      Map<String, Object> trapMap = new LinkedHashMap<>();
-      trapMap.put("handler", trap.handler());
-      trapMap.put("type", trap.type());
-      trapMap.put("coveredBlocks", trap.coveredBlocks());
-      trapMap.put("handlerBlocks", trap.handlerBlocks());
-      traps.add(trapMap);
-    }
-    node.put(F_BLOCKS, blocks);
-    node.put(F_EDGES, edges);
-    node.put(F_TRAPS, traps);
 
     List<DiscoveryResult.CalleeEntry> callees = discovery.calleeMap().getOrDefault(sig, List.of());
-    List<Map<String, Object>> children = new ArrayList<>();
+    List<CfgChild> children = new ArrayList<>();
     for (int i = 0; i < callees.size(); i++) {
       DiscoveryResult.CalleeEntry entry = callees.get(i);
       int csLine = resolveCallSiteLine(frame, entry.signature());
@@ -205,9 +176,19 @@ public class ForwardTracer {
       drilldown.put(F_KIND, "drilldown");
       edges.add(drilldown);
     }
-    node.put(F_CHILDREN, children);
 
-    return node;
+    return new MethodCfg(
+        frame.className(),
+        frame.methodName(),
+        sig,
+        frame.entryLine(),
+        frame.exitLine(),
+        frame.exitLine() - frame.entryLine() + 1,
+        frame.sourceTrace(),
+        blocks,
+        edges,
+        blockInfo.traps(),
+        children);
   }
 
   /**
@@ -282,7 +263,7 @@ public class ForwardTracer {
     // deterministic and the JsonGenerator (not thread-safe) is always written from this thread.
     // Memory is bounded by nThreads in-flight bodies, not the full corpus.
     ExecutorService pool = Executors.newFixedThreadPool(nThreads);
-    List<Map.Entry<String, Future<Map<String, Object>>>> futures = new ArrayList<>(total);
+    List<Map.Entry<String, Future<MethodCfg>>> futures = new ArrayList<>(total);
     for (String sig : sigToMethod.keySet()) {
       futures.add(Map.entry(sig, pool.submit(() -> buildMethodCFG(sig, sigToMethod, discovery))));
     }
@@ -294,7 +275,7 @@ public class ForwardTracer {
         om.createGenerator(output.toFile(), com.fasterxml.jackson.core.JsonEncoding.UTF8)) {
       gen.writeStartObject();
       gen.writeObjectFieldStart("refIndex");
-      for (Map.Entry<String, Future<Map<String, Object>>> entry : futures) {
+      for (Map.Entry<String, Future<MethodCfg>> entry : futures) {
         count++;
         if (count % 50 == 0 || count == total) {
           log.info(

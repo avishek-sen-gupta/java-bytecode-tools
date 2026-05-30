@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mojo.tools.bytecode.output.BlockTrace;
 import org.mojo.tools.bytecode.output.CfgBlock;
+import org.mojo.tools.bytecode.output.CfgChild;
 import org.mojo.tools.bytecode.output.CfgEdge;
 import org.mojo.tools.bytecode.output.TrapHandler;
 import sootup.core.model.SootMethod;
@@ -23,6 +24,50 @@ import sootup.java.core.views.JavaView;
 class ForwardTracerTest {
 
   private final ForwardTracer tracer = new ForwardTracer();
+
+  @Nested
+  class BuildChildNode {
+
+    @Test
+    void normalClassificationSetsRef() {
+      CfgChild child =
+          tracer.buildChildNode("<com.example.Foo: void bar(int)>", Classification.NORMAL, 42);
+      assertEquals("com.example.Foo", child.className());
+      assertEquals("bar", child.method());
+      assertEquals("<com.example.Foo: void bar(int)>", child.methodSignature());
+      assertEquals(42, child.callSiteLine());
+      assertEquals(Boolean.TRUE, child.ref());
+      assertNull(child.cycle());
+      assertNull(child.filtered());
+    }
+
+    @Test
+    void cycleClassificationSetsCycle() {
+      CfgChild child =
+          tracer.buildChildNode("<com.example.Foo: void bar(int)>", Classification.CYCLE, 0);
+      assertNull(child.callSiteLine());
+      assertNull(child.ref());
+      assertEquals(Boolean.TRUE, child.cycle());
+      assertNull(child.filtered());
+    }
+
+    @Test
+    void filteredClassificationSetsFiltered() {
+      CfgChild child =
+          tracer.buildChildNode("<com.example.Foo: void bar(int)>", Classification.FILTERED, 5);
+      assertEquals(5, child.callSiteLine());
+      assertNull(child.ref());
+      assertNull(child.cycle());
+      assertEquals(Boolean.TRUE, child.filtered());
+    }
+
+    @Test
+    void zeroCallSiteLineYieldsNullCallSiteLine() {
+      CfgChild child =
+          tracer.buildChildNode("<com.example.Foo: void bar(int)>", Classification.NORMAL, 0);
+      assertNull(child.callSiteLine());
+    }
+  }
 
   @Nested
   class ExtractClassName {

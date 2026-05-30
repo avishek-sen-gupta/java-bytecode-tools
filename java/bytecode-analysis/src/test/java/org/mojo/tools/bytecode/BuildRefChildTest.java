@@ -2,9 +2,9 @@ package org.mojo.tools.bytecode;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.util.Map;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mojo.tools.bytecode.output.CfgChild;
 
 class BuildRefChildTest {
 
@@ -16,15 +16,15 @@ class BuildRefChildTest {
 
     @Test
     void normalClassificationProducesRefNode() {
-      Map<String, Object> node = tracer.buildChildNode(SIG, Classification.NORMAL, 42);
+      CfgChild node = tracer.buildChildNode(SIG, Classification.NORMAL, 42);
 
-      assertEquals("com.example.Foo", node.get(ForwardTracer.F_CLASS));
-      assertEquals("bar", node.get(ForwardTracer.F_METHOD));
-      assertEquals(SIG, node.get(ForwardTracer.F_METHOD_SIGNATURE));
-      assertEquals(true, node.get(ForwardTracer.F_REF));
-      assertNull(node.get(ForwardTracer.F_CYCLE));
-      assertNull(node.get(ForwardTracer.F_FILTERED));
-      assertEquals(42, node.get(ForwardTracer.F_CALL_SITE_LINE));
+      assertEquals("com.example.Foo", node.className());
+      assertEquals("bar", node.method());
+      assertEquals(SIG, node.methodSignature());
+      assertEquals(Boolean.TRUE, node.ref());
+      assertNull(node.cycle());
+      assertNull(node.filtered());
+      assertEquals(42, node.callSiteLine());
     }
   }
 
@@ -33,11 +33,11 @@ class BuildRefChildTest {
 
     @Test
     void cycleClassificationProducesCycleNode() {
-      Map<String, Object> node = tracer.buildChildNode(SIG, Classification.CYCLE, 10);
+      CfgChild node = tracer.buildChildNode(SIG, Classification.CYCLE, 10);
 
-      assertEquals(true, node.get(ForwardTracer.F_CYCLE));
-      assertNull(node.get(ForwardTracer.F_REF));
-      assertNull(node.get(ForwardTracer.F_FILTERED));
+      assertEquals(Boolean.TRUE, node.cycle());
+      assertNull(node.ref());
+      assertNull(node.filtered());
     }
   }
 
@@ -46,11 +46,11 @@ class BuildRefChildTest {
 
     @Test
     void filteredClassificationProducesFilteredNode() {
-      Map<String, Object> node = tracer.buildChildNode(SIG, Classification.FILTERED, 5);
+      CfgChild node = tracer.buildChildNode(SIG, Classification.FILTERED, 5);
 
-      assertEquals(true, node.get(ForwardTracer.F_FILTERED));
-      assertNull(node.get(ForwardTracer.F_REF));
-      assertNull(node.get(ForwardTracer.F_CYCLE));
+      assertEquals(Boolean.TRUE, node.filtered());
+      assertNull(node.ref());
+      assertNull(node.cycle());
     }
   }
 
@@ -59,23 +59,23 @@ class BuildRefChildTest {
 
     @Test
     void positiveCallSiteLineIncluded() {
-      Map<String, Object> node = tracer.buildChildNode(SIG, Classification.NORMAL, 42);
+      CfgChild node = tracer.buildChildNode(SIG, Classification.NORMAL, 42);
 
-      assertEquals(42, node.get(ForwardTracer.F_CALL_SITE_LINE));
+      assertEquals(42, node.callSiteLine());
     }
 
     @Test
     void negativeCallSiteLineOmitted() {
-      Map<String, Object> node = tracer.buildChildNode(SIG, Classification.NORMAL, -1);
+      CfgChild node = tracer.buildChildNode(SIG, Classification.NORMAL, -1);
 
-      assertNull(node.get(ForwardTracer.F_CALL_SITE_LINE));
+      assertNull(node.callSiteLine());
     }
 
     @Test
     void zeroCallSiteLineOmitted() {
-      Map<String, Object> node = tracer.buildChildNode(SIG, Classification.NORMAL, 0);
+      CfgChild node = tracer.buildChildNode(SIG, Classification.NORMAL, 0);
 
-      assertNull(node.get(ForwardTracer.F_CALL_SITE_LINE));
+      assertNull(node.callSiteLine());
     }
   }
 
@@ -84,12 +84,12 @@ class BuildRefChildTest {
 
     @Test
     void extractsClassAndMethodFromSignature() {
-      Map<String, Object> node =
+      CfgChild node =
           tracer.buildChildNode(
               "<com.example.app.OrderService: void processOrder(int)>", Classification.NORMAL, 7);
 
-      assertEquals("com.example.app.OrderService", node.get(ForwardTracer.F_CLASS));
-      assertEquals("processOrder", node.get(ForwardTracer.F_METHOD));
+      assertEquals("com.example.app.OrderService", node.className());
+      assertEquals("processOrder", node.method());
     }
   }
 }

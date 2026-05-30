@@ -141,16 +141,7 @@ public class ForwardTracer {
       blockMap.put("stmts", stmts);
       blocks.add(blockMap);
     }
-    List<Map<String, Object>> edges = new ArrayList<>();
-    for (CfgEdge edge : blockInfo.edges()) {
-      Map<String, Object> edgeMap = new LinkedHashMap<>();
-      edgeMap.put("fromBlock", edge.fromBlock());
-      edgeMap.put("toBlock", edge.toBlock());
-      if (edge.label() != null) edgeMap.put("label", edge.label());
-      if (edge.kind() != null) edgeMap.put(F_KIND, edge.kind());
-      if (edge.trapType() != null) edgeMap.put("trapType", edge.trapType());
-      edges.add(edgeMap);
-    }
+    List<CfgEdge> edges = new ArrayList<>(blockInfo.edges());
 
     List<DiscoveryResult.CalleeEntry> callees = discovery.calleeMap().getOrDefault(sig, List.of());
     List<CfgChild> children = new ArrayList<>();
@@ -170,11 +161,13 @@ public class ForwardTracer {
       blocks.add(refBlock);
 
       String srcBlock = findBlockForLine(blocks, csLine);
-      Map<String, Object> drilldown = new LinkedHashMap<>();
-      drilldown.put("fromBlock", srcBlock.isEmpty() ? firstBlockId(blocks) : srcBlock);
-      drilldown.put("toBlock", refBlockId);
-      drilldown.put(F_KIND, "drilldown");
-      edges.add(drilldown);
+      edges.add(
+          new CfgEdge(
+              srcBlock.isEmpty() ? firstBlockId(blocks) : srcBlock,
+              refBlockId,
+              null,
+              "drilldown",
+              null));
     }
 
     return new MethodCfg(

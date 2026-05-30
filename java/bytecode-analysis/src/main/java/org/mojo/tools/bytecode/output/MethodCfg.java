@@ -16,6 +16,6 @@ public record MethodCfg(
     int sourceLineCount,
     List<SourceLine> sourceTrace,
     List<Map<String, Object>> blocks,
-    List<Map<String, Object>> edges,
+    List<CfgEdge> edges,
     List<TrapHandler> traps,
     List<CfgChild> children) {}

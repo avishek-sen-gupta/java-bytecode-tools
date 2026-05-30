@@ -323,6 +323,34 @@ class ForwardTracerTest {
   }
 
   @Nested
+  class MethodCfgEdgesTyped {
+
+    @Test
+    void methodCfgEdgesFieldIsListOfCfgEdge() {
+      // Verifies at compile time that MethodCfg.edges() returns List<CfgEdge>, not List<Map<...>>.
+      // If MethodCfg.edges is still List<Map<String,Object>>, this test will not compile.
+      CfgEdge edge = new CfgEdge("B0", "B1", null, null, null);
+      org.mojo.tools.bytecode.output.MethodCfg cfg =
+          new org.mojo.tools.bytecode.output.MethodCfg(
+              "com.example.Foo",
+              "bar",
+              "<com.example.Foo: void bar()>",
+              1,
+              5,
+              5,
+              List.of(),
+              List.of(),
+              List.of(edge),
+              List.of(),
+              List.of());
+      List<CfgEdge> edges = cfg.edges();
+      assertFalse(edges.isEmpty());
+      assertEquals("B0", edges.get(0).fromBlock());
+      assertEquals("B1", edges.get(0).toBlock());
+    }
+  }
+
+  @Nested
   class FindBlockForLine {
 
     private Map<String, Object> block(String id, int... lines) {

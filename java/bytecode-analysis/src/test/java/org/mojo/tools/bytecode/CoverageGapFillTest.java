@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.*;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mojo.tools.bytecode.output.CfgBlock;
+import org.mojo.tools.bytecode.output.CfgBlockStmt;
 
 class CoverageGapFillTest {
 
@@ -64,23 +66,26 @@ class CoverageGapFillTest {
 
     @Test
     void extractsPositiveLines() {
-      Map<String, Object> block =
-          Map.of(
-              "stmts",
+      CfgBlock block =
+          new CfgBlock(
+              "B0",
               List.of(
-                  Map.of("line", -1), Map.of("line", 14), Map.of("line", 14), Map.of("line", 15)));
+                  new CfgBlockStmt("s0", -1),
+                  new CfgBlockStmt("s1", 14),
+                  new CfgBlockStmt("s2", 14),
+                  new CfgBlockStmt("s3", 15)));
       assertEquals(Set.of(14, 15), tracer.sourceLines(block));
     }
 
     @Test
     void emptyForAllNegative() {
-      Map<String, Object> block = Map.of("stmts", List.of(Map.of("line", -1)));
+      CfgBlock block = new CfgBlock("B0", List.of(new CfgBlockStmt("s0", -1)));
       assertTrue(tracer.sourceLines(block).isEmpty());
     }
 
     @Test
     void emptyStmts() {
-      Map<String, Object> block = Map.of("stmts", List.of());
+      CfgBlock block = new CfgBlock("B0", List.of());
       assertTrue(tracer.sourceLines(block).isEmpty());
     }
   }

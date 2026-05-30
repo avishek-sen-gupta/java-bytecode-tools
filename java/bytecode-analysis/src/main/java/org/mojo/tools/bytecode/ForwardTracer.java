@@ -338,6 +338,24 @@ public class ForwardTracer {
     return tracer::computeCallees;
   }
 
+  /** Mutable accumulator used while building trap data during block traversal. */
+  private static final class TrapBuilder {
+    final String handler;
+    final String type;
+    final List<String> coveredBlocks = new ArrayList<>();
+    List<String> handlerBlocks = new ArrayList<>();
+
+    TrapBuilder(String handler, String type) {
+      this.handler = handler;
+      this.type = type;
+    }
+
+    TrapHandler build() {
+      return new TrapHandler(
+          handler, type, new ArrayList<>(coveredBlocks), new ArrayList<>(handlerBlocks));
+    }
+  }
+
   /** Build block-level CFG trace from a method body. */
   public BlockTrace buildBlockTrace(SootMethod method) {
     Body body = method.getBody();
@@ -351,25 +369,18 @@ public class ForwardTracer {
       stmtToBlockId.put(block.getHead(), statementIdIndex.globalId(block.getHead()));
     }
 
-    Map<String, Map<String, Object>> trapsMap = new LinkedHashMap<>();
-    List<Map<String, Object>> blockList = new ArrayList<>();
-    List<Map<String, Object>> edgeList = new ArrayList<>();
+    Map<String, TrapBuilder> trapsMap = new LinkedHashMap<>();
+    List<CfgBlock> blockList = new ArrayList<>();
+    List<CfgEdge> edgeList = new ArrayList<>();
 
     for (BasicBlock<?> block : blocks) {
       String blockId = statementIdIndex.globalId(block.getHead());
-      Map<String, Object> blockMap = new LinkedHashMap<>();
-      blockMap.put("id", blockId);
 
-      List<Map<String, Object>> stmtList = new ArrayList<>();
+      List<CfgBlockStmt> stmtList = new ArrayList<>();
       for (Stmt stmt : block.getStmts()) {
-        Map<String, Object> s = new LinkedHashMap<>();
         int line = stmtAnalyzer.stmtLine(stmt);
-        s.put("stmtId", statementIdIndex.globalId(stmt));
-        s.put("line", line);
-
-        stmtList.add(s);
+        stmtList.add(new CfgBlockStmt(statementIdIndex.globalId(stmt), line));
       }
-      blockMap.put("stmts", stmtList);
 
       // Build top-level edges
       List<? extends BasicBlock<?>> successors = block.getSuccessors();
@@ -377,13 +388,8 @@ public class ForwardTracer {
       for (int si = 0; si < successors.size(); si++) {
         String succId = stmtToBlockId.get(successors.get(si).getHead());
         if (succId != null) {
-          Map<String, Object> edge = new LinkedHashMap<>();
-          edge.put("fromBlock", blockId);
-          edge.put("toBlock", succId);
-          if (isBranch) {
-            edge.put("label", si == 0 ? "T" : "F");
-          }
-          edgeList.add(edge);
+          String label = isBranch ? (si == 0 ? "T" : "F") : null;
+          edgeList.add(new CfgEdge(blockId, succId, label, null, null));
         }
       }
 
@@ -399,53 +405,32 @@ public class ForwardTracer {
             String succId = stmtToBlockId.get(succBlock.getHead());
             if (succId != null) {
               String trapKey = succId + ":" + type;
-              Map<String, Object> trap =
-                  trapsMap.computeIfAbsent(
-                      trapKey,
-                      k -> {
-                        Map<String, Object> m = new LinkedHashMap<>();
-                        m.put("handler", succId);
-                        m.put("type", type.toString());
-                        m.put("coveredBlocks", new ArrayList<String>());
-                        return m;
-                      });
-              @SuppressWarnings("unchecked")
-              List<String> covered = (List<String>) trap.get("coveredBlocks");
-              covered.add(blockId);
+              TrapBuilder trap =
+                  trapsMap.computeIfAbsent(trapKey, k -> new TrapBuilder(succId, type.toString()));
+              trap.coveredBlocks.add(blockId);
 
               // Emit trap edge so intra-slice BFS can reach handler blocks
-              Map<String, Object> trapEdge = new LinkedHashMap<>();
-              trapEdge.put("fromBlock", blockId);
-              trapEdge.put("toBlock", succId);
-              trapEdge.put("kind", "trap");
-              trapEdge.put("trapType", type.toString());
-              edgeList.add(trapEdge);
+              edgeList.add(new CfgEdge(blockId, succId, null, "trap", type.toString()));
             }
           });
 
-      blockList.add(blockMap);
+      blockList.add(new CfgBlock(blockId, stmtList));
     }
-
-    Map<String, Object> result = new LinkedHashMap<>();
-    result.put("blocks", blockList);
-    result.put("edges", edgeList);
 
     // Build successor lookup for BFS from normal-flow edges only (exclude trap edges).
     // Trap edges are included in edgeList for intra-slice use but must not affect
     // normalFlow computation or handler-block discovery.
     Map<String, List<String>> succMap = new LinkedHashMap<>();
-    for (Map<String, Object> edge : edgeList) {
-      if ("trap".equals(edge.get("kind"))) continue;
-      String from = (String) edge.get("fromBlock");
-      String to = (String) edge.get("toBlock");
-      succMap.computeIfAbsent(from, k -> new ArrayList<>()).add(to);
+    for (CfgEdge edge : edgeList) {
+      if ("trap".equals(edge.kind())) continue;
+      succMap.computeIfAbsent(edge.fromBlock(), k -> new ArrayList<>()).add(edge.toBlock());
     }
 
     // Compute normal flow: blocks reachable from method entry via normal successors.
     // Handler entries are only reachable via exceptional edges, so they won't appear here.
     Set<String> normalFlow = new LinkedHashSet<>();
     Queue<String> nfQueue = new ArrayDeque<>();
-    String entryBlockId = blockList.isEmpty() ? "" : (String) blockList.get(0).get("id");
+    String entryBlockId = blockList.isEmpty() ? "" : blockList.get(0).id();
     if (!entryBlockId.isEmpty()) nfQueue.add(entryBlockId);
     while (!nfQueue.isEmpty()) {
       String current = nfQueue.poll();
@@ -458,11 +443,10 @@ public class ForwardTracer {
 
     // Identify handler blocks for each trap (reachability from handler start,
     // stopping at normal-flow blocks to avoid including post-handler merge points)
-    for (Map<String, Object> trap : trapsMap.values()) {
-      String handlerId = (String) trap.get("handler");
+    for (TrapBuilder trap : trapsMap.values()) {
       Set<String> handlerBlocks = new LinkedHashSet<>();
       Queue<String> queue = new ArrayDeque<>();
-      queue.add(handlerId);
+      queue.add(trap.handler);
 
       while (!queue.isEmpty()) {
         String current = queue.poll();
@@ -474,114 +458,58 @@ public class ForwardTracer {
           }
         }
       }
-      trap.put("handlerBlocks", new ArrayList<>(handlerBlocks));
+      trap.handlerBlocks = new ArrayList<>(handlerBlocks);
     }
 
     // --- Gap-fill: add intermediate blocks missing from coveredBlocks ---
     Map<String, Set<String>> predMap = buildPredecessorMap(succMap);
     Set<String> allHandlerEntries = new HashSet<>();
-    for (Map<String, Object> trap : trapsMap.values()) {
-      allHandlerEntries.add((String) trap.get("handler"));
+    for (TrapBuilder trap : trapsMap.values()) {
+      allHandlerEntries.add(trap.handler);
     }
-    for (Map<String, Object> trap : trapsMap.values()) {
-      @SuppressWarnings("unchecked")
-      List<String> coveredList = (List<String>) trap.get("coveredBlocks");
+    for (TrapBuilder trap : trapsMap.values()) {
       Set<String> filled =
-          fillCoverageGaps(new LinkedHashSet<>(coveredList), succMap, predMap, allHandlerEntries);
-      trap.put("coveredBlocks", new ArrayList<>(filled));
+          fillCoverageGaps(
+              new LinkedHashSet<>(trap.coveredBlocks), succMap, predMap, allHandlerEntries);
+      trap.coveredBlocks.clear();
+      trap.coveredBlocks.addAll(filled);
     }
 
     // --- Detect inlined handler copies (e.g., normal-path finally blocks) ---
-    Map<String, Map<String, Object>> blockById = new LinkedHashMap<>();
-    for (Map<String, Object> b : blockList) {
-      blockById.put((String) b.get("id"), b);
+    Map<String, CfgBlock> blockById = new LinkedHashMap<>();
+    for (CfgBlock b : blockList) {
+      blockById.put(b.id(), b);
     }
     Set<String> allAssigned = new HashSet<>();
-    for (Map<String, Object> trap : trapsMap.values()) {
-      @SuppressWarnings("unchecked")
-      List<String> hb = (List<String>) trap.get("handlerBlocks");
-      @SuppressWarnings("unchecked")
-      List<String> cb = (List<String>) trap.get("coveredBlocks");
-      allAssigned.addAll(hb);
-      allAssigned.addAll(cb);
+    for (TrapBuilder trap : trapsMap.values()) {
+      allAssigned.addAll(trap.handlerBlocks);
+      allAssigned.addAll(trap.coveredBlocks);
     }
-    for (Map<String, Object> trap : trapsMap.values()) {
-      String handlerId = (String) trap.get("handler");
-      Map<String, Object> handlerBlock = blockById.get(handlerId);
+    for (TrapBuilder trap : trapsMap.values()) {
+      CfgBlock handlerBlock = blockById.get(trap.handler);
       if (handlerBlock == null) continue;
       Set<Integer> handlerLines = sourceLines(handlerBlock);
       if (handlerLines.isEmpty()) continue;
-      @SuppressWarnings("unchecked")
-      List<String> hblocks = (List<String>) trap.get("handlerBlocks");
-      for (Map<String, Object> b : blockList) {
-        String bid = (String) b.get("id");
-        if (allAssigned.contains(bid)) continue;
+      for (CfgBlock b : blockList) {
+        if (allAssigned.contains(b.id())) continue;
         Set<Integer> blines = sourceLines(b);
         if (!blines.isEmpty() && handlerLines.containsAll(blines)) {
-          hblocks.add(bid);
-          allAssigned.add(bid);
+          trap.handlerBlocks.add(b.id());
+          allAssigned.add(b.id());
         }
       }
     }
 
-    result.put("traps", new ArrayList<>(trapsMap.values()));
+    List<TrapHandler> typedTraps = trapsMap.values().stream().map(TrapBuilder::build).toList();
 
-    List<CfgBlock> typedBlocks =
-        blockList.stream()
-            .map(
-                m -> {
-                  @SuppressWarnings("unchecked")
-                  List<Map<String, Object>> rawStmts = (List<Map<String, Object>>) m.get("stmts");
-                  List<CfgBlockStmt> stmts =
-                      rawStmts.stream()
-                          .map(
-                              s ->
-                                  new CfgBlockStmt(
-                                      (String) s.get("stmtId"),
-                                      ((Number) s.get("line")).intValue()))
-                          .toList();
-                  return new CfgBlock((String) m.get("id"), stmts);
-                })
-            .toList();
-
-    List<CfgEdge> typedEdges =
-        edgeList.stream()
-            .map(
-                m ->
-                    new CfgEdge(
-                        (String) m.get("fromBlock"),
-                        (String) m.get("toBlock"),
-                        (String) m.get("label"),
-                        (String) m.get("kind"),
-                        (String) m.get("trapType")))
-            .toList();
-
-    List<TrapHandler> typedTraps =
-        trapsMap.values().stream()
-            .map(
-                m -> {
-                  @SuppressWarnings("unchecked")
-                  List<String> covered = (List<String>) m.get("coveredBlocks");
-                  @SuppressWarnings("unchecked")
-                  List<String> handlerBlocks = (List<String>) m.get("handlerBlocks");
-                  return new TrapHandler(
-                      (String) m.get("handler"),
-                      (String) m.get("type"),
-                      new ArrayList<>(covered),
-                      handlerBlocks != null ? new ArrayList<>(handlerBlocks) : List.of());
-                })
-            .toList();
-
-    return new BlockTrace(typedBlocks, typedEdges, typedTraps);
+    return new BlockTrace(blockList, edgeList, typedTraps);
   }
 
   /** Extract positive source line numbers from a block's stmts. */
-  @SuppressWarnings("unchecked")
-  Set<Integer> sourceLines(Map<String, Object> blockMap) {
+  Set<Integer> sourceLines(CfgBlock block) {
     Set<Integer> lines = new LinkedHashSet<>();
-    for (Map<String, Object> stmt : (List<Map<String, Object>>) blockMap.get("stmts")) {
-      int line = ((Number) stmt.get("line")).intValue();
-      if (line > 0) lines.add(line);
+    for (CfgBlockStmt stmt : block.stmts()) {
+      if (stmt.line() > 0) lines.add(stmt.line());
     }
     return lines;
   }

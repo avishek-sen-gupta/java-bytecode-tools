@@ -29,7 +29,7 @@ The agent requires a JSON config file specifying which classes to instrument. Ea
 ```
 
 - `class_patterns` — required, non-empty. Java regexes matched against FQCNs in dot notation.
-- `method_patterns` — optional. If present, must be non-empty. Method names intercepted by `enabled` mode. Overridden by `methods=` agent arg or `-Dlogging.agent.methods` system property.
+- `method_patterns` — optional. If present, must be non-empty. Method names intercepted by `enabled` mode.
 
 ## Attach
 
@@ -57,10 +57,6 @@ The agent fails with an error if no config file is provided.
 | `-Dlogging.agent.stack=true` | Include call stack (up to 12 frames) in every JSON event |
 
 Modes compose: you can combine `trace`, `branch`, and `json` in a single run.
-
-### Additional agent arg
-
-`methods=prepareStatement,executeQuery` — JDBC methods to intercept for `enabled` mode (default: `prepareStatement`).
 
 ## JSON Event Schema
 

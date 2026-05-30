@@ -106,7 +106,6 @@ public class LoggingAgent {
     private static final String PROP_BRANCH      = "logging.agent.branch";
     private static final String PROP_STACK       = "logging.agent.stack";
     private static final String PROP_CLASS_PATTERNS = "logging.agent.class-patterns";
-    private static final String PROP_METHODS     = "logging.agent.methods";
     private static final String PROP_JFR         = "logging.agent.jfr";
     private static final String PROP_JFR_OUTPUT  = "logging.agent.jfr.output";
     private static final String PROP_JFR_JSON    = "logging.agent.jfr.json.output";
@@ -171,36 +170,18 @@ public class LoggingAgent {
 
     public static void premain(String agentArgs, Instrumentation inst) throws Exception {
         String classPatternsPath = null;
-        Set<String> methodOverride = new HashSet<>();
 
         if (agentArgs != null && !agentArgs.isEmpty()) {
             for (String kv : agentArgs.split(";")) {
                 String[] parts = kv.split("=", 2);
                 if (parts.length != 2) continue;
-                switch (parts[0].trim()) {
-                    case "methods":
-                        for (String m : parts[1].split(",")) {
-                            String trimmed = m.trim();
-                            if (!trimmed.isEmpty()) methodOverride.add(trimmed);
-                        }
-                        break;
-                    case "class_patterns":
-                        classPatternsPath = parts[1].trim();
-                        break;
+                if (parts[0].trim().equals("class_patterns")) {
+                    classPatternsPath = parts[1].trim();
                 }
             }
         }
-        // System property overrides agent-arg values (set via -D flags)
         String sysPatternsPath = System.getProperty(PROP_CLASS_PATTERNS);
         if (sysPatternsPath != null && !sysPatternsPath.isEmpty()) classPatternsPath = sysPatternsPath;
-        String sysMethods = System.getProperty(PROP_METHODS);
-        if (sysMethods != null && !sysMethods.isEmpty()) {
-            methodOverride.clear();
-            for (String m : sysMethods.split(",")) {
-                String trimmed = m.trim();
-                if (!trimmed.isEmpty()) methodOverride.add(trimmed);
-            }
-        }
 
         if (classPatternsPath == null || classPatternsPath.isEmpty()) {
             System.err.println("[LoggingAgent] ERROR: no class-patterns config provided — cannot instrument.");
@@ -210,9 +191,7 @@ public class LoggingAgent {
         }
 
         final TracePatterns tracePatterns = TracePatterns.fromJson(Path.of(classPatternsPath));
-        final Set<String> methods = methodOverride.isEmpty()
-                ? new HashSet<>(tracePatterns.methods())
-                : methodOverride;
+        final Set<String> methods = new HashSet<>(tracePatterns.methods());
 
         System.err.println("[LoggingAgent] loaded — call-site methods: " + methods
                 + " | class-patterns: " + classPatternsPath + " (" + tracePatterns.classPatternCount() + " pattern(s))");

@@ -8,6 +8,7 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mojo.tools.bytecode.output.SourceLine;
 import sootup.java.bytecode.frontend.inputlocation.JavaClassPathAnalysisInputLocation;
 import sootup.java.core.views.JavaView;
 
@@ -198,8 +199,8 @@ class IntraproceduralSlicerTest {
     return ((List<Map<String, Object>>) result.get("traces"))
         .stream()
             .flatMap(t -> ((List<Map<String, Object>>) t.get("paths")).stream())
-            .flatMap(p -> ((List<Map<String, Object>>) p.get("sourceTrace")).stream())
-            .map(entry -> (int) entry.get(StmtAnalyzer.KEY_LINE))
+            .flatMap(p -> ((List<SourceLine>) p.get("sourceTrace")).stream())
+            .map(SourceLine::line)
             .collect(java.util.stream.Collectors.toList());
   }
 }

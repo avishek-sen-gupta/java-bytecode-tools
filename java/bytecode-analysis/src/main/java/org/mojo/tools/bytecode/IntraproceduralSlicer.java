@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.mojo.tools.bytecode.output.SourceLine;
+import org.mojo.tools.bytecode.output.StmtDetail;
 import sootup.core.graph.StmtGraph;
 import sootup.core.jimple.common.stmt.Stmt;
 import sootup.core.model.Body;
@@ -79,8 +81,8 @@ class IntraproceduralSlicer {
   }
 
   private Map<String, Object> buildPathMap(List<Stmt> pathStmts) {
-    List<Map<String, Object>> stmtDetails = stmtAnalyzer.buildStmtDetails(pathStmts);
-    List<Map<String, Object>> sourceTrace = stmtAnalyzer.deduplicateToSourceLines(stmtDetails);
+    List<StmtDetail> stmtDetails = stmtAnalyzer.buildStmtDetails(pathStmts);
+    List<SourceLine> sourceTrace = stmtAnalyzer.deduplicateToSourceLines(stmtDetails);
     Map<String, Object> pathMap = new LinkedHashMap<>();
     pathMap.put("stmtCount", pathStmts.size());
     pathMap.put("sourceLineCount", sourceTrace.size());

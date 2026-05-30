@@ -1,7 +1,8 @@
 package org.mojo.tools.bytecode;
 
 import java.util.List;
-import java.util.Map;
+import org.mojo.tools.bytecode.output.SourceLine;
+import org.mojo.tools.bytecode.output.StmtDetail;
 
 record CallFrame(
     String className,
@@ -9,5 +10,5 @@ record CallFrame(
     String methodSignature,
     int entryLine,
     int exitLine,
-    List<Map<String, Object>> sourceTrace,
-    List<Map<String, Object>> stmtDetails) {}
+    List<SourceLine> sourceTrace,
+    List<StmtDetail> stmtDetails) {}

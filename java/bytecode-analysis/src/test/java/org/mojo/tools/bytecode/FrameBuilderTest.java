@@ -55,9 +55,9 @@ class FrameBuilderTest {
     }
 
     @Test
-    void sourceTraceEntriesHaveLineKey() {
+    void sourceTraceEntriesHavePositiveLine() {
       CallFrame frame = builder.buildFrame(processOrder, processOrder.getSignature().toString());
-      assertTrue(frame.sourceTrace().stream().allMatch(e -> e.containsKey(StmtAnalyzer.KEY_LINE)));
+      assertTrue(frame.sourceTrace().stream().allMatch(e -> e.line() > 0));
     }
   }
 
@@ -87,8 +87,8 @@ class FrameBuilderTest {
           .forEach(
               e ->
                   assertTrue(
-                      e.containsKey(StmtAnalyzer.KEY_CALLS),
-                      "Flat frame trace entries should have calls key"));
+                      e.calls() != null && !e.calls().isEmpty(),
+                      "Flat frame trace entries should have calls"));
     }
   }
 }

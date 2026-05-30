@@ -2,6 +2,8 @@ package org.mojo.tools.bytecode;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import org.mojo.tools.bytecode.output.SourceLine;
+import org.mojo.tools.bytecode.output.StmtDetail;
 import sootup.core.graph.StmtGraph;
 import sootup.core.jimple.basic.StmtPositionInfo;
 import sootup.core.jimple.common.expr.AbstractInvokeExpr;
@@ -49,30 +51,26 @@ public final class StmtAnalyzer {
         .collect(Collectors.toList());
   }
 
-  List<Map<String, Object>> buildStmtDetails(List<Stmt> stmts) {
-    return stmts.stream()
-        .map(
-            stmt -> {
-              Map<String, Object> detail = new LinkedHashMap<>();
-              detail.put(KEY_LINE, stmtLine(stmt));
-              detail.put(KEY_JIMPLE, stmt.toString());
+  List<StmtDetail> buildStmtDetails(List<Stmt> stmts) {
+    return stmts.stream().map(this::toStmtDetail).collect(Collectors.toList());
+  }
 
-              Optional<AbstractInvokeExpr> invoke = extractInvoke(stmt);
-              if (invoke.isPresent()) {
-                var sig = invoke.get().getMethodSignature();
-                detail.put(
-                    KEY_CALL_TARGET,
-                    sig.getDeclClassType().getFullyQualifiedName() + "." + sig.getName());
-                detail.put(KEY_CALL_ARGS, invoke.get().getArgCount());
-              }
-              if (stmt instanceof JIfStmt) {
-                detail.put(KEY_BRANCH, ((JIfStmt) stmt).getCondition().toString());
-              } else if (stmt instanceof JSwitchStmt) {
-                detail.put(KEY_BRANCH, "switch");
-              }
-              return detail;
-            })
-        .collect(Collectors.toList());
+  private StmtDetail toStmtDetail(Stmt stmt) {
+    Optional<AbstractInvokeExpr> invoke = extractInvoke(stmt);
+    String callTarget =
+        invoke
+            .map(
+                inv -> {
+                  var sig = inv.getMethodSignature();
+                  return sig.getDeclClassType().getFullyQualifiedName() + "." + sig.getName();
+                })
+            .orElse(null);
+    int callArgCount = invoke.map(AbstractInvokeExpr::getArgCount).orElse(0);
+    String branch =
+        stmt instanceof JIfStmt
+            ? ((JIfStmt) stmt).getCondition().toString()
+            : stmt instanceof JSwitchStmt ? "switch" : null;
+    return new StmtDetail(stmtLine(stmt), stmt.toString(), callTarget, callArgCount, branch);
   }
 
   /**
@@ -80,40 +78,33 @@ public final class StmtAnalyzer {
    * Stream.collect — accumulates into a growing list, merging into the last element when lines are
    * consecutive.
    */
-  List<Map<String, Object>> deduplicateToSourceLines(List<Map<String, Object>> stmtDetails) {
+  List<SourceLine> deduplicateToSourceLines(List<StmtDetail> stmtDetails) {
     return stmtDetails.stream().collect(ArrayList::new, this::foldDetail, List::addAll);
   }
 
-  private void foldDetail(List<Map<String, Object>> acc, Map<String, Object> detail) {
-    int line = (int) detail.get(KEY_LINE);
-    if (!acc.isEmpty() && (int) acc.get(acc.size() - 1).get(KEY_LINE) == line) {
-      mergeDetail(acc.get(acc.size() - 1), detail);
+  private void foldDetail(List<SourceLine> acc, StmtDetail detail) {
+    if (!acc.isEmpty() && acc.get(acc.size() - 1).line() == detail.line()) {
+      SourceLine last = acc.remove(acc.size() - 1);
+      acc.add(mergeDetail(last, detail));
     } else {
-      acc.add(toEntry(detail));
+      acc.add(toSourceLine(detail));
     }
   }
 
-  private Map<String, Object> toEntry(Map<String, Object> detail) {
-    Map<String, Object> entry = new LinkedHashMap<>();
-    entry.put(KEY_LINE, detail.get(KEY_LINE));
-    if (detail.containsKey(KEY_CALL_TARGET)) {
-      entry.put(KEY_CALLS, new ArrayList<>(List.of((String) detail.get(KEY_CALL_TARGET))));
-    }
-    if (detail.containsKey(KEY_BRANCH)) {
-      entry.put(KEY_BRANCH, detail.get(KEY_BRANCH));
-    }
-    return entry;
+  private SourceLine toSourceLine(StmtDetail detail) {
+    List<String> calls =
+        detail.callTarget() != null ? new ArrayList<>(List.of(detail.callTarget())) : null;
+    return new SourceLine(detail.line(), calls, detail.branch());
   }
 
-  private void mergeDetail(Map<String, Object> target, Map<String, Object> detail) {
-    if (detail.containsKey(KEY_CALL_TARGET)) {
-      @SuppressWarnings("unchecked")
-      List<String> calls = (List<String>) target.computeIfAbsent(KEY_CALLS, k -> new ArrayList<>());
-      calls.add((String) detail.get(KEY_CALL_TARGET));
+  private SourceLine mergeDetail(SourceLine existing, StmtDetail detail) {
+    List<String> calls = existing.calls() != null ? new ArrayList<>(existing.calls()) : null;
+    if (detail.callTarget() != null) {
+      if (calls == null) calls = new ArrayList<>();
+      calls.add(detail.callTarget());
     }
-    if (detail.containsKey(KEY_BRANCH)) {
-      target.put(KEY_BRANCH, detail.get(KEY_BRANCH));
-    }
+    String branch = detail.branch() != null ? detail.branch() : existing.branch();
+    return new SourceLine(existing.line(), calls, branch);
   }
 
   int findCallSiteLine(CallFrame caller, CallFrame callee) {
@@ -122,13 +113,11 @@ public final class StmtAnalyzer {
     // Exact match attempt
     int line =
         caller.sourceTrace().stream()
-            .filter(entry -> entry.containsKey(KEY_CALLS))
+            .filter(entry -> entry.calls() != null)
             .flatMapToInt(
                 entry -> {
-                  @SuppressWarnings("unchecked")
-                  List<String> calls = (List<String>) entry.get(KEY_CALLS);
-                  if (calls.stream().anyMatch(call -> call.equals(calleeTarget))) {
-                    return java.util.stream.IntStream.of((int) entry.get(KEY_LINE));
+                  if (entry.calls().stream().anyMatch(call -> call.equals(calleeTarget))) {
+                    return java.util.stream.IntStream.of(entry.line());
                   }
                   return java.util.stream.IntStream.empty();
                 })
@@ -139,13 +128,12 @@ public final class StmtAnalyzer {
 
     // Fallback: match by method name only (interface→impl dispatch)
     return caller.sourceTrace().stream()
-        .filter(entry -> entry.containsKey(KEY_CALLS))
+        .filter(entry -> entry.calls() != null)
         .flatMapToInt(
             entry -> {
-              @SuppressWarnings("unchecked")
-              List<String> calls = (List<String>) entry.get(KEY_CALLS);
-              if (calls.stream().anyMatch(call -> call.endsWith("." + callee.methodName()))) {
-                return java.util.stream.IntStream.of((int) entry.get(KEY_LINE));
+              if (entry.calls().stream()
+                  .anyMatch(call -> call.endsWith("." + callee.methodName()))) {
+                return java.util.stream.IntStream.of(entry.line());
               }
               return java.util.stream.IntStream.empty();
             })

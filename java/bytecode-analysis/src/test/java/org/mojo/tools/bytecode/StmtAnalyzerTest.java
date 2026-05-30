@@ -4,12 +4,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mojo.tools.bytecode.output.SourceLine;
+import org.mojo.tools.bytecode.output.StmtDetail;
 import sootup.core.graph.StmtGraph;
 import sootup.core.jimple.common.stmt.Stmt;
 import sootup.core.model.SootMethod;
@@ -20,6 +20,8 @@ import sootup.java.core.views.JavaView;
 
 class StmtAnalyzerTest {
 
+  private static final String CP =
+      Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
   private static final StmtAnalyzer analyzer = new StmtAnalyzer();
   private static JavaView view;
   private static List<Stmt> orderServiceStmts;
@@ -42,15 +44,15 @@ class StmtAnalyzerTest {
   class BuildStmtDetails {
     @Test
     void returnsOneEntryPerStmt() {
-      List<Map<String, Object>> details = analyzer.buildStmtDetails(orderServiceStmts);
+      List<StmtDetail> details = analyzer.buildStmtDetails(orderServiceStmts);
       assertEquals(orderServiceStmts.size(), details.size());
     }
 
     @Test
-    void everyEntryHasLineAndJimpleKeys() {
-      List<Map<String, Object>> details = analyzer.buildStmtDetails(orderServiceStmts);
-      assertTrue(details.stream().allMatch(d -> d.containsKey(StmtAnalyzer.KEY_LINE)));
-      assertTrue(details.stream().allMatch(d -> d.containsKey(StmtAnalyzer.KEY_JIMPLE)));
+    void everyEntryHasLineAndJimple() {
+      List<StmtDetail> details = analyzer.buildStmtDetails(orderServiceStmts);
+      assertTrue(details.stream().allMatch(d -> d.line() >= 0));
+      assertTrue(details.stream().allMatch(d -> d.jimple() != null));
     }
 
     @Test
@@ -65,23 +67,23 @@ class StmtAnalyzerTest {
   class DeduplicateToSourceLines {
     @Test
     void mergesConsecutiveSameLineEntries() {
-      List<Map<String, Object>> input =
+      List<StmtDetail> input =
           List.of(
-              mapOf(StmtAnalyzer.KEY_LINE, 10, StmtAnalyzer.KEY_CALL_TARGET, "com.Foo.bar"),
-              mapOf(StmtAnalyzer.KEY_LINE, 10, StmtAnalyzer.KEY_CALL_TARGET, "com.Foo.baz"),
-              mapOf(StmtAnalyzer.KEY_LINE, 11));
-      List<Map<String, Object>> result = analyzer.deduplicateToSourceLines(input);
+              new StmtDetail(10, "stmt1", "com.Foo.bar", 0, null),
+              new StmtDetail(10, "stmt2", "com.Foo.baz", 0, null),
+              new StmtDetail(11, "stmt3", null, 0, null));
+      List<SourceLine> result = analyzer.deduplicateToSourceLines(input);
       assertEquals(2, result.size());
-      assertEquals(10, result.get(0).get(StmtAnalyzer.KEY_LINE));
-      @SuppressWarnings("unchecked")
-      List<String> calls = (List<String>) result.get(0).get(StmtAnalyzer.KEY_CALLS);
-      assertEquals(2, calls.size());
+      assertEquals(10, result.get(0).line());
+      assertEquals(2, result.get(0).calls().size());
     }
 
     @Test
     void doesNotMergeDifferentLines() {
-      List<Map<String, Object>> input =
-          List.of(mapOf(StmtAnalyzer.KEY_LINE, 10), mapOf(StmtAnalyzer.KEY_LINE, 11));
+      List<StmtDetail> input =
+          List.of(
+              new StmtDetail(10, "stmt1", null, 0, null),
+              new StmtDetail(11, "stmt2", null, 0, null));
       assertEquals(2, analyzer.deduplicateToSourceLines(input).size());
     }
   }
@@ -143,9 +145,8 @@ class StmtAnalyzerTest {
   class FindCallSiteLine {
     @Test
     void returnsLineOfExactCallTarget() {
-      Map<String, Object> entry = new LinkedHashMap<>();
-      entry.put(StmtAnalyzer.KEY_LINE, 42);
-      entry.put(StmtAnalyzer.KEY_CALLS, List.of("com.example.app.OrderRepository.findById"));
+      SourceLine entry =
+          new SourceLine(42, List.of("com.example.app.OrderRepository.findById"), null);
       CallFrame caller =
           new CallFrame(
               "com.example.app.OrderService",
@@ -177,9 +178,7 @@ class StmtAnalyzerTest {
 
     @Test
     void fallsBackToMethodNameSuffixMatch() {
-      Map<String, Object> entry = new LinkedHashMap<>();
-      entry.put(StmtAnalyzer.KEY_LINE, 55);
-      entry.put(StmtAnalyzer.KEY_CALLS, List.of("com.example.app.SomeImpl.process"));
+      SourceLine entry = new SourceLine(55, List.of("com.example.app.SomeImpl.process"), null);
       CallFrame caller = new CallFrame("com.A", "m", "<s>", 50, 60, List.of(entry), List.of());
       CallFrame callee =
           new CallFrame("com.example.app.OtherImpl", "process", "<s>", 1, 5, List.of(), List.of());
@@ -188,10 +187,29 @@ class StmtAnalyzerTest {
     }
   }
 
-  // Helper
-  private static Map<String, Object> mapOf(Object... kvs) {
-    Map<String, Object> m = new LinkedHashMap<>();
-    for (int i = 0; i < kvs.length; i += 2) m.put((String) kvs[i], kvs[i + 1]);
-    return m;
+  @Nested
+  class TypedRecords {
+    @Test
+    void buildStmtDetails_returns_typed_records() {
+      var tracer = new BytecodeTracer(CP, "com.example.app", null);
+      var method = tracer.resolveMethodByName("com.example.app.OrderService", "processOrder");
+      var stmts = new ArrayList<>(method.getBody().getStmtGraph().getNodes());
+      List<StmtDetail> details = analyzer.buildStmtDetails(stmts);
+      assertFalse(details.isEmpty());
+      StmtDetail first = details.get(0);
+      assertTrue(first.line() > 0);
+      assertNotNull(first.jimple());
+    }
+
+    @Test
+    void deduplicateToSourceLines_returns_typed_records() {
+      var tracer = new BytecodeTracer(CP, "com.example.app", null);
+      var method = tracer.resolveMethodByName("com.example.app.OrderService", "processOrder");
+      var stmts = new ArrayList<>(method.getBody().getStmtGraph().getNodes());
+      List<StmtDetail> details = analyzer.buildStmtDetails(stmts);
+      List<SourceLine> lines = analyzer.deduplicateToSourceLines(details);
+      assertFalse(lines.isEmpty());
+      assertTrue(lines.stream().allMatch(l -> l.line() > 0));
+    }
   }
 }

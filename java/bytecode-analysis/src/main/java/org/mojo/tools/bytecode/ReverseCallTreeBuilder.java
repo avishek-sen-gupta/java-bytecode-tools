@@ -1,6 +1,7 @@
 package org.mojo.tools.bytecode;
 
 import java.util.*;
+import org.mojo.tools.bytecode.output.CallTree;
 import org.mojo.tools.bytecode.output.CallTreeEdge;
 import org.mojo.tools.bytecode.output.CallTreeNode;
 import sootup.core.model.SootMethod;
@@ -13,7 +14,7 @@ public class ReverseCallTreeBuilder {
     this.tracer = tracer;
   }
 
-  public Map<String, Object> build(
+  public CallTree build(
       String toClass,
       String toMethod,
       String fromClass,
@@ -49,7 +50,7 @@ public class ReverseCallTreeBuilder {
     if (fromClass != null) metadata.put("fromClass", fromClass);
     if (fromLine > 0) metadata.put("fromLine", fromLine);
 
-    return Map.of("nodes", nodes, "calls", calls, "metadata", metadata);
+    return new CallTree(nodes, calls, metadata);
   }
 
   private Map<String, List<String>> buildReverseMap() {

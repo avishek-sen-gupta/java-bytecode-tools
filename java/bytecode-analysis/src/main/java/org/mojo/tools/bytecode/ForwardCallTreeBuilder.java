@@ -2,6 +2,7 @@ package org.mojo.tools.bytecode;
 
 import java.util.*;
 import java.util.regex.Pattern;
+import org.mojo.tools.bytecode.output.CallTree;
 import org.mojo.tools.bytecode.output.CallTreeEdge;
 import org.mojo.tools.bytecode.output.CallTreeNode;
 import sootup.core.jimple.common.stmt.Stmt;
@@ -15,8 +16,7 @@ public class ForwardCallTreeBuilder {
     this.tracer = tracer;
   }
 
-  public Map<String, Object> build(
-      String fromClass, String fromMethod, List<String> patterns, int maxDepth) {
+  public CallTree build(String fromClass, String fromMethod, List<String> patterns, int maxDepth) {
     var method = tracer.resolveMethodByName(fromClass, fromMethod);
     String rootSig = method.getSignature().toString();
     List<Pattern> compiled = patterns.stream().map(Pattern::compile).toList();
@@ -31,7 +31,7 @@ public class ForwardCallTreeBuilder {
     metadata.put("entryMethod", fromMethod);
     metadata.put("root", rootSig);
 
-    return Map.of("nodes", nodes, "calls", calls, "metadata", metadata);
+    return new CallTree(nodes, calls, metadata);
   }
 
   private void traverse(

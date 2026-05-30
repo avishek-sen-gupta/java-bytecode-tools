@@ -114,8 +114,10 @@ class _Builder:
         """Add a previously reserved block to the block order."""
         self._block_order.append(bid)
 
-    def add_stmt(self, block_id: str, line: int, text: str) -> None:
-        self._block_stmts[block_id].append({"line": line, "text": text})
+    def add_stmt(
+        self, block_id: str, line: int, text: str, node: Node | None = None
+    ) -> None:
+        self._block_stmts[block_id].append({"line": line, "text": text, "node": node})
 
     def add_edge(self, from_id: str, to_id: str, label: str = "") -> None:
         self._edges.append(CfgEdge(from_id, to_id, label))
@@ -254,19 +256,28 @@ def _build_stmts(
             current = _join(exits, ctx)
         elif t in ("return_statement", "throw_statement"):
             ctx.builder.add_stmt(
-                current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
+                current,
+                stmt.start_point[0] + 1,
+                _stmt_text(stmt, ctx.source),
+                node=stmt,
             )
             return []
         elif t == "break_statement":
             ctx.builder.add_stmt(
-                current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
+                current,
+                stmt.start_point[0] + 1,
+                _stmt_text(stmt, ctx.source),
+                node=stmt,
             )
             if ctx.break_target:
                 ctx.builder.add_edge(current, ctx.break_target)
             return []
         elif t == "continue_statement":
             ctx.builder.add_stmt(
-                current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
+                current,
+                stmt.start_point[0] + 1,
+                _stmt_text(stmt, ctx.source),
+                node=stmt,
             )
             if ctx.continue_target:
                 ctx.builder.add_edge(current, ctx.continue_target)
@@ -279,11 +290,17 @@ def _build_stmts(
                     return []
                 current = _join(exits, ctx)
                 ctx.builder.add_stmt(
-                    current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
+                    current,
+                    stmt.start_point[0] + 1,
+                    _stmt_text(stmt, ctx.source),
+                    node=stmt,
                 )
             else:
                 ctx.builder.add_stmt(
-                    current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
+                    current,
+                    stmt.start_point[0] + 1,
+                    _stmt_text(stmt, ctx.source),
+                    node=stmt,
                 )
     return [current]
 
@@ -294,7 +311,7 @@ def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     cond_block = ctx.builder.new_block()
     ctx.builder.add_edge(entry, cond_block)
     ctx.builder.add_stmt(
-        cond_block, cond.start_point[0] + 1, _stmt_text(cond, ctx.source)
+        cond_block, cond.start_point[0] + 1, _stmt_text(cond, ctx.source), node=cond
     )
 
     t_block = ctx.builder.new_block()
@@ -326,7 +343,9 @@ def _build_while(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
 
     cond = node.child_by_field_name("condition")
     assert cond is not None, "while_statement must have condition"
-    ctx.builder.add_stmt(header, cond.start_point[0] + 1, _stmt_text(cond, ctx.source))
+    ctx.builder.add_stmt(
+        header, cond.start_point[0] + 1, _stmt_text(cond, ctx.source), node=cond
+    )
 
     body_block = ctx.builder.new_block()
     ctx.builder.add_edge(header, body_block, "T")
@@ -350,12 +369,12 @@ def _build_for(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     cond = node.child_by_field_name("condition")
     if cond is not None:
         ctx.builder.add_stmt(
-            header, cond.start_point[0] + 1, _stmt_text(cond, ctx.source)
+            header, cond.start_point[0] + 1, _stmt_text(cond, ctx.source), node=cond
         )
     else:
         # enhanced_for: use the whole node first line as header label
         ctx.builder.add_stmt(
-            header, node.start_point[0] + 1, _stmt_text(node, ctx.source)
+            header, node.start_point[0] + 1, _stmt_text(node, ctx.source), node=node
         )
 
     body_block = ctx.builder.new_block()
@@ -403,7 +422,7 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     snap_try = ctx.builder.block_count()
     try_entry = ctx.builder.new_block()
     ctx.builder.add_edge(entry, try_entry)
-    ctx.builder.add_stmt(try_entry, node.start_point[0] + 1, "try {")
+    ctx.builder.add_stmt(try_entry, node.start_point[0] + 1, "try {", node=node)
 
     try_body = node.child_by_field_name("body")
     assert try_body is not None, "try_statement must have body"
@@ -423,7 +442,10 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
         catch_entry = ctx.builder.new_block()
         ctx.builder.add_edge(try_entry, catch_entry, f"catch:{exc_type}")
         ctx.builder.add_stmt(
-            catch_entry, clause.start_point[0] + 1, _stmt_text(clause, ctx.source)
+            catch_entry,
+            clause.start_point[0] + 1,
+            _stmt_text(clause, ctx.source),
+            node=clause,
         )
         catch_body = next((c for c in clause.children if c.type == "block"), None)
         assert catch_body is not None
@@ -439,7 +461,10 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
         snap_finally = ctx.builder.block_count()
         finally_block = ctx.builder.new_block()
         ctx.builder.add_stmt(
-            finally_block, finally_clause.start_point[0] + 1, "finally {"
+            finally_block,
+            finally_clause.start_point[0] + 1,
+            "finally {",
+            node=finally_clause,
         )
         for ex in all_exits:
             ctx.builder.add_edge(ex, finally_block)
@@ -488,7 +513,7 @@ def _build_do_while(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     cond = node.child_by_field_name("condition")
     assert cond is not None, "do_statement must have condition"
     ctx.builder.add_stmt(
-        cond_block, cond.start_point[0] + 1, _stmt_text(cond, ctx.source)
+        cond_block, cond.start_point[0] + 1, _stmt_text(cond, ctx.source), node=cond
     )
 
     for ex in body_exits:
@@ -512,6 +537,7 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
         cond_block,
         cond.start_point[0] + 1,
         "switch " + _stmt_text(cond, ctx.source),
+        node=cond,
     )
 
     switch_body = next((c for c in node.children if c.type == "switch_block"), None)
@@ -623,7 +649,13 @@ def _edge_dict(e: CfgEdge) -> dict:
 
 def cfg_to_json(cfg: MethodCfg) -> dict:
     """Convert MethodCfg to xtrace-compatible JSON dict."""
-    blocks = [{"id": b.id, "stmts": list(b.stmts)} for b in cfg.blocks]
+    blocks = [
+        {
+            "id": b.id,
+            "stmts": [{k: v for k, v in s.items() if k != "node"} for s in b.stmts],
+        }
+        for b in cfg.blocks
+    ]
     edges = [_edge_dict(e) for e in cfg.edges]
     regions = [{"kind": r.kind, "blocks": list(r.block_ids)} for r in cfg.regions]
     return {

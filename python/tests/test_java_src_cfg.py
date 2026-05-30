@@ -40,7 +40,23 @@ class TestBuilder:
         bid = b.new_block()
         b.add_stmt(bid, 5, "foo()")
         cfg = b.to_cfg("C", "m")
-        assert cfg.blocks[0].stmts == ({"line": 5, "text": "foo()"},)
+        assert cfg.blocks[0].stmts[0]["line"] == 5
+        assert cfg.blocks[0].stmts[0]["text"] == "foo()"
+
+    def test_add_stmt_stores_node(self):
+        sentinel = object()
+        b = _Builder()
+        bid = b.new_block()
+        b.add_stmt(bid, 5, "foo()", node=sentinel)
+        cfg = b.to_cfg("C", "m")
+        assert cfg.blocks[0].stmts[0]["node"] is sentinel
+
+    def test_add_stmt_node_defaults_to_none(self):
+        b = _Builder()
+        bid = b.new_block()
+        b.add_stmt(bid, 5, "foo()")
+        cfg = b.to_cfg("C", "m")
+        assert cfg.blocks[0].stmts[0]["node"] is None
 
     def test_add_edge_unlabelled(self):
         b = _Builder()
@@ -209,6 +225,24 @@ class TestCfgToJson:
         cfg = b.to_cfg("C", "m")
         edges = cfg_to_json(cfg)["trace"]["edges"]
         assert "label" not in edges[0]
+
+    def test_node_excluded_from_json_output(self):
+        sentinel = object()
+        b = _Builder()
+        bid = b.new_block()
+        b.add_stmt(bid, 1, "x = 1", node=sentinel)
+        cfg = b.to_cfg("C", "m")
+        stmts = cfg_to_json(cfg)["trace"]["blocks"][0]["stmts"]
+        assert "node" not in stmts[0]
+
+    def test_build_method_cfg_stmts_carry_ast_nodes(self):
+        from tree_sitter import Node
+
+        src = "public class X { void foo() { int x = 1; } }"
+        tree = _parse(src)
+        cfg = build_method_cfg(tree.root_node, src.encode(), "X", "foo")
+        stmt = cfg.blocks[0].stmts[0]
+        assert isinstance(stmt["node"], Node)
 
 
 # ── build_method_cfg: if/else ─────────────────────────────────────────────────

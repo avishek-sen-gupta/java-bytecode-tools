@@ -2,15 +2,16 @@ package org.mojo.tools.bytecode;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.mojo.tools.bytecode.output.IntraTrace;
+import org.mojo.tools.bytecode.output.MethodTrace;
 import org.mojo.tools.bytecode.output.SourceLine;
 import org.mojo.tools.bytecode.output.StmtDetail;
+import org.mojo.tools.bytecode.output.TracePath;
 import sootup.core.graph.StmtGraph;
 import sootup.core.jimple.common.stmt.Stmt;
 import sootup.core.model.Body;
@@ -31,7 +32,7 @@ class IntraproceduralSlicer {
     this.stmtAnalyzer = stmtAnalyzer;
   }
 
-  Map<String, Object> trace(String className, int fromLine, int toLine) {
+  IntraTrace trace(String className, int fromLine, int toLine) {
     ClassType classType = view.getIdentifierFactory().getClassType(className);
     JavaSootClass clazz =
         view.getClass(classType)
@@ -46,21 +47,15 @@ class IntraproceduralSlicer {
           "No method found containing line " + toLine + " or " + fromLine + " in " + className);
     }
 
-    List<Map<String, Object>> allTraces =
+    List<MethodTrace> allTraces =
         candidateMethods.stream()
             .flatMap(method -> buildMethodTrace(method, fromLine, toLine).stream())
             .collect(Collectors.toList());
 
-    Map<String, Object> result = new LinkedHashMap<>();
-    result.put("class", className);
-    result.put("fromLine", fromLine);
-    result.put("toLine", toLine);
-    result.put("traces", allTraces);
-    return result;
+    return new IntraTrace(className, fromLine, toLine, allTraces);
   }
 
-  private Optional<Map<String, Object>> buildMethodTrace(
-      SootMethod method, int fromLine, int toLine) {
+  private Optional<MethodTrace> buildMethodTrace(SootMethod method, int fromLine, int toLine) {
     Body body = method.getBody();
     StmtGraph<?> graph = body.getStmtGraph();
     Set<Stmt> fromStmts = new LinkedHashSet<>(stmtAnalyzer.stmtsAtLine(graph, fromLine));
@@ -70,25 +65,17 @@ class IntraproceduralSlicer {
     List<List<Stmt>> paths = backtrack(graph, fromStmts, toStmts);
     if (paths.isEmpty() && !fromStmts.isEmpty()) return Optional.empty();
 
-    List<Map<String, Object>> pathMaps =
-        paths.stream().map(this::buildPathMap).collect(Collectors.toList());
+    List<TracePath> tracePaths =
+        paths.stream().map(this::buildTracePath).collect(Collectors.toList());
 
-    Map<String, Object> methodTrace = new LinkedHashMap<>();
-    methodTrace.put("method", method.getName());
-    methodTrace.put("methodSignature", method.getSignature().toString());
-    methodTrace.put("paths", pathMaps);
-    return Optional.of(methodTrace);
+    return Optional.of(
+        new MethodTrace(method.getName(), method.getSignature().toString(), tracePaths));
   }
 
-  private Map<String, Object> buildPathMap(List<Stmt> pathStmts) {
+  private TracePath buildTracePath(List<Stmt> pathStmts) {
     List<StmtDetail> stmtDetails = stmtAnalyzer.buildStmtDetails(pathStmts);
     List<SourceLine> sourceTrace = stmtAnalyzer.deduplicateToSourceLines(stmtDetails);
-    Map<String, Object> pathMap = new LinkedHashMap<>();
-    pathMap.put("stmtCount", pathStmts.size());
-    pathMap.put("sourceLineCount", sourceTrace.size());
-    pathMap.put("sourceTrace", sourceTrace);
-    pathMap.put("stmtDetails", stmtDetails);
-    return pathMap;
+    return new TracePath(pathStmts.size(), sourceTrace.size(), sourceTrace, stmtDetails);
   }
 
   /**

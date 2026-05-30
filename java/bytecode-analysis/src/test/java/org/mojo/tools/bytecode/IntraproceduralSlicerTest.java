@@ -4,11 +4,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Paths;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mojo.tools.bytecode.output.IntraTrace;
+import org.mojo.tools.bytecode.output.MethodTrace;
 import org.mojo.tools.bytecode.output.SourceLine;
+import org.mojo.tools.bytecode.output.TracePath;
 import sootup.java.bytecode.frontend.inputlocation.JavaClassPathAnalysisInputLocation;
 import sootup.java.core.views.JavaView;
 
@@ -33,35 +35,29 @@ class IntraproceduralSlicerTest {
     @Test
     void returnsResultWithClassAndLineFields() {
       int toLine = anyLineIn(ORDER_SERVICE, "processOrder");
-      Map<String, Object> result = slicer.trace(ORDER_SERVICE, -1, toLine);
-      assertEquals(ORDER_SERVICE, result.get("class"));
-      assertEquals(-1, result.get("fromLine"));
-      assertEquals(toLine, result.get("toLine"));
+      IntraTrace result = slicer.trace(ORDER_SERVICE, -1, toLine);
+      assertEquals(ORDER_SERVICE, result.className());
+      assertEquals(-1, result.fromLine());
+      assertEquals(toLine, result.toLine());
     }
 
     @Test
     void returnsNonEmptyTraces_whenToLineExistsInMethod() {
       int toLine = anyLineIn(ORDER_SERVICE, "processOrder");
-      Map<String, Object> result = slicer.trace(ORDER_SERVICE, -1, toLine);
-      @SuppressWarnings("unchecked")
-      List<?> traces = (List<?>) result.get("traces");
-      assertFalse(traces.isEmpty());
+      IntraTrace result = slicer.trace(ORDER_SERVICE, -1, toLine);
+      assertFalse(result.traces().isEmpty());
     }
 
     @Test
     void tracesContainMethodAndSourceTraceFields() {
       int toLine = anyLineIn(ORDER_SERVICE, "processOrder");
-      Map<String, Object> result = slicer.trace(ORDER_SERVICE, -1, toLine);
-      @SuppressWarnings("unchecked")
-      List<Map<String, Object>> traces = (List<Map<String, Object>>) result.get("traces");
-      Map<String, Object> first = traces.get(0);
-      assertTrue(first.containsKey("method"));
-      assertTrue(first.containsKey("paths"));
-      @SuppressWarnings("unchecked")
-      List<Map<String, Object>> paths = (List<Map<String, Object>>) first.get("paths");
-      assertFalse(paths.isEmpty());
-      assertTrue(paths.get(0).containsKey("sourceTrace"));
-      assertTrue(paths.get(0).containsKey("stmtDetails"));
+      IntraTrace result = slicer.trace(ORDER_SERVICE, -1, toLine);
+      MethodTrace first = result.traces().get(0);
+      assertNotNull(first.method());
+      assertFalse(first.paths().isEmpty());
+      TracePath path = first.paths().get(0);
+      assertNotNull(path.sourceTrace());
+      assertNotNull(path.stmtDetails());
     }
 
     @Test
@@ -76,15 +72,11 @@ class IntraproceduralSlicerTest {
     @Test
     void trace_sameFromAndToLine_sourceTraceHasExactlyOneLine() {
       int line = anyLineIn(ORDER_SERVICE, "processOrder");
-      Map<String, Object> result = slicer.trace(ORDER_SERVICE, line, line);
-      @SuppressWarnings("unchecked")
-      List<Map<String, Object>> traces = (List<Map<String, Object>>) result.get("traces");
-      assertFalse(traces.isEmpty());
-      @SuppressWarnings("unchecked")
-      List<Map<String, Object>> paths = (List<Map<String, Object>>) traces.get(0).get("paths");
+      IntraTrace result = slicer.trace(ORDER_SERVICE, line, line);
+      assertFalse(result.traces().isEmpty());
+      List<TracePath> paths = result.traces().get(0).paths();
       assertFalse(paths.isEmpty());
-      List<?> sourceTrace = (List<?>) paths.get(0).get("sourceTrace");
-      assertEquals(1, sourceTrace.size());
+      assertEquals(1, paths.get(0).sourceTrace().size());
     }
 
     @Test
@@ -112,45 +104,34 @@ class IntraproceduralSlicerTest {
 
     @Test
     void diamondMethod_producesTwoPaths() {
-      Map<String, Object> result = slicer.trace(FIXTURE, -1, maxLineIn(FIXTURE, "branchThenSink"));
-      @SuppressWarnings("unchecked")
-      List<Map<String, Object>> traces = (List<Map<String, Object>>) result.get("traces");
-      @SuppressWarnings("unchecked")
-      List<?> paths = (List<?>) traces.get(0).get("paths");
+      IntraTrace result = slicer.trace(FIXTURE, -1, maxLineIn(FIXTURE, "branchThenSink"));
+      List<TracePath> paths = result.traces().get(0).paths();
       assertEquals(2, paths.size());
     }
 
     @Test
     void linearMethod_producesOnePath() {
-      Map<String, Object> result = slicer.trace(FIXTURE, -1, maxLineIn(FIXTURE, "fieldAccess"));
-      @SuppressWarnings("unchecked")
-      List<Map<String, Object>> traces = (List<Map<String, Object>>) result.get("traces");
-      @SuppressWarnings("unchecked")
-      List<?> paths = (List<?>) traces.get(0).get("paths");
+      IntraTrace result = slicer.trace(FIXTURE, -1, maxLineIn(FIXTURE, "fieldAccess"));
+      List<TracePath> paths = result.traces().get(0).paths();
       assertEquals(1, paths.size());
     }
 
     @Test
-    void methodTrace_hasPathsKey_notFlatStmtCount() {
-      Map<String, Object> result = slicer.trace(FIXTURE, -1, maxLineIn(FIXTURE, "branchThenSink"));
-      @SuppressWarnings("unchecked")
-      List<Map<String, Object>> traces = (List<Map<String, Object>>) result.get("traces");
-      Map<String, Object> trace = traces.get(0);
-      assertTrue(trace.containsKey("paths"), "trace should have 'paths' key");
-      assertFalse(trace.containsKey("stmtCount"), "stmtCount should be inside paths, not on trace");
+    void methodTrace_hasPaths_notFlatStmtCount() {
+      IntraTrace result = slicer.trace(FIXTURE, -1, maxLineIn(FIXTURE, "branchThenSink"));
+      MethodTrace trace = result.traces().get(0);
+      assertFalse(trace.paths().isEmpty(), "trace should have non-empty paths");
+      assertTrue(trace.paths().get(0).stmtCount() > 0, "stmtCount should be inside paths");
     }
 
     @Test
     void eachPath_hasStmtCountAndSourceTrace() {
-      Map<String, Object> result = slicer.trace(FIXTURE, -1, maxLineIn(FIXTURE, "branchThenSink"));
-      @SuppressWarnings("unchecked")
-      List<Map<String, Object>> traces = (List<Map<String, Object>>) result.get("traces");
-      @SuppressWarnings("unchecked")
-      List<Map<String, Object>> paths = (List<Map<String, Object>>) traces.get(0).get("paths");
-      for (Map<String, Object> path : paths) {
-        assertTrue(path.containsKey("stmtCount"), "each path must have stmtCount");
-        assertTrue(path.containsKey("sourceTrace"), "each path must have sourceTrace");
-        assertTrue(path.containsKey("stmtDetails"), "each path must have stmtDetails");
+      IntraTrace result = slicer.trace(FIXTURE, -1, maxLineIn(FIXTURE, "branchThenSink"));
+      List<TracePath> paths = result.traces().get(0).paths();
+      for (TracePath path : paths) {
+        assertTrue(path.stmtCount() > 0, "each path must have positive stmtCount");
+        assertFalse(path.sourceTrace().isEmpty(), "each path must have sourceTrace");
+        assertFalse(path.stmtDetails().isEmpty(), "each path must have stmtDetails");
       }
     }
   }
@@ -185,22 +166,18 @@ class IntraproceduralSlicerTest {
         .orElseThrow();
   }
 
-  @SuppressWarnings("unchecked")
-  private static int totalStmtCount(Map<String, Object> result) {
-    return ((List<Map<String, Object>>) result.get("traces"))
-        .stream()
-            .flatMap(t -> ((List<Map<String, Object>>) t.get("paths")).stream())
-            .mapToInt(p -> (int) p.get("stmtCount"))
-            .sum();
+  private static int totalStmtCount(IntraTrace result) {
+    return result.traces().stream()
+        .flatMap(t -> t.paths().stream())
+        .mapToInt(TracePath::stmtCount)
+        .sum();
   }
 
-  @SuppressWarnings("unchecked")
-  private static List<Integer> sourceLinesIn(Map<String, Object> result) {
-    return ((List<Map<String, Object>>) result.get("traces"))
-        .stream()
-            .flatMap(t -> ((List<Map<String, Object>>) t.get("paths")).stream())
-            .flatMap(p -> ((List<SourceLine>) p.get("sourceTrace")).stream())
-            .map(SourceLine::line)
-            .collect(java.util.stream.Collectors.toList());
+  private static List<Integer> sourceLinesIn(IntraTrace result) {
+    return result.traces().stream()
+        .flatMap(t -> t.paths().stream())
+        .flatMap(p -> p.sourceTrace().stream())
+        .map(SourceLine::line)
+        .collect(java.util.stream.Collectors.toList());
   }
 }

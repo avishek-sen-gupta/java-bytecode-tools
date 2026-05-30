@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.mojo.tools.bytecode.output.IntraTrace;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import sootup.core.inputlocation.AnalysisInputLocation;
@@ -118,7 +119,7 @@ public class BytecodeTracer {
   // Public feature methods
   // ------------------------------------------------------------------
 
-  public Map<String, Object> trace(String className, int fromLine, int toLine) {
+  public IntraTrace trace(String className, int fromLine, int toLine) {
     return slicer.trace(className, fromLine, toLine);
   }
 

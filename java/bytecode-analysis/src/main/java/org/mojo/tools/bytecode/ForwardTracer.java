@@ -11,10 +11,13 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.mojo.tools.bytecode.output.BlockTrace;
 import org.mojo.tools.bytecode.output.CfgBlock;
+import org.mojo.tools.bytecode.output.CfgBlockLike;
 import org.mojo.tools.bytecode.output.CfgBlockStmt;
 import org.mojo.tools.bytecode.output.CfgChild;
 import org.mojo.tools.bytecode.output.CfgEdge;
 import org.mojo.tools.bytecode.output.MethodCfg;
+import org.mojo.tools.bytecode.output.RefBlock;
+import org.mojo.tools.bytecode.output.RegularBlock;
 import org.mojo.tools.bytecode.output.TrapHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,24 +36,6 @@ import sootup.core.types.ClassType;
 public class ForwardTracer {
 
   private static final Logger log = LoggerFactory.getLogger(ForwardTracer.class);
-
-  // JSON field name constants
-  static final String F_CLASS = "class";
-  static final String F_METHOD = "method";
-  static final String F_METHOD_SIGNATURE = "methodSignature";
-  static final String F_CALL_SITE_LINE = "callSiteLine";
-  static final String F_REF = "ref";
-  static final String F_CYCLE = "cycle";
-  static final String F_FILTERED = "filtered";
-  static final String F_LINE_START = "lineStart";
-  static final String F_LINE_END = "lineEnd";
-  static final String F_SOURCE_LINE_COUNT = "sourceLineCount";
-  static final String F_SOURCE_TRACE = "sourceTrace";
-  static final String F_BLOCKS = "blocks";
-  static final String F_EDGES = "edges";
-  static final String F_TRAPS = "traps";
-  static final String F_CHILDREN = "children";
-  static final String F_KIND = "kind";
 
   /**
    * Extract the fully qualified class name from a SootUp signature like {@code <com.example.Foo:
@@ -86,21 +71,17 @@ public class ForwardTracer {
   }
 
   /** Return the ID of the first block whose stmts contain {@code line}, or {@code ""}. */
-  @SuppressWarnings("unchecked")
-  static String findBlockForLine(List<Map<String, Object>> blocks, int line) {
+  static String findBlockForLine(List<CfgBlockLike> blocks, int line) {
     return blocks.stream()
-        .filter(
-            b ->
-                ((List<Map<String, Object>>) b.getOrDefault("stmts", List.of()))
-                    .stream().anyMatch(s -> Objects.equals(s.get("line"), line)))
-        .map(b -> (String) b.get("id"))
+        .filter(b -> b.stmts().stream().anyMatch(s -> s.line() == line))
+        .map(CfgBlockLike::id)
         .findFirst()
         .orElse("");
   }
 
   /** Return the ID of the first block, or {@code ""} if the list is empty. */
-  static String firstBlockId(List<Map<String, Object>> blocks) {
-    return blocks.isEmpty() ? "" : (String) blocks.get(0).get("id");
+  static String firstBlockId(List<CfgBlockLike> blocks) {
+    return blocks.isEmpty() ? "" : blocks.get(0).id();
   }
 
   /**
@@ -127,19 +108,9 @@ public class ForwardTracer {
     CallFrame frame = tracer.buildFrame(method, sig);
 
     BlockTrace blockInfo = buildBlockTrace(method);
-    List<Map<String, Object>> blocks = new ArrayList<>();
+    List<CfgBlockLike> blocks = new ArrayList<>();
     for (CfgBlock block : blockInfo.blocks()) {
-      Map<String, Object> blockMap = new LinkedHashMap<>();
-      blockMap.put("id", block.id());
-      List<Map<String, Object>> stmts = new ArrayList<>();
-      for (CfgBlockStmt stmt : block.stmts()) {
-        Map<String, Object> s = new LinkedHashMap<>();
-        s.put("stmtId", stmt.stmtId());
-        s.put("line", stmt.line());
-        stmts.add(s);
-      }
-      blockMap.put("stmts", stmts);
-      blocks.add(blockMap);
+      blocks.add(new RegularBlock(block.id(), block.stmts()));
     }
     List<CfgEdge> edges = new ArrayList<>(blockInfo.edges());
 
@@ -151,14 +122,13 @@ public class ForwardTracer {
       children.add(buildChildNode(entry.signature(), entry.classification(), csLine));
 
       String refBlockId = "R" + i;
-      Map<String, Object> refBlock = new LinkedHashMap<>();
-      refBlock.put("id", refBlockId);
-      refBlock.put(F_METHOD_SIGNATURE, entry.signature());
-      refBlock.put(F_CLASS, extractClassName(entry.signature()));
-      refBlock.put(F_METHOD, extractMethodName(entry.signature()));
-      refBlock.put(F_KIND, "drilldown");
-      refBlock.put("stmts", List.of());
-      blocks.add(refBlock);
+      blocks.add(
+          new RefBlock(
+              refBlockId,
+              entry.signature(),
+              extractClassName(entry.signature()),
+              extractMethodName(entry.signature()),
+              List.of()));
 
       String srcBlock = findBlockForLine(blocks, csLine);
       edges.add(

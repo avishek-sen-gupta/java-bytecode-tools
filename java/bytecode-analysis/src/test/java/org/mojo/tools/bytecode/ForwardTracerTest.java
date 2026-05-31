@@ -12,8 +12,11 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mojo.tools.bytecode.output.BlockTrace;
 import org.mojo.tools.bytecode.output.CfgBlock;
+import org.mojo.tools.bytecode.output.CfgBlockLike;
+import org.mojo.tools.bytecode.output.CfgBlockStmt;
 import org.mojo.tools.bytecode.output.CfgChild;
 import org.mojo.tools.bytecode.output.CfgEdge;
+import org.mojo.tools.bytecode.output.RegularBlock;
 import org.mojo.tools.bytecode.output.TrapHandler;
 import sootup.core.model.SootMethod;
 import sootup.core.types.ClassType;
@@ -353,21 +356,21 @@ class ForwardTracerTest {
   @Nested
   class FindBlockForLine {
 
-    private Map<String, Object> block(String id, int... lines) {
-      List<Map<String, Object>> stmts =
-          java.util.Arrays.stream(lines).mapToObj(l -> Map.<String, Object>of("line", l)).toList();
-      return Map.of("id", id, "stmts", stmts);
+    private RegularBlock block(String id, int... lines) {
+      List<CfgBlockStmt> stmts =
+          java.util.Arrays.stream(lines).mapToObj(l -> new CfgBlockStmt("s" + l, l)).toList();
+      return new RegularBlock(id, stmts);
     }
 
     @Test
     void returnsBlockIdWhenLinePresent() {
-      List<Map<String, Object>> blocks = List.of(block("B0", 10, 11), block("B1", 20, 21));
+      List<CfgBlockLike> blocks = List.of(block("B0", 10, 11), block("B1", 20, 21));
       assertEquals("B1", ForwardTracer.findBlockForLine(blocks, 21));
     }
 
     @Test
     void returnsEmptyStringWhenNoMatch() {
-      List<Map<String, Object>> blocks = List.of(block("B0", 10));
+      List<CfgBlockLike> blocks = List.of(block("B0", 10));
       assertEquals("", ForwardTracer.findBlockForLine(blocks, 99));
     }
 
@@ -382,7 +385,8 @@ class ForwardTracerTest {
 
     @Test
     void returnsFirstBlockId() {
-      List<Map<String, Object>> blocks = List.of(Map.of("id", "B0"), Map.of("id", "B1"));
+      List<CfgBlockLike> blocks =
+          List.of(new RegularBlock("B0", List.of()), new RegularBlock("B1", List.of()));
       assertEquals("B0", ForwardTracer.firstBlockId(blocks));
     }
 

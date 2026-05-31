@@ -4,7 +4,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import java.util.List;
-import java.util.Map;
 
 @JsonNaming(PropertyNamingStrategies.LowerCamelCaseStrategy.class)
 public record MethodCfg(
@@ -15,7 +14,7 @@ public record MethodCfg(
     int lineEnd,
     int sourceLineCount,
     List<SourceLine> sourceTrace,
-    List<Map<String, Object>> blocks,
+    List<CfgBlockLike> blocks,
     List<CfgEdge> edges,
     List<TrapHandler> traps,
     List<CfgChild> children) {}

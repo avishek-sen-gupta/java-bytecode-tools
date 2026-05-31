@@ -1249,13 +1249,13 @@ classpath
     (ASCII)         (text)        (SVG/DOT)
                                                                  |
     +---> xtrace* ---------------------------------------------> envelope JSON
-                                                              [ftrace-slice]
+                                                              [xtrace-slice]
                                                           [ftrace-expand-refs]
-                                                              ftrace-semantic
+                                                              xtrace-semantic
                                                                    |
                                                      +-------------+-------------+
                                                      |                           |
-                                           ftrace-semantic-to-dot     ftrace-validate
+                                           xtrace-semantic-to-dot     xtrace-validate
                                                      |
                                                   SVG/DOT
 

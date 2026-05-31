@@ -13,12 +13,12 @@
 ### Task 1: Edge-label index builder + intra-procedural branch annotation
 
 **Files:**
-- Modify: `python/ftrace_src_flat_paths_assemble.py`
-- Modify: `python/tests/test_ftrace_src_flat_paths_assemble.py`
+- Modify: `python/xtrace_src_flat_paths_assemble.py`
+- Modify: `python/tests/test_xtrace_src_flat_paths_assemble.py`
 
 - [ ] **Step 1: Write failing tests for intra-procedural branch annotation**
 
-Add to `TestAssembleIntraPaths` in `python/tests/test_ftrace_src_flat_paths_assemble.py`:
+Add to `TestAssembleIntraPaths` in `python/tests/test_xtrace_src_flat_paths_assemble.py`:
 
 ```python
 def test_branch_step_has_branch_outcome(self):
@@ -107,12 +107,12 @@ def test_diamond_both_branches_labeled(self):
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths_assemble.py -v -k "branch"`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths_assemble.py -v -k "branch"`
 Expected: FAIL — steps don't have `branchOutcome` key.
 
 - [ ] **Step 3: Implement edge-label index and annotate intra-procedural paths**
 
-In `python/ftrace_src_flat_paths_assemble.py`:
+In `python/xtrace_src_flat_paths_assemble.py`:
 
 1. Add `_build_edge_label_index`:
 
@@ -229,14 +229,14 @@ def assemble_intra_paths(
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths_assemble.py -v`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths_assemble.py -v`
 Expected: All tests pass (new branch tests + existing tests unchanged).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_src_flat_paths_assemble.py python/tests/test_ftrace_src_flat_paths_assemble.py
-git commit -m "feat(ftrace-src-flat-paths): add branch outcome indicators to intra-procedural paths"
+git add python/xtrace_src_flat_paths_assemble.py python/tests/test_xtrace_src_flat_paths_assemble.py
+git commit -m "feat(xtrace-src-flat-paths): add branch outcome indicators to intra-procedural paths"
 ```
 
 ---
@@ -244,12 +244,12 @@ git commit -m "feat(ftrace-src-flat-paths): add branch outcome indicators to int
 ### Task 2: Inter-procedural branch annotation
 
 **Files:**
-- Modify: `python/ftrace_src_flat_paths_assemble.py`
-- Modify: `python/tests/test_ftrace_src_flat_paths_assemble.py`
+- Modify: `python/xtrace_src_flat_paths_assemble.py`
+- Modify: `python/tests/test_xtrace_src_flat_paths_assemble.py`
 
 - [ ] **Step 1: Write failing tests for inter-procedural branch annotation**
 
-Add to `TestAssembleInterPaths` in `python/tests/test_ftrace_src_flat_paths_assemble.py`:
+Add to `TestAssembleInterPaths` in `python/tests/test_xtrace_src_flat_paths_assemble.py`:
 
 ```python
 def test_branch_in_parent_has_outcome(self):
@@ -336,12 +336,12 @@ def test_inter_non_branch_steps_have_no_branch_outcome(self):
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths_assemble.py -v -k "test_branch_in or test_inter_non_branch"`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths_assemble.py -v -k "test_branch_in or test_inter_non_branch"`
 Expected: FAIL — inter steps don't have `branchOutcome`.
 
 - [ ] **Step 3: Implement branch annotation in `_collect_inter_steps`**
 
-Update `_collect_inter_steps` in `python/ftrace_src_flat_paths_assemble.py` to accept `edge_labels` and annotate branch outcomes. The inter-procedural function builds steps inline (not via `_enrich_steps`), so annotation happens differently: after building all steps for a block path, annotate using the same `(from_bid, to_bid)` lookup.
+Update `_collect_inter_steps` in `python/xtrace_src_flat_paths_assemble.py` to accept `edge_labels` and annotate branch outcomes. The inter-procedural function builds steps inline (not via `_enrich_steps`), so annotation happens differently: after building all steps for a block path, annotate using the same `(from_bid, to_bid)` lookup.
 
 ```python
 def _collect_inter_steps(
@@ -438,14 +438,14 @@ def assemble_inter_paths(
 
 - [ ] **Step 4: Run all tests to verify they pass**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths_assemble.py -v`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths_assemble.py -v`
 Expected: All tests pass (new inter-procedural branch tests + all existing tests).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_src_flat_paths_assemble.py python/tests/test_ftrace_src_flat_paths_assemble.py
-git commit -m "feat(ftrace-src-flat-paths): add branch outcome indicators to inter-procedural paths"
+git add python/xtrace_src_flat_paths_assemble.py python/tests/test_xtrace_src_flat_paths_assemble.py
+git commit -m "feat(xtrace-src-flat-paths): add branch outcome indicators to inter-procedural paths"
 ```
 
 ---
@@ -470,7 +470,7 @@ Run the tool against real sliced data to verify branch outcomes appear in output
 
 ```bash
 cd /home/dev/code/java-bytecode-tools
-uv --directory python run ftrace-src-flat-paths \
+uv --directory python run xtrace-src-flat-paths \
   --source-dir "$(pwd)/test-fixtures/src" \
   --input /tmp/intra-slice-out.json \
   | python -m json.tool | head -40

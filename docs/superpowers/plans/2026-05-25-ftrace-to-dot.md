@@ -1,12 +1,12 @@
-# ftrace-to-dot Implementation Plan
+# xtrace-to-dot Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A Python CLI (`ftrace-to-dot`) that reads raw `/ftrace` API JSON and emits Graphviz DOT (or SVG/PNG), rendering methods as subgraph clusters, blocks as nodes, control-flow edges within clusters, and cross-cluster call edges.
+**Goal:** A Python CLI (`xtrace-to-dot`) that reads raw `/ftrace` API JSON and emits Graphviz DOT (or SVG/PNG), rendering methods as subgraph clusters, blocks as nodes, control-flow edges within clusters, and cross-cluster call edges.
 
-**Architecture:** Single new file `python/ftrace_to_dot.py` with pure functions following the project's FP style. Reuses `short_class` from `ftrace_types`. Registered as `ftrace-to-dot` in `python/pyproject.toml`. Tests in `python/tests/test_ftrace_to_dot.py`.
+**Architecture:** Single new file `python/xtrace_to_dot.py` with pure functions following the project's FP style. Reuses `short_class` from `xtrace_types`. Registered as `xtrace-to-dot` in `python/pyproject.toml`. Tests in `python/tests/test_xtrace_to_dot.py`.
 
-**Tech Stack:** Python 3.13+, graphviz `dot` CLI (subprocess), `ftrace_types.short_class`.
+**Tech Stack:** Python 3.13+, graphviz `dot` CLI (subprocess), `xtrace_types.short_class`.
 
 ---
 
@@ -14,9 +14,9 @@
 
 | File | Action | Responsibility |
 |---|---|---|
-| `python/ftrace_to_dot.py` | Create | All rendering logic + CLI `main()` |
-| `python/tests/test_ftrace_to_dot.py` | Create | All unit tests |
-| `python/pyproject.toml` | Modify (line 12) | Register `ftrace-to-dot` CLI entry point |
+| `python/xtrace_to_dot.py` | Create | All rendering logic + CLI `main()` |
+| `python/tests/test_xtrace_to_dot.py` | Create | All unit tests |
+| `python/pyproject.toml` | Modify (line 12) | Register `xtrace-to-dot` CLI entry point |
 
 ---
 
@@ -59,36 +59,36 @@ Children with `"ref": true` are unexpanded callees — rendered as plain leaf no
 ## Task 1: Helper Functions
 
 **Files:**
-- Create: `python/ftrace_to_dot.py`
-- Create: `python/tests/test_ftrace_to_dot.py`
+- Create: `python/xtrace_to_dot.py`
+- Create: `python/tests/test_xtrace_to_dot.py`
 
 - [ ] **Step 1: Write failing tests for `short_label`, `block_label`, `find_block_for_line`**
 
 ```python
-# python/tests/test_ftrace_to_dot.py
+# python/tests/test_xtrace_to_dot.py
 
 
 class TestShortLabel:
     def test_extracts_short_class_and_method(self):
-        from ftrace_to_dot import short_label
+        from xtrace_to_dot import short_label
         node = {"class": "com.example.OrderService", "method": "processOrder"}
         assert short_label(node) == "OrderService.processOrder"
 
     def test_handles_missing_fields(self):
-        from ftrace_to_dot import short_label
+        from xtrace_to_dot import short_label
         assert short_label({}) == "?.?"
 
 
 class TestBlockLabel:
     def test_includes_stmt_lines(self):
-        from ftrace_to_dot import block_label
+        from xtrace_to_dot import block_label
         block = {"id": "B0", "stmts": [{"line": 18, "text": "x = arg0"}]}
         label = block_label(block)
         assert "18" in label
         assert "x = arg0" in label
 
     def test_includes_branch_condition(self):
-        from ftrace_to_dot import block_label
+        from xtrace_to_dot import block_label
         block = {
             "id": "B0",
             "stmts": [{"line": 18, "text": "if (x > 0)"}],
@@ -98,7 +98,7 @@ class TestBlockLabel:
         assert "x > 0" in label
 
     def test_truncates_at_five_stmts(self):
-        from ftrace_to_dot import block_label
+        from xtrace_to_dot import block_label
         stmts = [{"line": i, "text": f"stmt{i}"} for i in range(8)]
         block = {"id": "B0", "stmts": stmts}
         label = block_label(block)
@@ -106,14 +106,14 @@ class TestBlockLabel:
         assert "stmt4" in label
 
     def test_falls_back_to_block_id_when_empty(self):
-        from ftrace_to_dot import block_label
+        from xtrace_to_dot import block_label
         block = {"id": "B0", "stmts": []}
         assert block_label(block) == "B0"
 
 
 class TestFindBlockForLine:
     def test_returns_block_id_when_line_present(self):
-        from ftrace_to_dot import find_block_for_line
+        from xtrace_to_dot import find_block_for_line
         blocks = [
             {"id": "B0", "stmts": [{"line": 18, "text": "x = 1"}]},
             {"id": "B1", "stmts": [{"line": 22, "text": "y = 2"}]},
@@ -121,36 +121,36 @@ class TestFindBlockForLine:
         assert find_block_for_line(blocks, 22) == "B1"
 
     def test_returns_empty_string_when_no_match(self):
-        from ftrace_to_dot import find_block_for_line
+        from xtrace_to_dot import find_block_for_line
         blocks = [{"id": "B0", "stmts": [{"line": 18, "text": "x = 1"}]}]
         assert find_block_for_line(blocks, 99) == ""
 
     def test_returns_empty_string_for_empty_blocks(self):
-        from ftrace_to_dot import find_block_for_line
+        from xtrace_to_dot import find_block_for_line
         assert find_block_for_line([], 18) == ""
 ```
 
 - [ ] **Step 2: Run tests to confirm they fail**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_to_dot.py -v 2>&1 | head -20
+cd python && uv run pytest tests/test_xtrace_to_dot.py -v 2>&1 | head -20
 ```
 
-Expected: `ModuleNotFoundError: No module named 'ftrace_to_dot'`
+Expected: `ModuleNotFoundError: No module named 'xtrace_to_dot'`
 
-- [ ] **Step 3: Create `python/ftrace_to_dot.py` with the helper functions**
+- [ ] **Step 3: Create `python/xtrace_to_dot.py` with the helper functions**
 
 ```python
 """Render raw /ftrace API JSON as a Graphviz DOT graph.
 
 Pipeline:
   curl .../ftrace ... > out.json
-  ftrace-to-dot --input out.json --svg -o out.svg
-  ftrace-to-dot --input out.json        # DOT to stdout
+  xtrace-to-dot --input out.json --svg -o out.svg
+  xtrace-to-dot --input out.json        # DOT to stdout
 """
 
 import re
-from ftrace_types import short_class
+from xtrace_types import short_class
 
 
 def short_label(node: dict) -> str:
@@ -186,7 +186,7 @@ def _escape(s: str) -> str:
 - [ ] **Step 4: Run tests to confirm they pass**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_to_dot.py -v
+cd python && uv run pytest tests/test_xtrace_to_dot.py -v
 ```
 
 Expected: 8 tests pass.
@@ -194,8 +194,8 @@ Expected: 8 tests pass.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_to_dot.py python/tests/test_ftrace_to_dot.py
-git commit -m "feat(ftrace-to-dot): add helper functions short_label, block_label, find_block_for_line"
+git add python/xtrace_to_dot.py python/tests/test_xtrace_to_dot.py
+git commit -m "feat(xtrace-to-dot): add helper functions short_label, block_label, find_block_for_line"
 ```
 
 ---
@@ -203,35 +203,35 @@ git commit -m "feat(ftrace-to-dot): add helper functions short_label, block_labe
 ## Task 2: ID Helpers and Block/CF-Edge Rendering
 
 **Files:**
-- Modify: `python/ftrace_to_dot.py`
-- Modify: `python/tests/test_ftrace_to_dot.py`
+- Modify: `python/xtrace_to_dot.py`
+- Modify: `python/tests/test_xtrace_to_dot.py`
 
 - [ ] **Step 1: Write failing tests**
 
-Append to `python/tests/test_ftrace_to_dot.py`:
+Append to `python/tests/test_xtrace_to_dot.py`:
 
 ```python
 class TestNodeId:
     def test_produces_stable_id(self):
-        from ftrace_to_dot import _node_id
+        from xtrace_to_dot import _node_id
         assert _node_id(3, "B0") == "b_3_B0"
 
     def test_sanitizes_special_chars(self):
-        from ftrace_to_dot import _node_id
+        from xtrace_to_dot import _node_id
         # Block IDs with special characters are sanitised
         assert _node_id(0, "B-0") == "b_0_B_0"
 
 
 class TestRenderBlock:
     def test_plain_block_uses_box_shape(self):
-        from ftrace_to_dot import _render_block
+        from xtrace_to_dot import _render_block
         block = {"id": "B0", "stmts": [{"line": 10, "text": "x = 1"}]}
         line = _render_block(block, 0)
         assert "shape=box" in line
         assert "b_0_B0" in line
 
     def test_branch_block_uses_diamond_shape(self):
-        from ftrace_to_dot import _render_block
+        from xtrace_to_dot import _render_block
         block = {
             "id": "B0",
             "stmts": [{"line": 10, "text": "if x"}],
@@ -241,7 +241,7 @@ class TestRenderBlock:
         assert "shape=diamond" in line
 
     def test_does_not_mutate_input(self):
-        from ftrace_to_dot import _render_block
+        from xtrace_to_dot import _render_block
         block = {"id": "B0", "stmts": [{"line": 1, "text": "x"}]}
         original = dict(block)
         _render_block(block, 0)
@@ -250,7 +250,7 @@ class TestRenderBlock:
 
 class TestRenderCfEdges:
     def test_true_branch_edge_is_green(self):
-        from ftrace_to_dot import _render_cf_edges
+        from xtrace_to_dot import _render_cf_edges
         edges = [{"fromBlock": "B0", "toBlock": "B1", "label": "T"}]
         lines = _render_cf_edges(edges, 0)
         assert len(lines) == 1
@@ -258,31 +258,31 @@ class TestRenderCfEdges:
         assert 'label="T"' in lines[0]
 
     def test_false_branch_edge_is_red(self):
-        from ftrace_to_dot import _render_cf_edges
+        from xtrace_to_dot import _render_cf_edges
         edges = [{"fromBlock": "B0", "toBlock": "B1", "label": "F"}]
         lines = _render_cf_edges(edges, 0)
         assert "#dc3545" in lines[0]
 
     def test_unconditional_edge_has_no_label(self):
-        from ftrace_to_dot import _render_cf_edges
+        from xtrace_to_dot import _render_cf_edges
         edges = [{"fromBlock": "B0", "toBlock": "B1"}]
         lines = _render_cf_edges(edges, 0)
         assert "label" not in lines[0]
 
     def test_returns_empty_list_for_no_edges(self):
-        from ftrace_to_dot import _render_cf_edges
+        from xtrace_to_dot import _render_cf_edges
         assert _render_cf_edges([], 0) == []
 ```
 
 - [ ] **Step 2: Run tests to confirm they fail**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_to_dot.py::TestNodeId tests/test_ftrace_to_dot.py::TestRenderBlock tests/test_ftrace_to_dot.py::TestRenderCfEdges -v 2>&1 | head -20
+cd python && uv run pytest tests/test_xtrace_to_dot.py::TestNodeId tests/test_xtrace_to_dot.py::TestRenderBlock tests/test_xtrace_to_dot.py::TestRenderCfEdges -v 2>&1 | head -20
 ```
 
 Expected: `ImportError` (functions not yet defined).
 
-- [ ] **Step 3: Add to `python/ftrace_to_dot.py`** (after `_escape`):
+- [ ] **Step 3: Add to `python/xtrace_to_dot.py`** (after `_escape`):
 
 ```python
 _BRANCH_COLORS: dict[str, str] = {"T": "#28a745", "F": "#dc3545"}
@@ -326,7 +326,7 @@ def _render_cf_edges(edges: list[dict], counter: int) -> list[str]:
 - [ ] **Step 4: Run tests to confirm they pass**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_to_dot.py -v
+cd python && uv run pytest tests/test_xtrace_to_dot.py -v
 ```
 
 Expected: all 16 tests pass.
@@ -334,8 +334,8 @@ Expected: all 16 tests pass.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_to_dot.py python/tests/test_ftrace_to_dot.py
-git commit -m "feat(ftrace-to-dot): add ID helpers and block/CF-edge rendering"
+git add python/xtrace_to_dot.py python/tests/test_xtrace_to_dot.py
+git commit -m "feat(xtrace-to-dot): add ID helpers and block/CF-edge rendering"
 ```
 
 ---
@@ -343,17 +343,17 @@ git commit -m "feat(ftrace-to-dot): add ID helpers and block/CF-edge rendering"
 ## Task 3: Ref Leaf and Single-Method `render_method`
 
 **Files:**
-- Modify: `python/ftrace_to_dot.py`
-- Modify: `python/tests/test_ftrace_to_dot.py`
+- Modify: `python/xtrace_to_dot.py`
+- Modify: `python/tests/test_xtrace_to_dot.py`
 
 - [ ] **Step 1: Write failing tests**
 
-Append to `python/tests/test_ftrace_to_dot.py`:
+Append to `python/tests/test_xtrace_to_dot.py`:
 
 ```python
 class TestRenderRefLeaf:
     def test_label_includes_ref_suffix(self):
-        from ftrace_to_dot import _render_ref_leaf
+        from xtrace_to_dot import _render_ref_leaf
         node = {
             "class": "com.example.PaymentService",
             "method": "charge",
@@ -366,7 +366,7 @@ class TestRenderRefLeaf:
         assert "PaymentService.charge" in full
 
     def test_uses_dashed_grey_style(self):
-        from ftrace_to_dot import _render_ref_leaf
+        from xtrace_to_dot import _render_ref_leaf
         node = {"class": "com.example.X", "method": "m", "ref": True}
         lines, _, _ = _render_ref_leaf(node, 0)
         full = "\n".join(lines)
@@ -375,7 +375,7 @@ class TestRenderRefLeaf:
         assert "#999999" in full
 
     def test_returns_incremented_counter(self):
-        from ftrace_to_dot import _render_ref_leaf
+        from xtrace_to_dot import _render_ref_leaf
         node = {"class": "X", "method": "m", "ref": True}
         _, _, next_counter = _render_ref_leaf(node, 7)
         assert next_counter == 8
@@ -405,43 +405,43 @@ class TestRenderMethodSingleNoChildren:
         }
 
     def test_returns_cluster_subgraph(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         lines, cross, entry, next_c = render_method(self._method(), 0)
         full = "\n".join(lines)
         assert "subgraph cluster_0" in full
         assert "OrderService.processOrder" in full
 
     def test_entry_block_id_is_first_block(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         _, _, entry, _ = render_method(self._method(), 0)
         assert entry == "b_0_B0"
 
     def test_blocks_are_rendered(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         lines, _, _, _ = render_method(self._method(), 0)
         full = "\n".join(lines)
         assert "b_0_B0" in full
         assert "b_0_B1" in full
 
     def test_cf_edges_are_rendered(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         lines, _, _, _ = render_method(self._method(), 0)
         full = "\n".join(lines)
         assert "#28a745" in full  # T edge green
         assert "#dc3545" in full  # F edge red
 
     def test_no_cross_edges_for_no_children(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         _, cross, _, _ = render_method(self._method(), 0)
         assert cross == []
 
     def test_counter_advances(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         _, _, _, next_c = render_method(self._method(), 0)
         assert next_c == 1  # no children consumed extra counters
 
     def test_ref_node_dispatches_to_leaf(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         node = {
             "class": "com.example.PaymentService",
             "method": "charge",
@@ -454,7 +454,7 @@ class TestRenderMethodSingleNoChildren:
         assert next_c == 4
 
     def test_does_not_mutate_input(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         import copy
         node = self._method()
         original = copy.deepcopy(node)
@@ -465,12 +465,12 @@ class TestRenderMethodSingleNoChildren:
 - [ ] **Step 2: Run tests to confirm they fail**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_to_dot.py::TestRenderRefLeaf tests/test_ftrace_to_dot.py::TestRenderMethodSingleNoChildren -v 2>&1 | head -20
+cd python && uv run pytest tests/test_xtrace_to_dot.py::TestRenderRefLeaf tests/test_xtrace_to_dot.py::TestRenderMethodSingleNoChildren -v 2>&1 | head -20
 ```
 
 Expected: `ImportError` for `_render_ref_leaf`, `render_method`.
 
-- [ ] **Step 3: Add to `python/ftrace_to_dot.py`** (after `_render_cf_edges`):
+- [ ] **Step 3: Add to `python/xtrace_to_dot.py`** (after `_render_cf_edges`):
 
 ```python
 def _render_ref_leaf(node: dict, counter: int) -> tuple[list[str], str, int]:
@@ -523,7 +523,7 @@ Note: children are not handled yet — that's Task 4.
 - [ ] **Step 4: Run tests to confirm they pass**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_to_dot.py -v
+cd python && uv run pytest tests/test_xtrace_to_dot.py -v
 ```
 
 Expected: all tests pass (children tests not yet written).
@@ -531,8 +531,8 @@ Expected: all tests pass (children tests not yet written).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_to_dot.py python/tests/test_ftrace_to_dot.py
-git commit -m "feat(ftrace-to-dot): add ref leaf rendering and single-method render_method"
+git add python/xtrace_to_dot.py python/tests/test_xtrace_to_dot.py
+git commit -m "feat(xtrace-to-dot): add ref leaf rendering and single-method render_method"
 ```
 
 ---
@@ -540,12 +540,12 @@ git commit -m "feat(ftrace-to-dot): add ref leaf rendering and single-method ren
 ## Task 4: `render_method` with Children (Recursive + Cross Edges)
 
 **Files:**
-- Modify: `python/ftrace_to_dot.py`
-- Modify: `python/tests/test_ftrace_to_dot.py`
+- Modify: `python/xtrace_to_dot.py`
+- Modify: `python/tests/test_xtrace_to_dot.py`
 
 - [ ] **Step 1: Write failing tests**
 
-Append to `python/tests/test_ftrace_to_dot.py`:
+Append to `python/tests/test_xtrace_to_dot.py`:
 
 ```python
 class TestRenderMethodWithChildren:
@@ -586,43 +586,43 @@ class TestRenderMethodWithChildren:
         }
 
     def test_ref_child_rendered_as_leaf(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         lines, cross, _, _ = render_method(self._parent(self._ref_child()), 0)
         full = "\n".join(lines)
         assert "(ref)" in full
         assert "PaymentService.charge" in full
 
     def test_ref_child_has_cross_edge(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         _, cross, _, _ = render_method(self._parent(self._ref_child()), 0)
         assert len(cross) == 1
         assert "#e05050" in cross[0]
 
     def test_ref_child_cross_edge_from_call_site_block(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         # Parent B0 contains line 22 (callSiteLine) → source of cross edge
         _, cross, _, _ = render_method(self._parent(self._ref_child()), 0)
         assert "b_0_B0" in cross[0]  # source is parent's B0
 
     def test_concrete_child_rendered_as_cluster(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         lines, _, _, _ = render_method(self._parent(self._concrete_child()), 0)
         full = "\n".join(lines)
         assert "subgraph cluster_1" in full
         assert "InventoryService.reserve" in full
 
     def test_concrete_child_cross_edge_uses_lhead_ltail(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         _, cross, _, _ = render_method(self._parent(self._concrete_child()), 0)
         assert any("lhead" in e and "ltail" in e for e in cross)
 
     def test_counter_advances_past_children(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         _, _, _, next_c = render_method(self._parent(self._concrete_child()), 0)
         assert next_c == 2  # parent=0, child=1
 
     def test_call_site_fallback_to_entry_block(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         # child with callSiteLine not matching any block
         child = dict(self._ref_child())
         child["callSiteLine"] = 999
@@ -631,7 +631,7 @@ class TestRenderMethodWithChildren:
         assert "b_0_B0" in cross[0]
 
     def test_does_not_mutate_input(self):
-        from ftrace_to_dot import render_method
+        from xtrace_to_dot import render_method
         import copy
         parent = self._parent(self._concrete_child())
         original = copy.deepcopy(parent)
@@ -642,12 +642,12 @@ class TestRenderMethodWithChildren:
 - [ ] **Step 2: Run tests to confirm they fail**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_to_dot.py::TestRenderMethodWithChildren -v 2>&1 | head -30
+cd python && uv run pytest tests/test_xtrace_to_dot.py::TestRenderMethodWithChildren -v 2>&1 | head -30
 ```
 
 Expected: failures because children are not yet processed.
 
-- [ ] **Step 3: Replace `render_method` in `python/ftrace_to_dot.py`** with the full recursive version:
+- [ ] **Step 3: Replace `render_method` in `python/xtrace_to_dot.py`** with the full recursive version:
 
 ```python
 def render_method(node: dict, counter: int) -> tuple[list[str], list[str], str, int]:
@@ -723,7 +723,7 @@ def render_method(node: dict, counter: int) -> tuple[list[str], list[str], str, 
 - [ ] **Step 4: Run all tests to confirm they pass**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_to_dot.py -v
+cd python && uv run pytest tests/test_xtrace_to_dot.py -v
 ```
 
 Expected: all tests pass.
@@ -731,8 +731,8 @@ Expected: all tests pass.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_to_dot.py python/tests/test_ftrace_to_dot.py
-git commit -m "feat(ftrace-to-dot): recursive render_method with cross edges for children"
+git add python/xtrace_to_dot.py python/tests/test_xtrace_to_dot.py
+git commit -m "feat(xtrace-to-dot): recursive render_method with cross edges for children"
 ```
 
 ---
@@ -740,12 +740,12 @@ git commit -m "feat(ftrace-to-dot): recursive render_method with cross edges for
 ## Task 5: `build_dot`
 
 **Files:**
-- Modify: `python/ftrace_to_dot.py`
-- Modify: `python/tests/test_ftrace_to_dot.py`
+- Modify: `python/xtrace_to_dot.py`
+- Modify: `python/tests/test_xtrace_to_dot.py`
 
 - [ ] **Step 1: Write failing tests**
 
-Append to `python/tests/test_ftrace_to_dot.py`:
+Append to `python/tests/test_xtrace_to_dot.py`:
 
 ```python
 class TestBuildDot:
@@ -769,22 +769,22 @@ class TestBuildDot:
         }
 
     def test_starts_with_digraph(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
         dot = build_dot(self._root())
         assert dot.startswith("digraph ftrace {")
 
     def test_ends_with_closing_brace(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
         dot = build_dot(self._root())
         assert dot.strip().endswith("}")
 
     def test_contains_compound_true(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
         dot = build_dot(self._root())
         assert "compound=true" in dot
 
     def test_cross_edges_at_top_level(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
         dot = build_dot(self._root())
         # Cross edge must appear after all subgraphs (outside any subgraph block)
         last_brace = dot.rfind("}")
@@ -792,7 +792,7 @@ class TestBuildDot:
         assert cross_edge_pos < last_brace
 
     def test_does_not_mutate_input(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
         import copy
         root = self._root()
         original = copy.deepcopy(root)
@@ -803,12 +803,12 @@ class TestBuildDot:
 - [ ] **Step 2: Run tests to confirm they fail**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_to_dot.py::TestBuildDot -v 2>&1 | head -20
+cd python && uv run pytest tests/test_xtrace_to_dot.py::TestBuildDot -v 2>&1 | head -20
 ```
 
 Expected: `ImportError` for `build_dot`.
 
-- [ ] **Step 3: Add `build_dot` to `python/ftrace_to_dot.py`** (after `render_method`):
+- [ ] **Step 3: Add `build_dot` to `python/xtrace_to_dot.py`** (after `render_method`):
 
 ```python
 def build_dot(root: dict) -> str:
@@ -829,7 +829,7 @@ def build_dot(root: dict) -> str:
 - [ ] **Step 4: Run all tests to confirm they pass**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_to_dot.py -v
+cd python && uv run pytest tests/test_xtrace_to_dot.py -v
 ```
 
 Expected: all tests pass.
@@ -837,8 +837,8 @@ Expected: all tests pass.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_to_dot.py python/tests/test_ftrace_to_dot.py
-git commit -m "feat(ftrace-to-dot): add build_dot assembling full DOT string"
+git add python/xtrace_to_dot.py python/tests/test_xtrace_to_dot.py
+git commit -m "feat(xtrace-to-dot): add build_dot assembling full DOT string"
 ```
 
 ---
@@ -846,10 +846,10 @@ git commit -m "feat(ftrace-to-dot): add build_dot assembling full DOT string"
 ## Task 6: `main()` CLI and Registration
 
 **Files:**
-- Modify: `python/ftrace_to_dot.py`
+- Modify: `python/xtrace_to_dot.py`
 - Modify: `python/pyproject.toml`
 
-- [ ] **Step 1: Add `main()` to `python/ftrace_to_dot.py`** (at the end of the file):
+- [ ] **Step 1: Add `main()` to `python/xtrace_to_dot.py`** (at the end of the file):
 
 ```python
 def main() -> None:
@@ -916,10 +916,10 @@ if __name__ == "__main__":
 
 - [ ] **Step 2: Register in `python/pyproject.toml`**
 
-Add after line 12 (`ftrace-semantic-to-dot = "ftrace_semantic_to_dot:main"`):
+Add after line 12 (`xtrace-semantic-to-dot = "xtrace_semantic_to_dot:main"`):
 
 ```toml
-ftrace-to-dot = "ftrace_to_dot:main"
+xtrace-to-dot = "xtrace_to_dot:main"
 ```
 
 - [ ] **Step 3: Reinstall the package so the script is available**
@@ -935,7 +935,7 @@ Expected: no errors.
 The test-fixtures classes directory is at `test-fixtures/classes`. Run the API server separately if available, or use a saved JSON. If no server is available, verify the CLI loads correctly:
 
 ```bash
-cd python && echo '{"trace":{"class":"X","method":"m","lineStart":1,"lineEnd":2,"blocks":[{"id":"B0","stmts":[{"line":1,"text":"x=1"}]}],"edges":[],"traps":[],"children":[]}}' | uv run ftrace-to-dot
+cd python && echo '{"trace":{"class":"X","method":"m","lineStart":1,"lineEnd":2,"blocks":[{"id":"B0","stmts":[{"line":1,"text":"x=1"}]}],"edges":[],"traps":[],"children":[]}}' | uv run xtrace-to-dot
 ```
 
 Expected: DOT output starting with `digraph ftrace {` printed to stdout.
@@ -951,6 +951,6 @@ Expected: all tests pass, no regressions.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add python/ftrace_to_dot.py python/pyproject.toml
-git commit -m "feat(ftrace-to-dot): add main() CLI and register ftrace-to-dot entry point"
+git add python/xtrace_to_dot.py python/pyproject.toml
+git commit -m "feat(xtrace-to-dot): add main() CLI and register xtrace-to-dot entry point"
 ```

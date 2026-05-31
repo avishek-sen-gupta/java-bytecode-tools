@@ -2,25 +2,25 @@
 
 ## Problem
 
-The semantic graph pipeline (`ftrace-semantic`) can produce structurally invalid graphs — duplicate node IDs, dangling edge references, branch nodes with wrong edge counts, unreachable nodes. These bugs surface as rendering artifacts (edge spaghetti, missing connections) far downstream in the DOT/SVG output, making root cause analysis difficult.
+The semantic graph pipeline (`xtrace-semantic`) can produce structurally invalid graphs — duplicate node IDs, dangling edge references, branch nodes with wrong edge counts, unreachable nodes. These bugs surface as rendering artifacts (edge spaghetti, missing connections) far downstream in the DOT/SVG output, making root cause analysis difficult.
 
 We need a validation step that checks invariants on the finished `MethodSemanticCFG` tree, independent of construction logic.
 
 ## Approach
 
-A new module `ftrace_validate.py` containing pure validation functions. It inspects only the output structure of `MethodSemanticCFG` — no knowledge of how the graph was built. Also serves as a UNIX pipeline tool with stdin/stdout semantics.
+A new module `xtrace_validate.py` containing pure validation functions. It inspects only the output structure of `MethodSemanticCFG` — no knowledge of how the graph was built. Also serves as a UNIX pipeline tool with stdin/stdout semantics.
 
 ## Two changes
 
 ### 1. Fix branch edge dedup bug
 
-`_build_inter_block_edges` in `ftrace_semantic.py` (lines 504-514) collapses T+F edges into a single unlabeled edge when both point to the same target. This is wrong — branch nodes must always emit both T and F edges. Fix: remove the collapsing logic; allow two edges to the same target when they have different labels.
+`_build_inter_block_edges` in `xtrace_semantic.py` (lines 504-514) collapses T+F edges into a single unlabeled edge when both point to the same target. This is wrong — branch nodes must always emit both T and F edges. Fix: remove the collapsing logic; allow two edges to the same target when they have different labels.
 
 ### 2. Validation module
 
 #### Types
 
-In `ftrace_types.py`:
+In `xtrace_types.py`:
 
 ```python
 class ViolationKind(StrEnum):
@@ -70,13 +70,13 @@ def validate_tree(root: MethodSemanticCFG) -> list[Violation]:
 
 #### Integration with `transform`
 
-`transform` in `ftrace_semantic.py` calls `validate_tree` after `build_semantic_graph_pass`, before returning. It does not act on violations — just returns the graph. The caller decides.
+`transform` in `xtrace_semantic.py` calls `validate_tree` after `build_semantic_graph_pass`, before returning. It does not act on violations — just returns the graph. The caller decides.
 
-The CLI `ftrace-semantic` logs violations as warnings to stderr after writing output.
+The CLI `xtrace-semantic` logs violations as warnings to stderr after writing output.
 
 #### CLI entry point
 
-`ftrace_validate.py` has a `main()` registered as `ftrace-validate` in `pyproject.toml`.
+`xtrace_validate.py` has a `main()` registered as `xtrace-validate` in `pyproject.toml`.
 
 - `--input`: semantic JSON file (default: stdin)
 - `--output`: output file (default: stdout) — pass-through of the input JSON
@@ -85,19 +85,19 @@ The CLI `ftrace-semantic` logs violations as warnings to stderr after writing ou
 
 Pipeline usage:
 ```bash
-ftrace-semantic < trace.json | ftrace-validate | ftrace-to-dot > out.svg
+xtrace-semantic < trace.json | xtrace-validate | xtrace-to-dot > out.svg
 ```
 
 Standalone usage:
 ```bash
-ftrace-validate --input semantic.json --output validated.json
+xtrace-validate --input semantic.json --output validated.json
 ```
 
 ## Scope
 
-- New file: `ftrace_validate.py`
-- New types in `ftrace_types.py`: `ViolationKind`, `Violation`
-- New entry point in `pyproject.toml`: `ftrace-validate`
-- Fix in `ftrace_semantic.py`: `_build_inter_block_edges` dedup logic
+- New file: `xtrace_validate.py`
+- New types in `xtrace_types.py`: `ViolationKind`, `Violation`
+- New entry point in `pyproject.toml`: `xtrace-validate`
+- Fix in `xtrace_semantic.py`: `_build_inter_block_edges` dedup logic
 - New test file: `tests/test_validate.py`
-- Integration: `transform` calls `validate_tree`, `ftrace-semantic` CLI logs warnings
+- Integration: `transform` calls `validate_tree`, `xtrace-semantic` CLI logs warnings

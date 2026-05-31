@@ -1,6 +1,6 @@
-# ftrace-src-flat-paths: Branch Condition Indicators
+# xtrace-src-flat-paths: Branch Condition Indicators
 
-Supersedes nothing; extends the [ftrace-src-flat-paths design](2026-05-09-ftrace-paths-design.md).
+Supersedes nothing; extends the [xtrace-src-flat-paths design](2026-05-09-xtrace-paths-design.md).
 
 ## Goal
 
@@ -37,7 +37,7 @@ Non-branch steps have no `branchOutcome` key (absent, not null).
 
 ## Changes by File
 
-### `ftrace_src_flat_paths_assemble.py`
+### `xtrace_src_flat_paths_assemble.py`
 
 - Add `_build_edge_label_index(edges)` helper.
 - `_enrich_steps`: accept edge-label index and block path; after building step dicts, annotate the last step of each block that has a labeled outgoing edge to the next block in the path.
@@ -45,11 +45,11 @@ Non-branch steps have no `branchOutcome` key (absent, not null).
 - `_collect_inter_steps`: same edge-label annotation logic; for child recursion, build child's own edge-label index.
 - `assemble_inter_paths`: build edge-label index, pass through.
 
-### `ftrace_src_flat_paths_core.py`
+### `xtrace_src_flat_paths_core.py`
 
 No changes. DFS remains pure block-path enumeration.
 
-### `ftrace_source.py`
+### `xtrace_source.py`
 
 No changes.
 

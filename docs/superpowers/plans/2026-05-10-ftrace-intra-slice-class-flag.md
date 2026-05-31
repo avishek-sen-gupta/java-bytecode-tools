@@ -1,4 +1,4 @@
-# ftrace-intra-slice: Replace `--method` with `--class` Implementation Plan
+# xtrace-intra-slice: Replace `--method` with `--class` Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -157,7 +157,7 @@ Expected: PASS (6 tests)
 
 ```bash
 git add python/ftrace_intra_slice.py python/tests/test_ftrace_intra_slice.py
-git commit -m "feat(ftrace-intra-slice): add _find_method_by_class_and_line lookup"
+git commit -m "feat(xtrace-intra-slice): add _find_method_by_class_and_line lookup"
 ```
 
 ---
@@ -322,7 +322,7 @@ Expected: ALL PASS
 
 ```bash
 git add python/ftrace_intra_slice.py python/tests/test_ftrace_intra_slice.py
-git commit -m "feat(ftrace-intra-slice): replace --method with --class flag"
+git commit -m "feat(xtrace-intra-slice): replace --method with --class flag"
 ```
 
 ---
@@ -335,10 +335,10 @@ git commit -m "feat(ftrace-intra-slice): replace --method with --class flag"
 
 - [ ] **Step 1: Update README.md**
 
-In `README.md`, replace the ftrace-intra-slice usage block (lines 780-786) with:
+In `README.md`, replace the xtrace-intra-slice usage block (lines 780-786) with:
 
 ```bash
-uv --directory python run ftrace-intra-slice \
+uv --directory python run xtrace-intra-slice \
   --input forward.json \
   --class com.example.app.OrderService \
   --from-line 17 \
@@ -358,31 +358,31 @@ Replace the piped example (lines 791-800) with:
 scripts/bytecode.sh --prefix com.example. "$CP" \
   xtrace --call-graph callgraph.json \
   --from com.example.app.OrderService --from-line 17 \
-  | uv --directory python run ftrace-intra-slice \
+  | uv --directory python run xtrace-intra-slice \
       --class com.example.app.OrderService \
       --from-line 17 --to-line 23 \
   | uv --directory python run ftrace-expand-refs \
-  | uv --directory python run ftrace-semantic \
-  | uv --directory python run ftrace-semantic-to-dot --output intra.svg
+  | uv --directory python run xtrace-semantic \
+  | uv --directory python run xtrace-semantic-to-dot --output intra.svg
 ```
 
 Replace the Quick Reference line (line 993) with:
 
 ```
-uv --directory python run ftrace-intra-slice      --input forward.json --class com.example.app.OrderService --from-line 17 --to-line 23 --output intra.json
+uv --directory python run xtrace-intra-slice      --input forward.json --class com.example.app.OrderService --from-line 17 --to-line 23 --output intra.json
 ```
 
 - [ ] **Step 2: Update CHEATSHEET.md**
 
-Replace the ftrace-intra-slice section (lines 469-497) with:
+Replace the xtrace-intra-slice section (lines 469-497) with:
 
 ```markdown
-### `ftrace-intra-slice` — Intra-method CFG slicing
+### `xtrace-intra-slice` — Intra-method CFG slicing
 
 Slice one method between two source lines:
 
 ```bash
-$UV ftrace-intra-slice \
+$UV xtrace-intra-slice \
   --input forward.json \
   --class com.example.app.OrderService \
   --from-line 17 \
@@ -399,7 +399,7 @@ $UV ftrace-inter-slice \
   --from-line 17 \
   --output sliced-service.json
 
-$UV ftrace-intra-slice \
+$UV xtrace-intra-slice \
   --input sliced-service.json \
   --class com.example.app.OrderService \
   --from-line 17 \
@@ -412,5 +412,5 @@ $UV ftrace-intra-slice \
 
 ```bash
 git add README.md CHEATSHEET.md
-git commit -m "docs: update ftrace-intra-slice examples to use --class flag"
+git commit -m "docs: update xtrace-intra-slice examples to use --class flag"
 ```

@@ -2,7 +2,7 @@
 
 ## Context
 
-`build_semantic_graph_pass` in `python/ftrace_semantic.py` (lines 261-516) is a 255-line function with 5 responsibilities and 12+ mutable local variables. It is pass 4 of the ftrace pipeline, consuming enriched `MethodCFG` and producing `MethodSemanticCFG`.
+`build_semantic_graph_pass` in `python/xtrace_semantic.py` (lines 261-516) is a 255-line function with 5 responsibilities and 12+ mutable local variables. It is pass 4 of the ftrace pipeline, consuming enriched `MethodCFG` and producing `MethodSemanticCFG`.
 
 Beads issue: `java-bytecode-tools-bba`.
 
@@ -145,11 +145,11 @@ def build_semantic_graph_pass(tree: MethodCFG, next_id: int = 0) -> MethodSemant
 
 ## Files Modified
 
-1. `python/ftrace_semantic.py` — extract functions, add constants, add TypedDicts, refactor to FP
+1. `python/xtrace_semantic.py` — extract functions, add constants, add TypedDicts, refactor to FP
 2. `python/tests/test_build_semantic_graph.py` — add unit test classes for each extracted function
 
 ## Files NOT Modified
 
-- `python/ftrace_types.py` — internal types stay in `ftrace_semantic.py`
-- `python/ftrace_to_dot.py` — consumes `MethodSemanticCFG`, unaffected
+- `python/xtrace_types.py` — internal types stay in `xtrace_semantic.py`
+- `python/xtrace_to_dot.py` — consumes `MethodSemanticCFG`, unaffected
 - Other pipeline modules — don't touch pass 4 internals

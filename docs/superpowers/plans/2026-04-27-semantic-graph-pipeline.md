@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Extract all graph transformations from `ftrace_to_dot.py` into a composable `ftrace_semantic.py` pipeline, making the DOT renderer a dumb mapping from semantic JSON to DOT syntax.
+**Goal:** Extract all graph transformations from `xtrace_to_dot.py` into a composable `xtrace_semantic.py` pipeline, making the DOT renderer a dumb mapping from semantic JSON to DOT syntax.
 
-**Architecture:** Four incremental pure-function passes (`merge_stmts → assign_clusters → deduplicate_blocks → build_semantic_graph`) transform raw xtrace JSON into a semantic graph JSON. A rewritten `ftrace_to_dot.py` reads only the semantic format. All tools default to stdout, composable via Unix pipes.
+**Architecture:** Four incremental pure-function passes (`merge_stmts → assign_clusters → deduplicate_blocks → build_semantic_graph`) transform raw xtrace JSON into a semantic graph JSON. A rewritten `xtrace_to_dot.py` reads only the semantic format. All tools default to stdout, composable via Unix pipes.
 
 **Tech Stack:** Python 3.13, `TypedDict`, `dataclass(frozen=True)`, `enum.StrEnum`, pytest, Graphviz `dot`
 
@@ -26,11 +26,11 @@
 
 | File | Action | Responsibility |
 |------|--------|----------------|
-| `python/ftrace_types.py` | Create | All TypedDict/StrEnum/dataclass type definitions shared across modules |
-| `python/ftrace_semantic.py` | Create | Four transform passes + `pipe` composer + CLI |
-| `python/ftrace_to_dot.py` | Rewrite | Dumb renderer: semantic JSON → DOT/SVG/PNG |
-| `python/pyproject.toml` | Modify | Register `ftrace-semantic` entry point |
-| `python/tests/test_ftrace_types.py` | Create | Smoke tests for type constructors |
+| `python/xtrace_types.py` | Create | All TypedDict/StrEnum/dataclass type definitions shared across modules |
+| `python/xtrace_semantic.py` | Create | Four transform passes + `pipe` composer + CLI |
+| `python/xtrace_to_dot.py` | Rewrite | Dumb renderer: semantic JSON → DOT/SVG/PNG |
+| `python/pyproject.toml` | Modify | Register `xtrace-semantic` entry point |
+| `python/tests/test_xtrace_types.py` | Create | Smoke tests for type constructors |
 | `python/tests/test_merge_stmts.py` | Create | Unit tests for pass 1 |
 | `python/tests/test_assign_clusters.py` | Create | Unit tests for pass 2 |
 | `python/tests/test_deduplicate_blocks.py` | Create | Unit tests for pass 3 |
@@ -45,17 +45,17 @@
 ### Task 1: Type definitions
 
 **Files:**
-- Create: `python/ftrace_types.py`
-- Create: `python/tests/test_ftrace_types.py`
+- Create: `python/xtrace_types.py`
+- Create: `python/tests/test_xtrace_types.py`
 
 - [ ] **Step 1: Write smoke tests for type constructors**
 
-Create `python/tests/test_ftrace_types.py`:
+Create `python/tests/test_xtrace_types.py`:
 
 ```python
 """Smoke tests for shared type definitions."""
 
-from ftrace_types import (
+from xtrace_types import (
     RawStmt,
     MergedStmt,
     RawBlock,
@@ -153,12 +153,12 @@ class TestTypeConstructors:
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd python && uv run pytest tests/test_ftrace_types.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'ftrace_types'`
+Run: `cd python && uv run pytest tests/test_xtrace_types.py -v`
+Expected: FAIL — `ModuleNotFoundError: No module named 'xtrace_types'`
 
 - [ ] **Step 3: Implement type definitions**
 
-Create `python/ftrace_types.py`:
+Create `python/xtrace_types.py`:
 
 ```python
 """Shared type definitions for the ftrace pipeline.
@@ -307,13 +307,13 @@ ExceptionEdge = TypedDict("ExceptionEdge", {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd python && uv run pytest tests/test_ftrace_types.py -v`
+Run: `cd python && uv run pytest tests/test_xtrace_types.py -v`
 Expected: All 12 tests PASS
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_types.py python/tests/test_ftrace_types.py
+git add python/xtrace_types.py python/tests/test_xtrace_types.py
 git commit -m "feat: add shared type definitions for ftrace pipeline"
 ```
 
@@ -323,7 +323,7 @@ git commit -m "feat: add shared type definitions for ftrace pipeline"
 
 **Files:**
 - Create: `python/tests/test_merge_stmts.py`
-- Create: `python/ftrace_semantic.py` (first pass only)
+- Create: `python/xtrace_semantic.py` (first pass only)
 
 - [ ] **Step 1: Write failing tests for `merge_block_stmts` and `merge_stmts_pass`**
 
@@ -332,21 +332,21 @@ Create `python/tests/test_merge_stmts.py`:
 ```python
 """Tests for pass 1: merge_stmts."""
 
-from ftrace_types import MergedStmt, RawBlock
+from xtrace_types import MergedStmt, RawBlock
 
 
 class TestMergeBlockStmts:
     """Unit tests for the per-block stmt merging function."""
 
     def test_single_stmt(self):
-        from ftrace_semantic import merge_block_stmts
+        from xtrace_semantic import merge_block_stmts
 
         stmts = [{"line": 5}]
         result: list[MergedStmt] = merge_block_stmts(stmts)
         assert result == [{"line": 5, "calls": [], "branches": [], "assigns": []}]
 
     def test_multiple_stmts_same_line_merges_calls(self):
-        from ftrace_semantic import merge_block_stmts
+        from xtrace_semantic import merge_block_stmts
 
         stmts = [
             {"line": 9, "call": "Foo.bar"},
@@ -359,7 +359,7 @@ class TestMergeBlockStmts:
         assert result[0]["calls"] == ["Foo.bar", "Baz.qux"]
 
     def test_negative_lines_excluded(self):
-        from ftrace_semantic import merge_block_stmts
+        from xtrace_semantic import merge_block_stmts
 
         stmts = [{"line": -1}, {"line": 5}]
         result = merge_block_stmts(stmts)
@@ -367,28 +367,28 @@ class TestMergeBlockStmts:
         assert result[0]["line"] == 5
 
     def test_branches_collected(self):
-        from ftrace_semantic import merge_block_stmts
+        from xtrace_semantic import merge_block_stmts
 
         stmts = [{"line": 6, "branch": "i <= 0"}]
         result = merge_block_stmts(stmts)
         assert result[0]["branches"] == ["i <= 0"]
 
     def test_assigns_collected(self):
-        from ftrace_semantic import merge_block_stmts
+        from xtrace_semantic import merge_block_stmts
 
         stmts = [{"line": 7, "assign": "x = 5"}]
         result = merge_block_stmts(stmts)
         assert result[0]["assigns"] == ["x = 5"]
 
     def test_sorted_by_line(self):
-        from ftrace_semantic import merge_block_stmts
+        from xtrace_semantic import merge_block_stmts
 
         stmts = [{"line": 10}, {"line": 3}, {"line": 7}]
         result = merge_block_stmts(stmts)
         assert [m["line"] for m in result] == [3, 7, 10]
 
     def test_empty_stmts(self):
-        from ftrace_semantic import merge_block_stmts
+        from xtrace_semantic import merge_block_stmts
 
         assert merge_block_stmts([]) == []
 
@@ -397,7 +397,7 @@ class TestMergeStmtsPass:
     """Tests for the full tree-walking pass."""
 
     def test_adds_merged_stmts_to_blocks(self):
-        from ftrace_semantic import merge_stmts_pass
+        from xtrace_semantic import merge_stmts_pass
 
         tree = {
             "class": "Svc",
@@ -414,7 +414,7 @@ class TestMergeStmtsPass:
         assert result["blocks"][0]["mergedStmts"][0]["calls"] == ["Foo.x"]
 
     def test_preserves_raw_stmts(self):
-        from ftrace_semantic import merge_stmts_pass
+        from xtrace_semantic import merge_stmts_pass
 
         tree = {
             "class": "Svc",
@@ -429,7 +429,7 @@ class TestMergeStmtsPass:
         assert "stmts" in result["blocks"][0]
 
     def test_recurses_into_children(self):
-        from ftrace_semantic import merge_stmts_pass
+        from xtrace_semantic import merge_stmts_pass
 
         tree = {
             "class": "Svc",
@@ -450,7 +450,7 @@ class TestMergeStmtsPass:
         assert "mergedStmts" in result["children"][0]["blocks"][0]
 
     def test_leaf_nodes_pass_through(self):
-        from ftrace_semantic import merge_stmts_pass
+        from xtrace_semantic import merge_stmts_pass
 
         tree = {"class": "Svc", "method": "run", "ref": True, "methodSignature": "sig"}
         result = merge_stmts_pass(tree)
@@ -458,7 +458,7 @@ class TestMergeStmtsPass:
         assert result is not tree  # still a copy
 
     def test_does_not_mutate_input(self):
-        from ftrace_semantic import merge_stmts_pass
+        from xtrace_semantic import merge_stmts_pass
         import copy
 
         tree = {
@@ -476,11 +476,11 @@ class TestMergeStmtsPass:
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `cd python && uv run pytest tests/test_merge_stmts.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'ftrace_semantic'`
+Expected: FAIL — `ModuleNotFoundError: No module named 'xtrace_semantic'`
 
 - [ ] **Step 3: Implement `merge_block_stmts` and `merge_stmts_pass`**
 
-Create `python/ftrace_semantic.py` with pass 1:
+Create `python/xtrace_semantic.py` with pass 1:
 
 ```python
 """Transform raw xtrace JSON into semantic graph JSON.
@@ -494,7 +494,7 @@ Four composable passes, each a pure function tree → tree:
 
 from functools import reduce
 
-from ftrace_types import MergedStmt, RawStmt
+from xtrace_types import MergedStmt, RawStmt
 
 
 def _accumulate_stmt(acc: dict[int, MergedStmt], s: RawStmt) -> dict[int, MergedStmt]:
@@ -552,7 +552,7 @@ Expected: All 11 tests PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_semantic.py python/tests/test_merge_stmts.py
+git add python/xtrace_semantic.py python/tests/test_merge_stmts.py
 git commit -m "feat: pass 1 — merge_stmts deduplicates block stmts by line"
 ```
 
@@ -562,7 +562,7 @@ git commit -m "feat: pass 1 — merge_stmts deduplicates block stmts by line"
 
 **Files:**
 - Create: `python/tests/test_assign_clusters.py`
-- Modify: `python/ftrace_semantic.py`
+- Modify: `python/xtrace_semantic.py`
 
 - [ ] **Step 1: Write failing tests**
 
@@ -571,14 +571,14 @@ Create `python/tests/test_assign_clusters.py`:
 ```python
 """Tests for pass 2: assign_clusters."""
 
-from ftrace_types import ClusterAssignment, ClusterRole
+from xtrace_types import ClusterAssignment, ClusterRole
 
 
 class TestAssignTrapClusters:
     """Unit tests for the cluster assignment function."""
 
     def test_handler_wins_over_coverage(self):
-        from ftrace_semantic import assign_trap_clusters
+        from xtrace_semantic import assign_trap_clusters
 
         traps = [
             {
@@ -593,7 +593,7 @@ class TestAssignTrapClusters:
         assert result["B0"] == {"kind": ClusterRole.TRY, "trapIndex": 0}
 
     def test_handler_blocks_excluded_from_coverage(self):
-        from ftrace_semantic import assign_trap_clusters
+        from xtrace_semantic import assign_trap_clusters
 
         traps = [
             {
@@ -615,12 +615,12 @@ class TestAssignTrapClusters:
         assert result["B6"] == {"kind": ClusterRole.HANDLER, "trapIndex": 0}
 
     def test_empty_traps(self):
-        from ftrace_semantic import assign_trap_clusters
+        from xtrace_semantic import assign_trap_clusters
 
         assert assign_trap_clusters([]) == {}
 
     def test_no_overlap(self):
-        from ftrace_semantic import assign_trap_clusters
+        from xtrace_semantic import assign_trap_clusters
 
         traps = [
             {
@@ -636,7 +636,7 @@ class TestAssignTrapClusters:
         assert result["B3"] == {"kind": ClusterRole.HANDLER, "trapIndex": 0}
 
     def test_first_trap_wins_for_coverage(self):
-        from ftrace_semantic import assign_trap_clusters
+        from xtrace_semantic import assign_trap_clusters
 
         traps = [
             {
@@ -658,7 +658,7 @@ class TestAssignTrapClusters:
 
 class TestBlocksForCluster:
     def test_returns_matching_blocks(self):
-        from ftrace_semantic import blocks_for_cluster
+        from xtrace_semantic import blocks_for_cluster
 
         assignment = {
             "B0": {"kind": ClusterRole.TRY, "trapIndex": 0},
@@ -669,14 +669,14 @@ class TestBlocksForCluster:
         assert blocks_for_cluster(assignment, "handler", 0) == ["B3"]
 
     def test_empty_assignment(self):
-        from ftrace_semantic import blocks_for_cluster
+        from xtrace_semantic import blocks_for_cluster
 
         assert blocks_for_cluster({}, "try", 0) == []
 
 
 class TestAssignClustersPass:
     def test_adds_cluster_assignment_to_method_node(self):
-        from ftrace_semantic import assign_clusters_pass
+        from xtrace_semantic import assign_clusters_pass
 
         tree = {
             "class": "Svc",
@@ -699,14 +699,14 @@ class TestAssignClustersPass:
         assert result["clusterAssignment"]["B0"] == {"kind": ClusterRole.TRY, "trapIndex": 0}
 
     def test_leaf_node_passes_through(self):
-        from ftrace_semantic import assign_clusters_pass
+        from xtrace_semantic import assign_clusters_pass
 
         tree = {"class": "Svc", "method": "run", "ref": True, "methodSignature": "sig"}
         result = assign_clusters_pass(tree)
         assert "clusterAssignment" not in result
 
     def test_no_traps_empty_assignment(self):
-        from ftrace_semantic import assign_clusters_pass
+        from xtrace_semantic import assign_clusters_pass
 
         tree = {
             "class": "Svc",
@@ -719,7 +719,7 @@ class TestAssignClustersPass:
         assert result["clusterAssignment"] == {}
 
     def test_does_not_mutate_input(self):
-        from ftrace_semantic import assign_clusters_pass
+        from xtrace_semantic import assign_clusters_pass
         import copy
 
         tree = {
@@ -744,14 +744,14 @@ class TestAssignClustersPass:
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `cd python && uv run pytest tests/test_assign_clusters.py -v`
-Expected: FAIL — `ImportError: cannot import name 'assign_trap_clusters' from 'ftrace_semantic'`
+Expected: FAIL — `ImportError: cannot import name 'assign_trap_clusters' from 'xtrace_semantic'`
 
 - [ ] **Step 3: Implement `assign_trap_clusters`, `blocks_for_cluster`, and `assign_clusters_pass`**
 
-Add to `python/ftrace_semantic.py`:
+Add to `python/xtrace_semantic.py`:
 
 ```python
-from ftrace_types import ClusterAssignment, ClusterRole
+from xtrace_types import ClusterAssignment, ClusterRole
 
 
 def assign_trap_clusters(
@@ -821,7 +821,7 @@ Expected: All 10 tests PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_semantic.py python/tests/test_assign_clusters.py
+git add python/xtrace_semantic.py python/tests/test_assign_clusters.py
 git commit -m "feat: pass 2 — assign_clusters maps blocks to trap clusters"
 ```
 
@@ -831,7 +831,7 @@ git commit -m "feat: pass 2 — assign_clusters maps blocks to trap clusters"
 
 **Files:**
 - Create: `python/tests/test_deduplicate_blocks.py`
-- Modify: `python/ftrace_semantic.py`
+- Modify: `python/xtrace_semantic.py`
 
 - [ ] **Step 1: Write failing tests**
 
@@ -843,7 +843,7 @@ Create `python/tests/test_deduplicate_blocks.py`:
 
 class TestBlockContentSignature:
     def test_same_content_same_sig(self):
-        from ftrace_semantic import block_content_signature
+        from xtrace_semantic import block_content_signature
 
         b1 = {
             "id": "B3",
@@ -860,7 +860,7 @@ class TestBlockContentSignature:
         assert block_content_signature(b1) == block_content_signature(b2)
 
     def test_different_content_different_sig(self):
-        from ftrace_semantic import block_content_signature
+        from xtrace_semantic import block_content_signature
 
         b1 = {
             "id": "B3",
@@ -877,7 +877,7 @@ class TestBlockContentSignature:
         assert block_content_signature(b1) != block_content_signature(b2)
 
     def test_branch_condition_included(self):
-        from ftrace_semantic import block_content_signature
+        from xtrace_semantic import block_content_signature
 
         b1 = {
             "id": "B0",
@@ -895,7 +895,7 @@ class TestBlockContentSignature:
         assert block_content_signature(b1) != block_content_signature(b2)
 
     def test_empty_merged_stmts(self):
-        from ftrace_semantic import block_content_signature
+        from xtrace_semantic import block_content_signature
 
         b = {"id": "B0", "mergedStmts": [], "stmts": [], "successors": []}
         sig = block_content_signature(b)
@@ -904,7 +904,7 @@ class TestBlockContentSignature:
 
 class TestComputeBlockAliases:
     def test_duplicates_within_same_cluster(self):
-        from ftrace_semantic import compute_block_aliases
+        from xtrace_semantic import compute_block_aliases
 
         blocks = [
             {
@@ -928,7 +928,7 @@ class TestComputeBlockAliases:
         assert aliases == {"B8": "B3"}
 
     def test_no_duplicates(self):
-        from ftrace_semantic import compute_block_aliases
+        from xtrace_semantic import compute_block_aliases
 
         blocks = [
             {
@@ -952,7 +952,7 @@ class TestComputeBlockAliases:
         assert aliases == {}
 
     def test_different_clusters_not_aliased(self):
-        from ftrace_semantic import compute_block_aliases
+        from xtrace_semantic import compute_block_aliases
 
         blocks = [
             {
@@ -976,7 +976,7 @@ class TestComputeBlockAliases:
         assert aliases == {}
 
     def test_unassigned_blocks_not_aliased(self):
-        from ftrace_semantic import compute_block_aliases
+        from xtrace_semantic import compute_block_aliases
 
         blocks = [
             {
@@ -998,7 +998,7 @@ class TestComputeBlockAliases:
 
 class TestDeduplicateBlocksPass:
     def test_adds_block_aliases(self):
-        from ftrace_semantic import deduplicate_blocks_pass
+        from xtrace_semantic import deduplicate_blocks_pass
 
         tree = {
             "class": "Svc",
@@ -1028,14 +1028,14 @@ class TestDeduplicateBlocksPass:
         assert result["blockAliases"] == {"B8": "B3"}
 
     def test_leaf_node_passes_through(self):
-        from ftrace_semantic import deduplicate_blocks_pass
+        from xtrace_semantic import deduplicate_blocks_pass
 
         tree = {"class": "Svc", "method": "run", "ref": True, "methodSignature": "sig"}
         result = deduplicate_blocks_pass(tree)
         assert "blockAliases" not in result
 
     def test_does_not_mutate_input(self):
-        from ftrace_semantic import deduplicate_blocks_pass
+        from xtrace_semantic import deduplicate_blocks_pass
         import copy
 
         tree = {
@@ -1061,11 +1061,11 @@ class TestDeduplicateBlocksPass:
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `cd python && uv run pytest tests/test_deduplicate_blocks.py -v`
-Expected: FAIL — `ImportError: cannot import name 'block_content_signature' from 'ftrace_semantic'`
+Expected: FAIL — `ImportError: cannot import name 'block_content_signature' from 'xtrace_semantic'`
 
 - [ ] **Step 3: Implement `block_content_signature`, `compute_block_aliases`, and `deduplicate_blocks_pass`**
 
-Add to `python/ftrace_semantic.py`:
+Add to `python/xtrace_semantic.py`:
 
 ```python
 def block_content_signature(block: dict) -> str:
@@ -1142,7 +1142,7 @@ Expected: All 10 tests PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_semantic.py python/tests/test_deduplicate_blocks.py
+git add python/xtrace_semantic.py python/tests/test_deduplicate_blocks.py
 git commit -m "feat: pass 3 — deduplicate_blocks aliases identical blocks within clusters"
 ```
 
@@ -1152,7 +1152,7 @@ git commit -m "feat: pass 3 — deduplicate_blocks aliases identical blocks with
 
 **Files:**
 - Create: `python/tests/test_build_semantic_graph.py`
-- Modify: `python/ftrace_semantic.py`
+- Modify: `python/xtrace_semantic.py`
 
 - [ ] **Step 1: Write failing tests**
 
@@ -1161,7 +1161,7 @@ Create `python/tests/test_build_semantic_graph.py`:
 ```python
 """Tests for pass 4: build_semantic_graph."""
 
-from ftrace_types import SemanticNode, SemanticEdge, SemanticCluster, ExceptionEdge, NodeKind, ClusterRole
+from xtrace_types import SemanticNode, SemanticEdge, SemanticCluster, ExceptionEdge, NodeKind, ClusterRole
 
 
 def _make_enriched_method(blocks, traps, cluster_assignment, block_aliases=(), children=()):
@@ -1183,26 +1183,26 @@ def _make_enriched_method(blocks, traps, cluster_assignment, block_aliases=(), c
 
 class TestMakeNodeLabel:
     def test_plain_line(self):
-        from ftrace_semantic import make_node_label
+        from xtrace_semantic import make_node_label
 
         entry = {"line": 6, "calls": [], "branches": [], "assigns": []}
         assert make_node_label(entry) == ["L6"]
 
     def test_line_with_calls(self):
-        from ftrace_semantic import make_node_label
+        from xtrace_semantic import make_node_label
 
         entry = {"line": 9, "calls": ["java.lang.RuntimeException.<init>"], "branches": [], "assigns": []}
         label = make_node_label(entry)
         assert label == ["L9", "RuntimeException.<init>"]
 
     def test_line_with_assigns_no_calls(self):
-        from ftrace_semantic import make_node_label
+        from xtrace_semantic import make_node_label
 
         entry = {"line": 7, "calls": [], "branches": [], "assigns": ["x = 5"]}
         assert make_node_label(entry) == ["L7", "x = 5"]
 
     def test_assigns_suppressed_when_calls_present(self):
-        from ftrace_semantic import make_node_label
+        from xtrace_semantic import make_node_label
 
         entry = {"line": 7, "calls": ["Foo.bar"], "branches": [], "assigns": ["x = 5"]}
         assert make_node_label(entry) == ["L7", "Foo.bar"]
@@ -1210,29 +1210,29 @@ class TestMakeNodeLabel:
 
 class TestClassifyNodeKind:
     def test_branch(self):
-        from ftrace_semantic import classify_node_kind
+        from xtrace_semantic import classify_node_kind
 
         assert classify_node_kind({"line": 6, "calls": [], "branches": ["i <= 0"], "assigns": []}) == NodeKind.BRANCH
 
     def test_call(self):
-        from ftrace_semantic import classify_node_kind
+        from xtrace_semantic import classify_node_kind
 
         assert classify_node_kind({"line": 9, "calls": ["Foo.bar"], "branches": [], "assigns": []}) == NodeKind.CALL
 
     def test_assign(self):
-        from ftrace_semantic import classify_node_kind
+        from xtrace_semantic import classify_node_kind
 
         assert classify_node_kind({"line": 7, "calls": [], "branches": [], "assigns": ["x = 5"]}) == NodeKind.ASSIGN
 
     def test_plain(self):
-        from ftrace_semantic import classify_node_kind
+        from xtrace_semantic import classify_node_kind
 
         assert classify_node_kind({"line": 5, "calls": [], "branches": [], "assigns": []}) == NodeKind.PLAIN
 
 
 class TestBuildSemanticGraphPass:
     def test_simple_linear_chain(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from xtrace_semantic import build_semantic_graph_pass
 
         tree = _make_enriched_method(
             blocks=[
@@ -1270,7 +1270,7 @@ class TestBuildSemanticGraphPass:
         assert result["edges"][0]["to"] == result["nodes"][1]["id"]
 
     def test_branch_edges(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from xtrace_semantic import build_semantic_graph_pass
 
         tree = _make_enriched_method(
             blocks=[
@@ -1305,7 +1305,7 @@ class TestBuildSemanticGraphPass:
         assert labels == {"T", "F"}
 
     def test_self_loops_suppressed(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from xtrace_semantic import build_semantic_graph_pass
 
         # B0 and B1 on same line, no calls — merge to same node
         # B0→B1 becomes a self-loop after aliasing
@@ -1337,7 +1337,7 @@ class TestBuildSemanticGraphPass:
         assert self_loops == []
 
     def test_clusters_emitted(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from xtrace_semantic import build_semantic_graph_pass
 
         tree = _make_enriched_method(
             blocks=[
@@ -1377,7 +1377,7 @@ class TestBuildSemanticGraphPass:
         assert handler_cluster["entryNodeId"] == handler_cluster["nodeIds"][0]
 
     def test_exception_edges_emitted(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from xtrace_semantic import build_semantic_graph_pass
 
         tree = _make_enriched_method(
             blocks=[
@@ -1414,7 +1414,7 @@ class TestBuildSemanticGraphPass:
         assert ee["trapType"] == "RuntimeException"
 
     def test_raw_fields_removed(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from xtrace_semantic import build_semantic_graph_pass
 
         tree = _make_enriched_method(
             blocks=[
@@ -1434,7 +1434,7 @@ class TestBuildSemanticGraphPass:
             assert field not in result, f"{field} should be removed"
 
     def test_preserves_tree_metadata(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from xtrace_semantic import build_semantic_graph_pass
 
         tree = _make_enriched_method(
             blocks=[
@@ -1456,7 +1456,7 @@ class TestBuildSemanticGraphPass:
         assert result["lineEnd"] == 20
 
     def test_leaf_ref_node(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from xtrace_semantic import build_semantic_graph_pass
 
         tree = {
             "class": "com.example.Svc",
@@ -1469,7 +1469,7 @@ class TestBuildSemanticGraphPass:
         assert "nodes" not in result
 
     def test_leaf_cycle_node(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from xtrace_semantic import build_semantic_graph_pass
 
         tree = {
             "class": "com.example.Svc",
@@ -1481,7 +1481,7 @@ class TestBuildSemanticGraphPass:
         assert result.get("cycle") is True
 
     def test_leaf_filtered_node(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from xtrace_semantic import build_semantic_graph_pass
 
         tree = {
             "class": "com.example.Svc",
@@ -1493,7 +1493,7 @@ class TestBuildSemanticGraphPass:
         assert result.get("filtered") is True
 
     def test_does_not_mutate_input(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from xtrace_semantic import build_semantic_graph_pass
         import copy
 
         tree = _make_enriched_method(
@@ -1516,14 +1516,14 @@ class TestBuildSemanticGraphPass:
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `cd python && uv run pytest tests/test_build_semantic_graph.py -v`
-Expected: FAIL — `ImportError: cannot import name 'make_node_label' from 'ftrace_semantic'`
+Expected: FAIL — `ImportError: cannot import name 'make_node_label' from 'xtrace_semantic'`
 
 - [ ] **Step 3: Implement pass 4 helper functions and `build_semantic_graph_pass`**
 
-Add to `python/ftrace_semantic.py`:
+Add to `python/xtrace_semantic.py`:
 
 ```python
-from ftrace_types import (
+from xtrace_types import (
     SemanticNode,
     SemanticEdge,
     SemanticCluster,
@@ -1777,16 +1777,16 @@ Expected: All 14 tests PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_semantic.py python/tests/test_build_semantic_graph.py
+git add python/xtrace_semantic.py python/tests/test_build_semantic_graph.py
 git commit -m "feat: pass 4 — build_semantic_graph emits nodes/edges/clusters"
 ```
 
 ---
 
-### Task 6: CLI and `pipe` composer for `ftrace-semantic`
+### Task 6: CLI and `pipe` composer for `xtrace-semantic`
 
 **Files:**
-- Modify: `python/ftrace_semantic.py` (add `pipe`, `transform`, `main`)
+- Modify: `python/xtrace_semantic.py` (add `pipe`, `transform`, `main`)
 - Modify: `python/pyproject.toml` (register entry point)
 
 - [ ] **Step 1: Write failing test for `pipe` and `transform`**
@@ -1796,14 +1796,14 @@ Add to `python/tests/test_build_semantic_graph.py` (at the end):
 ```python
 class TestPipeAndTransform:
     def test_pipe_composes_functions(self):
-        from ftrace_semantic import pipe
+        from xtrace_semantic import pipe
 
         add1 = lambda x: x + 1
         double = lambda x: x * 2
         assert pipe(add1, double)(3) == 8  # (3+1)*2
 
     def test_transform_runs_all_passes(self):
-        from ftrace_semantic import transform
+        from xtrace_semantic import transform
 
         tree = {
             "class": "Svc",
@@ -1832,7 +1832,7 @@ class TestPipeAndTransform:
         assert "traps" not in result
 
     def test_transform_leaf_node(self):
-        from ftrace_semantic import transform
+        from xtrace_semantic import transform
 
         tree = {"class": "Svc", "method": "run", "methodSignature": "sig", "ref": True}
         result = transform(tree)
@@ -1843,11 +1843,11 @@ class TestPipeAndTransform:
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `cd python && uv run pytest tests/test_build_semantic_graph.py::TestPipeAndTransform -v`
-Expected: FAIL — `ImportError: cannot import name 'pipe' from 'ftrace_semantic'`
+Expected: FAIL — `ImportError: cannot import name 'pipe' from 'xtrace_semantic'`
 
 - [ ] **Step 3: Implement `pipe`, `transform`, and `main`**
 
-Add to `python/ftrace_semantic.py`:
+Add to `python/xtrace_semantic.py`:
 
 ```python
 from functools import reduce
@@ -1913,35 +1913,35 @@ Expected: All 3 tests PASS
 In `python/pyproject.toml`, add to `[project.scripts]`:
 
 ```toml
-ftrace-semantic = "ftrace_semantic:main"
+xtrace-semantic = "xtrace_semantic:main"
 ```
 
 - [ ] **Step 6: Verify CLI works**
 
-Run: `cd python && echo '{"class":"Svc","method":"run","methodSignature":"sig","ref":true}' | uv run ftrace-semantic`
+Run: `cd python && echo '{"class":"Svc","method":"run","methodSignature":"sig","ref":true}' | uv run xtrace-semantic`
 Expected: JSON output with `"ref": true`, no crash.
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add python/ftrace_semantic.py python/tests/test_build_semantic_graph.py python/pyproject.toml
-git commit -m "feat: ftrace-semantic CLI with pipe composer and transform"
+git add python/xtrace_semantic.py python/tests/test_build_semantic_graph.py python/pyproject.toml
+git commit -m "feat: xtrace-semantic CLI with pipe composer and transform"
 ```
 
 ---
 
-### Task 7: Rewrite `ftrace_to_dot.py` as dumb renderer
+### Task 7: Rewrite `xtrace_to_dot.py` as dumb renderer
 
 **Files:**
 - Create: `python/tests/test_dot_rendering.py`
-- Rewrite: `python/ftrace_to_dot.py`
+- Rewrite: `python/xtrace_to_dot.py`
 
 - [ ] **Step 1: Write failing tests for the new renderer**
 
 Create `python/tests/test_dot_rendering.py`:
 
 ```python
-"""Tests for the rewritten ftrace_to_dot — dumb semantic JSON → DOT renderer."""
+"""Tests for the rewritten xtrace_to_dot — dumb semantic JSON → DOT renderer."""
 
 
 def _make_semantic_method(nodes, edges, clusters=(), exception_edges=(), children=()):
@@ -1970,7 +1970,7 @@ def _quoted_value(line: str, key: str) -> str:
 
 class TestNodeRendering:
     def test_plain_node(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = _make_semantic_method(
             nodes=[{"id": "n0", "lines": [5], "kind": "plain", "label": ["L5"]}],
@@ -1981,7 +1981,7 @@ class TestNodeRendering:
         assert 'fillcolor="white"' in dot
 
     def test_call_node_green(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = _make_semantic_method(
             nodes=[{"id": "n0", "lines": [9], "kind": "call", "label": ["L9", "Foo.bar"]}],
@@ -1991,7 +1991,7 @@ class TestNodeRendering:
         assert "#d4edda" in dot
 
     def test_branch_node_diamond(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = _make_semantic_method(
             nodes=[{"id": "n0", "lines": [6], "kind": "branch", "label": ["L6", "i <= 0"]}],
@@ -2002,7 +2002,7 @@ class TestNodeRendering:
         assert "#cce5ff" in dot
 
     def test_assign_node_beige(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = _make_semantic_method(
             nodes=[{"id": "n0", "lines": [7], "kind": "assign", "label": ["L7", "x = 5"]}],
@@ -2012,7 +2012,7 @@ class TestNodeRendering:
         assert "#f5f5dc" in dot
 
     def test_ref_node(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = {
             "class": "com.example.Svc",
@@ -2025,7 +2025,7 @@ class TestNodeRendering:
         assert "#e8e8e8" in dot
 
     def test_cycle_node(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = {
             "class": "com.example.Svc",
@@ -2038,7 +2038,7 @@ class TestNodeRendering:
         assert "#ffcccc" in dot
 
     def test_filtered_node(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = {
             "class": "com.example.Svc",
@@ -2051,7 +2051,7 @@ class TestNodeRendering:
         assert "#fff3cd" in dot
 
     def test_multiline_label(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = _make_semantic_method(
             nodes=[{"id": "n0", "lines": [9], "kind": "call", "label": ["L9", "RuntimeException.<init>"]}],
@@ -2063,7 +2063,7 @@ class TestNodeRendering:
 
 class TestEdgeRendering:
     def test_normal_edge(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = _make_semantic_method(
             nodes=[
@@ -2076,7 +2076,7 @@ class TestEdgeRendering:
         assert "n0 -> n1;" in dot
 
     def test_branch_true_edge(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = _make_semantic_method(
             nodes=[
@@ -2090,7 +2090,7 @@ class TestEdgeRendering:
         assert 'label="T"' in dot
 
     def test_branch_false_edge(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = _make_semantic_method(
             nodes=[
@@ -2106,7 +2106,7 @@ class TestEdgeRendering:
 
 class TestClusterRendering:
     def test_try_cluster_orange(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = _make_semantic_method(
             nodes=[{"id": "n0", "lines": [5], "kind": "plain", "label": ["L5"]}],
@@ -2120,7 +2120,7 @@ class TestClusterRendering:
         assert "try (RuntimeException)" in dot
 
     def test_handler_cluster_catch(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = _make_semantic_method(
             nodes=[{"id": "n0", "lines": [11], "kind": "plain", "label": ["L11"]}],
@@ -2134,7 +2134,7 @@ class TestClusterRendering:
         assert "catch (RuntimeException)" in dot
 
     def test_handler_cluster_finally(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = _make_semantic_method(
             nodes=[{"id": "n0", "lines": [14], "kind": "plain", "label": ["L14"]}],
@@ -2149,7 +2149,7 @@ class TestClusterRendering:
 
 class TestExceptionEdgeRendering:
     def test_exception_edge_dashed_orange(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = _make_semantic_method(
             nodes=[
@@ -2174,7 +2174,7 @@ class TestExceptionEdgeRendering:
 
 class TestMethodCluster:
     def test_method_label(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         method = _make_semantic_method(
             nodes=[{"id": "n0", "lines": [5], "kind": "plain", "label": ["L5"]}],
@@ -2187,7 +2187,7 @@ class TestMethodCluster:
 
 class TestCrossClusterEdges:
     def test_child_call_edge(self):
-        from ftrace_to_dot import build_dot
+        from xtrace_to_dot import build_dot
 
         child = {
             "class": "com.example.Other",
@@ -2220,24 +2220,24 @@ class TestCrossClusterEdges:
 Run: `cd python && uv run pytest tests/test_dot_rendering.py -v`
 Expected: FAIL — the current `build_dot` expects raw blocks, not semantic JSON.
 
-- [ ] **Step 3: Rewrite `ftrace_to_dot.py` as dumb renderer**
+- [ ] **Step 3: Rewrite `xtrace_to_dot.py` as dumb renderer**
 
-Replace the entire contents of `python/ftrace_to_dot.py` with:
+Replace the entire contents of `python/xtrace_to_dot.py` with:
 
 ```python
 #!/usr/bin/env python3
 """Render semantic graph JSON as Graphviz DOT, then optionally produce SVG/PNG.
 
-This is a dumb renderer: it reads the semantic JSON emitted by ftrace_semantic
+This is a dumb renderer: it reads the semantic JSON emitted by xtrace_semantic
 and maps it to DOT syntax. All graph transformations (merging, clustering,
-dedup) happen upstream in ftrace_semantic.
+dedup) happen upstream in xtrace_semantic.
 """
 
 import json
 import sys
 from pathlib import Path
 
-from ftrace_types import NodeKind, BranchLabel
+from xtrace_types import NodeKind, BranchLabel
 
 # -- Visual constants --
 NODE_STYLE: dict[NodeKind, dict[str, str]] = {
@@ -2490,8 +2490,8 @@ Expected: All tests PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_to_dot.py python/tests/test_dot_rendering.py
-git commit -m "feat: rewrite ftrace_to_dot as dumb semantic JSON renderer"
+git add python/xtrace_to_dot.py python/tests/test_dot_rendering.py
+git commit -m "feat: rewrite xtrace_to_dot as dumb semantic JSON renderer"
 ```
 
 ---
@@ -2500,7 +2500,7 @@ git commit -m "feat: rewrite ftrace_to_dot as dumb semantic JSON renderer"
 
 **Files:**
 - Remove: `python/tests/test_dot_trap_clusters.py`
-- Modify: `python/ftrace_semantic.py` (handle sourceTrace fallback in pass 1 and 4)
+- Modify: `python/xtrace_semantic.py` (handle sourceTrace fallback in pass 1 and 4)
 
 - [ ] **Step 1: Write failing test for sourceTrace fallback**
 
@@ -2509,7 +2509,7 @@ Add to `python/tests/test_merge_stmts.py`:
 ```python
 class TestMergeSourceTrace:
     def test_merges_source_trace(self):
-        from ftrace_semantic import merge_source_trace
+        from xtrace_semantic import merge_source_trace
 
         trace = [
             {"line": 5, "calls": ["Foo.bar"]},
@@ -2522,7 +2522,7 @@ class TestMergeSourceTrace:
         assert sorted(result[0]["calls"]) == ["Baz.qux", "Foo.bar"]
 
     def test_negative_lines_excluded(self):
-        from ftrace_semantic import merge_source_trace
+        from xtrace_semantic import merge_source_trace
 
         trace = [{"line": -1}, {"line": 5}]
         result = merge_source_trace(trace)
@@ -2531,7 +2531,7 @@ class TestMergeSourceTrace:
 
 class TestMergeStmtsPassSourceTrace:
     def test_source_trace_fallback(self):
-        from ftrace_semantic import merge_stmts_pass
+        from xtrace_semantic import merge_stmts_pass
 
         tree = {
             "class": "Svc",
@@ -2552,7 +2552,7 @@ Add to `python/tests/test_build_semantic_graph.py`:
 ```python
 class TestSourceTraceFallback:
     def test_source_trace_produces_linear_nodes(self):
-        from ftrace_semantic import build_semantic_graph_pass
+        from xtrace_semantic import build_semantic_graph_pass
 
         tree = {
             "class": "com.example.Svc",
@@ -2583,7 +2583,7 @@ Expected: FAIL
 
 - [ ] **Step 3: Implement sourceTrace support**
 
-Add `merge_source_trace` to `python/ftrace_semantic.py`:
+Add `merge_source_trace` to `python/xtrace_semantic.py`:
 
 ```python
 def merge_source_trace(source_trace: list[dict]) -> list[MergedStmt]:
@@ -2684,7 +2684,7 @@ Expected: All tests PASS (the old tests are gone, new tests cover all behavior)
 - [ ] **Step 7: Commit**
 
 ```bash
-git add python/ftrace_semantic.py python/tests/test_merge_stmts.py python/tests/test_build_semantic_graph.py
+git add python/xtrace_semantic.py python/tests/test_merge_stmts.py python/tests/test_build_semantic_graph.py
 git rm python/tests/test_dot_trap_clusters.py
 git commit -m "feat: sourceTrace fallback, remove old trap cluster tests"
 ```
@@ -2707,7 +2707,7 @@ Add to end of `test-fixtures/tests/test_xtrace_exception.sh` (before `report`):
 ```bash
 # Pipeline: raw → semantic → dot
 cd "$REPO_ROOT/python"
-uv run ftrace-semantic --input "$OUT/exception.json" --output "$OUT/exception-semantic.json" 2>/dev/null
+uv run xtrace-semantic --input "$OUT/exception.json" --output "$OUT/exception-semantic.json" 2>/dev/null
 
 assert_json_contains "$OUT/exception-semantic.json" \
     '.nodes | length > 0' \
@@ -2717,7 +2717,7 @@ assert_json_contains "$OUT/exception-semantic.json" \
     '.clusters | length == 4' \
     "semantic graph has 4 clusters (2 traps x try+handler)"
 
-uv run ftrace-to-dot --input "$OUT/exception-semantic.json" --output "$OUT/exception.dot" 2>/dev/null
+uv run xtrace-to-dot --input "$OUT/exception-semantic.json" --output "$OUT/exception.dot" 2>/dev/null
 
 assert_file_contains "$OUT/exception.dot" "digraph" \
     "DOT output is a digraph"
@@ -2729,13 +2729,13 @@ Add to end of `test-fixtures/tests/test_ftrace_slice.sh` (before `report`):
 
 ```bash
 # Pipeline: sliced raw → semantic → dot
-uv run ftrace-semantic --input "$OUT/sliced.json" --output "$OUT/sliced-semantic.json" 2>/dev/null
+uv run xtrace-semantic --input "$OUT/sliced.json" --output "$OUT/sliced-semantic.json" 2>/dev/null
 
 assert_json_contains "$OUT/sliced-semantic.json" \
     '.nodes | length > 0' \
     "sliced semantic graph has nodes"
 
-uv run ftrace-to-dot --input "$OUT/sliced-semantic.json" --output "$OUT/sliced.svg" 2>/dev/null
+uv run xtrace-to-dot --input "$OUT/sliced-semantic.json" --output "$OUT/sliced.svg" 2>/dev/null
 
 [ -f "$OUT/sliced.svg" ]
 assert_exit_code 0 "sliced SVG generated"
@@ -2787,7 +2787,7 @@ Expected: Java unit tests, Python unit tests, and E2E tests all PASS.
 Run:
 ```bash
 cd python
-uv run ftrace-semantic --input ../test-fixtures/target/exception.json | uv run ftrace-to-dot --output ../test-fixtures/target/exception-pipeline.svg
+uv run xtrace-semantic --input ../test-fixtures/target/exception.json | uv run xtrace-to-dot --output ../test-fixtures/target/exception-pipeline.svg
 ```
 Expected: SVG generated, no errors.
 

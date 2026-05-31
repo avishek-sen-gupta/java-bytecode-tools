@@ -5,7 +5,7 @@
 
 ## Context
 
-`reaching-conditions` (Java) extracts per-path conditions by operating on SootUp bytecode directly. It requires a live Java class path and cannot be used on pre-computed artifacts. `reaching-conditions2` is a pure artifact-to-artifact Python tool: it takes the output of `ftrace-intra-slice` plus the IR AST sidecar and produces the same per-path condition output without any bytecode access.
+`reaching-conditions` (Java) extracts per-path conditions by operating on SootUp bytecode directly. It requires a live Java class path and cannot be used on pre-computed artifacts. `reaching-conditions2` is a pure artifact-to-artifact Python tool: it takes the output of `xtrace-intra-slice` plus the IR AST sidecar and produces the same per-path condition output without any bytecode access.
 
 This enables the reaching-conditions analysis to be run offline, composed with other Python pipeline tools, and applied to any pre-computed slice artifact.
 
@@ -15,7 +15,7 @@ This enables the reaching-conditions analysis to be run offline, composed with o
 
 | Argument | Description |
 |----------|-------------|
-| `--cfg <path>` | Output of `ftrace-intra-slice` — contains `sliceParams`, `trace.blocks`, `trace.edges` |
+| `--cfg <path>` | Output of `xtrace-intra-slice` — contains `sliceParams`, `trace.blocks`, `trace.edges` |
 | `--ir <path>` | IR AST sidecar — keyed by `<methodSig>#sN`, each entry has `stmtKind`, `jimple`, `ast`, `line`, `sourceNames` |
 | `--output <path>` | Output JSON file (default: stdout) |
 
@@ -63,7 +63,7 @@ The shape is the same as `reaching-conditions` output. `sourceName` is the sourc
 
 ### Step 1: Path enumeration
 
-Reuse `enumerate_block_paths(blocks, edges, from_line, to_line)` from `ftrace_src_flat_paths_core.py`. Returns a list of paths, each a list of block IDs.
+Reuse `enumerate_block_paths(blocks, edges, from_line, to_line)` from `xtrace_src_flat_paths_core.py`. Returns a list of paths, each a list of block IDs.
 
 ### Step 2: Condition extraction per path
 
@@ -108,8 +108,8 @@ Output `[{path_index, conditions}]` for all paths. No deduplication within or ac
 
 | Existing component | How it is reused |
 |-------------------|-----------------|
-| `ftrace_src_flat_paths_core.enumerate_block_paths` | DFS path enumeration over CFG blocks — used as-is |
-| `ftrace_types.RawBlock`, `RawBlockEdge` | Type annotations for CFG structures |
+| `xtrace_src_flat_paths_core.enumerate_block_paths` | DFS path enumeration over CFG blocks — used as-is |
+| `xtrace_types.RawBlock`, `RawBlockEdge` | Type annotations for CFG structures |
 
 No changes to existing files.
 

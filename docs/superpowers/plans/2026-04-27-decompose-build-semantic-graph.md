@@ -14,7 +14,7 @@
 
 ## File Map
 
-- **Modify:** `python/ftrace_semantic.py` — add constants, type aliases, internal TypedDicts, extract 4 functions, refactor orchestrator
+- **Modify:** `python/xtrace_semantic.py` — add constants, type aliases, internal TypedDicts, extract 4 functions, refactor orchestrator
 - **Modify:** `python/tests/test_build_semantic_graph.py` — add unit test classes for each extracted function
 
 ---
@@ -22,11 +22,11 @@
 ### Task 1: Add field-name constants and type aliases
 
 **Files:**
-- Modify: `python/ftrace_semantic.py:10-28` (imports and module-level definitions)
+- Modify: `python/xtrace_semantic.py:10-28` (imports and module-level definitions)
 
 - [ ] **Step 1: Add field-name constants after imports**
 
-In `python/ftrace_semantic.py`, after the import block (line 28), add:
+In `python/xtrace_semantic.py`, after the import block (line 28), add:
 
 ```python
 # --- Field-name constants (raw-tree dict keys) ---
@@ -62,8 +62,8 @@ Expected: All existing tests PASS (constants and aliases are additive, inline im
 - [ ] **Step 4: Commit**
 
 ```bash
-git add python/ftrace_semantic.py
-git commit -m "refactor: add field-name constants and domain type aliases to ftrace_semantic"
+git add python/xtrace_semantic.py
+git commit -m "refactor: add field-name constants and domain type aliases to xtrace_semantic"
 ```
 
 ---
@@ -71,7 +71,7 @@ git commit -m "refactor: add field-name constants and domain type aliases to ftr
 ### Task 2: Add internal TypedDicts
 
 **Files:**
-- Modify: `python/ftrace_semantic.py` (after constants, before `_is_leaf_node`)
+- Modify: `python/xtrace_semantic.py` (after constants, before `_is_leaf_node`)
 
 - [ ] **Step 1: Add the four internal TypedDicts**
 
@@ -117,7 +117,7 @@ class _ClusterBuildResult(TypedDict):
 Note: `RawBlockEdge` must be added to the import block at the top:
 
 ```python
-from ftrace_types import (
+from xtrace_types import (
     ClusterAssignment,
     ClusterRole,
     BranchLabel,
@@ -137,7 +137,7 @@ from ftrace_types import (
 )
 ```
 
-Also add `TypedDict` to the `typing` import. Since `TypedDict` is already imported via `ftrace_types`, add a direct import:
+Also add `TypedDict` to the `typing` import. Since `TypedDict` is already imported via `xtrace_types`, add a direct import:
 
 ```python
 from typing import TypedDict
@@ -151,7 +151,7 @@ Expected: All existing tests PASS (TypedDicts are additive).
 - [ ] **Step 3: Commit**
 
 ```bash
-git add python/ftrace_semantic.py
+git add python/xtrace_semantic.py
 git commit -m "refactor: add internal TypedDicts for semantic graph builder communication"
 ```
 
@@ -160,7 +160,7 @@ git commit -m "refactor: add internal TypedDicts for semantic graph builder comm
 ### Task 3: Extract `_resolve_inputs`
 
 **Files:**
-- Modify: `python/ftrace_semantic.py`
+- Modify: `python/xtrace_semantic.py`
 - Test: `python/tests/test_build_semantic_graph.py`
 
 - [ ] **Step 1: Write the failing test**
@@ -170,7 +170,7 @@ In `python/tests/test_build_semantic_graph.py`, add:
 ```python
 class TestResolveInputs:
     def test_extracts_all_fields(self):
-        from ftrace_semantic import _resolve_inputs
+        from xtrace_semantic import _resolve_inputs
 
         tree = {
             "class": "Svc",
@@ -191,7 +191,7 @@ class TestResolveInputs:
         assert result["block_aliases"] == metadata["blockAliases"]
 
     def test_defaults_when_fields_missing(self):
-        from ftrace_semantic import _resolve_inputs
+        from xtrace_semantic import _resolve_inputs
 
         result = _resolve_inputs({"class": "Svc"}, {})
         assert result["blocks"] == []
@@ -208,7 +208,7 @@ Expected: FAIL with `ImportError: cannot import name '_resolve_inputs'`
 
 - [ ] **Step 3: Implement `_resolve_inputs`**
 
-In `python/ftrace_semantic.py`, add before `build_semantic_graph_pass`:
+In `python/xtrace_semantic.py`, add before `build_semantic_graph_pass`:
 
 ```python
 def _resolve_inputs(tree: MethodCFG, tree_metadata: dict) -> _ResolvedInput:
@@ -230,7 +230,7 @@ Expected: All PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_semantic.py python/tests/test_build_semantic_graph.py
+git add python/xtrace_semantic.py python/tests/test_build_semantic_graph.py
 git commit -m "refactor: extract _resolve_inputs from build_semantic_graph_pass"
 ```
 
@@ -239,7 +239,7 @@ git commit -m "refactor: extract _resolve_inputs from build_semantic_graph_pass"
 ### Task 4: Extract `_build_nodes`
 
 **Files:**
-- Modify: `python/ftrace_semantic.py:320-387`
+- Modify: `python/xtrace_semantic.py:320-387`
 - Test: `python/tests/test_build_semantic_graph.py`
 
 - [ ] **Step 1: Write the failing tests**
@@ -249,7 +249,7 @@ In `python/tests/test_build_semantic_graph.py`, add:
 ```python
 class TestBuildNodes:
     def test_single_block_single_stmt(self):
-        from ftrace_semantic import _build_nodes
+        from xtrace_semantic import _build_nodes
 
         blocks = [
             {
@@ -268,7 +268,7 @@ class TestBuildNodes:
         assert result["node_counter"] == 1
 
     def test_aliased_block_shares_canonical_nodes(self):
-        from ftrace_semantic import _build_nodes
+        from xtrace_semantic import _build_nodes
 
         blocks = [
             {
@@ -288,7 +288,7 @@ class TestBuildNodes:
         assert result["block_last"]["B1"] == result["block_last"]["B0"]
 
     def test_empty_merged_stmts_produces_placeholder(self):
-        from ftrace_semantic import _build_nodes
+        from xtrace_semantic import _build_nodes
 
         blocks = [{"id": "B0", "stmts": [], "mergedStmts": []}]
         result = _build_nodes(blocks, {}, 0)
@@ -298,7 +298,7 @@ class TestBuildNodes:
         assert result["nodes"][0]["lines"] == []
 
     def test_branch_block_last_node_is_branch_kind(self):
-        from ftrace_semantic import _build_nodes
+        from xtrace_semantic import _build_nodes
 
         blocks = [
             {
@@ -315,7 +315,7 @@ class TestBuildNodes:
         assert "i <= 0" in result["nodes"][0]["label"]
 
     def test_next_id_offsets_node_ids(self):
-        from ftrace_semantic import _build_nodes
+        from xtrace_semantic import _build_nodes
 
         blocks = [
             {
@@ -329,7 +329,7 @@ class TestBuildNodes:
         assert result["node_counter"] == 43
 
     def test_multi_stmt_block_produces_sequential_nodes(self):
-        from ftrace_semantic import _build_nodes
+        from xtrace_semantic import _build_nodes
 
         blocks = [
             {
@@ -355,7 +355,7 @@ Expected: FAIL with `ImportError: cannot import name '_build_nodes'`
 
 - [ ] **Step 3: Implement `_build_nodes`**
 
-In `python/ftrace_semantic.py`, add before `_resolve_inputs`:
+In `python/xtrace_semantic.py`, add before `_resolve_inputs`:
 
 ```python
 def _process_block_stmts(
@@ -463,7 +463,7 @@ Expected: All PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_semantic.py python/tests/test_build_semantic_graph.py
+git add python/xtrace_semantic.py python/tests/test_build_semantic_graph.py
 git commit -m "refactor: extract _build_nodes from build_semantic_graph_pass"
 ```
 
@@ -472,7 +472,7 @@ git commit -m "refactor: extract _build_nodes from build_semantic_graph_pass"
 ### Task 5: Extract `_build_edges`
 
 **Files:**
-- Modify: `python/ftrace_semantic.py:389-432`
+- Modify: `python/xtrace_semantic.py:389-432`
 - Test: `python/tests/test_build_semantic_graph.py`
 
 - [ ] **Step 1: Write the failing tests**
@@ -482,7 +482,7 @@ In `python/tests/test_build_semantic_graph.py`, add:
 ```python
 class TestBuildEdges:
     def test_intra_block_sequential_edges(self):
-        from ftrace_semantic import _build_edges
+        from xtrace_semantic import _build_edges
 
         result = _build_edges(
             raw_edges=[],
@@ -494,7 +494,7 @@ class TestBuildEdges:
         assert result["edges"] == [{"from": "n0", "to": "n1"}]
 
     def test_inter_block_unconditional_edge(self):
-        from ftrace_semantic import _build_edges
+        from xtrace_semantic import _build_edges
 
         result = _build_edges(
             raw_edges=[{"fromBlock": "B0", "toBlock": "B1"}],
@@ -507,7 +507,7 @@ class TestBuildEdges:
         assert {"from": "n0", "to": "n1"} in unconditional
 
     def test_branch_edges_with_labels(self):
-        from ftrace_semantic import _build_edges
+        from xtrace_semantic import _build_edges
 
         result = _build_edges(
             raw_edges=[
@@ -524,7 +524,7 @@ class TestBuildEdges:
         assert labels == {"T", "F"}
 
     def test_self_loop_suppressed(self):
-        from ftrace_semantic import _build_edges
+        from xtrace_semantic import _build_edges
 
         result = _build_edges(
             raw_edges=[{"fromBlock": "B0", "toBlock": "B1"}],
@@ -542,7 +542,7 @@ class TestBuildEdges:
         assert self_loops == []
 
     def test_duplicate_edges_deduplicated(self):
-        from ftrace_semantic import _build_edges
+        from xtrace_semantic import _build_edges
 
         result = _build_edges(
             raw_edges=[
@@ -565,7 +565,7 @@ Expected: FAIL with `ImportError: cannot import name '_build_edges'`
 
 - [ ] **Step 3: Implement `_build_edges`**
 
-In `python/ftrace_semantic.py`, add after `_build_nodes`:
+In `python/xtrace_semantic.py`, add after `_build_nodes`:
 
 ```python
 def _build_intra_block_edges(
@@ -645,7 +645,7 @@ Expected: All PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_semantic.py python/tests/test_build_semantic_graph.py
+git add python/xtrace_semantic.py python/tests/test_build_semantic_graph.py
 git commit -m "refactor: extract _build_edges from build_semantic_graph_pass"
 ```
 
@@ -654,7 +654,7 @@ git commit -m "refactor: extract _build_edges from build_semantic_graph_pass"
 ### Task 6: Extract `_build_clusters`
 
 **Files:**
-- Modify: `python/ftrace_semantic.py:434-488`
+- Modify: `python/xtrace_semantic.py:434-488`
 - Test: `python/tests/test_build_semantic_graph.py`
 
 - [ ] **Step 1: Write the failing tests**
@@ -664,7 +664,7 @@ In `python/tests/test_build_semantic_graph.py`, add:
 ```python
 class TestBuildClusters:
     def test_single_trap_produces_try_and_handler_clusters(self):
-        from ftrace_semantic import _build_clusters
+        from xtrace_semantic import _build_clusters
 
         traps = [
             {
@@ -693,7 +693,7 @@ class TestBuildClusters:
         assert handler_cluster["entryNodeId"] == "n1"
 
     def test_exception_edge_emitted(self):
-        from ftrace_semantic import _build_clusters
+        from xtrace_semantic import _build_clusters
 
         traps = [
             {
@@ -720,7 +720,7 @@ class TestBuildClusters:
         assert ee["toCluster"] == 1
 
     def test_no_traps_produces_empty(self):
-        from ftrace_semantic import _build_clusters
+        from xtrace_semantic import _build_clusters
 
         result = _build_clusters([], {}, {}, {})
         assert result["clusters"] == []
@@ -734,7 +734,7 @@ Expected: FAIL with `ImportError: cannot import name '_build_clusters'`
 
 - [ ] **Step 3: Implement `_build_clusters`**
 
-In `python/ftrace_semantic.py`, add after `_build_edges`:
+In `python/xtrace_semantic.py`, add after `_build_edges`:
 
 ```python
 def _build_trap_clusters(
@@ -824,7 +824,7 @@ Expected: All PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_semantic.py python/tests/test_build_semantic_graph.py
+git add python/xtrace_semantic.py python/tests/test_build_semantic_graph.py
 git commit -m "refactor: extract _build_clusters from build_semantic_graph_pass"
 ```
 
@@ -833,7 +833,7 @@ git commit -m "refactor: extract _build_clusters from build_semantic_graph_pass"
 ### Task 7: Rewire orchestrator and apply constants
 
 **Files:**
-- Modify: `python/ftrace_semantic.py:261-516` (the orchestrator)
+- Modify: `python/xtrace_semantic.py:261-516` (the orchestrator)
 
 - [ ] **Step 1: Rewrite `build_semantic_graph_pass` to use extracted functions and constants**
 
@@ -939,7 +939,7 @@ Expected: All PASS.
 - [ ] **Step 4: Commit**
 
 ```bash
-git add python/ftrace_semantic.py
+git add python/xtrace_semantic.py
 git commit -m "refactor: rewire build_semantic_graph_pass to use extracted functions"
 ```
 
@@ -948,7 +948,7 @@ git commit -m "refactor: rewire build_semantic_graph_pass to use extracted funct
 ### Task 8: Delete dead code from orchestrator
 
 **Files:**
-- Modify: `python/ftrace_semantic.py`
+- Modify: `python/xtrace_semantic.py`
 
 - [ ] **Step 1: Verify the old inline code in `build_semantic_graph_pass` is fully replaced**
 
@@ -971,6 +971,6 @@ Expected: All PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_semantic.py
+git add python/xtrace_semantic.py
 git commit -m "refactor: remove dead code after build_semantic_graph_pass decomposition"
 ```

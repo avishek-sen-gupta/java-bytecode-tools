@@ -1,12 +1,12 @@
-# ftrace-to-dot Implementation Design
+# xtrace-to-dot Implementation Design
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A Python CLI tool that reads raw `/ftrace` API JSON and renders it as a Graphviz DOT string (optionally SVG/PNG), with methods as subgraph clusters, blocks as nodes, control-flow edges within clusters, and cross-cluster call edges.
 
-**Architecture:** Single new file `python/ftrace_to_dot.py`. Pure functions following the project's FP style. Reuses `short_class` from `ftrace_types`. Registered as `ftrace-to-dot` in `pyproject.toml`. No dependency on `ftrace_semantic.py`.
+**Architecture:** Single new file `python/xtrace_to_dot.py`. Pure functions following the project's FP style. Reuses `short_class` from `xtrace_types`. Registered as `xtrace-to-dot` in `pyproject.toml`. No dependency on `xtrace_semantic.py`.
 
-**Tech Stack:** Python 3.13+, graphviz `dot` CLI (subprocess), existing `ftrace_types.short_class`.
+**Tech Stack:** Python 3.13+, graphviz `dot` CLI (subprocess), existing `xtrace_types.short_class`.
 
 ---
 
@@ -94,7 +94,7 @@ All DOT node IDs are `b_{counter}_{block_id}` where `counter` is the method coun
 ## CLI
 
 ```
-ftrace-to-dot [--input FILE] [-o OUTPUT] [--svg | --png]
+xtrace-to-dot [--input FILE] [-o OUTPUT] [--svg | --png]
 ```
 
 | Flag | Description |
@@ -110,7 +110,7 @@ ftrace-to-dot [--input FILE] [-o OUTPUT] [--svg | --png]
 
 ## Module Structure
 
-**`python/ftrace_to_dot.py`** — single file, all logic here.
+**`python/xtrace_to_dot.py`** — single file, all logic here.
 
 Public functions (importable for tests):
 - `short_label(node: dict) -> str` — `ShortClass.method`
@@ -125,7 +125,7 @@ Private helpers: `_sanitize_id`, `_node_id`, `_render_block`, `_render_cf_edges`
 
 ## Testing
 
-Tests in `python/tests/test_ftrace_to_dot.py`. All tests use inline fixture dicts — no file I/O.
+Tests in `python/tests/test_xtrace_to_dot.py`. All tests use inline fixture dicts — no file I/O.
 
 Key cases:
 - `short_label` extracts last class component + method name

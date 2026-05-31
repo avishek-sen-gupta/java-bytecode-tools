@@ -147,8 +147,8 @@ New file: `cfg_root.py`. Registered as `cfg-root` in `pyproject.toml`.
 
 - `xtrace-slice` — zero changes. It already reads `{ trace, refIndex }`.
 - `ForwardTracer.buildMethodCFG` and `buildBlockTrace` — reused as-is.
-- `ftrace_types.py` — `MethodCFG` TypedDict already covers this schema.
-- All downstream tools (ftrace-semantic, ftrace-to-dot, prolog-emit, etc.) — unchanged.
+- `xtrace_types.py` — `MethodCFG` TypedDict already covers this schema.
+- All downstream tools (xtrace-semantic, xtrace-to-dot, prolog-emit, etc.) — unchanged.
 
 ---
 

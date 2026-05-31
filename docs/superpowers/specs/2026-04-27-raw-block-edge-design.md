@@ -24,7 +24,7 @@ class RawBlockEdge(_RawBlockEdgeRequired, total=False):
 
 ### Changes by file
 
-**`python/ftrace_types.py`:**
+**`python/xtrace_types.py`:**
 - Add `RawBlockEdge` TypedDict
 - Add `edges: list[RawBlockEdge]` to `MethodCFG`
 - Remove `successors: list[str]` from `RawBlock`
@@ -35,7 +35,7 @@ class RawBlockEdge(_RawBlockEdgeRequired, total=False):
 - For non-branch blocks: emit edges without `label`
 - Stop emitting `successors` on individual blocks
 
-**`python/ftrace_semantic.py` (pass 4):**
+**`python/xtrace_semantic.py` (pass 4):**
 - Build adjacency map from `MethodCFG.edges` keyed by `fromBlock`
 - Use `label` field directly for T/F instead of positional inference
 - Remove `block.get("successors", [])` iteration
@@ -46,7 +46,7 @@ class RawBlockEdge(_RawBlockEdgeRequired, total=False):
 
 ### Files not changed
 
-- `ftrace_to_dot.py` — consumes `MethodSemanticCFG`, not `MethodCFG`
+- `xtrace_to_dot.py` — consumes `MethodSemanticCFG`, not `MethodCFG`
 - `ftrace_slice.py` — does not read `successors`
 - `ftrace_expand_refs.py` — does not read `successors`
 

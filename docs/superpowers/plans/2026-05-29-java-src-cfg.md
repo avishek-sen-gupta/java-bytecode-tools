@@ -4,7 +4,7 @@
 
 **Goal:** A standalone Python module `java_src_cfg.py` that uses tree-sitter-java to build an intraprocedural CFG for a single named method in a Java source file, outputting xtrace-compatible JSON.
 
-**Architecture:** Pure CFG builder (`build_method_cfg`) walks tree-sitter nodes recursively, accumulating blocks and edges in a mutable `_Builder` shell, then freezing to immutable `MethodCfg`. No dependency on `ast_extract.py`. A separate `java_src_cfg_to_dot.py` renders the JSON directly to SVG via Graphviz. The output JSON is also compatible with the `ftrace-semantic → ftrace-semantic-to-dot` pipeline.
+**Architecture:** Pure CFG builder (`build_method_cfg`) walks tree-sitter nodes recursively, accumulating blocks and edges in a mutable `_Builder` shell, then freezing to immutable `MethodCfg`. No dependency on `ast_extract.py`. A separate `java_src_cfg_to_dot.py` renders the JSON directly to SVG via Graphviz. The output JSON is also compatible with the `xtrace-semantic → xtrace-semantic-to-dot` pipeline.
 
 **Tech Stack:** Python 3.13, tree-sitter 0.24, tree-sitter-java 0.23, uv, pytest.
 

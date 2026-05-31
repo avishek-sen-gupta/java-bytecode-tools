@@ -2,7 +2,7 @@
 
 ## Context
 
-Given a static source→sink path produced by `ftrace-src-flat-paths`, we want to run an existing
+Given a static source→sink path produced by `xtrace-src-flat-paths`, we want to run an existing
 JUnit test and record which source lines were actually executed — in order — then diff the two
 sequences to find the exact point of divergence.
 
@@ -21,7 +21,7 @@ keeping startup overhead negligible and the output trace small.
 
 ## Input
 
-The agent reads the JSON output of `ftrace-src-flat-paths` — a list of paths, each a list of step
+The agent reads the JSON output of `xtrace-src-flat-paths` — a list of paths, each a list of step
 dicts:
 
 ```json
@@ -45,7 +45,7 @@ instrumentation whitelist.
 path=/tmp/path.json,path_index=0,output=/tmp/trace.json
 ```
 
-- `path`: path to the `ftrace-src-flat-paths` JSON output
+- `path`: path to the `xtrace-src-flat-paths` JSON output
 - `path_index`: which path to select (0-based, default 0)
 - `output`: where to write the execution trace JSON
 

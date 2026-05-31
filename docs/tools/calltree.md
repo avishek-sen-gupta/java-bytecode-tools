@@ -107,4 +107,4 @@ uv --directory python run calltree \
 ## Notes
 
 - Output feeds: [`calltree-print`](calltree-print.md), [`calltree-to-dot`](calltree-to-dot.md), [`frames-print`](frames-print.md), [`ddg-inter-cfg`](ddg-inter-cfg.md), [`ast-emit`](ast-emit.md)
-- Do not pipe `calltree` output through `ftrace-semantic` — that pipeline is for CFG-level (`cfg-root`) output
+- Do not pipe `calltree` output through `xtrace-semantic` — that pipeline is for CFG-level (`cfg-root`) output

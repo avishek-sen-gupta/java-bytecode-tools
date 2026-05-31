@@ -18,13 +18,13 @@ flowchart LR
         cfgroot[cfg-root]:::entry
         calltree[calltree]:::entry
         xslice[xtrace-slice]:::entry
-        sem[ftrace-semantic]:::entry
-        flatpaths[ftrace-src-flat-paths]:::view
+        sem[xtrace-semantic]:::entry
+        flatpaths[xtrace-src-flat-paths]:::view
         cpview[calltree-print]:::view
         fpview[frames-print]:::view
         dotview[calltree-to-dot]:::view
-        semdot[ftrace-semantic-to-dot]:::view
-        validate[ftrace-validate]:::view
+        semdot[xtrace-semantic-to-dot]:::view
+        validate[xtrace-validate]:::view
         ddgcfg[ddg-inter-cfg]:::entry
         ddgslice[ddg-slice]:::entry
         ddgfmt[ddg-format]:::view
@@ -90,11 +90,11 @@ flowchart LR
 |---|---|
 | `cfg-root` | [tools/cfg-root.md](tools/cfg-root.md) |
 | `xtrace-slice` | [tools/xtrace-slice.md](tools/xtrace-slice.md) |
-| `ftrace-semantic` | [tools/ftrace-semantic.md](tools/ftrace-semantic.md) |
-| `ftrace-source-enrich` | [tools/ftrace-source-enrich.md](tools/ftrace-source-enrich.md) |
-| `ftrace-src-flat-paths` | [tools/ftrace-src-flat-paths.md](tools/ftrace-src-flat-paths.md) |
-| `ftrace-validate` | [tools/ftrace-validate.md](tools/ftrace-validate.md) |
-| `ftrace-semantic-to-dot` | [tools/ftrace-semantic-to-dot.md](tools/ftrace-semantic-to-dot.md) |
+| `xtrace-semantic` | [tools/xtrace-semantic.md](tools/xtrace-semantic.md) |
+| `xtrace-source-enrich` | [tools/xtrace-source-enrich.md](tools/xtrace-source-enrich.md) |
+| `xtrace-src-flat-paths` | [tools/xtrace-src-flat-paths.md](tools/xtrace-src-flat-paths.md) |
+| `xtrace-validate` | [tools/xtrace-validate.md](tools/xtrace-validate.md) |
+| `xtrace-semantic-to-dot` | [tools/xtrace-semantic-to-dot.md](tools/xtrace-semantic-to-dot.md) |
 | `java-src-cfg` | [tools/java-src-cfg.md](tools/java-src-cfg.md) |
 
 #### Call tree

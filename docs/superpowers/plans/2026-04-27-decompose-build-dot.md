@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Decompose `build_dot` in `python/ftrace_to_dot.py` from a 127-line function with nested mutable `add_method` into pure extracted functions following FP style.
+**Goal:** Decompose `build_dot` in `python/xtrace_to_dot.py` from a 127-line function with nested mutable `add_method` into pure extracted functions following FP style.
 
 **Architecture:** Extract `_render_leaf`, `_render_trap_cluster`, `_render_cross_edges` as pure functions. Replace nested `add_method` with recursive `_render_method` that threads a counter and returns `_MethodDotResult`. `build_dot` becomes a thin orchestrator: header + `_render_method(root, 0)` + cross_edges + footer.
 
@@ -14,7 +14,7 @@
 
 | File | Responsibility |
 |------|---------------|
-| `python/ftrace_to_dot.py` | DOT rendering — extract functions, add `_MethodDotResult`, refactor `build_dot` |
+| `python/xtrace_to_dot.py` | DOT rendering — extract functions, add `_MethodDotResult`, refactor `build_dot` |
 | `python/tests/test_dot_rendering.py` | Unit tests for extracted functions + existing integration tests |
 
 ---
@@ -22,7 +22,7 @@
 ### Task 1: `_MethodDotResult` TypedDict and `_render_leaf`
 
 **Files:**
-- Modify: `python/ftrace_to_dot.py:1-22` (imports), `python/ftrace_to_dot.py:107-141` (leaf logic)
+- Modify: `python/xtrace_to_dot.py:1-22` (imports), `python/xtrace_to_dot.py:107-141` (leaf logic)
 - Modify: `python/tests/test_dot_rendering.py` (add test class)
 
 - [ ] **Step 1: Write failing tests for `_render_leaf`**
@@ -32,7 +32,7 @@ Add this test class at the end of `python/tests/test_dot_rendering.py`:
 ```python
 class TestRenderLeaf:
     def test_ref_leaf(self):
-        from ftrace_to_dot import _render_leaf
+        from xtrace_to_dot import _render_leaf
 
         node = {"class": "com.example.Svc", "method": "run", "ref": True}
         lines, nid, next_counter = _render_leaf(node, 5)
@@ -44,7 +44,7 @@ class TestRenderLeaf:
         assert next_counter == 6
 
     def test_cycle_leaf(self):
-        from ftrace_to_dot import _render_leaf
+        from xtrace_to_dot import _render_leaf
 
         node = {"class": "com.example.Svc", "method": "run", "cycle": True}
         lines, nid, next_counter = _render_leaf(node, 0)
@@ -56,7 +56,7 @@ class TestRenderLeaf:
         assert next_counter == 1
 
     def test_filtered_leaf(self):
-        from ftrace_to_dot import _render_leaf
+        from xtrace_to_dot import _render_leaf
 
         node = {"class": "com.example.Svc", "method": "run", "filtered": True}
         lines, nid, next_counter = _render_leaf(node, 3)
@@ -67,7 +67,7 @@ class TestRenderLeaf:
         assert next_counter == 4
 
     def test_non_leaf_returns_empty(self):
-        from ftrace_to_dot import _render_leaf
+        from xtrace_to_dot import _render_leaf
 
         node = {"class": "com.example.Svc", "method": "run"}
         lines, nid, next_counter = _render_leaf(node, 7)
@@ -83,7 +83,7 @@ Expected: FAIL with `ImportError: cannot import name '_render_leaf'`
 
 - [ ] **Step 3: Add `_MethodDotResult` TypedDict and implement `_render_leaf`**
 
-In `python/ftrace_to_dot.py`, add `TypedDict` to the `typing` import (currently no typing import exists, so add one) and add the TypedDict + function after the existing `_render_exception_edge` function (after line 104, before `build_dot`):
+In `python/xtrace_to_dot.py`, add `TypedDict` to the `typing` import (currently no typing import exists, so add one) and add the TypedDict + function after the existing `_render_exception_edge` function (after line 104, before `build_dot`):
 
 ```python
 from typing import TypedDict
@@ -133,7 +133,7 @@ Expected: All 17 existing + 4 new = 21 passed
 - [ ] **Step 6: Commit**
 
 ```bash
-git add python/ftrace_to_dot.py python/tests/test_dot_rendering.py
+git add python/xtrace_to_dot.py python/tests/test_dot_rendering.py
 git commit -m "feat: add _MethodDotResult TypedDict and _render_leaf"
 ```
 
@@ -142,7 +142,7 @@ git commit -m "feat: add _MethodDotResult TypedDict and _render_leaf"
 ### Task 2: `_render_trap_cluster`
 
 **Files:**
-- Modify: `python/ftrace_to_dot.py` (add function after `_render_leaf`)
+- Modify: `python/xtrace_to_dot.py` (add function after `_render_leaf`)
 - Modify: `python/tests/test_dot_rendering.py` (add test class)
 
 - [ ] **Step 1: Write failing tests for `_render_trap_cluster`**
@@ -152,7 +152,7 @@ Add this test class at the end of `python/tests/test_dot_rendering.py`:
 ```python
 class TestRenderTrapCluster:
     def test_try_cluster(self):
-        from ftrace_to_dot import _render_trap_cluster
+        from xtrace_to_dot import _render_trap_cluster
 
         cluster = {"trapType": "RuntimeException", "role": "try", "nodeIds": ["n0", "n1"]}
         lines = _render_trap_cluster(0, cluster)
@@ -164,7 +164,7 @@ class TestRenderTrapCluster:
         assert lines[-1] == "    }"
 
     def test_handler_catch(self):
-        from ftrace_to_dot import _render_trap_cluster
+        from xtrace_to_dot import _render_trap_cluster
 
         cluster = {
             "trapType": "RuntimeException",
@@ -180,7 +180,7 @@ class TestRenderTrapCluster:
         assert lines[-1] == "    }"
 
     def test_handler_finally_throwable(self):
-        from ftrace_to_dot import _render_trap_cluster
+        from xtrace_to_dot import _render_trap_cluster
 
         cluster = {
             "trapType": "Throwable",
@@ -193,7 +193,7 @@ class TestRenderTrapCluster:
         assert "#007bff" in lines[2]
 
     def test_handler_finally_any(self):
-        from ftrace_to_dot import _render_trap_cluster
+        from xtrace_to_dot import _render_trap_cluster
 
         cluster = {
             "trapType": "any",
@@ -205,7 +205,7 @@ class TestRenderTrapCluster:
         assert "finally" in lines[1]
 
     def test_empty_node_ids(self):
-        from ftrace_to_dot import _render_trap_cluster
+        from xtrace_to_dot import _render_trap_cluster
 
         cluster = {"trapType": "IOException", "role": "try", "nodeIds": []}
         lines = _render_trap_cluster(0, cluster)
@@ -222,7 +222,7 @@ Expected: FAIL with `ImportError: cannot import name '_render_trap_cluster'`
 
 - [ ] **Step 3: Implement `_render_trap_cluster`**
 
-In `python/ftrace_to_dot.py`, add after `_render_leaf`:
+In `python/xtrace_to_dot.py`, add after `_render_leaf`:
 
 ```python
 def _render_trap_cluster(index: int, cluster: SemanticCluster) -> list[str]:
@@ -267,7 +267,7 @@ Expected: All 26 passed (17 existing + 4 from Task 1 + 5 new)
 - [ ] **Step 6: Commit**
 
 ```bash
-git add python/ftrace_to_dot.py python/tests/test_dot_rendering.py
+git add python/xtrace_to_dot.py python/tests/test_dot_rendering.py
 git commit -m "feat: extract _render_trap_cluster as pure function"
 ```
 
@@ -276,7 +276,7 @@ git commit -m "feat: extract _render_trap_cluster as pure function"
 ### Task 3: `_render_cross_edges`
 
 **Files:**
-- Modify: `python/ftrace_to_dot.py` (add function after `_render_trap_cluster`)
+- Modify: `python/xtrace_to_dot.py` (add function after `_render_trap_cluster`)
 - Modify: `python/tests/test_dot_rendering.py` (add test class)
 
 - [ ] **Step 1: Write failing tests for `_render_cross_edges`**
@@ -286,7 +286,7 @@ Add this test class at the end of `python/tests/test_dot_rendering.py`:
 ```python
 class TestRenderCrossEdges:
     def test_matching_call_site_line(self):
-        from ftrace_to_dot import _render_cross_edges
+        from xtrace_to_dot import _render_cross_edges
 
         nodes = [
             {"id": "n0", "lines": [5], "kind": "plain", "label": ["L5"]},
@@ -301,7 +301,7 @@ class TestRenderCrossEdges:
         assert "bold" in result[0]
 
     def test_fallback_to_entry_nid(self):
-        from ftrace_to_dot import _render_cross_edges
+        from xtrace_to_dot import _render_cross_edges
 
         nodes = [
             {"id": "n0", "lines": [5], "kind": "plain", "label": ["L5"]},
@@ -313,7 +313,7 @@ class TestRenderCrossEdges:
         assert "n0 -> n5" in result[0]
 
     def test_empty_child_entry_skipped(self):
-        from ftrace_to_dot import _render_cross_edges
+        from xtrace_to_dot import _render_cross_edges
 
         nodes = [{"id": "n0", "lines": [5], "kind": "plain", "label": ["L5"]}]
         children = [{"callSiteLine": 5, "method": "run"}]
@@ -322,14 +322,14 @@ class TestRenderCrossEdges:
         assert result == []
 
     def test_no_children(self):
-        from ftrace_to_dot import _render_cross_edges
+        from xtrace_to_dot import _render_cross_edges
 
         nodes = [{"id": "n0", "lines": [5], "kind": "plain", "label": ["L5"]}]
         result = _render_cross_edges(nodes, [], [], "n0")
         assert result == []
 
     def test_no_entry_nid_no_match(self):
-        from ftrace_to_dot import _render_cross_edges
+        from xtrace_to_dot import _render_cross_edges
 
         nodes = [{"id": "n0", "lines": [5], "kind": "plain", "label": ["L5"]}]
         children = [{"callSiteLine": 99, "method": "run"}]
@@ -345,7 +345,7 @@ Expected: FAIL with `ImportError: cannot import name '_render_cross_edges'`
 
 - [ ] **Step 3: Implement `_render_cross_edges`**
 
-In `python/ftrace_to_dot.py`, add `from functools import reduce` at the top (after the existing imports). Then add after `_render_trap_cluster`:
+In `python/xtrace_to_dot.py`, add `from functools import reduce` at the top (after the existing imports). Then add after `_render_trap_cluster`:
 
 ```python
 def _render_cross_edges(
@@ -395,7 +395,7 @@ Expected: All 31 passed (26 prior + 5 new)
 - [ ] **Step 6: Commit**
 
 ```bash
-git add python/ftrace_to_dot.py python/tests/test_dot_rendering.py
+git add python/xtrace_to_dot.py python/tests/test_dot_rendering.py
 git commit -m "feat: extract _render_cross_edges as pure function"
 ```
 
@@ -404,7 +404,7 @@ git commit -m "feat: extract _render_cross_edges as pure function"
 ### Task 4: `_render_method` and `build_dot` orchestrator refactor
 
 **Files:**
-- Modify: `python/ftrace_to_dot.py:107-233` (replace `build_dot` internals)
+- Modify: `python/xtrace_to_dot.py:107-233` (replace `build_dot` internals)
 
 No new tests — existing 17 integration tests + 14 unit tests verify correctness.
 
@@ -526,6 +526,6 @@ Expected: All E2E tests pass
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_to_dot.py
+git add python/xtrace_to_dot.py
 git commit -m "refactor: decompose build_dot into pure FP functions"
 ```

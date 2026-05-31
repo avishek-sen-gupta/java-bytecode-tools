@@ -1,4 +1,4 @@
-# ftrace-src-flat-paths Implementation Plan
+# xtrace-src-flat-paths Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,26 +8,26 @@
 
 **Tech Stack:** Python 3.13+, pytest, existing ftrace pipeline types
 
-**Spec:** `docs/superpowers/specs/2026-05-09-ftrace-paths-design.md`
+**Spec:** `docs/superpowers/specs/2026-05-09-xtrace-paths-design.md`
 
 ---
 
 ### Task 1: Source enrichment — class-to-file mapping and line reading
 
 **Files:**
-- Create: `python/ftrace_source.py`
-- Test: `python/tests/test_ftrace_source.py`
+- Create: `python/xtrace_source.py`
+- Test: `python/tests/test_xtrace_source.py`
 
 - [ ] **Step 1: Write the failing tests for `build_class_file_map`**
 
-Create `python/tests/test_ftrace_source.py`:
+Create `python/tests/test_xtrace_source.py`:
 
 ```python
-"""Tests for ftrace_source module — source enrichment utilities."""
+"""Tests for xtrace_source module — source enrichment utilities."""
 
 from pathlib import Path
 
-from ftrace_source import build_class_file_map, read_source_line
+from xtrace_source import build_class_file_map, read_source_line
 
 
 class TestBuildClassFileMap:
@@ -69,15 +69,15 @@ class TestBuildClassFileMap:
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd python && uv run pytest tests/test_ftrace_source.py::TestBuildClassFileMap -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'ftrace_source'`
+Run: `cd python && uv run pytest tests/test_xtrace_source.py::TestBuildClassFileMap -v`
+Expected: FAIL with `ModuleNotFoundError: No module named 'xtrace_source'`
 
 - [ ] **Step 3: Implement `build_class_file_map`**
 
-Create `python/ftrace_source.py`:
+Create `python/xtrace_source.py`:
 
 ```python
-"""Source enrichment utilities for ftrace-src-flat-paths.
+"""Source enrichment utilities for xtrace-src-flat-paths.
 
 Provides class-to-file mapping and cached source line reading.
 """
@@ -114,12 +114,12 @@ def read_source_line(file_path: Path, line: int, cache: dict[Path, list[str]]) -
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd python && uv run pytest tests/test_ftrace_source.py::TestBuildClassFileMap -v`
+Run: `cd python && uv run pytest tests/test_xtrace_source.py::TestBuildClassFileMap -v`
 Expected: ALL PASS
 
 - [ ] **Step 5: Write the failing tests for `read_source_line`**
 
-Add to `python/tests/test_ftrace_source.py`:
+Add to `python/tests/test_xtrace_source.py`:
 
 ```python
 class TestReadSourceLine:
@@ -158,14 +158,14 @@ class TestReadSourceLine:
 
 - [ ] **Step 6: Run tests to verify they pass**
 
-Run: `cd python && uv run pytest tests/test_ftrace_source.py -v`
+Run: `cd python && uv run pytest tests/test_xtrace_source.py -v`
 Expected: ALL PASS (implementation already handles these cases)
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add python/ftrace_source.py python/tests/test_ftrace_source.py
-git commit -m "feat(ftrace-src-flat-paths): add source enrichment utilities"
+git add python/xtrace_source.py python/tests/test_xtrace_source.py
+git commit -m "feat(xtrace-src-flat-paths): add source enrichment utilities"
 ```
 
 ---
@@ -173,17 +173,17 @@ git commit -m "feat(ftrace-src-flat-paths): add source enrichment utilities"
 ### Task 2: DFS path enumeration — intra-procedural
 
 **Files:**
-- Create: `python/ftrace_src_flat_paths_core.py`
-- Test: `python/tests/test_ftrace_src_flat_paths_core.py`
+- Create: `python/xtrace_src_flat_paths_core.py`
+- Test: `python/tests/test_xtrace_src_flat_paths_core.py`
 
 - [ ] **Step 1: Write the failing tests for `find_blocks_containing_line`**
 
-Create `python/tests/test_ftrace_src_flat_paths_core.py`:
+Create `python/tests/test_xtrace_src_flat_paths_core.py`:
 
 ```python
-"""Tests for ftrace_src_flat_paths_core — DFS path enumeration."""
+"""Tests for xtrace_src_flat_paths_core — DFS path enumeration."""
 
-from ftrace_src_flat_paths_core import find_blocks_containing_line, enumerate_block_paths
+from xtrace_src_flat_paths_core import find_blocks_containing_line, enumerate_block_paths
 
 
 class TestFindBlocksContainingLine:
@@ -208,12 +208,12 @@ class TestFindBlocksContainingLine:
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths_core.py::TestFindBlocksContainingLine -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'ftrace_src_flat_paths_core'`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths_core.py::TestFindBlocksContainingLine -v`
+Expected: FAIL with `ModuleNotFoundError: No module named 'xtrace_src_flat_paths_core'`
 
 - [ ] **Step 3: Implement `find_blocks_containing_line` and `enumerate_block_paths`**
 
-Create `python/ftrace_src_flat_paths_core.py`:
+Create `python/xtrace_src_flat_paths_core.py`:
 
 ```python
 """Core DFS path enumeration for CFG blocks.
@@ -222,7 +222,7 @@ Pure functions for finding paths through a control flow graph,
 from source blocks to sink blocks, with block-visit-once cycle handling.
 """
 
-from ftrace_types import RawBlock, RawBlockEdge
+from xtrace_types import RawBlock, RawBlockEdge
 
 
 def find_blocks_containing_line(blocks: list[RawBlock], line: int) -> frozenset[str]:
@@ -282,12 +282,12 @@ def enumerate_block_paths(
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths_core.py::TestFindBlocksContainingLine -v`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths_core.py::TestFindBlocksContainingLine -v`
 Expected: ALL PASS
 
 - [ ] **Step 5: Write the failing tests for `enumerate_block_paths`**
 
-Add to `python/tests/test_ftrace_src_flat_paths_core.py`:
+Add to `python/tests/test_xtrace_src_flat_paths_core.py`:
 
 ```python
 class TestEnumerateBlockPaths:
@@ -355,14 +355,14 @@ class TestEnumerateBlockPaths:
 
 - [ ] **Step 6: Run tests to verify they pass**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths_core.py -v`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths_core.py -v`
 Expected: ALL PASS
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add python/ftrace_src_flat_paths_core.py python/tests/test_ftrace_src_flat_paths_core.py
-git commit -m "feat(ftrace-src-flat-paths): add DFS path enumeration for CFG blocks"
+git add python/xtrace_src_flat_paths_core.py python/tests/test_xtrace_src_flat_paths_core.py
+git commit -m "feat(xtrace-src-flat-paths): add DFS path enumeration for CFG blocks"
 ```
 
 ---
@@ -370,15 +370,15 @@ git commit -m "feat(ftrace-src-flat-paths): add DFS path enumeration for CFG blo
 ### Task 3: Step collection — blocks to `(line, class)` steps with deduplication
 
 **Files:**
-- Modify: `python/ftrace_src_flat_paths_core.py`
-- Test: `python/tests/test_ftrace_src_flat_paths_core.py`
+- Modify: `python/xtrace_src_flat_paths_core.py`
+- Test: `python/tests/test_xtrace_src_flat_paths_core.py`
 
 - [ ] **Step 1: Write the failing tests for `collect_steps`**
 
-Add to `python/tests/test_ftrace_src_flat_paths_core.py`:
+Add to `python/tests/test_xtrace_src_flat_paths_core.py`:
 
 ```python
-from ftrace_src_flat_paths_core import collect_steps, PathStep
+from xtrace_src_flat_paths_core import collect_steps, PathStep
 
 
 class TestCollectSteps:
@@ -430,12 +430,12 @@ class TestCollectSteps:
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths_core.py::TestCollectSteps -v`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths_core.py::TestCollectSteps -v`
 Expected: FAIL with `ImportError: cannot import name 'collect_steps'`
 
 - [ ] **Step 3: Implement `PathStep` and `collect_steps`**
 
-Add to `python/ftrace_src_flat_paths_core.py` (at the top, after imports):
+Add to `python/xtrace_src_flat_paths_core.py` (at the top, after imports):
 
 ```python
 from dataclasses import dataclass
@@ -472,14 +472,14 @@ def collect_steps(
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths_core.py -v`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths_core.py -v`
 Expected: ALL PASS
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_src_flat_paths_core.py python/tests/test_ftrace_src_flat_paths_core.py
-git commit -m "feat(ftrace-src-flat-paths): add step collection with deduplication"
+git add python/xtrace_src_flat_paths_core.py python/tests/test_xtrace_src_flat_paths_core.py
+git commit -m "feat(xtrace-src-flat-paths): add step collection with deduplication"
 ```
 
 ---
@@ -487,19 +487,19 @@ git commit -m "feat(ftrace-src-flat-paths): add step collection with deduplicati
 ### Task 4: Intra-procedural path assembly — end-to-end from MethodCFG to enriched paths
 
 **Files:**
-- Create: `python/ftrace_src_flat_paths_assemble.py`
-- Test: `python/tests/test_ftrace_src_flat_paths_assemble.py`
+- Create: `python/xtrace_src_flat_paths_assemble.py`
+- Test: `python/tests/test_xtrace_src_flat_paths_assemble.py`
 
 - [ ] **Step 1: Write the failing tests for `assemble_intra_paths`**
 
-Create `python/tests/test_ftrace_src_flat_paths_assemble.py`:
+Create `python/tests/test_xtrace_src_flat_paths_assemble.py`:
 
 ```python
-"""Tests for ftrace_src_flat_paths_assemble — path assembly from MethodCFG to enriched output."""
+"""Tests for xtrace_src_flat_paths_assemble — path assembly from MethodCFG to enriched output."""
 
 from pathlib import Path
 
-from ftrace_src_flat_paths_assemble import assemble_intra_paths
+from xtrace_src_flat_paths_assemble import assemble_intra_paths
 
 
 class TestAssembleIntraPaths:
@@ -586,12 +586,12 @@ class TestAssembleIntraPaths:
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths_assemble.py::TestAssembleIntraPaths -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'ftrace_src_flat_paths_assemble'`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths_assemble.py::TestAssembleIntraPaths -v`
+Expected: FAIL with `ModuleNotFoundError: No module named 'xtrace_src_flat_paths_assemble'`
 
 - [ ] **Step 3: Implement `assemble_intra_paths`**
 
-Create `python/ftrace_src_flat_paths_assemble.py`:
+Create `python/xtrace_src_flat_paths_assemble.py`:
 
 ```python
 """Path assembly — combines DFS enumeration with source enrichment.
@@ -602,9 +602,9 @@ ready for JSON serialization.
 
 from pathlib import Path
 
-from ftrace_src_flat_paths_core import PathStep, collect_steps, enumerate_block_paths
-from ftrace_source import build_class_file_map, read_source_line
-from ftrace_types import MethodCFG, RawBlock
+from xtrace_src_flat_paths_core import PathStep, collect_steps, enumerate_block_paths
+from xtrace_source import build_class_file_map, read_source_line
+from xtrace_types import MethodCFG, RawBlock
 
 
 def _enrich_steps(
@@ -658,14 +658,14 @@ def assemble_intra_paths(
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths_assemble.py -v`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths_assemble.py -v`
 Expected: ALL PASS
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_src_flat_paths_assemble.py python/tests/test_ftrace_src_flat_paths_assemble.py
-git commit -m "feat(ftrace-src-flat-paths): add intra-procedural path assembly with source enrichment"
+git add python/xtrace_src_flat_paths_assemble.py python/tests/test_xtrace_src_flat_paths_assemble.py
+git commit -m "feat(xtrace-src-flat-paths): add intra-procedural path assembly with source enrichment"
 ```
 
 ---
@@ -673,15 +673,15 @@ git commit -m "feat(ftrace-src-flat-paths): add intra-procedural path assembly w
 ### Task 5: Inter-procedural path assembly — recurse into children at call sites
 
 **Files:**
-- Modify: `python/ftrace_src_flat_paths_assemble.py`
-- Test: `python/tests/test_ftrace_src_flat_paths_assemble.py`
+- Modify: `python/xtrace_src_flat_paths_assemble.py`
+- Test: `python/tests/test_xtrace_src_flat_paths_assemble.py`
 
 - [ ] **Step 1: Write the failing tests for `assemble_inter_paths`**
 
-Add to `python/tests/test_ftrace_src_flat_paths_assemble.py`:
+Add to `python/tests/test_xtrace_src_flat_paths_assemble.py`:
 
 ```python
-from ftrace_src_flat_paths_assemble import assemble_inter_paths
+from xtrace_src_flat_paths_assemble import assemble_inter_paths
 
 
 class TestAssembleInterPaths:
@@ -788,12 +788,12 @@ class TestAssembleInterPaths:
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths_assemble.py::TestAssembleInterPaths -v`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths_assemble.py::TestAssembleInterPaths -v`
 Expected: FAIL with `ImportError: cannot import name 'assemble_inter_paths'`
 
 - [ ] **Step 3: Implement `assemble_inter_paths`**
 
-Add to `python/ftrace_src_flat_paths_assemble.py`:
+Add to `python/xtrace_src_flat_paths_assemble.py`:
 
 ```python
 def _child_at_line(children: list[MethodCFG], line: int) -> list[MethodCFG]:
@@ -881,14 +881,14 @@ def assemble_inter_paths(
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths_assemble.py -v`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths_assemble.py -v`
 Expected: ALL PASS
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_src_flat_paths_assemble.py python/tests/test_ftrace_src_flat_paths_assemble.py
-git commit -m "feat(ftrace-src-flat-paths): add inter-procedural path assembly with child recursion"
+git add python/xtrace_src_flat_paths_assemble.py python/tests/test_xtrace_src_flat_paths_assemble.py
+git commit -m "feat(xtrace-src-flat-paths): add inter-procedural path assembly with child recursion"
 ```
 
 ---
@@ -896,16 +896,16 @@ git commit -m "feat(ftrace-src-flat-paths): add inter-procedural path assembly w
 ### Task 6: CLI entry point and pyproject.toml registration
 
 **Files:**
-- Create: `python/ftrace_src_flat_paths.py`
+- Create: `python/xtrace_src_flat_paths.py`
 - Modify: `python/pyproject.toml:12` (add script entry)
-- Test: `python/tests/test_ftrace_src_flat_paths.py`
+- Test: `python/tests/test_xtrace_src_flat_paths.py`
 
 - [ ] **Step 1: Write the failing integration test**
 
-Create `python/tests/test_ftrace_src_flat_paths.py`:
+Create `python/tests/test_xtrace_src_flat_paths.py`:
 
 ```python
-"""Integration tests for ftrace-src-flat-paths CLI."""
+"""Integration tests for xtrace-src-flat-paths CLI."""
 
 import json
 import subprocess
@@ -916,7 +916,7 @@ from pathlib import Path
 class TestFtracePathsCLI:
     def _run(self, args: list[str], input_json: dict, cwd: str = ".") -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, "-m", "ftrace_src_flat_paths", *args],
+            [sys.executable, "-m", "xtrace_src_flat_paths", *args],
             input=json.dumps(input_json),
             capture_output=True,
             text=True,
@@ -1012,21 +1012,21 @@ class TestFtracePathsCLI:
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths.py -v`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths.py -v`
 Expected: FAIL with `ModuleNotFoundError` or similar
 
 - [ ] **Step 3: Implement the CLI**
 
-Create `python/ftrace_src_flat_paths.py`:
+Create `python/xtrace_src_flat_paths.py`:
 
 ```python
-"""CLI entry point for ftrace-src-flat-paths — CFG path enumeration tool.
+"""CLI entry point for xtrace-src-flat-paths — CFG path enumeration tool.
 
 Usage:
-    ftrace-src-flat-paths --source-root ./project [--input file.json] [--output file.json]
-    ftrace-src-flat-paths --source-dir src/main/java [--input file.json] [--output file.json]
+    xtrace-src-flat-paths --source-root ./project [--input file.json] [--output file.json]
+    xtrace-src-flat-paths --source-dir src/main/java [--input file.json] [--output file.json]
 
-Reads a SlicedTrace envelope (from ftrace-inter-slice or ftrace-intra-slice),
+Reads a SlicedTrace envelope (from ftrace-inter-slice or xtrace-intra-slice),
 enumerates all source-to-sink execution paths, and outputs them as sequences
 of (line, class, source_text) steps for LLM-based test generation.
 """
@@ -1037,8 +1037,8 @@ import sys
 from pathlib import Path
 from typing import cast
 
-from ftrace_src_flat_paths_assemble import assemble_inter_paths
-from ftrace_types import MethodCFG
+from xtrace_src_flat_paths_assemble import assemble_inter_paths
+from xtrace_types import MethodCFG
 
 
 def _discover_source_dirs(root: Path) -> tuple[Path, ...]:
@@ -1140,12 +1140,12 @@ if __name__ == "__main__":
 Add to `python/pyproject.toml` in the `[project.scripts]` section:
 
 ```
-ftrace-src-flat-paths = "ftrace_src_flat_paths:main"
+xtrace-src-flat-paths = "xtrace_src_flat_paths:main"
 ```
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `cd python && uv run pytest tests/test_ftrace_src_flat_paths.py -v`
+Run: `cd python && uv run pytest tests/test_xtrace_src_flat_paths.py -v`
 Expected: ALL PASS
 
 - [ ] **Step 6: Run full test suite**
@@ -1156,8 +1156,8 @@ Expected: ALL PASS
 - [ ] **Step 7: Commit**
 
 ```bash
-git add python/ftrace_src_flat_paths.py python/pyproject.toml python/tests/test_ftrace_src_flat_paths.py
-git commit -m "feat(ftrace-src-flat-paths): add CLI entry point for path enumeration"
+git add python/xtrace_src_flat_paths.py python/pyproject.toml python/tests/test_xtrace_src_flat_paths.py
+git commit -m "feat(xtrace-src-flat-paths): add CLI entry point for path enumeration"
 ```
 
 ---
@@ -1175,7 +1175,7 @@ Expected: ALL PASS
 - [ ] **Step 2: Run E2E tests**
 
 Run: `bash test-fixtures/run-e2e.sh`
-Expected: ALL PASS (ftrace-src-flat-paths is additive, doesn't affect existing tools)
+Expected: ALL PASS (xtrace-src-flat-paths is additive, doesn't affect existing tools)
 
 - [ ] **Step 3: Manual smoke test with real data**
 
@@ -1188,7 +1188,7 @@ $B --prefix com.example. test-fixtures/classes xtrace \
   --from com.example.app.OrderService \
   --from-method processOrder \
   | $UV ftrace-inter-slice --from com.example.app.OrderService \
-  | $UV ftrace-src-flat-paths --source-dir test-fixtures/src \
+  | $UV xtrace-src-flat-paths --source-dir test-fixtures/src \
   | jq '.paths | length'
 ```
 
@@ -1200,7 +1200,7 @@ $B --prefix com.example. test-fixtures/classes xtrace \
   --from com.example.app.OrderService \
   --from-method processOrder \
   | $UV ftrace-inter-slice --from com.example.app.OrderService \
-  | $UV ftrace-src-flat-paths --source-dir test-fixtures/src \
+  | $UV xtrace-src-flat-paths --source-dir test-fixtures/src \
   | jq '.paths[0].steps[:3]'
 ```
 

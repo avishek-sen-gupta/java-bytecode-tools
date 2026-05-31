@@ -1,4 +1,4 @@
-# ftrace-source-enrich Design
+# xtrace-source-enrich Design
 
 ## Context
 
@@ -13,9 +13,9 @@ bytecode). It must be recovered from the original `.java` source files using Tre
 
 ## Approach
 
-A new pure-Python enrichment pass (`ftrace-source-enrich`) that reads a semantic graph, groups
+A new pure-Python enrichment pass (`xtrace-source-enrich`) that reads a semantic graph, groups
 nodes by class name, lazily parses each referenced `.java` file with Tree-sitter exactly once, and
-adds a `source` field to each node. A minor change to `ftrace-semantic-to-dot` (both variants)
+adds a `source` field to each node. A minor change to `xtrace-semantic-to-dot` (both variants)
 renders `source` below the line number when present.
 
 Two prerequisites in the semantic pipeline:
@@ -27,7 +27,7 @@ Two prerequisites in the semantic pipeline:
 
 ## Changes
 
-### 1. `ftrace_types.py` — `SemanticNode`
+### 1. `xtrace_types.py` — `SemanticNode`
 
 Add two optional fields:
 
@@ -43,7 +43,7 @@ class SemanticNode(TypedDict):
     kind: NodeKind
     label: list[str]
     className: str   # NEW — dotted class name, e.g. "com.example.Foo"
-    source: str      # NEW (optional, added by ftrace-source-enrich)
+    source: str      # NEW (optional, added by xtrace-source-enrich)
 ```
 
 Use the split required/optional TypedDict pattern already established in the codebase:
@@ -62,7 +62,7 @@ class SemanticNode(_SemanticNodeRequired, total=False):
 
 ---
 
-### 2. `ftrace_semantic.py` — thread class name to nodes
+### 2. `xtrace_semantic.py` — thread class name to nodes
 
 In `_process_block_stmts`, add `className: str` parameter and set it on each built node.
 
@@ -74,7 +74,7 @@ including `class` — no change needed there.
 
 ---
 
-### 3. `ftrace_source_enrich.py` — new module
+### 3. `xtrace_source_enrich.py` — new module
 
 **Pure functions:**
 
@@ -209,7 +209,7 @@ def main() -> None:
 
 ---
 
-### 4. `ftrace_semantic_to_dot.py` — render source in `_render_node`
+### 4. `xtrace_semantic_to_dot.py` — render source in `_render_node`
 
 `_render_node` reads `node["label"]` and joins with `\n`. No change needed to the renderer — the
 enrichment pass adds `source` as an extra label line:
@@ -226,8 +226,8 @@ def _render_node(nid: str, node: SemanticNode) -> str:
     ...
 ```
 
-This applies to both `ftrace_semantic_to_dot.py` (used by the recursive renderer) and
-`ftrace_semantic2_to_dot.py` (which imports `_render_node` from the former — so the change is in
+This applies to both `xtrace_semantic_to_dot.py` (used by the recursive renderer) and
+`xtrace_semantic2_to_dot.py` (which imports `_render_node` from the former — so the change is in
 one place only).
 
 ---
@@ -237,7 +237,7 @@ one place only).
 Add script entry point:
 
 ```toml
-ftrace-source-enrich = "ftrace_source_enrich:main"
+xtrace-source-enrich = "xtrace_source_enrich:main"
 ```
 
 ---
@@ -258,21 +258,21 @@ PARSER = Parser(JAVA_LANGUAGE)
 
 ```
 python/
-  ftrace_types.py              ← SemanticNode: add className (required), source (optional)
-  ftrace_semantic.py           ← thread className through _build_nodes → _process_block_stmts
-  ftrace_source_enrich.py      ← new: find_java_file, find_statement_at_line, enrich_graph, main
-  ftrace_semantic_to_dot.py    ← _render_node: append source to label parts if present
-  pyproject.toml               ← add ftrace-source-enrich entry point
+  xtrace_types.py              ← SemanticNode: add className (required), source (optional)
+  xtrace_semantic.py           ← thread className through _build_nodes → _process_block_stmts
+  xtrace_source_enrich.py      ← new: find_java_file, find_statement_at_line, enrich_graph, main
+  xtrace_semantic_to_dot.py    ← _render_node: append source to label parts if present
+  pyproject.toml               ← add xtrace-source-enrich entry point
   tests/
-    test_ftrace_source_enrich.py   ← new
-    test_ftrace_semantic.py        ← update: assert className present on nodes
+    test_xtrace_source_enrich.py   ← new
+    test_xtrace_semantic.py        ← update: assert className present on nodes
 ```
 
 ---
 
 ## Testing
 
-**`test_ftrace_source_enrich.py`** — uses small synthetic `.java` fixture files written to a
+**`test_xtrace_source_enrich.py`** — uses small synthetic `.java` fixture files written to a
 `tmp_path`:
 
 - `test_find_java_file_returns_path_when_found`
@@ -286,7 +286,7 @@ python/
 - `test_enrich_graph_skips_nodes_when_file_not_found`
 - `test_does_not_mutate_input`
 
-**`test_ftrace_semantic.py`** — add assertion that nodes produced by `build_semantic_graph_pass`
+**`test_xtrace_semantic.py`** — add assertion that nodes produced by `build_semantic_graph_pass`
 carry the correct `className`.
 
 ---
@@ -295,12 +295,12 @@ carry the correct `className`.
 
 ```bash
 # Enrich a flat semantic graph
-ftrace-source-enrich \
+xtrace-source-enrich \
   --input sliced.json \
   --source-dir ./src/main/java \
   --source-dir ./other-module/src/main/java \
   --output enriched.json
 
 # Pipe into DOT renderer
-ftrace-source-enrich --input sliced.json --source-dir ./src | ftrace-semantic2-to-dot | dot -Tsvg
+xtrace-source-enrich --input sliced.json --source-dir ./src | xtrace-semantic2-to-dot | dot -Tsvg
 ```

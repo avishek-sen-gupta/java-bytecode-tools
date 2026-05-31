@@ -1,8 +1,8 @@
-# ftrace-semantic — Build Semantic CFG Graph
+# xtrace-semantic — Build Semantic CFG Graph
 
 Merges duplicate source-line statements, assigns exception clusters, and emits a graph-friendly representation of the sliced CFG with method clusters, per-line nodes, diamond branch nodes, T/F edges, and red cross-cluster edges linking call sites to callee entries.
 
-**Invocation:** `uv --directory python run ftrace-semantic [options]`
+**Invocation:** `uv --directory python run xtrace-semantic [options]`
 
 ## Options
 
@@ -46,11 +46,11 @@ Node kinds:
 ## Examples
 
 ```bash
-uv --directory python run ftrace-semantic --input slice.json --output semantic.json
+uv --directory python run xtrace-semantic --input slice.json --output semantic.json
 
 # Piped
 uv --directory python run xtrace-slice --expand-refs --input forward.json \
-  | uv --directory python run ftrace-semantic \
+  | uv --directory python run xtrace-semantic \
   > semantic.json
 
 # Inspect top-level keys
@@ -59,4 +59,4 @@ jq 'keys' semantic.json
 
 ## Notes
 
-- Required by: [`ftrace-semantic-to-dot`](ftrace-semantic-to-dot.md), [`ftrace-validate`](ftrace-validate.md), [`ftrace-source-enrich`](ftrace-source-enrich.md)
+- Required by: [`xtrace-semantic-to-dot`](xtrace-semantic-to-dot.md), [`xtrace-validate`](xtrace-validate.md), [`xtrace-source-enrich`](xtrace-source-enrich.md)

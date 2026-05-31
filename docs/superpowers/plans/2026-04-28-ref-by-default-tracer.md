@@ -34,7 +34,7 @@
 | File | What Changes |
 |---|---|
 | `python/ftrace_expand_refs.py` | `main()`: support both `slice` and `trace` envelope keys |
-| `python/ftrace_semantic.py` | `main()`: detect envelope, extract `trace` key before calling `transform` |
+| `python/xtrace_semantic.py` | `main()`: detect envelope, extract `trace` key before calling `transform` |
 
 ### E2E Tests — Modified Files
 
@@ -44,7 +44,7 @@
 | `test-fixtures/tests/test_xtrace_exception.sh` | Add `.trace.` prefix to root-level jq queries |
 | `test-fixtures/tests/test_xtrace_nested_exception.sh` | Add `.trace.` prefix to root-level jq queries |
 | `test-fixtures/tests/test_xtrace_edges_pipeline.sh` | Add `.trace.` prefix; change child edge check to query refIndex |
-| `test-fixtures/tests/test_ftrace_slice.sh` | Add `ftrace-expand-refs` step before `ftrace-slice` in all pipelines |
+| `test-fixtures/tests/test_ftrace_slice.sh` | Add `ftrace-expand-refs` step before `xtrace-slice` in all pipelines |
 
 ### E2E Tests — Unchanged Files
 
@@ -818,11 +818,11 @@ Deletes single-pass recursive buildForwardNode."
 
 ## Task 5: Python Compatibility
 
-Update `ftrace_expand_refs.py` and `ftrace_semantic.py` to handle the new envelope format. Both tools must continue working with the old bare-tree format for backward compatibility (e.g., expanded trees from `ftrace-expand-refs` output).
+Update `ftrace_expand_refs.py` and `xtrace_semantic.py` to handle the new envelope format. Both tools must continue working with the old bare-tree format for backward compatibility (e.g., expanded trees from `ftrace-expand-refs` output).
 
 **Files:**
 - Modify: `python/ftrace_expand_refs.py`
-- Modify: `python/ftrace_semantic.py`
+- Modify: `python/xtrace_semantic.py`
 
 ### Step 5.1: Update ftrace_expand_refs.py
 
@@ -841,9 +841,9 @@ With:
     expanded = expand_refs(data[root_key], data["refIndex"])
 ```
 
-### Step 5.2: Update ftrace_semantic.py
+### Step 5.2: Update xtrace_semantic.py
 
-- [ ] **Modify `main()` in `ftrace_semantic.py` (lines 888-892)**
+- [ ] **Modify `main()` in `xtrace_semantic.py` (lines 888-892)**
 
 Replace:
 
@@ -878,8 +878,8 @@ Expected: All tests PASS. (Python unit tests use bare tree fixtures — not affe
 - [ ] **Commit Python compatibility**
 
 ```bash
-git add python/ftrace_expand_refs.py python/ftrace_semantic.py
-git commit -m "feat: support trace envelope format in ftrace-expand-refs and ftrace-semantic"
+git add python/ftrace_expand_refs.py python/xtrace_semantic.py
+git commit -m "feat: support trace envelope format in ftrace-expand-refs and xtrace-semantic"
 ```
 
 ---
@@ -889,7 +889,7 @@ git commit -m "feat: support trace envelope format in ftrace-expand-refs and ftr
 Update shell-based E2E tests to work with the envelope output format. The changes fall into three categories:
 1. **`.trace.` prefix** — root-level jq queries need `.trace.` prefix
 2. **refIndex child checks** — children are now refs; edge checks on children query refIndex
-3. **expand-refs before slice** — `ftrace-slice` operates on bare trees, so add an expand-refs step
+3. **expand-refs before slice** — `xtrace-slice` operates on bare trees, so add an expand-refs step
 
 **Files:**
 - Modify: `test-fixtures/tests/test_xtrace_forward.sh`
@@ -1031,7 +1031,7 @@ assert_json_contains "$OUT/edges_fwd.json" \
 
 cd "$REPO_ROOT/python"
 uv run ftrace-expand-refs --input "$OUT/edges_fwd.json" --output "$OUT/edges_expanded.json"
-uv run ftrace-semantic --input "$OUT/edges_expanded.json" --output "$OUT/edges_semantic.json"
+uv run xtrace-semantic --input "$OUT/edges_expanded.json" --output "$OUT/edges_semantic.json"
 
 assert_json_contains "$OUT/edges_semantic.json" \
     '.edges | length > 0' \
@@ -1043,7 +1043,7 @@ assert_json_contains "$OUT/edges_semantic.json" \
 
 # ── Forward trace: edges appear in DOT output ──
 
-uv run ftrace-to-dot --input "$OUT/edges_semantic.json" --output "$OUT/edges.dot"
+uv run xtrace-to-dot --input "$OUT/edges_semantic.json" --output "$OUT/edges.dot"
 ```
 
 Note: the semantic section now runs expand-refs first to get a bare tree before semantic transform. The DOT and backward sections (lines 45-65) remain unchanged.
@@ -1052,7 +1052,7 @@ Note: the semantic section now runs expand-refs first to get a bare tree before 
 
 - [ ] **Replace `test_ftrace_slice.sh` content**
 
-The full pipeline changes from `xtrace → slice → expand-refs` to `xtrace → expand-refs → slice → expand-refs` because `ftrace-slice` requires a bare tree (it walks `children`, not `refIndex`).
+The full pipeline changes from `xtrace → slice → expand-refs` to `xtrace → expand-refs → slice → expand-refs` because `xtrace-slice` requires a bare tree (it walks `children`, not `refIndex`).
 
 Replace lines 9-17 with:
 
@@ -1067,7 +1067,7 @@ uv run ftrace-expand-refs --input "$OUT/complex_envelope.json" \
   --output "$OUT/complex.json"
 
 # Slice out handleException (now outputs SlicedTrace)
-uv run ftrace-slice --input "$OUT/complex.json" \
+uv run xtrace-slice --input "$OUT/complex.json" \
 ```
 
 Replace lines 58-63 (piped pipeline) with:
@@ -1076,10 +1076,10 @@ Replace lines 58-63 (piped pipeline) with:
 # Fully piped: cat | expand-refs | slice | expand-refs | semantic | to-dot (all stdin/stdout)
 cat "$OUT/complex_envelope.json" \
   | uv run ftrace-expand-refs \
-  | uv run ftrace-slice --query '.children[] | select(.method == "handleException")' \
+  | uv run xtrace-slice --query '.children[] | select(.method == "handleException")' \
   | uv run ftrace-expand-refs \
-  | uv run ftrace-semantic \
-  | uv run ftrace-to-dot > "$OUT/piped.dot"
+  | uv run xtrace-semantic \
+  | uv run xtrace-to-dot > "$OUT/piped.dot"
 ```
 
 Replace lines 71-77 (e2e piped pipeline) with:
@@ -1089,10 +1089,10 @@ Replace lines 71-77 (e2e piped pipeline) with:
 $B xtrace --call-graph "$OUT/callgraph.json" \
   --from com.example.app.ComplexService --from-line "$COMPLEX_LINE" \
   | uv run ftrace-expand-refs \
-  | uv run ftrace-slice --query '.children[] | select(.method == "handleException")' \
+  | uv run xtrace-slice --query '.children[] | select(.method == "handleException")' \
   | uv run ftrace-expand-refs \
-  | uv run ftrace-semantic \
-  | uv run ftrace-to-dot > "$OUT/e2e-piped.dot"
+  | uv run xtrace-semantic \
+  | uv run xtrace-to-dot > "$OUT/e2e-piped.dot"
 ```
 
 The `cd "$REPO_ROOT/python"` is already at line 14 in the original. After the rewrite, ensure it appears before the first `uv run` call.
@@ -1131,4 +1131,4 @@ After all tasks are complete:
 - [ ] `ForwardTracer.java` has no `globalVisited` field or local variable
 - [ ] Output of `xtrace --from` is an envelope: `{"trace": {...}, "refIndex": {...}}`
 - [ ] `ftrace-expand-refs` accepts both `slice` and `trace` envelope keys
-- [ ] `ftrace-semantic` accepts both envelope and bare tree input
+- [ ] `xtrace-semantic` accepts both envelope and bare tree input

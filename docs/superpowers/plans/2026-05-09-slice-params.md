@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add a `sliceParams` metadata key to the output envelope of `ftrace-inter-slice` and `ftrace-intra-slice` so downstream tools know which slice parameters were used.
+**Goal:** Add a `sliceParams` metadata key to the output envelope of `ftrace-inter-slice` and `xtrace-intra-slice` so downstream tools know which slice parameters were used.
 
-**Architecture:** Each slice tool builds a `sliceParams` dict from its CLI args and includes it in the output envelope alongside `trace` and `refIndex`. A helper extracts the owning class from a method signature for `ftrace-intra-slice`.
+**Architecture:** Each slice tool builds a `sliceParams` dict from its CLI args and includes it in the output envelope alongside `trace` and `refIndex`. A helper extracts the owning class from a method signature for `xtrace-intra-slice`.
 
 **Tech Stack:** Python 3.13+, pytest, existing ftrace pipeline
 
@@ -158,7 +158,7 @@ git commit -m "feat(ftrace-inter-slice): add sliceParams metadata to output enve
 
 ---
 
-### Task 2: Add `sliceParams` to `ftrace-intra-slice`
+### Task 2: Add `sliceParams` to `xtrace-intra-slice`
 
 **Files:**
 - Modify: `python/ftrace_intra_slice.py:222-232` (output assembly in `main()`)
@@ -175,7 +175,7 @@ import sys
 
 
 class TestSliceParamsIntraSlice:
-    """Tests for sliceParams metadata in ftrace-intra-slice output."""
+    """Tests for sliceParams metadata in xtrace-intra-slice output."""
 
     def _run_intra_slice(self, args: list[str], input_json: dict) -> dict:
         result = subprocess.run(
@@ -309,7 +309,7 @@ Expected: ALL PASS
 
 ```bash
 git add python/ftrace_intra_slice.py python/tests/test_ftrace_intra_slice.py
-git commit -m "feat(ftrace-intra-slice): add sliceParams metadata to output envelope"
+git commit -m "feat(xtrace-intra-slice): add sliceParams metadata to output envelope"
 ```
 
 ---
@@ -354,8 +354,8 @@ $B --prefix com.example. test-fixtures/classes xtrace \
   --from-method processOrder \
   | $UV ftrace-inter-slice --from com.example.app.OrderService \
   | $UV ftrace-expand-refs \
-  | $UV ftrace-semantic \
-  | $UV ftrace-semantic-to-dot --output /tmp/smoke-test.svg
+  | $UV xtrace-semantic \
+  | $UV xtrace-semantic-to-dot --output /tmp/smoke-test.svg
 ```
 
 Expected: SVG renders without errors. `sliceParams` is ignored by downstream tools.

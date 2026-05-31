@@ -1,10 +1,10 @@
-# ftrace-source-enrich Implementation Plan
+# xtrace-source-enrich Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add Java source text to semantic graph nodes so DOT diagrams show the full statement (possibly multi-line, collapsed to one line) alongside the line number.
 
-**Architecture:** Four-step pipeline change — (1) add `className`/`source` fields to `SemanticNode`, (2) thread `className` from `MethodCFG` through the semantic pass so every node knows its class, (3) new `ftrace-source-enrich` script that lazily parses referenced `.java` files with Tree-sitter and adds `source` to each node, (4) `_render_node` appends `source` to the label when present.
+**Architecture:** Four-step pipeline change — (1) add `className`/`source` fields to `SemanticNode`, (2) thread `className` from `MethodCFG` through the semantic pass so every node knows its class, (3) new `xtrace-source-enrich` script that lazily parses referenced `.java` files with Tree-sitter and adds `source` to each node, (4) `_render_node` appends `source` to the label when present.
 
 **Tech Stack:** Python 3.13, Tree-sitter (`tree_sitter_java`), existing `JAVA_LANGUAGE` from `ast_extract.py`, pytest.
 
@@ -14,15 +14,15 @@
 
 ```
 python/
-  ftrace_types.py                    ← SemanticNode: split required/optional, add className + source
-  ftrace_semantic.py                 ← thread className through _process_block_stmts + _build_nodes
-  ftrace_source_enrich.py            ← new: find_java_file, find_statement_at_line, enrich_graph, main
-  ftrace_semantic_to_dot.py          ← _render_node: append source to label when present
-  pyproject.toml                     ← add ftrace-source-enrich entry point
+  xtrace_types.py                    ← SemanticNode: split required/optional, add className + source
+  xtrace_semantic.py                 ← thread className through _process_block_stmts + _build_nodes
+  xtrace_source_enrich.py            ← new: find_java_file, find_statement_at_line, enrich_graph, main
+  xtrace_semantic_to_dot.py          ← _render_node: append source to label when present
+  pyproject.toml                     ← add xtrace-source-enrich entry point
   tests/
-    test_ftrace_semantic_to_dot.py   ← update _semantic_node helper; add source-rendering test
-    test_ftrace_semantic2_to_dot.py  ← update _node helper to include className
-    test_ftrace_source_enrich.py     ← new: all enrich tests
+    test_xtrace_semantic_to_dot.py   ← update _semantic_node helper; add source-rendering test
+    test_xtrace_semantic2_to_dot.py  ← update _node helper to include className
+    test_xtrace_source_enrich.py     ← new: all enrich tests
 ```
 
 ---
@@ -30,13 +30,13 @@ python/
 ### Task 1: SemanticNode type update
 
 **Files:**
-- Modify: `python/ftrace_types.py:181-191`
-- Modify: `python/tests/test_ftrace_semantic_to_dot.py:28-34`
-- Modify: `python/tests/test_ftrace_semantic2_to_dot.py:17-18`
+- Modify: `python/xtrace_types.py:181-191`
+- Modify: `python/tests/test_xtrace_semantic_to_dot.py:28-34`
+- Modify: `python/tests/test_xtrace_semantic2_to_dot.py:17-18`
 
 - [ ] **Step 1: Write a failing test that asserts `className` is on a node built by `build_semantic_graph_pass`**
 
-Add to `python/tests/test_ftrace_semantic.py` in an appropriate existing test class (e.g. after `test_blocks_method`):
+Add to `python/tests/test_xtrace_semantic.py` in an appropriate existing test class (e.g. after `test_blocks_method`):
 
 ```python
 def test_nodes_carry_class_name(self):
@@ -56,12 +56,12 @@ def test_nodes_carry_class_name(self):
 - [ ] **Step 2: Run to verify failure**
 
 ```bash
-cd /path/to/java-bytecode-tools/python && uv run pytest tests/test_ftrace_semantic.py::TestBuildSemanticGraphPass::test_nodes_carry_class_name -v
+cd /path/to/java-bytecode-tools/python && uv run pytest tests/test_xtrace_semantic.py::TestBuildSemanticGraphPass::test_nodes_carry_class_name -v
 ```
 
 Expected: `KeyError: 'className'` or `AssertionError`.
 
-- [ ] **Step 3: Update `SemanticNode` in `ftrace_types.py`**
+- [ ] **Step 3: Update `SemanticNode` in `xtrace_types.py`**
 
 Replace lines 181–191:
 
@@ -78,13 +78,13 @@ class SemanticNode(_SemanticNodeRequired, total=False):
     """Node in the semantic graph.
 
     Required: id, lines, kind, label, className.
-    Optional: source (added by ftrace-source-enrich).
+    Optional: source (added by xtrace-source-enrich).
     """
 
     source: str
 ```
 
-- [ ] **Step 4: Fix `_semantic_node` helper in `test_ftrace_semantic_to_dot.py:28-34`**
+- [ ] **Step 4: Fix `_semantic_node` helper in `test_xtrace_semantic_to_dot.py:28-34`**
 
 ```python
 def _semantic_node(
@@ -102,7 +102,7 @@ def _semantic_node(
     }
 ```
 
-- [ ] **Step 5: Fix `_node` helper in `test_ftrace_semantic2_to_dot.py:17-18`**
+- [ ] **Step 5: Fix `_node` helper in `test_xtrace_semantic2_to_dot.py:17-18`**
 
 ```python
 def _node(nid: str, kind: NodeKind = NodeKind.PLAIN, label=None):
@@ -112,7 +112,7 @@ def _node(nid: str, kind: NodeKind = NodeKind.PLAIN, label=None):
 - [ ] **Step 6: Run all existing tests to confirm nothing broke**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_semantic_to_dot.py tests/test_ftrace_semantic2_to_dot.py -v
+cd python && uv run pytest tests/test_xtrace_semantic_to_dot.py tests/test_xtrace_semantic2_to_dot.py -v
 ```
 
 Expected: all pass (type change is runtime-transparent for existing tests).
@@ -120,7 +120,7 @@ Expected: all pass (type change is runtime-transparent for existing tests).
 - [ ] **Step 7: Commit**
 
 ```bash
-git add python/ftrace_types.py python/tests/test_ftrace_semantic_to_dot.py python/tests/test_ftrace_semantic2_to_dot.py python/tests/test_ftrace_semantic.py
+git add python/xtrace_types.py python/tests/test_xtrace_semantic_to_dot.py python/tests/test_xtrace_semantic2_to_dot.py python/tests/test_xtrace_semantic.py
 git commit -m "feat(source-enrich): add className and source fields to SemanticNode"
 ```
 
@@ -129,7 +129,7 @@ git commit -m "feat(source-enrich): add className and source fields to SemanticN
 ### Task 2: Thread `className` through the semantic pass
 
 **Files:**
-- Modify: `python/ftrace_semantic.py:223-302`
+- Modify: `python/xtrace_semantic.py:223-302`
 
 The test from Task 1 (`test_nodes_carry_class_name`) should pass after this task.
 
@@ -245,7 +245,7 @@ node_build = _build_nodes(resolved["blocks"], next_id, class_name, branch_block_
 - [ ] **Step 4: Run the new test plus the full semantic test suite**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_semantic.py -v
+cd python && uv run pytest tests/test_xtrace_semantic.py -v
 ```
 
 Expected: all pass including `test_nodes_carry_class_name`.
@@ -253,7 +253,7 @@ Expected: all pass including `test_nodes_carry_class_name`.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_semantic.py
+git add python/xtrace_semantic.py
 git commit -m "feat(source-enrich): thread className through semantic graph node construction"
 ```
 
@@ -262,21 +262,21 @@ git commit -m "feat(source-enrich): thread className through semantic graph node
 ### Task 3: `find_java_file` and `find_statement_at_line`
 
 **Files:**
-- Create: `python/ftrace_source_enrich.py`
-- Create: `python/tests/test_ftrace_source_enrich.py`
+- Create: `python/xtrace_source_enrich.py`
+- Create: `python/tests/test_xtrace_source_enrich.py`
 
 - [ ] **Step 1: Write failing tests**
 
-Create `python/tests/test_ftrace_source_enrich.py`:
+Create `python/tests/test_xtrace_source_enrich.py`:
 
 ```python
-"""Tests for ftrace_source_enrich: Java source text enrichment for semantic graph nodes."""
+"""Tests for xtrace_source_enrich: Java source text enrichment for semantic graph nodes."""
 
 from pathlib import Path
 
 import pytest
 
-from ftrace_source_enrich import find_java_file, find_statement_at_line, PARSER
+from xtrace_source_enrich import find_java_file, find_statement_at_line, PARSER
 
 # A small Java fixture used by find_statement_at_line tests
 FIXTURE_SRC = """\
@@ -358,17 +358,17 @@ class TestFindStatementAtLine:
 - [ ] **Step 2: Run to verify failure**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_source_enrich.py -v 2>&1 | head -20
+cd python && uv run pytest tests/test_xtrace_source_enrich.py -v 2>&1 | head -20
 ```
 
-Expected: `ModuleNotFoundError: No module named 'ftrace_source_enrich'`.
+Expected: `ModuleNotFoundError: No module named 'xtrace_source_enrich'`.
 
 - [ ] **Step 3: Implement `find_java_file` and `find_statement_at_line` in new file**
 
-Create `python/ftrace_source_enrich.py`:
+Create `python/xtrace_source_enrich.py`:
 
 ```python
-"""ftrace-source-enrich: enriches semantic graph nodes with Java source text.
+"""xtrace-source-enrich: enriches semantic graph nodes with Java source text.
 
 Reads a FlatSemanticGraph JSON, lazily parses each referenced .java file using
 Tree-sitter, and adds a 'source' field to every node containing the collapsed
@@ -384,7 +384,7 @@ from pathlib import Path
 import tree_sitter_java as tsjava
 from tree_sitter import Language, Parser
 
-from ftrace_types import FlatSemanticGraph, SemanticNode
+from xtrace_types import FlatSemanticGraph, SemanticNode
 
 _log = logging.getLogger(__name__)
 
@@ -457,7 +457,7 @@ def _first_statement_at(node, target_row: int):
 - [ ] **Step 4: Run tests to verify they pass**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_source_enrich.py::TestFindJavaFile tests/test_ftrace_source_enrich.py::TestFindStatementAtLine -v
+cd python && uv run pytest tests/test_xtrace_source_enrich.py::TestFindJavaFile tests/test_xtrace_source_enrich.py::TestFindStatementAtLine -v
 ```
 
 Expected: all 8 tests pass.
@@ -465,7 +465,7 @@ Expected: all 8 tests pass.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_source_enrich.py python/tests/test_ftrace_source_enrich.py
+git add python/xtrace_source_enrich.py python/tests/test_xtrace_source_enrich.py
 git commit -m "feat(source-enrich): add find_java_file and find_statement_at_line"
 ```
 
@@ -474,15 +474,15 @@ git commit -m "feat(source-enrich): add find_java_file and find_statement_at_lin
 ### Task 4: `enrich_graph`, `main`, and entry point
 
 **Files:**
-- Modify: `python/ftrace_source_enrich.py` (append to existing file)
+- Modify: `python/xtrace_source_enrich.py` (append to existing file)
 - Modify: `python/pyproject.toml`
 
 - [ ] **Step 1: Write failing tests for `enrich_graph`**
 
-Append to `python/tests/test_ftrace_source_enrich.py`:
+Append to `python/tests/test_xtrace_source_enrich.py`:
 
 ```python
-from ftrace_source_enrich import enrich_graph
+from xtrace_source_enrich import enrich_graph
 
 
 def _make_graph(nodes) -> FlatSemanticGraph:
@@ -568,12 +568,12 @@ class TestEnrichGraph:
 - [ ] **Step 2: Run to verify failure**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_source_enrich.py::TestEnrichGraph -v 2>&1 | head -10
+cd python && uv run pytest tests/test_xtrace_source_enrich.py::TestEnrichGraph -v 2>&1 | head -10
 ```
 
 Expected: `ImportError: cannot import name 'enrich_graph'`.
 
-- [ ] **Step 3: Implement `enrich_graph` and `main` — append to `ftrace_source_enrich.py`**
+- [ ] **Step 3: Implement `enrich_graph` and `main` — append to `xtrace_source_enrich.py`**
 
 ```python
 def enrich_graph(
@@ -647,23 +647,23 @@ def main() -> None:
 - [ ] **Step 4: Run all `TestEnrichGraph` tests**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_source_enrich.py -v
+cd python && uv run pytest tests/test_xtrace_source_enrich.py -v
 ```
 
 Expected: all tests pass.
 
 - [ ] **Step 5: Add entry point to `pyproject.toml`**
 
-In the `[project.scripts]` block (after `ftrace-semantic-to-dot`), add:
+In the `[project.scripts]` block (after `xtrace-semantic-to-dot`), add:
 
 ```toml
-ftrace-source-enrich = "ftrace_source_enrich:main"
+xtrace-source-enrich = "xtrace_source_enrich:main"
 ```
 
 - [ ] **Step 6: Verify entry point installs**
 
 ```bash
-cd python && uv sync && uv run ftrace-source-enrich --help
+cd python && uv sync && uv run xtrace-source-enrich --help
 ```
 
 Expected: prints usage with `--source-dir` and `--input`/`--output` options.
@@ -671,7 +671,7 @@ Expected: prints usage with `--source-dir` and `--input`/`--output` options.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add python/ftrace_source_enrich.py python/tests/test_ftrace_source_enrich.py python/pyproject.toml
+git add python/xtrace_source_enrich.py python/tests/test_xtrace_source_enrich.py python/pyproject.toml
 git commit -m "feat(source-enrich): add enrich_graph, main, and CLI entry point"
 ```
 
@@ -680,14 +680,14 @@ git commit -m "feat(source-enrich): add enrich_graph, main, and CLI entry point"
 ### Task 5: Render `source` in `_render_node`
 
 **Files:**
-- Modify: `python/ftrace_semantic_to_dot.py:61-69`
-- Modify: `python/tests/test_ftrace_semantic_to_dot.py` (add test)
+- Modify: `python/xtrace_semantic_to_dot.py:61-69`
+- Modify: `python/tests/test_xtrace_semantic_to_dot.py` (add test)
 
-`ftrace_semantic2_to_dot.py` imports `_render_node` from `ftrace_semantic_to_dot`, so this change applies to both renderers automatically.
+`xtrace_semantic2_to_dot.py` imports `_render_node` from `xtrace_semantic_to_dot`, so this change applies to both renderers automatically.
 
 - [ ] **Step 1: Write a failing test**
 
-Append to `TestRenderNode` in `python/tests/test_ftrace_semantic_to_dot.py`:
+Append to `TestRenderNode` in `python/tests/test_xtrace_semantic_to_dot.py`:
 
 ```python
 def test_source_appended_to_label_when_present(self):
@@ -707,12 +707,12 @@ def test_no_source_field_renders_normally(self):
 - [ ] **Step 2: Run to verify failure**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_semantic_to_dot.py::TestRenderNode::test_source_appended_to_label_when_present -v
+cd python && uv run pytest tests/test_xtrace_semantic_to_dot.py::TestRenderNode::test_source_appended_to_label_when_present -v
 ```
 
 Expected: `AssertionError` — source text not in DOT output.
 
-- [ ] **Step 3: Update `_render_node` in `ftrace_semantic_to_dot.py:61-69`**
+- [ ] **Step 3: Update `_render_node` in `xtrace_semantic_to_dot.py:61-69`**
 
 ```python
 def _render_node(nid: str, node: SemanticNode) -> str:
@@ -732,7 +732,7 @@ def _render_node(nid: str, node: SemanticNode) -> str:
 - [ ] **Step 4: Run all DOT renderer tests**
 
 ```bash
-cd python && uv run pytest tests/test_ftrace_semantic_to_dot.py tests/test_ftrace_semantic2_to_dot.py -v
+cd python && uv run pytest tests/test_xtrace_semantic_to_dot.py tests/test_xtrace_semantic2_to_dot.py -v
 ```
 
 Expected: all pass.
@@ -748,7 +748,7 @@ Expected: all tests pass.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add python/ftrace_semantic_to_dot.py python/tests/test_ftrace_semantic_to_dot.py
+git add python/xtrace_semantic_to_dot.py python/tests/test_xtrace_semantic_to_dot.py
 git commit -m "feat(source-enrich): render source text in DOT node labels"
 ```
 
@@ -761,9 +761,9 @@ git commit -m "feat(source-enrich): render source text in DOT node labels"
 cd python && uv run pytest
 
 # End-to-end smoke test (requires a sliced graph and source dir)
-ftrace-source-enrich \
+xtrace-source-enrich \
   --input /tmp/sliced.json \
   --source-dir ./src/main/java \
-  | ftrace-semantic2-to-dot \
+  | xtrace-semantic2-to-dot \
   | dot -Tsvg -o /tmp/enriched.svg
 ```

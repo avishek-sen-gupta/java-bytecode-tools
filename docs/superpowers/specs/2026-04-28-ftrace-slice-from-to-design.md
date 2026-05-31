@@ -1,8 +1,8 @@
-# ftrace-slice --from/--to Design
+# xtrace-slice --from/--to Design
 
 ## Context
 
-`ftrace-slice` currently requires users to write a jq query string to select a subtree from a forward trace. This is error-prone, requires jq knowledge, and cannot express path-finding between two methods. This design replaces `--query` with domain-specific `--from`/`--to` flags that express intent directly and enable call-path extraction.
+`xtrace-slice` currently requires users to write a jq query string to select a subtree from a forward trace. This is error-prone, requires jq knowledge, and cannot express path-finding between two methods. This design replaces `--query` with domain-specific `--from`/`--to` flags that express intent directly and enable call-path extraction.
 
 ## CLI
 
@@ -73,11 +73,11 @@ prune_to_target(node, class_name, line) → list[MethodCFG]
 - `ftrace_slice.py`: remove jq subprocess; implement `matches`, `find_subtree`, `prune_to_target`; update `main()` argument parsing and mode dispatch
 - `python/tests/test_ftrace_slice_unit.py`: add tests for `matches`, `find_subtree`, `prune_to_target`; remove `--query` path
 - `test-fixtures/tests/test_ftrace_slice.sh`: update E2E to use `--from` instead of `--query`
-- `README.md`: update ftrace-slice usage examples
+- `README.md`: update xtrace-slice usage examples
 
 ## Verification
 
 1. All existing unit tests pass (existing pure-function tests are unaffected)
 2. New unit tests cover: single match, no match, multiple paths, `--to` node strips children, line range narrowing
-3. E2E test passes end-to-end: `xtrace | ftrace-slice --from ... | ftrace-expand-refs | ftrace-semantic | ftrace-to-dot`
+3. E2E test passes end-to-end: `xtrace | xtrace-slice --from ... | ftrace-expand-refs | xtrace-semantic | xtrace-to-dot`
 4. Pipeline stdin/stdout chaining still works

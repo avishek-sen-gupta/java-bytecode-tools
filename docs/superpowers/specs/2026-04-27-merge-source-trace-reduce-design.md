@@ -2,7 +2,7 @@
 
 **Date:** 2026-04-27
 **Issue:** java-bytecode-tools-8k8
-**File:** `python/ftrace_semantic.py:119-133`
+**File:** `python/xtrace_semantic.py:119-133`
 
 ## Context
 

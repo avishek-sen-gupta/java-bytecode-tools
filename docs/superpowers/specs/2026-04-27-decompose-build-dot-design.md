@@ -2,7 +2,7 @@
 
 ## Context
 
-`build_dot` in `python/ftrace_to_dot.py` (lines 107-233) is a 127-line function with a nested 102-line `add_method` that mutates three outer variables (`lines`, `cross_edges`, `cluster_counter`). It is the DOT rendering pass, consuming `MethodSemanticCFG` and producing a Graphviz DOT string.
+`build_dot` in `python/xtrace_to_dot.py` (lines 107-233) is a 127-line function with a nested 102-line `add_method` that mutates three outer variables (`lines`, `cross_edges`, `cluster_counter`). It is the DOT rendering pass, consuming `MethodSemanticCFG` and producing a Graphviz DOT string.
 
 Beads issue: `java-bytecode-tools-351`.
 
@@ -81,11 +81,11 @@ def build_dot(root: MethodSemanticCFG) -> str:
 
 ## Files Modified
 
-1. `python/ftrace_to_dot.py` — extract functions, add TypedDict, refactor `build_dot` to orchestrator
+1. `python/xtrace_to_dot.py` — extract functions, add TypedDict, refactor `build_dot` to orchestrator
 2. `python/tests/test_dot_rendering.py` — add unit test classes for each extracted function
 
 ## Files NOT Modified
 
-- `python/ftrace_semantic.py` — produces `MethodSemanticCFG`, unaffected
-- `python/ftrace_types.py` — no type changes needed
+- `python/xtrace_semantic.py` — produces `MethodSemanticCFG`, unaffected
+- `python/xtrace_types.py` — no type changes needed
 - Other pipeline modules — don't touch DOT rendering

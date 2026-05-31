@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build a JVM agent that reads a `ftrace-src-flat-paths` path JSON, instruments only the classes on that path using ASM line probes, and writes an ordered `[{"class":..., "line":...}]` JSON trace at JVM shutdown.
+**Goal:** Build a JVM agent that reads a `xtrace-src-flat-paths` path JSON, instruments only the classes on that path using ASM line probes, and writes an ordered `[{"class":..., "line":...}]` JSON trace at JVM shutdown.
 
 **Architecture:** Three classes — `TraceCollector` (static trace store + JSON flush), `LineProbeTransformer` (ASM `ClassFileTransformer` that inserts `TraceCollector.record` calls at each `LineNumberNode`), and `TraceAgent` (`premain` entry point that parses args, reads path JSON, and wires everything together). Jackson is shaded into the agent jar to avoid classpath conflicts.
 

@@ -1,8 +1,8 @@
-# ftrace-src-flat-paths — Enumerate Execution Paths with Source Text
+# xtrace-src-flat-paths — Enumerate Execution Paths with Source Text
 
 Enumerates all source-to-sink execution paths through a sliced CFG, producing source-enriched step sequences with branch outcome indicators. Inlines child method steps at call sites for interprocedural paths.
 
-**Invocation:** `uv --directory python run ftrace-src-flat-paths [options]`
+**Invocation:** `uv --directory python run xtrace-src-flat-paths [options]`
 
 ## Options
 
@@ -61,7 +61,7 @@ Enumerates all source-to-sink execution paths through a sliced CFG, producing so
 ## Examples
 
 ```bash
-uv --directory python run ftrace-src-flat-paths \
+uv --directory python run xtrace-src-flat-paths \
   --source-root /path/to/project \
   --input sliced.json \
   --output paths.json
@@ -70,7 +70,7 @@ uv --directory python run ftrace-src-flat-paths \
 uv --directory python run xtrace-slice --expand-refs \
   --to com.example.app.JdbcOrderRepository \
   --input forward.json \
-  | uv --directory python run ftrace-src-flat-paths \
+  | uv --directory python run xtrace-src-flat-paths \
       --source-root /path/to/project \
       --output paths.json
 

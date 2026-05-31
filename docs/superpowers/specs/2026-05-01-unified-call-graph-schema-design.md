@@ -121,6 +121,6 @@ Algorithm:
 
 ## Out of Scope
 
-- `xtrace` and the `ftrace-*` pipeline: untouched. `xtrace` is a heavier tool with its own envelope schema (`{trace, refIndex}` with per-method `blocks`/`edges`/`traps`) consumed by `ftrace-semantic`, `ftrace-validate`, etc.
+- `xtrace` and the `ftrace-*` pipeline: untouched. `xtrace` is a heavier tool with its own envelope schema (`{trace, refIndex}` with per-method `blocks`/`edges`/`traps`) consumed by `xtrace-semantic`, `xtrace-validate`, etc.
 - `jspmap`: reads `callees` only; no changes needed.
 - `dump`, `trace`: unrelated to call graph.

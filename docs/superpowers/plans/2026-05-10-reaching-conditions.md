@@ -1103,7 +1103,7 @@ git commit -m "test(e2e): add reaching-conditions E2E test"
 | Spec requirement | Covered by |
 |---|---|
 | Fix `IntraproceduralSlicer` to return `List<List<Stmt>>` | Task 3 |
-| `ftrace-intra-slice` output changes from flat to `paths` array | Task 3 (`buildMethodTrace`) |
+| `xtrace-intra-slice` output changes from flat to `paths` array | Task 3 (`buildMethodTrace`) |
 | Forward DFS from method entry to sink | Task 5 (`enumeratePaths`) |
 | Sink not found → error | Task 5 (`extract` throws) |
 | Explicit branch conditions with polarity | Task 5 (`explicitCondition`) |

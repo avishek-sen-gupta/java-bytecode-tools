@@ -71,10 +71,10 @@ uv --directory python run xtrace-slice \
 uv --directory python run xtrace-slice --expand-refs \
   --to com.example.app.JdbcOrderRepository \
   --input forward.json \
-  | uv --directory python run ftrace-semantic \
-  | uv --directory python run ftrace-semantic-to-dot --output trace.svg
+  | uv --directory python run xtrace-semantic \
+  | uv --directory python run xtrace-semantic-to-dot --output trace.svg
 ```
 
 ## Notes
 
-- Required by: [`ftrace-semantic`](ftrace-semantic.md), [`ftrace-src-flat-paths`](ftrace-src-flat-paths.md), [`prolog-emit`](prolog-emit.md)
+- Required by: [`xtrace-semantic`](xtrace-semantic.md), [`xtrace-src-flat-paths`](xtrace-src-flat-paths.md), [`prolog-emit`](prolog-emit.md)

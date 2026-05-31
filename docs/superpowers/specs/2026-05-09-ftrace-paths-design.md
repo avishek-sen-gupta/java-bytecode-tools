@@ -1,4 +1,4 @@
-# ftrace-src-flat-paths: CFG Path Enumeration Tool
+# xtrace-src-flat-paths: CFG Path Enumeration Tool
 
 ## Goal
 
@@ -6,7 +6,7 @@ Enumerate all source-to-sink paths through a sliced CFG and output them as seque
 
 ## Input
 
-Reads a SlicedTrace envelope (output of `ftrace-inter-slice` or `ftrace-intra-slice`):
+Reads a SlicedTrace envelope (output of `ftrace-inter-slice` or `xtrace-intra-slice`):
 
 ```json
 {
@@ -21,8 +21,8 @@ Source and sink are determined from `sliceParams.fromLine` / `sliceParams.toLine
 ## CLI
 
 ```
-ftrace-src-flat-paths --source-root ./project [--input file.json] [--output file.json]
-ftrace-src-flat-paths --source-dir src/main/java [--source-dir src/other] [--input file.json] [--output file.json]
+xtrace-src-flat-paths --source-root ./project [--input file.json] [--output file.json]
+xtrace-src-flat-paths --source-dir src/main/java [--source-dir src/other] [--input file.json] [--output file.json]
 ```
 
 - `--source-root` and `--source-dir` are mutually exclusive (same pattern as `ast-emit`)

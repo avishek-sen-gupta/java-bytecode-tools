@@ -1,14 +1,14 @@
-# ftrace-slice Decomposition Implementation Plan
+# xtrace-slice Decomposition Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Decompose `ftrace-slice` into two chainable CLI tools: `ftrace-slice` (jq slice + ref index) and `ftrace-expand-refs` (recursive ref expansion).
+**Goal:** Decompose `xtrace-slice` into two chainable CLI tools: `xtrace-slice` (jq slice + ref index) and `ftrace-expand-refs` (recursive ref expansion).
 
 **Architecture:** Two independent CLI tools with a `SlicedTrace` intermediate format connecting them. Both follow `--input`/`--output` conventions with stdin/stdout defaults.
 
 **Tech Stack:** Python 3.13+, uv, argparse, jq (subprocess), pytest
 
-**Spec:** `docs/superpowers/specs/2026-04-27-ftrace-slice-decomposition-design.md`
+**Spec:** `docs/superpowers/specs/2026-04-27-xtrace-slice-decomposition-design.md`
 
 **Constraints (apply throughout all tasks):**
 - **No `None` checks** — use null object pattern: empty dicts `{}`, empty lists `[]`, empty strings `""` instead of `None`
@@ -26,11 +26,11 @@
 
 | File | Action | Responsibility |
 |------|--------|----------------|
-| `python/ftrace_types.py` | Modify | Add `SlicedTrace` TypedDict |
+| `python/xtrace_types.py` | Modify | Add `SlicedTrace` TypedDict |
 | `python/ftrace_slice.py` | Rewrite | jq slice + scoped ref index bundling |
 | `python/ftrace_expand_refs.py` | Create | Expand ref nodes using ref index |
 | `python/pyproject.toml` | Modify | Register `ftrace-expand-refs` entry point |
-| `python/tests/test_ftrace_types.py` | Modify | Smoke test for `SlicedTrace` |
+| `python/tests/test_xtrace_types.py` | Modify | Smoke test for `SlicedTrace` |
 | `python/tests/test_ftrace_slice_unit.py` | Create | Unit tests for `collect_ref_signatures`, `index_full_tree` |
 | `python/tests/test_expand_refs.py` | Rewrite | Tests import from `ftrace_expand_refs`, use `frozenset` |
 | `test-fixtures/tests/test_ftrace_slice.sh` | Rewrite | E2E: two-tool pipeline |
@@ -41,15 +41,15 @@
 ### Task 1: Add SlicedTrace type
 
 **Files:**
-- Modify: `python/ftrace_types.py` (append after line 203)
-- Modify: `python/tests/test_ftrace_types.py`
+- Modify: `python/xtrace_types.py` (append after line 203)
+- Modify: `python/tests/test_xtrace_types.py`
 
 - [ ] **Step 1: Write the failing test**
 
-Add to `python/tests/test_ftrace_types.py`:
+Add to `python/tests/test_xtrace_types.py`:
 
 ```python
-from ftrace_types import SlicedTrace
+from xtrace_types import SlicedTrace
 
 
 def test_sliced_trace_type():
@@ -64,16 +64,16 @@ def test_sliced_trace_type():
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `cd python && python3 -m pytest tests/test_ftrace_types.py::test_sliced_trace_type -v`
+Run: `cd python && python3 -m pytest tests/test_xtrace_types.py::test_sliced_trace_type -v`
 Expected: FAIL with `ImportError: cannot import name 'SlicedTrace'`
 
-- [ ] **Step 3: Add SlicedTrace to ftrace_types.py**
+- [ ] **Step 3: Add SlicedTrace to xtrace_types.py**
 
-Append to `python/ftrace_types.py`:
+Append to `python/xtrace_types.py`:
 
 ```python
 class SlicedTrace(TypedDict):
-    """Output of ftrace-slice: a sliced subtree plus a ref index for expansion.
+    """Output of xtrace-slice: a sliced subtree plus a ref index for expansion.
 
     Fields:
     - slice: the sliced subtree (trace node)
@@ -86,14 +86,14 @@ class SlicedTrace(TypedDict):
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `cd python && python3 -m pytest tests/test_ftrace_types.py::test_sliced_trace_type -v`
+Run: `cd python && python3 -m pytest tests/test_xtrace_types.py::test_sliced_trace_type -v`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_types.py python/tests/test_ftrace_types.py
-git commit -m "feat: add SlicedTrace type to ftrace_types"
+git add python/xtrace_types.py python/tests/test_xtrace_types.py
+git commit -m "feat: add SlicedTrace type to xtrace_types"
 ```
 
 ---
@@ -666,7 +666,7 @@ Expected: PASS (all tests)
 
 ```bash
 git add python/ftrace_slice.py
-git commit -m "refactor: rewrite ftrace-slice main to output SlicedTrace format"
+git commit -m "refactor: rewrite xtrace-slice main to output SlicedTrace format"
 ```
 
 ---
@@ -682,17 +682,17 @@ In `python/pyproject.toml`, update the `[project.scripts]` section:
 
 ```toml
 [project.scripts]
-ftrace-to-dot = "ftrace_to_dot:main"
-ftrace-slice = "ftrace_slice:main"
+xtrace-to-dot = "xtrace_to_dot:main"
+xtrace-slice = "ftrace_slice:main"
 ftrace-expand-refs = "ftrace_expand_refs:main"
-ftrace-semantic = "ftrace_semantic:main"
+xtrace-semantic = "xtrace_semantic:main"
 ```
 
 - [ ] **Step 2: Verify both tools are callable**
 
 Run:
 ```bash
-cd python && uv run ftrace-slice --help && uv run ftrace-expand-refs --help
+cd python && uv run xtrace-slice --help && uv run ftrace-expand-refs --help
 ```
 Expected: Both print their help text without errors.
 
@@ -716,11 +716,11 @@ Replace `test-fixtures/tests/test_ftrace_slice.sh` with:
 
 ```bash
 #!/usr/bin/env bash
-# Test: ftrace-slice + ftrace-expand-refs pipeline.
+# Test: xtrace-slice + ftrace-expand-refs pipeline.
 source "$(cd "$(dirname "$0")/.." && pwd)/lib-test.sh"
 setup; load_line_numbers
 
-echo "ftrace-slice + ftrace-expand-refs pipeline"
+echo "xtrace-slice + ftrace-expand-refs pipeline"
 
 # Generate a trace that has refs
 $B xtrace --call-graph "$OUT/callgraph.json" \
@@ -729,7 +729,7 @@ $B xtrace --call-graph "$OUT/callgraph.json" \
 
 # Slice out handleException (now outputs SlicedTrace)
 cd "$REPO_ROOT/python"
-uv run ftrace-slice --input "$OUT/complex.json" \
+uv run xtrace-slice --input "$OUT/complex.json" \
   --query '.children[] | select(.method == "handleException")' \
   --output "$OUT/sliced.json" 2>/dev/null
 
@@ -761,13 +761,13 @@ assert_json_contains "$OUT/expanded.json" \
     "RuntimeException handler has 4 blocks (no normal-flow leakage)"
 
 # Full pipeline: expanded → semantic → dot
-uv run ftrace-semantic --input "$OUT/expanded.json" --output "$OUT/sliced-semantic.json" 2>/dev/null
+uv run xtrace-semantic --input "$OUT/expanded.json" --output "$OUT/sliced-semantic.json" 2>/dev/null
 
 assert_json_contains "$OUT/sliced-semantic.json" \
     '.nodes | length > 0' \
     "sliced semantic graph has nodes"
 
-uv run ftrace-to-dot --input "$OUT/sliced-semantic.json" --output "$OUT/sliced-pipeline.dot" 2>/dev/null
+uv run xtrace-to-dot --input "$OUT/sliced-semantic.json" --output "$OUT/sliced-pipeline.dot" 2>/dev/null
 
 assert_file_contains "$OUT/sliced-pipeline.dot" "digraph" \
     "sliced DOT output is a digraph"
@@ -784,7 +784,7 @@ Expected: All tests pass.
 
 ```bash
 git add test-fixtures/tests/test_ftrace_slice.sh
-git commit -m "test: update ftrace-slice E2E for two-tool pipeline"
+git commit -m "test: update xtrace-slice E2E for two-tool pipeline"
 ```
 
 ---
@@ -801,11 +801,11 @@ In the project structure section, update the Python entries:
 ```
 ├── python/                  # uv project — visualization tools
 │   ├── pyproject.toml
-│   ├── ftrace_types.py      # Shared type definitions (StrEnum, TypedDict)
+│   ├── xtrace_types.py      # Shared type definitions (StrEnum, TypedDict)
 │   ├── ftrace_slice.py      # Slice subtree + bundle ref index
 │   ├── ftrace_expand_refs.py # Expand ref nodes using ref index
-│   ├── ftrace_semantic.py   # Transform raw trace → semantic graph
-│   └── ftrace_to_dot.py     # Render semantic graph as DOT/SVG
+│   ├── xtrace_semantic.py   # Transform raw trace → semantic graph
+│   └── xtrace_to_dot.py     # Render semantic graph as DOT/SVG
 ```
 
 - [ ] **Step 2: Update Step 4 (slice and expand)**
@@ -821,7 +821,7 @@ Interprocedural traces can be huge and contain many `ref` nodes (deduplicated me
 cd python
 
 # Slice: extract subtree + bundle ref index
-uv run ftrace-slice \
+uv run xtrace-slice \
   --input ../trace.json \
   --query ".children[0].children[2]" \
   --output ../sliced.json
@@ -832,15 +832,15 @@ uv run ftrace-expand-refs \
   --output ../expanded.json
 ```
 
-This creates a standalone JSON for that method, including its full CFG, source trace, and exception clusters. The expanded output is ready for `ftrace-semantic`.
+This creates a standalone JSON for that method, including its full CFG, source trace, and exception clusters. The expanded output is ready for `xtrace-semantic`.
 ````
 
 - [ ] **Step 3: Update quick reference**
 
-Replace the old single-line `ftrace-slice` entry in the quick reference section with:
+Replace the old single-line `xtrace-slice` entry in the quick reference section with:
 
 ```bash
-uv run ftrace-slice --input ../trace.json --query "<jq-query>" --output ../sliced.json
+uv run xtrace-slice --input ../trace.json --query "<jq-query>" --output ../sliced.json
 uv run ftrace-expand-refs --input ../sliced.json --output ../expanded.json
 ```
 
@@ -848,7 +848,7 @@ uv run ftrace-expand-refs --input ../sliced.json --output ../expanded.json
 
 ```bash
 git add README.md
-git commit -m "docs: update README for ftrace-slice decomposition"
+git commit -m "docs: update README for xtrace-slice decomposition"
 ```
 
 ---

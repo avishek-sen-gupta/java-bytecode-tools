@@ -61,11 +61,11 @@ dependencies = ["beautifulsoup4>=4.12"]
 dev = ["black>=25.1", "pytest>=8.0"]
 
 [project.scripts]
-ftrace-to-dot = "ftrace_to_dot:main"
-ftrace-slice = "ftrace_slice:main"
+xtrace-to-dot = "xtrace_to_dot:main"
+xtrace-slice = "ftrace_slice:main"
 ftrace-expand-refs = "ftrace_expand_refs:main"
-ftrace-semantic = "ftrace_semantic:main"
-ftrace-validate = "ftrace_validate:main"
+xtrace-semantic = "xtrace_semantic:main"
+xtrace-validate = "xtrace_validate:main"
 frames-print = "frames_print:main"
 jspmap = "jspmap.jspmap:main"
 

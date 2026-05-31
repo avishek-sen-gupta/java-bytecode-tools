@@ -1,6 +1,6 @@
-# ftrace-intra-slice: Replace `--method` with `--class`
+# xtrace-intra-slice: Replace `--method` with `--class`
 
-Supersedes nothing; modifies the CLI interface of `ftrace-intra-slice`.
+Supersedes nothing; modifies the CLI interface of `xtrace-intra-slice`.
 
 ## Goal
 
@@ -9,7 +9,7 @@ Replace the `--method` flag (which takes a full Soot method signature) with a `-
 ## Current Interface
 
 ```bash
-ftrace-intra-slice \
+xtrace-intra-slice \
   --method "<com.example.Svc: void processOrder(int)>" \
   --from-line 42 --to-line 78
 ```
@@ -19,7 +19,7 @@ Users must know the exact Soot signature format.
 ## New Interface
 
 ```bash
-ftrace-intra-slice \
+xtrace-intra-slice \
   --class com.example.Svc \
   --from-line 42 --to-line 78
 ```
@@ -65,11 +65,11 @@ All tools that use `--class` + line-based lookup share the same overload ambigui
 
 ### E2E tests
 
-- Update any E2E test that calls `ftrace-intra-slice` with `--method` to use `--class` instead.
+- Update any E2E test that calls `xtrace-intra-slice` with `--method` to use `--class` instead.
 
 ### README.md, CHEATSHEET.md
 
-- Update `ftrace-intra-slice` usage examples to show `--class` instead of `--method`.
+- Update `xtrace-intra-slice` usage examples to show `--class` instead of `--method`.
 
 ## Testing
 

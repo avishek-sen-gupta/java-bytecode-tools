@@ -33,7 +33,7 @@ Convert `backtrack()` from BFS (merged accumulation) to DFS (path tracking):
   complete `List<Stmt>` (reversed to entry→sink order)
 - Return type: `List<List<Stmt>>` — one inner list per distinct path
 
-### Impact on `ftrace-intra-slice` output
+### Impact on `xtrace-intra-slice` output
 
 Before:
 ```json

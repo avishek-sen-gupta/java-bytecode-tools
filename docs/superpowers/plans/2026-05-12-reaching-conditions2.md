@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Implement `ftrace-reaching-conditions2` — a pure Python tool that takes an `ftrace-intra-slice` output and an IR AST sidecar and produces per-path reaching conditions (explicit branch conditions + implicit null conditions).
+**Goal:** Implement `ftrace-reaching-conditions2` — a pure Python tool that takes an `xtrace-intra-slice` output and an IR AST sidecar and produces per-path reaching conditions (explicit branch conditions + implicit null conditions).
 
 **Architecture:** Functional core in `python/reaching_conditions2.py` with pure functions for building indexes, rendering condition expressions, and walking CFG paths. The CLI shell reads files, calls `extract_conditions`, and writes JSON output. Tests written first (TDD).
 
-**Tech Stack:** Python 3.13+, `ftrace_src_flat_paths_core.enumerate_block_paths`, `ftrace_types.RawBlock / RawBlockEdge`, `argparse`, `json`, `uv`, `pytest`
+**Tech Stack:** Python 3.13+, `xtrace_src_flat_paths_core.enumerate_block_paths`, `xtrace_types.RawBlock / RawBlockEdge`, `argparse`, `json`, `uv`, `pytest`
 
 ---
 
@@ -134,7 +134,7 @@ Expected: `ModuleNotFoundError: No module named 'reaching_conditions2'`
 Create `python/reaching_conditions2.py`:
 
 ```python
-"""reaching-conditions2: per-path reaching conditions from ftrace-intra-slice + IR sidecar.
+"""reaching-conditions2: per-path reaching conditions from xtrace-intra-slice + IR sidecar.
 
 Pure functional core — all functions are stateless and do not mutate their inputs.
 Imperative shell is in main().
@@ -145,8 +145,8 @@ import json
 import sys
 from pathlib import Path
 
-from ftrace_src_flat_paths_core import enumerate_block_paths
-from ftrace_types import RawBlock, RawBlockEdge
+from xtrace_src_flat_paths_core import enumerate_block_paths
+from xtrace_types import RawBlock, RawBlockEdge
 
 
 def build_edge_label_index(edges: list[RawBlockEdge]) -> dict[tuple[str, str], str]:
@@ -904,7 +904,7 @@ git commit -m "feat(rc2): add conditions_for_path and extract_conditions with te
 - Modify: `python/reaching_conditions2.py`
 - Modify: `python/pyproject.toml`
 
-**Background:** The CLI reads `--cfg` (ftrace-intra-slice output) and `--ir` (IR sidecar), calls `extract_conditions`, and writes JSON. Exits with error if no paths are found (the slice has no paths between source and sink).
+**Background:** The CLI reads `--cfg` (xtrace-intra-slice output) and `--ir` (IR sidecar), calls `extract_conditions`, and writes JSON. Exits with error if no paths are found (the slice has no paths between source and sink).
 
 - [ ] **Step 1: Append `main()` to `reaching_conditions2.py`**
 
@@ -912,13 +912,13 @@ git commit -m "feat(rc2): add conditions_for_path and extract_conditions with te
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Per-path reaching conditions from an ftrace-intra-slice artifact and IR AST sidecar."
+        description="Per-path reaching conditions from an xtrace-intra-slice artifact and IR AST sidecar."
     )
     parser.add_argument(
         "--cfg",
         type=Path,
         required=True,
-        help="ftrace-intra-slice output JSON (contains sliceParams, trace.blocks, trace.edges)",
+        help="xtrace-intra-slice output JSON (contains sliceParams, trace.blocks, trace.edges)",
     )
     parser.add_argument("--ir", type=Path, required=True, help="IR AST sidecar JSON")
     parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
@@ -958,7 +958,7 @@ ftrace-reaching-conditions2 = "reaching_conditions2:main"
 
 The `[project.scripts]` section should now include:
 ```toml
-ftrace-src-flat-paths = "ftrace_src_flat_paths:main"
+xtrace-src-flat-paths = "xtrace_src_flat_paths:main"
 jacoco-coverage = "jacoco_coverage:main"
 ftrace-reaching-conditions2 = "reaching_conditions2:main"
 ```
@@ -995,7 +995,7 @@ git commit -m "feat(rc2): add CLI shell and pyproject.toml script entry"
 **Files:**
 - Create: `test-fixtures/tests/test_reaching_conditions2.sh`
 
-**Background:** The E2E test runs against pre-compiled test fixture classes. It uses `run_xtrace` to produce a CFG + IR sidecar, then pipes through `ftrace-intra-slice` and `ftrace-reaching-conditions2`. Two fixture methods are tested: `branchThenSink` (explicit conditions) and `fieldAccess` (implicit_null from virtual invoke on `repo`).
+**Background:** The E2E test runs against pre-compiled test fixture classes. It uses `run_xtrace` to produce a CFG + IR sidecar, then pipes through `xtrace-intra-slice` and `ftrace-reaching-conditions2`. Two fixture methods are tested: `branchThenSink` (explicit conditions) and `fieldAccess` (implicit_null from virtual invoke on `repo`).
 
 - [ ] **Step 1: Create the E2E test script**
 
@@ -1022,7 +1022,7 @@ run_xtrace "$OUT/rc2-branch-trace.json" "$OUT/rc2-branch-sidecar.json" \
   --call-graph "$OUT/callgraph.json" \
   --from "$FIXTURE_CLASS" --from-method branchThenSink
 
-$UV ftrace-intra-slice \
+$UV xtrace-intra-slice \
   --input "$OUT/rc2-branch-trace.json" \
   --class "$FIXTURE_CLASS" \
   --from-line "$BRANCH_START" \
@@ -1064,7 +1064,7 @@ run_xtrace "$OUT/rc2-field-trace.json" "$OUT/rc2-field-sidecar.json" \
   --call-graph "$OUT/callgraph.json" \
   --from "$FIXTURE_CLASS" --from-method fieldAccess
 
-$UV ftrace-intra-slice \
+$UV xtrace-intra-slice \
   --input "$OUT/rc2-field-trace.json" \
   --class "$FIXTURE_CLASS" \
   --from-line "$FIELD_START" \
@@ -1112,7 +1112,7 @@ Expected: `Results: N/N passed. All tests passed.`
 
 If tests fail, diagnose by looking at the intermediate output files in `test-fixtures/target/`. Common issues:
 - `stmtId` fields absent → the fixture class was not compiled with the sidecar-enabled `xtrace`; rebuild with `mvn package -pl java/bytecode-cli`
-- `sliceParams` missing in slice output → `ftrace-intra-slice` ran but returned no blocks; check `--from-line`/`--to-line` against actual bytecode line numbers in `dump-fixture.json`
+- `sliceParams` missing in slice output → `xtrace-intra-slice` ran but returned no blocks; check `--from-line`/`--to-line` against actual bytecode line numbers in `dump-fixture.json`
 
 - [ ] **Step 4: Commit**
 

@@ -1,24 +1,24 @@
-# ftrace-slice Decomposition Design
+# xtrace-slice Decomposition Design
 
 ## Goal
 
-Decompose `ftrace-slice` (which currently slices AND expands refs) into two independent, chainable CLI tools following existing pipeline conventions.
+Decompose `xtrace-slice` (which currently slices AND expands refs) into two independent, chainable CLI tools following existing pipeline conventions.
 
 ## Pipeline
 
 ```
-xtrace (Java) → ftrace-slice → ftrace-expand-refs → ftrace-semantic → ftrace-to-dot
+xtrace (Java) → xtrace-slice → ftrace-expand-refs → xtrace-semantic → xtrace-to-dot
 ```
 
 ## Tools
 
-### `ftrace-slice`
+### `xtrace-slice`
 
 **Responsibility**: jq-based subtree extraction + ref index bundling.
 
 **CLI**:
 ```
-ftrace-slice --input trace.json --query '<jq expression>' [--output sliced.json]
+xtrace-slice --input trace.json --query '<jq expression>' [--output sliced.json]
 ```
 
 **Behavior**:
@@ -61,12 +61,12 @@ Cycle detection: tracks visited `methodSignature` values in a set. If a signatur
 Both tools follow the existing convention: `--input`/`--output` flags, defaulting to stdin/stdout when omitted. This enables piping:
 
 ```bash
-uv run ftrace-slice --input trace.json --query '.children[0]' | uv run ftrace-expand-refs --output expanded.json
+uv run xtrace-slice --input trace.json --query '.children[0]' | uv run ftrace-expand-refs --output expanded.json
 ```
 
 ## Types
 
-New in `ftrace_types.py`:
+New in `xtrace_types.py`:
 
 ```python
 class SlicedTrace(TypedDict):
@@ -91,7 +91,7 @@ class SlicedTrace(TypedDict):
 |--------|------|
 | Rewrite | `python/ftrace_slice.py` — slice + ref index bundling only |
 | Create | `python/ftrace_expand_refs.py` — expand-refs tool |
-| Modify | `python/ftrace_types.py` — add `SlicedTrace` |
+| Modify | `python/xtrace_types.py` — add `SlicedTrace` |
 | Modify | `python/pyproject.toml` — add `ftrace-expand-refs` entry point |
 | Rewrite | `python/tests/test_expand_refs.py` — imports from new module |
 | Create | `python/tests/test_ftrace_slice_unit.py` — unit tests for slice functions |
@@ -101,7 +101,7 @@ class SlicedTrace(TypedDict):
 ## Testing
 
 - **Unit tests** for `collect_ref_signatures`, `index_full_tree` (scoped), `expand_refs`
-- **E2E tests** updated: `test_ftrace_slice.sh` runs `ftrace-slice | ftrace-expand-refs` then pipes through `ftrace-semantic → ftrace-to-dot`
+- **E2E tests** updated: `test_ftrace_slice.sh` runs `xtrace-slice | ftrace-expand-refs` then pipes through `xtrace-semantic → xtrace-to-dot`
 - TDD: tests written before implementation
 
 ## Conventions

@@ -1,8 +1,8 @@
-# ftrace-semantic-to-dot — Render Semantic Graph to DOT/SVG/PNG
+# xtrace-semantic-to-dot — Render Semantic Graph to DOT/SVG/PNG
 
 Renders a semantic CFG graph to DOT, SVG, or PNG. Produces method clusters, per-line nodes colored by kind (green=call, blue=branch, beige=assignment), diamond branch nodes, T/F edge labels, and red cross-cluster edges linking call sites to callee entries.
 
-**Invocation:** `uv --directory python run ftrace-semantic-to-dot [options]`
+**Invocation:** `uv --directory python run xtrace-semantic-to-dot [options]`
 
 ## Options
 
@@ -14,28 +14,28 @@ Renders a semantic CFG graph to DOT, SVG, or PNG. Produces method clusters, per-
 
 ## Input
 
-`ftrace-semantic` output — semantic graph JSON.
+`xtrace-semantic` output — semantic graph JSON.
 
 ## Examples
 
 ```bash
 # Write SVG
-uv --directory python run ftrace-semantic-to-dot --input semantic.json --output trace.svg
+uv --directory python run xtrace-semantic-to-dot --input semantic.json --output trace.svg
 
 # Write PNG
-uv --directory python run ftrace-semantic-to-dot --input semantic.json --output trace.png
+uv --directory python run xtrace-semantic-to-dot --input semantic.json --output trace.png
 
 # Write DOT
-uv --directory python run ftrace-semantic-to-dot --input semantic.json --output trace.dot
+uv --directory python run xtrace-semantic-to-dot --input semantic.json --output trace.dot
 
 # Orthogonal edges
-uv --directory python run ftrace-semantic-to-dot \
+uv --directory python run xtrace-semantic-to-dot \
   --input semantic.json \
   --output trace.svg \
   --splines ortho
 
 # Piped from semantic generation
 uv --directory python run xtrace-slice --expand-refs --input forward.json \
-  | uv --directory python run ftrace-semantic \
-  | uv --directory python run ftrace-semantic-to-dot --output trace.svg
+  | uv --directory python run xtrace-semantic \
+  | uv --directory python run xtrace-semantic-to-dot --output trace.svg
 ```

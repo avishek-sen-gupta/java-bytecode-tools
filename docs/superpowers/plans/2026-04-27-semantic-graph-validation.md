@@ -4,7 +4,7 @@
 
 **Goal:** Add a validation module that checks structural invariants on finished `MethodSemanticCFG` trees, and fix the branch edge dedup bug that collapses T/F edges.
 
-**Architecture:** A new `ftrace_validate.py` module with pure check functions composed into `validate_method` and `validate_tree`. Types (`ViolationKind`, `Violation`) live in `ftrace_types.py`. The dedup fix is a targeted change in `_build_inter_block_edges`. The module doubles as a UNIX pipeline tool (`ftrace-validate`).
+**Architecture:** A new `xtrace_validate.py` module with pure check functions composed into `validate_method` and `validate_tree`. Types (`ViolationKind`, `Violation`) live in `xtrace_types.py`. The dedup fix is a targeted change in `_build_inter_block_edges`. The module doubles as a UNIX pipeline tool (`xtrace-validate`).
 
 **Tech Stack:** Python 3.13+, TypedDict, StrEnum, pytest, reduce/comprehensions (FP style)
 
@@ -13,7 +13,7 @@
 ### Task 1: Fix branch edge dedup bug
 
 **Files:**
-- Modify: `python/ftrace_semantic.py:504-514` (the `fold_edge` dedup branch)
+- Modify: `python/xtrace_semantic.py:504-514` (the `fold_edge` dedup branch)
 - Test: `python/tests/test_build_semantic_graph.py` (add to `TestBuildEdges`)
 
 - [ ] **Step 1: Write the failing test**
@@ -23,7 +23,7 @@ In `python/tests/test_build_semantic_graph.py`, add to `class TestBuildEdges`:
 ```python
 def test_branch_both_targets_same_keeps_both_labels(self):
     """When T and F both point to the same target, keep both labeled edges."""
-    from ftrace_semantic import _build_edges
+    from xtrace_semantic import _build_edges
 
     result = _build_edges(
         raw_edges=[
@@ -50,7 +50,7 @@ Expected: FAIL — current code replaces both labeled edges with a single unlabe
 
 - [ ] **Step 3: Fix the dedup logic**
 
-In `python/ftrace_semantic.py`, replace the dedup branch inside `fold_edge` (lines 504-515). The current code:
+In `python/xtrace_semantic.py`, replace the dedup branch inside `fold_edge` (lines 504-515). The current code:
 
 ```python
 if key in emitted:
@@ -97,20 +97,20 @@ Expected: All tests pass. Some existing tests may need updating if they assumed 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add python/ftrace_semantic.py python/tests/test_build_semantic_graph.py
+git add python/xtrace_semantic.py python/tests/test_build_semantic_graph.py
 git commit -m "fix: keep both T/F edges when branch targets converge"
 ```
 
 ---
 
-### Task 2: Add Violation types to ftrace_types.py
+### Task 2: Add Violation types to xtrace_types.py
 
 **Files:**
-- Modify: `python/ftrace_types.py` (append after `short_class`)
+- Modify: `python/xtrace_types.py` (append after `short_class`)
 
 - [ ] **Step 1: Add types**
 
-Append to `python/ftrace_types.py`:
+Append to `python/xtrace_types.py`:
 
 ```python
 class ViolationKind(StrEnum):
@@ -137,13 +137,13 @@ class Violation(TypedDict):
 
 - [ ] **Step 2: Run pyright**
 
-Run: `cd python && uv run pyright ftrace_types.py`
+Run: `cd python && uv run pyright xtrace_types.py`
 Expected: No new errors.
 
 - [ ] **Step 3: Commit**
 
 ```bash
-git add python/ftrace_types.py
+git add python/xtrace_types.py
 git commit -m "feat: add ViolationKind and Violation types"
 ```
 
@@ -152,7 +152,7 @@ git commit -m "feat: add ViolationKind and Violation types"
 ### Task 3: Implement validation checks — unique IDs, edge refs, cluster refs, entry node
 
 **Files:**
-- Create: `python/ftrace_validate.py`
+- Create: `python/xtrace_validate.py`
 - Create: `python/tests/test_validate.py`
 
 - [ ] **Step 1: Write failing tests for structural reference checks**
@@ -162,7 +162,7 @@ Create `python/tests/test_validate.py`:
 ```python
 """Tests for semantic graph validation."""
 
-from ftrace_types import (
+from xtrace_types import (
     NodeKind,
     ViolationKind,
 )
@@ -199,13 +199,13 @@ def _node(nid, kind=NodeKind.PLAIN):
 
 class TestCheckUniqueIds:
     def test_no_duplicates_returns_empty(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(nodes=[_node("n0"), _node("n1")], entry_node_id="n0")
         assert [v for v in validate_method(m) if v["kind"] == ViolationKind.DUPLICATE_NODE_ID] == []
 
     def test_duplicate_ids_reported(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(nodes=[_node("n0"), _node("n0")], entry_node_id="n0")
         violations = [v for v in validate_method(m) if v["kind"] == ViolationKind.DUPLICATE_NODE_ID]
@@ -215,7 +215,7 @@ class TestCheckUniqueIds:
 
 class TestCheckEdgeRefs:
     def test_valid_edges_returns_empty(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0"), _node("n1")],
@@ -225,7 +225,7 @@ class TestCheckEdgeRefs:
         assert [v for v in validate_method(m) if v["kind"] == ViolationKind.DANGLING_EDGE_REF] == []
 
     def test_dangling_from_reported(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0")],
@@ -237,7 +237,7 @@ class TestCheckEdgeRefs:
         assert "n99" in violations[0]["message"]
 
     def test_dangling_to_reported(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0")],
@@ -251,7 +251,7 @@ class TestCheckEdgeRefs:
 
 class TestCheckClusterRefs:
     def test_valid_cluster_returns_empty(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0")],
@@ -261,7 +261,7 @@ class TestCheckClusterRefs:
         assert [v for v in validate_method(m) if v["kind"] == ViolationKind.DANGLING_CLUSTER_REF] == []
 
     def test_dangling_cluster_ref_reported(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0")],
@@ -275,13 +275,13 @@ class TestCheckClusterRefs:
 
 class TestCheckEntryNode:
     def test_valid_entry_returns_empty(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(nodes=[_node("n0")], entry_node_id="n0")
         assert [v for v in validate_method(m) if v["kind"] == ViolationKind.INVALID_ENTRY_NODE] == []
 
     def test_invalid_entry_reported(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(nodes=[_node("n0")], entry_node_id="n99")
         violations = [v for v in validate_method(m) if v["kind"] == ViolationKind.INVALID_ENTRY_NODE]
@@ -289,7 +289,7 @@ class TestCheckEntryNode:
         assert "n99" in violations[0]["message"]
 
     def test_no_entry_no_nodes_returns_empty(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(nodes=[], entry_node_id="")
         assert [v for v in validate_method(m) if v["kind"] == ViolationKind.INVALID_ENTRY_NODE] == []
@@ -298,11 +298,11 @@ class TestCheckEntryNode:
 - [ ] **Step 2: Run tests to verify they fail**
 
 Run: `cd python && uv run pytest tests/test_validate.py -v`
-Expected: FAIL — `ftrace_validate` module does not exist yet.
+Expected: FAIL — `xtrace_validate` module does not exist yet.
 
 - [ ] **Step 3: Implement check functions and validate_method**
 
-Create `python/ftrace_validate.py`:
+Create `python/xtrace_validate.py`:
 
 ```python
 """Validate structural invariants of a MethodSemanticCFG tree.
@@ -314,7 +314,7 @@ No knowledge of how the graph was constructed.
 from collections import Counter
 from functools import reduce
 
-from ftrace_types import (
+from xtrace_types import (
     ExceptionEdge,
     MethodSemanticCFG,
     NodeKind,
@@ -445,7 +445,7 @@ Expected: All tests PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_validate.py python/tests/test_validate.py
+git add python/xtrace_validate.py python/tests/test_validate.py
 git commit -m "feat: add validation checks for unique IDs, edge refs, cluster refs, entry node"
 ```
 
@@ -454,7 +454,7 @@ git commit -m "feat: add validation checks for unique IDs, edge refs, cluster re
 ### Task 4: Implement branch edge checks (invariants 5, 6, 7)
 
 **Files:**
-- Modify: `python/ftrace_validate.py` (add `_check_branch_edges`, wire into `validate_method`)
+- Modify: `python/xtrace_validate.py` (add `_check_branch_edges`, wire into `validate_method`)
 - Modify: `python/tests/test_validate.py` (add tests)
 
 - [ ] **Step 1: Write failing tests**
@@ -465,7 +465,7 @@ Add to `python/tests/test_validate.py`:
 class TestCheckBranchEdges:
     def test_valid_branch_node_returns_empty(self):
         """Branch node with exactly T and F outgoing edges."""
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0", NodeKind.BRANCH), _node("n1"), _node("n2")],
@@ -479,7 +479,7 @@ class TestCheckBranchEdges:
 
     def test_branch_node_missing_label_reported(self):
         """Branch node with only one outgoing edge."""
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0", NodeKind.BRANCH), _node("n1")],
@@ -492,7 +492,7 @@ class TestCheckBranchEdges:
 
     def test_branch_node_with_unlabeled_edge_reported(self):
         """Branch node with an unlabeled outgoing edge."""
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0", NodeKind.BRANCH), _node("n1")],
@@ -504,7 +504,7 @@ class TestCheckBranchEdges:
 
     def test_branch_converging_to_same_target_valid(self):
         """Branch node with T and F both pointing to same node is valid."""
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0", NodeKind.BRANCH), _node("n1")],
@@ -518,7 +518,7 @@ class TestCheckBranchEdges:
 
     def test_non_branch_with_labeled_edge_reported(self):
         """Plain node must not have T/F labeled edges."""
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0", NodeKind.PLAIN), _node("n1")],
@@ -530,7 +530,7 @@ class TestCheckBranchEdges:
 
     def test_non_branch_with_multiple_outgoing_reported(self):
         """Plain node must not have more than one outgoing edge."""
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0", NodeKind.CALL), _node("n1"), _node("n2")],
@@ -545,7 +545,7 @@ class TestCheckBranchEdges:
 
     def test_non_branch_with_single_unlabeled_edge_valid(self):
         """Plain node with one unlabeled outgoing edge is valid."""
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0"), _node("n1")],
@@ -562,7 +562,7 @@ Expected: FAIL — `_check_branch_edges` not yet wired into `validate_method`.
 
 - [ ] **Step 3: Implement _check_branch_edges**
 
-Add to `python/ftrace_validate.py`, before `validate_method`:
+Add to `python/xtrace_validate.py`, before `validate_method`:
 
 ```python
 def _check_branch_edges(
@@ -645,7 +645,7 @@ Expected: All tests PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_validate.py python/tests/test_validate.py
+git add python/xtrace_validate.py python/tests/test_validate.py
 git commit -m "feat: add branch edge validation checks (invariants 5, 6, 7)"
 ```
 
@@ -654,7 +654,7 @@ git commit -m "feat: add branch edge validation checks (invariants 5, 6, 7)"
 ### Task 5: Implement reachability and leaf checks (invariants 8, 9)
 
 **Files:**
-- Modify: `python/ftrace_validate.py` (add `_check_reachability`, replace `_check_leaf_fields` stub)
+- Modify: `python/xtrace_validate.py` (add `_check_reachability`, replace `_check_leaf_fields` stub)
 - Modify: `python/tests/test_validate.py` (add tests)
 
 - [ ] **Step 1: Write failing tests**
@@ -664,7 +664,7 @@ Add to `python/tests/test_validate.py`:
 ```python
 class TestCheckReachability:
     def test_all_reachable_returns_empty(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0"), _node("n1")],
@@ -674,7 +674,7 @@ class TestCheckReachability:
         assert [v for v in validate_method(m) if v["kind"] == ViolationKind.NO_INCOMING_EDGE] == []
 
     def test_unreachable_node_reported(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0"), _node("n1"), _node("n2")],
@@ -687,7 +687,7 @@ class TestCheckReachability:
 
     def test_entry_node_exempt(self):
         """Entry node has no incoming edges — that's valid."""
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0")],
@@ -698,7 +698,7 @@ class TestCheckReachability:
 
     def test_exception_edge_counts_as_incoming(self):
         """A node reached only via an exception edge is reachable."""
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         m = _make_method(
             nodes=[_node("n0"), _node("n1")],
@@ -713,13 +713,13 @@ class TestCheckReachability:
 
 class TestCheckLeafFields:
     def test_clean_leaf_returns_empty(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         leaf = {"class": "Svc", "method": "run", "methodSignature": "sig", "ref": True}
         assert validate_method(leaf) == []
 
     def test_leaf_with_nodes_reported(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         leaf = {
             "class": "Svc",
@@ -733,7 +733,7 @@ class TestCheckLeafFields:
         assert "nodes" in violations[0]["message"]
 
     def test_leaf_with_edges_reported(self):
-        from ftrace_validate import validate_method
+        from xtrace_validate import validate_method
 
         leaf = {
             "class": "Svc",
@@ -754,7 +754,7 @@ Expected: FAIL — `_check_reachability` not wired, `_check_leaf_fields` is a st
 
 - [ ] **Step 3: Implement _check_reachability and _check_leaf_fields**
 
-Add to `python/ftrace_validate.py`, replacing the `_check_leaf_fields` stub:
+Add to `python/xtrace_validate.py`, replacing the `_check_leaf_fields` stub:
 
 ```python
 def _check_reachability(
@@ -818,7 +818,7 @@ Expected: All tests PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_validate.py python/tests/test_validate.py
+git add python/xtrace_validate.py python/tests/test_validate.py
 git commit -m "feat: add reachability and leaf field validation checks"
 ```
 
@@ -827,9 +827,9 @@ git commit -m "feat: add reachability and leaf field validation checks"
 ### Task 6: Implement validate_tree and integration with transform
 
 **Files:**
-- Modify: `python/ftrace_validate.py` (`validate_tree` already exists, just verify)
-- Modify: `python/ftrace_semantic.py:777-784` (wire `validate_tree` into `transform`)
-- Modify: `python/ftrace_semantic.py:787-820` (log violations in CLI)
+- Modify: `python/xtrace_validate.py` (`validate_tree` already exists, just verify)
+- Modify: `python/xtrace_semantic.py:777-784` (wire `validate_tree` into `transform`)
+- Modify: `python/xtrace_semantic.py:787-820` (log violations in CLI)
 - Modify: `python/tests/test_validate.py` (add tree-level test)
 - Modify: `python/tests/test_build_semantic_graph.py` (update `TestTransform`)
 
@@ -840,7 +840,7 @@ Add to `python/tests/test_validate.py`:
 ```python
 class TestValidateTree:
     def test_collects_violations_from_children(self):
-        from ftrace_validate import validate_tree
+        from xtrace_validate import validate_tree
 
         child = _make_method(
             nodes=[_node("n10"), _node("n10")],  # duplicate
@@ -860,7 +860,7 @@ class TestValidateTree:
         assert child_violations[0]["kind"] == ViolationKind.DUPLICATE_NODE_ID
 
     def test_clean_tree_returns_empty(self):
-        from ftrace_validate import validate_tree
+        from xtrace_validate import validate_tree
 
         child = _make_method(
             nodes=[_node("n10")],
@@ -878,7 +878,7 @@ class TestValidateTree:
         assert validate_tree(root) == []
 
     def test_leaf_children_validated(self):
-        from ftrace_validate import validate_tree
+        from xtrace_validate import validate_tree
 
         leaf_with_bug = {
             "class": "Svc",
@@ -903,9 +903,9 @@ class TestValidateTree:
 Run: `cd python && uv run pytest tests/test_validate.py::TestValidateTree -v`
 Expected: PASS — `validate_tree` was implemented in Task 3.
 
-- [ ] **Step 3: Wire validation into ftrace_semantic.py transform**
+- [ ] **Step 3: Wire validation into xtrace_semantic.py transform**
 
-In `python/ftrace_semantic.py`, modify `transform`:
+In `python/xtrace_semantic.py`, modify `transform`:
 
 ```python
 def transform(tree: MethodCFG) -> MethodSemanticCFG:
@@ -923,7 +923,7 @@ Change to:
 ```python
 def transform(tree: MethodCFG) -> tuple[MethodSemanticCFG, list["Violation"]]:
     """Run all four passes on a tree, then validate. Returns (result, violations)."""
-    from ftrace_validate import validate_tree
+    from xtrace_validate import validate_tree
 
     enriched = reduce(
         lambda acc, fn: fn(acc),
@@ -938,10 +938,10 @@ def transform(tree: MethodCFG) -> tuple[MethodSemanticCFG, list["Violation"]]:
 Add the import at top of file:
 
 ```python
-from ftrace_types import Violation
+from xtrace_types import Violation
 ```
 
-Wait — `Violation` is already available since `ftrace_types` is imported. But changing `transform`'s return type is a breaking change for the CLI `main()`. Update `main()` in `ftrace_semantic.py`:
+Wait — `Violation` is already available since `xtrace_types` is imported. But changing `transform`'s return type is a breaking change for the CLI `main()`. Update `main()` in `xtrace_semantic.py`:
 
 ```python
     result, violations = transform(tree)
@@ -956,7 +956,7 @@ Wait — `Violation` is already available since `ftrace_types` is imported. But 
 
     if violations:
         import logging
-        logger = logging.getLogger("ftrace-semantic")
+        logger = logging.getLogger("xtrace-semantic")
         for v in violations:
             logger.warning("[%s] %s: %s", v["kind"], v["method"], v["message"])
 ```
@@ -968,7 +968,7 @@ In `python/tests/test_build_semantic_graph.py`, update `TestTransform`:
 ```python
 class TestTransform:
     def test_transform_runs_all_passes(self):
-        from ftrace_semantic import transform
+        from xtrace_semantic import transform
 
         tree = {
             "class": "Svc",
@@ -1001,7 +1001,7 @@ class TestTransform:
         assert violations == []
 
     def test_transform_leaf_node(self):
-        from ftrace_semantic import transform
+        from xtrace_semantic import transform
 
         tree = {"class": "Svc", "method": "run", "methodSignature": "sig", "ref": True}
         result, violations = transform(tree)
@@ -1018,21 +1018,21 @@ Expected: All tests PASS.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add python/ftrace_semantic.py python/ftrace_validate.py python/tests/test_validate.py python/tests/test_build_semantic_graph.py
+git add python/xtrace_semantic.py python/xtrace_validate.py python/tests/test_validate.py python/tests/test_build_semantic_graph.py
 git commit -m "feat: integrate validate_tree into transform pipeline"
 ```
 
 ---
 
-### Task 7: Add ftrace-validate CLI entry point
+### Task 7: Add xtrace-validate CLI entry point
 
 **Files:**
-- Modify: `python/ftrace_validate.py` (add `main()`)
+- Modify: `python/xtrace_validate.py` (add `main()`)
 - Modify: `python/pyproject.toml` (add entry point)
 
-- [ ] **Step 1: Add main() to ftrace_validate.py**
+- [ ] **Step 1: Add main() to xtrace_validate.py**
 
-Add at the bottom of `python/ftrace_validate.py`:
+Add at the bottom of `python/xtrace_validate.py`:
 
 ```python
 def main():
@@ -1084,24 +1084,24 @@ if __name__ == "__main__":
 In `python/pyproject.toml`, add to `[project.scripts]`:
 
 ```toml
-ftrace-validate = "ftrace_validate:main"
+xtrace-validate = "xtrace_validate:main"
 ```
 
 - [ ] **Step 3: Test CLI manually**
 
-Run: `cd python && uv run ftrace-validate --input /tmp/pipeline-out/chk-semantic.json 2>&1 | tail -5`
+Run: `cd python && uv run xtrace-validate --input /tmp/pipeline-out/chk-semantic.json 2>&1 | tail -5`
 Expected: Either "No violations found." or a list of violations (the branch convergence nodes n224/n354 should now be fixed from Task 1 — if not, they'll show up here as violations, confirming the validator works).
 
 - [ ] **Step 4: Test pipeline mode**
 
-Run: `cd python && cat /tmp/pipeline-out/chk-semantic.json | uv run ftrace-validate > /dev/null`
+Run: `cd python && cat /tmp/pipeline-out/chk-semantic.json | uv run xtrace-validate > /dev/null`
 Expected: Violations (if any) printed to stderr, JSON passed through to stdout.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add python/ftrace_validate.py python/pyproject.toml
-git commit -m "feat: add ftrace-validate CLI entry point with UNIX pipe support"
+git add python/xtrace_validate.py python/pyproject.toml
+git commit -m "feat: add xtrace-validate CLI entry point with UNIX pipe support"
 ```
 
 ---
@@ -1114,9 +1114,9 @@ git commit -m "feat: add ftrace-validate CLI entry point with UNIX pipe support"
 
 ```bash
 cd /home/dev/code/java-bytecode-tools/python
-uv run ftrace-semantic --input /tmp/pipeline-out/chk-trace.json --output /tmp/pipeline-out/chk-semantic.json
-uv run ftrace-validate --input /tmp/pipeline-out/chk-semantic.json --output /tmp/pipeline-out/chk-validated.json
-uv run ftrace-to-dot --input /tmp/pipeline-out/chk-validated.json --output /tmp/pipeline-out/chk-trace.svg
+uv run xtrace-semantic --input /tmp/pipeline-out/chk-trace.json --output /tmp/pipeline-out/chk-semantic.json
+uv run xtrace-validate --input /tmp/pipeline-out/chk-semantic.json --output /tmp/pipeline-out/chk-validated.json
+uv run xtrace-to-dot --input /tmp/pipeline-out/chk-validated.json --output /tmp/pipeline-out/chk-trace.svg
 ```
 
 Expected: Validation passes (exit 0) or reports real violations that need upstream fixes. SVG renders correctly.
@@ -1130,7 +1130,7 @@ Expected: All tests pass.
 
 ```bash
 cd /home/dev/code/java-bytecode-tools/python
-uv run ftrace-semantic --input /tmp/pipeline-out/chk-trace.json | uv run ftrace-validate | uv run ftrace-to-dot --output /tmp/pipeline-out/chk-piped.svg
+uv run xtrace-semantic --input /tmp/pipeline-out/chk-trace.json | uv run xtrace-validate | uv run xtrace-to-dot --output /tmp/pipeline-out/chk-piped.svg
 ```
 
 Expected: SVG rendered, validation status on stderr.

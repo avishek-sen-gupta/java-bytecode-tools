@@ -6,7 +6,7 @@
 
 **Architecture:** `xtrace_slice.py` contains all pure functions (ported verbatim from the three source files) plus a new `main()` that wires them in execution order: expand-refs → navigate to `--from` → prune/slice to `--to`. Tests import from `xtrace_slice` instead of the old modules. The new CLI is invokable as `python -m xtrace_slice`.
 
-**Tech Stack:** Python 3.13+, pytest, argparse, `ftrace_types` (unchanged)
+**Tech Stack:** Python 3.13+, pytest, argparse, `xtrace_types` (unchanged)
 
 ---
 
@@ -77,7 +77,7 @@ import sys
 from pathlib import Path
 from typing import cast
 
-from ftrace_types import MethodCFG
+from xtrace_types import MethodCFG
 
 
 # ---------------------------------------------------------------------------

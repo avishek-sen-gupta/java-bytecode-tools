@@ -2,7 +2,7 @@
 
 ## Problem
 
-`ftrace_to_dot.py` mixes graph transformations (merging, clustering, dedup, edge suppression) with DOT rendering. This makes the code hard to test, hard to extend, and violates separation of concerns. The Python layer should be a dumb renderer; all graph logic should be explicit, composable pipeline stages.
+`xtrace_to_dot.py` mixes graph transformations (merging, clustering, dedup, edge suppression) with DOT rendering. This makes the code hard to test, hard to extend, and violates separation of concerns. The Python layer should be a dumb renderer; all graph logic should be explicit, composable pipeline stages.
 
 ## Architecture
 
@@ -12,13 +12,13 @@ A Unix-composable pipeline of four tools, each defaulting to stdout:
 xtrace (Java)
   │  Raw block graph JSON (unchanged)
   ▼
-ftrace-slice (Python, optional, unchanged)
+xtrace-slice (Python, optional, unchanged)
   │  Subtree extraction on raw JSON
   ▼
-ftrace-semantic (Python, new)
+xtrace-semantic (Python, new)
   │  Four incremental passes: raw → semantic JSON
   ▼
-ftrace-to-dot (Python, rewritten)
+xtrace-to-dot (Python, rewritten)
   │  Dumb renderer: semantic JSON → DOT/SVG/PNG
   ▼
 Output
@@ -30,10 +30,10 @@ Example pipelines:
 
 ```bash
 # Full pipeline with slice
-ftrace-slice --input raw.json --query '...' | ftrace-semantic | ftrace-to-dot > graph.dot
+xtrace-slice --input raw.json --query '...' | xtrace-semantic | xtrace-to-dot > graph.dot
 
 # Skip slice
-ftrace-semantic --input raw.json | ftrace-to-dot --output graph.svg
+xtrace-semantic --input raw.json | xtrace-to-dot --output graph.svg
 ```
 
 ## Semantic transform: four passes
@@ -122,7 +122,7 @@ Node `kind` values: `NodeKind.PLAIN`, `NodeKind.CALL`, `NodeKind.BRANCH`, `NodeK
 
 Edge dedup, self-loop suppression, and reverse-edge suppression (shared-node logic) are handled here.
 
-## Rewritten `ftrace-to-dot`
+## Rewritten `xtrace-to-dot`
 
 A dumb renderer. Reads semantic JSON, produces DOT. Only visual decisions:
 
@@ -165,11 +165,11 @@ Target: ~100-120 lines.
 
 | File | Action | Description |
 |------|--------|-------------|
-| `python/ftrace_semantic.py` | New | Four passes + CLI |
-| `python/ftrace_to_dot.py` | Rewrite | Dumb semantic JSON → DOT renderer |
+| `python/xtrace_semantic.py` | New | Four passes + CLI |
+| `python/xtrace_to_dot.py` | Rewrite | Dumb semantic JSON → DOT renderer |
 | `python/ftrace_slice.py` | Minor | Ensure stdout default when no `--output` |
-| `python/pyproject.toml` | Update | Register `ftrace-semantic` entry point |
-| `python/tests/test_ftrace_semantic.py` | New | Unit tests per pass (TDD) |
+| `python/pyproject.toml` | Update | Register `xtrace-semantic` entry point |
+| `python/tests/test_xtrace_semantic.py` | New | Unit tests per pass (TDD) |
 | `python/tests/test_dot_rendering.py` | New | Renderer tests against semantic JSON (TDD) |
 | `python/tests/test_dot_trap_clusters.py` | Update/remove | Existing tests adapted or replaced |
 | `test-fixtures/tests/*` | Update | E2E tests run full pipeline |

@@ -2,11 +2,11 @@
 
 ## Goal
 
-Add a `sliceParams` key to the output envelope of `ftrace-inter-slice` and `ftrace-intra-slice` so downstream tools can determine which slice parameters were used without requiring the user to re-specify them.
+Add a `sliceParams` key to the output envelope of `ftrace-inter-slice` and `xtrace-intra-slice` so downstream tools can determine which slice parameters were used without requiring the user to re-specify them.
 
 ## Architecture
 
-Both slice tools already emit `{"trace": ..., "refIndex": ...}`. This change adds an optional `sliceParams` dict alongside those keys. The key is purely additive — downstream tools (`ftrace-expand-refs`, `ftrace-semantic`, `ftrace-semantic-to-dot`, `ftrace-validate`) access `trace` and/or `refIndex` and ignore unknown keys.
+Both slice tools already emit `{"trace": ..., "refIndex": ...}`. This change adds an optional `sliceParams` dict alongside those keys. The key is purely additive — downstream tools (`ftrace-expand-refs`, `xtrace-semantic`, `xtrace-semantic-to-dot`, `xtrace-validate`) access `trace` and/or `refIndex` and ignore unknown keys.
 
 ## Output Shape
 
@@ -36,7 +36,7 @@ Both slice tools already emit `{"trace": ..., "refIndex": ...}`. This change add
 
 Only supplied fields are included. A `--from`-only slice produces `{"fromClass": "...", "fromLine": N}` with no `toClass`/`toLine`.
 
-### ftrace-intra-slice
+### xtrace-intra-slice
 
 | Field | Source | Present when |
 |-------|--------|-------------|
@@ -51,4 +51,4 @@ The owning class is extracted from the method signature format `<pkg.Class: Retu
 ## Testing
 
 - `ftrace-inter-slice`: test `sliceParams` present with correct values for `--from`+`--to`, and test `--from`-only produces no `toClass`/`toLine`.
-- `ftrace-intra-slice`: test `sliceParams` present with correct values including `method` and derived class.
+- `xtrace-intra-slice`: test `sliceParams` present with correct values including `method` and derived class.

@@ -1,6 +1,6 @@
 """Slice an xtrace CFG envelope: expand refs, inter-slice to a sink, intra-slice by lines.
 
-Consolidates ftrace_inter_slice, ftrace_intra_slice, and ftrace_expand_refs into one command.
+Consolidates xtrace_inter_slice, xtrace_intra_slice, and xtrace_expand_refs into one command.
 
 Usage:
     xtrace ... > trace.json
@@ -20,12 +20,12 @@ import sys
 from pathlib import Path
 from typing import cast
 
-from org.mojo.tools.ftrace_types import MethodCFG, RawBlock, RawBlockEdge, RawTrap
+from org.mojo.tools.xtrace_types import MethodCFG, RawBlock, RawBlockEdge, RawTrap
 
 _log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# Ref-expansion  (from ftrace_expand_refs)
+# Ref-expansion  (from xtrace_expand_refs)
 # ---------------------------------------------------------------------------
 
 
@@ -70,7 +70,7 @@ def _expand_ref_node(
 
 
 # ---------------------------------------------------------------------------
-# Inter-slice pure functions  (from ftrace_inter_slice)
+# Inter-slice pure functions  (from xtrace_inter_slice)
 # ---------------------------------------------------------------------------
 
 
@@ -147,7 +147,7 @@ def prune_to_target(node: MethodCFG, class_name: str, line: int) -> list[MethodC
 
 
 # ---------------------------------------------------------------------------
-# Intra-slice pure functions  (from ftrace_intra_slice)
+# Intra-slice pure functions  (from xtrace_intra_slice)
 # ---------------------------------------------------------------------------
 
 

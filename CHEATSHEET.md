@@ -417,12 +417,12 @@ $UV bean-registry --web-xml path/to/WEB-INF/web.xml \
   | $UV calltree-to-dot --svg --output jspmap.svg
 ```
 
-### `ftrace-inter-slice` — Interprocedural tree slicing
+### `xtrace-inter-slice` — Interprocedural tree slicing
 
 Keep only paths reaching a target:
 
 ```bash
-$UV ftrace-inter-slice \
+$UV xtrace-inter-slice \
   --input forward.json \
   --to com.example.app.JdbcOrderRepository \
   --to-line 7 \
@@ -432,7 +432,7 @@ $UV ftrace-inter-slice \
 Cut a subtree from a specific class:
 
 ```bash
-$UV ftrace-inter-slice \
+$UV xtrace-inter-slice \
   --input forward.json \
   --from com.example.app.OrderService \
   --from-line 17 \
@@ -442,7 +442,7 @@ $UV ftrace-inter-slice \
 Slice from one point to another:
 
 ```bash
-$UV ftrace-inter-slice \
+$UV xtrace-inter-slice \
   --input forward.json \
   --from com.example.app.OrderService \
   --from-line 17 \
@@ -454,19 +454,19 @@ $UV ftrace-inter-slice \
 Slice after `xtrace` writes the forward CFG:
 
 ```bash
-$UV ftrace-inter-slice \
+$UV xtrace-inter-slice \
   --input forward.json \
   --to com.example.app.JdbcOrderRepository \
   --to-line 7 \
   --output sliced.json
 ```
 
-### `ftrace-intra-slice` — Intra-method CFG slicing
+### `xtrace-intra-slice` — Intra-method CFG slicing
 
 Slice one method between two source lines:
 
 ```bash
-$UV ftrace-intra-slice \
+$UV xtrace-intra-slice \
   --input forward.json \
   --class com.example.app.OrderService \
   --from-line 17 \
@@ -477,13 +477,13 @@ $UV ftrace-intra-slice \
 Run after pruning the trace interprocedurally:
 
 ```bash
-$UV ftrace-inter-slice \
+$UV xtrace-inter-slice \
   --input forward.json \
   --from com.example.app.OrderService \
   --from-line 17 \
   --output sliced-service.json
 
-$UV ftrace-intra-slice \
+$UV xtrace-intra-slice \
   --input sliced-service.json \
   --class com.example.app.OrderService \
   --from-line 17 \
@@ -491,39 +491,39 @@ $UV ftrace-intra-slice \
   --output intra.json
 ```
 
-### `ftrace-expand-refs` — Inline `ref` bodies
+### `xtrace-expand-refs` — Inline `ref` bodies
 
 Expand a sliced trace:
 
 ```bash
-$UV ftrace-expand-refs --input sliced-path.json --output expanded.json
+$UV xtrace-expand-refs --input sliced-path.json --output expanded.json
 ```
 
 Expand the raw forward trace:
 
 ```bash
-$UV ftrace-expand-refs --input forward.json --output expanded-full.json
+$UV xtrace-expand-refs --input forward.json --output expanded-full.json
 ```
 
 Pipe from the slicer:
 
 ```bash
-$UV ftrace-inter-slice \
+$UV xtrace-inter-slice \
   --input forward.json \
   --to com.example.app.JdbcOrderRepository \
   --to-line 7 \
-  | $UV ftrace-expand-refs \
+  | $UV xtrace-expand-refs \
   > expanded.json
 ```
 
-### `ftrace-src-flat-paths` — Enumerate execution paths with source enrichment
+### `xtrace-src-flat-paths` — Enumerate execution paths with source enrichment
 
 Enumerate all source-to-sink paths through a sliced CFG. Each step includes source text and branch outcomes.
 
 From auto-discovered source root:
 
 ```bash
-$UV ftrace-src-flat-paths \
+$UV xtrace-src-flat-paths \
   --source-root /path/to/project \
   --input sliced.json \
   --output paths.json
@@ -532,7 +532,7 @@ $UV ftrace-src-flat-paths \
 With explicit source directories:
 
 ```bash
-$UV ftrace-src-flat-paths \
+$UV xtrace-src-flat-paths \
   --source-dir src/main/java \
   --source-dir module-b/src/main/java \
   --input sliced.json \
@@ -549,11 +549,11 @@ $B xtrace \
   --cfg-output forward.json \
   --stmt-ast-output forward-stmts.json
 
-$UV ftrace-inter-slice \
+$UV xtrace-inter-slice \
   --input forward.json \
   --from com.example.app.OrderService --from-line 17 \
   --to com.example.app.JdbcOrderRepository --to-line 7 \
-  | $UV ftrace-src-flat-paths \
+  | $UV xtrace-src-flat-paths \
       --source-root /path/to/project \
       --output paths.json
 ```
@@ -568,25 +568,25 @@ jq '[.paths[].steps[] | select(.branchOutcome)] | length' paths.json
 
 Notes:
 
-- Input: `ftrace-inter-slice` or `ftrace-intra-slice` output (must have `sliceParams`)
+- Input: `xtrace-inter-slice` or `xtrace-intra-slice` output (must have `sliceParams`)
 - `--source-root` and `--source-dir` are mutually exclusive; one is required
 - Output: `{sliceParams, paths}` — each path is a list of `{line, class, source, branchOutcome?}` steps
 - `branchOutcome` is `"True"` or `"False"` on branch steps; absent on non-branch steps
 - Inter-procedural: child method steps are inlined at call sites
 
-### `ftrace-semantic` — Semantic CFG normalization
+### `xtrace-semantic` — Semantic CFG normalization
 
 Build semantic JSON from an expanded trace:
 
 ```bash
-$UV ftrace-semantic --input expanded.json --output semantic.json
+$UV xtrace-semantic --input expanded.json --output semantic.json
 ```
 
 Pipe directly from expansion:
 
 ```bash
-$UV ftrace-expand-refs --input sliced-path.json \
-  | $UV ftrace-semantic \
+$UV xtrace-expand-refs --input sliced-path.json \
+  | $UV xtrace-semantic \
   > semantic.json
 ```
 
@@ -596,46 +596,46 @@ Inspect top-level structure:
 jq 'keys' semantic.json
 ```
 
-### `ftrace-validate` — Validate semantic graph output
+### `xtrace-validate` — Validate semantic graph output
 
 Validate and print the result:
 
 ```bash
-$UV ftrace-validate --input semantic.json
+$UV xtrace-validate --input semantic.json
 ```
 
 Validate a piped build:
 
 ```bash
-$UV ftrace-expand-refs --input sliced-path.json \
-  | $UV ftrace-semantic \
-  | $UV ftrace-validate
+$UV xtrace-expand-refs --input sliced-path.json \
+  | $UV xtrace-semantic \
+  | $UV xtrace-validate
 ```
 
-### `ftrace-semantic-to-dot` — DOT/SVG/PNG for semantic graphs
+### `xtrace-semantic-to-dot` — DOT/SVG/PNG for semantic graphs
 
 Write DOT:
 
 ```bash
-$UV ftrace-semantic-to-dot --input semantic.json --output trace.dot
+$UV xtrace-semantic-to-dot --input semantic.json --output trace.dot
 ```
 
 Write SVG:
 
 ```bash
-$UV ftrace-semantic-to-dot --input semantic.json --output trace.svg
+$UV xtrace-semantic-to-dot --input semantic.json --output trace.svg
 ```
 
 Write PNG:
 
 ```bash
-$UV ftrace-semantic-to-dot --input semantic.json --output trace.png
+$UV xtrace-semantic-to-dot --input semantic.json --output trace.png
 ```
 
 Use orthogonal edges:
 
 ```bash
-$UV ftrace-semantic-to-dot \
+$UV xtrace-semantic-to-dot \
   --input semantic.json \
   --output trace.svg \
   --splines ortho
@@ -644,9 +644,9 @@ $UV ftrace-semantic-to-dot \
 Pipe directly from semantic generation:
 
 ```bash
-$UV ftrace-expand-refs --input sliced-path.json \
-  | $UV ftrace-semantic \
-  | $UV ftrace-semantic-to-dot --output trace.svg
+$UV xtrace-expand-refs --input sliced-path.json \
+  | $UV xtrace-semantic \
+  | $UV xtrace-semantic-to-dot --output trace.svg
 ```
 
 ### `bean-registry` — unified bean registry
@@ -852,7 +852,7 @@ Notes:
 
 - Output is JSON: `{summary, uncovered_lines}` — each entry has `class`, `line`, `covered_instructions`, `total_instructions`
 - `--class` uses JaCoCo's internal slash-separated path (`com/example/app/Foo`)
-- Combine with `ftrace-intra-slice` to cross-reference uncovered lines with CFG paths
+- Combine with `xtrace-intra-slice` to cross-reference uncovered lines with CFG paths
 
 ### `prolog-runner` — Run Prolog micro-pass pipeline
 
@@ -946,10 +946,10 @@ $B xtrace \
   --from-line 17 \
   --cfg-output forward.json \
   --stmt-ast-output forward-stmts.json
-$UV ftrace-inter-slice --input forward.json --to com.example.app.JdbcOrderRepository --to-line 7 \
-  | $UV ftrace-expand-refs \
-  | $UV ftrace-semantic \
-  | $UV ftrace-semantic-to-dot --output trace.svg
+$UV xtrace-inter-slice --input forward.json --to com.example.app.JdbcOrderRepository --to-line 7 \
+  | $UV xtrace-expand-refs \
+  | $UV xtrace-semantic \
+  | $UV xtrace-semantic-to-dot --output trace.svg
 ```
 
 ### Forward trace to semantic JSON and validation
@@ -961,12 +961,12 @@ $B xtrace \
   --from-line 17 \
   --cfg-output forward.json \
   --stmt-ast-output forward-stmts.json
-$UV ftrace-inter-slice --input forward.json --to com.example.app.JdbcOrderRepository --to-line 7 \
-  | $UV ftrace-expand-refs \
-  | $UV ftrace-semantic \
+$UV xtrace-inter-slice --input forward.json --to com.example.app.JdbcOrderRepository --to-line 7 \
+  | $UV xtrace-expand-refs \
+  | $UV xtrace-semantic \
   > semantic.json
 
-$UV ftrace-validate --input semantic.json
+$UV xtrace-validate --input semantic.json
 ```
 
 ### Backward trace to pretty text and SVG
@@ -1006,11 +1006,11 @@ $B xtrace \
   --cfg-output forward.json \
   --stmt-ast-output forward-stmts.json
 
-$UV ftrace-inter-slice \
+$UV xtrace-inter-slice \
   --input forward.json \
   --from com.example.app.OrderService --from-line 17 \
   --to com.example.app.JdbcOrderRepository --to-line 7 \
-  | $UV ftrace-src-flat-paths \
+  | $UV xtrace-src-flat-paths \
       --source-root /path/to/project \
       --output paths.json
 
@@ -1047,7 +1047,7 @@ $B xtrace --call-graph callgraph.json \
   --from com.example.app.OrderController --from-method handleGet \
   --cfg-output trace.json --stmt-ast-output trace-stmts.json
 
-$UV ftrace-expand-refs --input trace.json > expanded.json
+$UV xtrace-expand-refs --input trace.json > expanded.json
 
 $UV fw-calltree \
   --callgraph callgraph.json \

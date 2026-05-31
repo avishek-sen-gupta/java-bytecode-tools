@@ -15,7 +15,7 @@ import pytest
 
 
 def test_e2e_valid_trace_passes_validation():
-    """Verify that a valid semantic graph from ftrace-semantic passes validation."""
+    """Verify that a valid semantic graph from xtrace-semantic passes validation."""
     # Minimal raw trace with a simple linear flow
     raw_trace = {
         "class": "com.example.TestClass",
@@ -109,12 +109,12 @@ def test_e2e_pipeline_with_cli():
 
         raw_file.write_text(json.dumps({"trace": raw_trace, "refIndex": {}}, indent=2))
 
-        # Step 1: ftrace-semantic (raw → semantic)
+        # Step 1: xtrace-semantic (raw → semantic)
         result = subprocess.run(
             [
                 sys.executable,
                 "-m",
-                "org.mojo.tools.ftrace_semantic",
+                "org.mojo.tools.xtrace_semantic",
                 "--input",
                 str(raw_file),
                 "--output",
@@ -124,14 +124,14 @@ def test_e2e_pipeline_with_cli():
             capture_output=True,
             text=True,
         )
-        assert result.returncode == 0, f"ftrace-semantic failed: {result.stderr}"
+        assert result.returncode == 0, f"xtrace-semantic failed: {result.stderr}"
 
-        # Step 2: ftrace-validate (semantic → validated)
+        # Step 2: xtrace-validate (semantic → validated)
         result = subprocess.run(
             [
                 sys.executable,
                 "-m",
-                "org.mojo.tools.ftrace_validate",
+                "org.mojo.tools.xtrace_validate",
                 "--input",
                 str(semantic_file),
                 "--output",
@@ -144,7 +144,7 @@ def test_e2e_pipeline_with_cli():
         # Should exit 0 for valid graph
         assert (
             result.returncode == 0
-        ), f"ftrace-validate failed: {result.stderr} (exit {result.returncode})"
+        ), f"xtrace-validate failed: {result.stderr} (exit {result.returncode})"
 
         # Verify output exists
         assert validated_file.exists(), "Validated output file not created"
@@ -152,8 +152,8 @@ def test_e2e_pipeline_with_cli():
         assert validated["class"] == "com.example.TestClass"
 
 
-def test_ftrace_slice_output_flows_directly_into_ftrace_semantic():
-    """Verify ftrace-inter-slice output is directly consumable by ftrace-semantic."""
+def test_xtrace_slice_output_flows_directly_into_xtrace_semantic():
+    """Verify xtrace-inter-slice output is directly consumable by xtrace-semantic."""
     xtrace_envelope = {
         "trace": {
             "class": "com.example.Root",
@@ -231,7 +231,7 @@ def test_ftrace_slice_output_flows_directly_into_ftrace_semantic():
             [
                 sys.executable,
                 "-m",
-                "org.mojo.tools.ftrace_semantic",
+                "org.mojo.tools.xtrace_semantic",
                 "--input",
                 str(slice_file),
                 "--output",
@@ -241,7 +241,7 @@ def test_ftrace_slice_output_flows_directly_into_ftrace_semantic():
             capture_output=True,
             text=True,
         )
-        assert result.returncode == 0, f"ftrace-semantic failed: {result.stderr}"
+        assert result.returncode == 0, f"xtrace-semantic failed: {result.stderr}"
 
         semantic = json.loads(semantic_file.read_text())
         assert semantic["class"] == "com.example.Root"
@@ -251,17 +251,17 @@ def test_ftrace_slice_output_flows_directly_into_ftrace_semantic():
 
 
 def transform_to_semantic(raw_trace):
-    """Transform raw trace to semantic graph (mimics ftrace-semantic)."""
+    """Transform raw trace to semantic graph (mimics xtrace-semantic)."""
     # Import locally to avoid circular imports
-    from org.mojo.tools.ftrace_semantic import transform
+    from org.mojo.tools.xtrace_semantic import transform
 
     result, _violations = transform(raw_trace)
     return result
 
 
 def validate_semantic(semantic_graph):
-    """Validate semantic graph (mimics ftrace-validate)."""
-    from org.mojo.tools.ftrace_validate import validate_tree
+    """Validate semantic graph (mimics xtrace-validate)."""
+    from org.mojo.tools.xtrace_validate import validate_tree
 
     return validate_tree(semantic_graph)
 

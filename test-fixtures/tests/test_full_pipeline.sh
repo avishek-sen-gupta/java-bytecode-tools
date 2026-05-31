@@ -4,7 +4,7 @@
 #
 # Tools exercised (18):
 #   buildcg, dump, cfg-root, xtrace-slice,
-#   ftrace-semantic, ftrace-validate, ftrace-semantic-to-dot,
+#   xtrace-semantic, xtrace-validate, xtrace-semantic-to-dot,
 #   rev-calltree, frames-print, calltree-to-dot (backward + forward),
 #   fw-calltree, calltree-print, ddg-inter-cfg, ddg-slice,
 #   ddg-format (ascii + dot), ast-emit, prolog-emit
@@ -57,27 +57,27 @@ assert_json_contains "$OUT/fp-sliced.json" '.trace | has("method")' \
 assert_json_contains "$OUT/fp-sliced.json" '.refIndex | type == "object"' \
     "xtrace-slice --from: refIndex present"
 
-$UV ftrace-semantic --input "$OUT/fp-sliced.json" \
+$UV xtrace-semantic --input "$OUT/fp-sliced.json" \
   --output "$OUT/fp-semantic.json"
 
 assert_json_contains "$OUT/fp-semantic.json" '.nodes | length > 0' \
-    "ftrace-semantic: nodes present"
+    "xtrace-semantic: nodes present"
 assert_json_contains "$OUT/fp-semantic.json" '.edges | length > 0' \
-    "ftrace-semantic: edges present"
+    "xtrace-semantic: edges present"
 
-$UV ftrace-validate --input "$OUT/fp-semantic.json" \
+$UV xtrace-validate --input "$OUT/fp-semantic.json" \
   --output "$OUT/fp-validated.json"
 
 assert_json_contains "$OUT/fp-validated.json" '.nodes | length > 0' \
-    "ftrace-validate: passes through valid graph"
+    "xtrace-validate: passes through valid graph"
 
-$UV ftrace-semantic-to-dot --input "$OUT/fp-semantic.json" \
+$UV xtrace-semantic-to-dot --input "$OUT/fp-semantic.json" \
   --output "$OUT/fp-trace.dot"
 
 assert_file_contains "$OUT/fp-trace.dot" "digraph" \
-    "ftrace-semantic-to-dot: outputs digraph"
+    "xtrace-semantic-to-dot: outputs digraph"
 assert_file_contains "$OUT/fp-trace.dot" "processOrder" \
-    "ftrace-semantic-to-dot: contains processOrder"
+    "xtrace-semantic-to-dot: contains processOrder"
 
 # ── Phase 3: Backward trace pipeline ────────────────────────────────
 

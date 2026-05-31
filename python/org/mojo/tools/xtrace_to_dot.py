@@ -1,15 +1,15 @@
-"""Render raw /ftrace API JSON as a Graphviz DOT graph.
+"""Render raw /xtrace API JSON as a Graphviz DOT graph.
 
 Pipeline:
-  curl .../ftrace ... > out.json
-  ftrace-to-dot --input out.json --svg -o out.svg
-  ftrace-to-dot --input out.json        # DOT to stdout
+  curl .../xtrace ... > out.json
+  xtrace-to-dot --input out.json --svg -o out.svg
+  xtrace-to-dot --input out.json        # DOT to stdout
 """
 
 import logging
 import re
 
-from org.mojo.tools.ftrace_types import short_class
+from org.mojo.tools.xtrace_types import short_class
 
 _log = logging.getLogger(__name__)
 
@@ -166,9 +166,9 @@ def render_method(node: dict, counter: int) -> tuple[list[str], list[str], str, 
 
 
 def build_dot(root: dict) -> str:
-    """Build a complete DOT string from a raw /ftrace trace root node."""
+    """Build a complete DOT string from a raw /xtrace trace root node."""
     header = [
-        "digraph ftrace {",
+        "digraph xtrace {",
         "  rankdir=TB;",
         "  compound=true;",
         '  node [fontname="Helvetica", fontsize=10];',
@@ -188,7 +188,7 @@ def main() -> None:
     from pathlib import Path
 
     parser = argparse.ArgumentParser(
-        description="Render raw /ftrace API JSON as Graphviz DOT or SVG/PNG."
+        description="Render raw /xtrace API JSON as Graphviz DOT or SVG/PNG."
     )
     parser.add_argument("--input", type=Path, help="Input JSON file (default: stdin)")
     parser.add_argument(

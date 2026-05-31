@@ -1,4 +1,4 @@
-"""reaching-conditions2: per-path reaching conditions from ftrace-intra-slice + IR sidecar.
+"""reaching-conditions2: per-path reaching conditions from xtrace-intra-slice + IR sidecar.
 
 Pure functional core — all functions are stateless and do not mutate their inputs.
 Imperative shell is in main().
@@ -13,8 +13,8 @@ from pathlib import Path
 import duckdb
 
 from org.mojo.tools.db_index.index_db import StatementRow, stmts_in
-from org.mojo.tools.ftrace_src_flat_paths_core import enumerate_block_paths
-from org.mojo.tools.ftrace_types import RawBlock, RawBlockEdge
+from org.mojo.tools.xtrace_src_flat_paths_core import enumerate_block_paths
+from org.mojo.tools.xtrace_types import RawBlock, RawBlockEdge
 
 
 def collect_needed_stmt_ids(cfg_artifact: dict) -> frozenset[str]:
@@ -314,13 +314,13 @@ def extract_conditions(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Per-path reaching conditions from an ftrace-intra-slice artifact and IR AST sidecar."
+        description="Per-path reaching conditions from an xtrace-intra-slice artifact and IR AST sidecar."
     )
     parser.add_argument(
         "--cfg",
         type=Path,
         required=True,
-        help="ftrace-intra-slice output JSON (contains sliceParams, trace.blocks, trace.edges)",
+        help="xtrace-intra-slice output JSON (contains sliceParams, trace.blocks, trace.edges)",
     )
     parser.add_argument(
         "--max-paths",

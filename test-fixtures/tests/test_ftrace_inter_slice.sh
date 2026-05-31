@@ -10,12 +10,12 @@ run_cfg_root "$OUT/complex.json" \
   --from com.example.app.ComplexService --from-method entryMethod \
   2>/dev/null
 
-# Expand refs (replaces ftrace-expand-refs)
+# Expand refs (replaces xtrace-expand-refs)
 $UV xtrace-slice --expand-refs \
   --input "$OUT/complex.json" \
   --output "$OUT/expanded.json"
 
-# Slice out handleException from expanded trace (replaces ftrace-inter-slice)
+# Slice out handleException from expanded trace (replaces xtrace-inter-slice)
 $UV xtrace-slice --input "$OUT/expanded.json" \
   --from com.example.app.ExceptionService \
   --output "$OUT/sliced.json"
@@ -83,13 +83,13 @@ assert_json_contains "$OUT/sliced-from-to.json" \
     "--from+--to: refIndex present"
 
 # Full pipeline: sliced → semantic → dot
-$UV ftrace-semantic --input "$OUT/sliced.json" --output "$OUT/sliced-semantic.json"
+$UV xtrace-semantic --input "$OUT/sliced.json" --output "$OUT/sliced-semantic.json"
 
 assert_json_contains "$OUT/sliced-semantic.json" \
     '.nodes | length > 0' \
     "sliced semantic graph has nodes"
 
-$UV ftrace-semantic-to-dot --input "$OUT/sliced-semantic.json" --output "$OUT/sliced-pipeline.dot"
+$UV xtrace-semantic-to-dot --input "$OUT/sliced-semantic.json" --output "$OUT/sliced-pipeline.dot"
 
 assert_file_contains "$OUT/sliced-pipeline.dot" "digraph" \
     "sliced DOT output is a digraph"
@@ -97,8 +97,8 @@ assert_file_contains "$OUT/sliced-pipeline.dot" "digraph" \
 # Fully piped: cat | xtrace-slice --expand-refs | semantic | to-dot (all stdin/stdout)
 cat "$OUT/complex.json" \
   | $UV xtrace-slice --expand-refs --from com.example.app.ExceptionService \
-  | $UV ftrace-semantic \
-  | $UV ftrace-semantic-to-dot > "$OUT/piped.dot"
+  | $UV xtrace-semantic \
+  | $UV xtrace-semantic-to-dot > "$OUT/piped.dot"
 
 assert_file_contains "$OUT/piped.dot" "digraph" \
     "piped pipeline produces a digraph"

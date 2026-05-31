@@ -1,6 +1,6 @@
-"""Tests for ftrace_src_flat_paths_core — DFS path enumeration."""
+"""Tests for xtrace_src_flat_paths_core — DFS path enumeration."""
 
-from org.mojo.tools.ftrace_src_flat_paths_core import (
+from org.mojo.tools.xtrace_src_flat_paths_core import (
     find_blocks_containing_line,
     enumerate_block_paths,
 )
@@ -123,7 +123,7 @@ class TestEnumerateBlockPathsMaxPaths:
         assert len(paths) == 2
 
 
-from org.mojo.tools.ftrace_src_flat_paths_core import collect_steps, PathStep
+from org.mojo.tools.xtrace_src_flat_paths_core import collect_steps, PathStep
 
 
 class TestCollectSteps:

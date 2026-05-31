@@ -7,7 +7,7 @@ from source blocks to sink blocks, with block-visit-once cycle handling.
 from dataclasses import dataclass
 from itertools import islice
 
-from org.mojo.tools.ftrace_types import RawBlock, RawBlockEdge
+from org.mojo.tools.xtrace_types import RawBlock, RawBlockEdge
 
 
 @dataclass(frozen=True)

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Render semantic graph JSON as Graphviz DOT, then optionally produce SVG/PNG.
 
-This is a dumb renderer: it reads the semantic JSON emitted by ftrace_semantic
+This is a dumb renderer: it reads the semantic JSON emitted by xtrace_semantic
 and maps it to DOT syntax. All graph transformations (merging, clustering,
-dedup) happen upstream in ftrace_semantic.
+dedup) happen upstream in xtrace_semantic.
 """
 
 import json
@@ -12,7 +12,7 @@ from pathlib import Path
 from functools import reduce
 from typing import TypedDict, cast
 
-from org.mojo.tools.ftrace_types import (
+from org.mojo.tools.xtrace_types import (
     ExceptionEdge,
     MethodSemanticCFG,
     NodeKind,
@@ -320,7 +320,7 @@ def _count_tree(node: MethodSemanticCFG) -> tuple[int, int]:
 def build_dot(root: MethodSemanticCFG, splines: str = "") -> str:
     """Render a MethodSemanticCFG tree as a Graphviz DOT string."""
     header = [
-        "digraph ftrace {",
+        "digraph xtrace {",
         "  rankdir=TB;",
         "  compound=true;",
         *([f'  splines="{splines}";'] if splines else []),
@@ -358,7 +358,7 @@ def main():
     )
     args = parser.parse_args()
 
-    print("[ftrace-to-dot] reading JSON...", file=sys.stderr)
+    print("[xtrace-to-dot] reading JSON...", file=sys.stderr)
     t0 = time.monotonic()
     if args.input:
         with open(args.input) as f:
@@ -367,18 +367,18 @@ def main():
         root = json.load(sys.stdin)
     method_count, node_count = _count_tree(root)
     print(
-        f"[ftrace-to-dot] loaded: {method_count} methods, {node_count} nodes "
+        f"[xtrace-to-dot] loaded: {method_count} methods, {node_count} nodes "
         f"({time.monotonic() - t0:.1f}s)",
         file=sys.stderr,
     )
 
-    print("[ftrace-to-dot] building DOT...", file=sys.stderr)
+    print("[xtrace-to-dot] building DOT...", file=sys.stderr)
     t1 = time.monotonic()
     dot = build_dot(root, splines=args.splines or "")
     dot_lines = dot.count("\n")
     dot_kb = len(dot.encode()) // 1024
     print(
-        f"[ftrace-to-dot] DOT ready: {dot_lines} lines, {dot_kb} KB "
+        f"[xtrace-to-dot] DOT ready: {dot_lines} lines, {dot_kb} KB "
         f"({time.monotonic() - t1:.1f}s)",
         file=sys.stderr,
     )
@@ -390,7 +390,7 @@ def main():
 
             fmt = ext.lstrip(".")
             args.output.parent.mkdir(parents=True, exist_ok=True)
-            print(f"[ftrace-to-dot] running graphviz dot -{fmt}...", file=sys.stderr)
+            print(f"[xtrace-to-dot] running graphviz dot -{fmt}...", file=sys.stderr)
             t2 = time.monotonic()
             result = subprocess.run(
                 ["dot", f"-T{fmt}", "-o", str(args.output)],
@@ -399,16 +399,16 @@ def main():
                 capture_output=True,
             )
             if result.returncode != 0:
-                print(f"[ftrace-to-dot] dot failed: {result.stderr}", file=sys.stderr)
+                print(f"[xtrace-to-dot] dot failed: {result.stderr}", file=sys.stderr)
                 sys.exit(1)
             print(
-                f"[ftrace-to-dot] rendered {args.output} ({time.monotonic() - t2:.1f}s)",
+                f"[xtrace-to-dot] rendered {args.output} ({time.monotonic() - t2:.1f}s)",
                 file=sys.stderr,
             )
         else:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(dot)
-            print(f"[ftrace-to-dot] wrote {args.output}", file=sys.stderr)
+            print(f"[xtrace-to-dot] wrote {args.output}", file=sys.stderr)
     else:
         print(dot)
 

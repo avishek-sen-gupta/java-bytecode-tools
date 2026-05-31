@@ -82,8 +82,8 @@ uv --directory python run cfg-root \
 uv --directory python run xtrace-slice --expand-refs \
   --to com.example.app.JdbcOrderRepository \
   --input forward.json \
-  | uv --directory python run ftrace-semantic \
-  | uv --directory python run ftrace-semantic-to-dot --output trace.svg
+  | uv --directory python run xtrace-semantic \
+  | uv --directory python run xtrace-semantic-to-dot --output trace.svg
 ```
 
 ## Documentation
@@ -111,11 +111,11 @@ uv --directory python run xtrace-slice --expand-refs \
 |---|---|
 | `cfg-root` | [docs/tools/cfg-root.md](docs/tools/cfg-root.md) |
 | `xtrace-slice` | [docs/tools/xtrace-slice.md](docs/tools/xtrace-slice.md) |
-| `ftrace-semantic` | [docs/tools/ftrace-semantic.md](docs/tools/ftrace-semantic.md) |
-| `ftrace-source-enrich` | [docs/tools/ftrace-source-enrich.md](docs/tools/ftrace-source-enrich.md) |
-| `ftrace-src-flat-paths` | [docs/tools/ftrace-src-flat-paths.md](docs/tools/ftrace-src-flat-paths.md) |
-| `ftrace-validate` | [docs/tools/ftrace-validate.md](docs/tools/ftrace-validate.md) |
-| `ftrace-semantic-to-dot` | [docs/tools/ftrace-semantic-to-dot.md](docs/tools/ftrace-semantic-to-dot.md) |
+| `xtrace-semantic` | [docs/tools/xtrace-semantic.md](docs/tools/xtrace-semantic.md) |
+| `xtrace-source-enrich` | [docs/tools/xtrace-source-enrich.md](docs/tools/xtrace-source-enrich.md) |
+| `xtrace-src-flat-paths` | [docs/tools/xtrace-src-flat-paths.md](docs/tools/xtrace-src-flat-paths.md) |
+| `xtrace-validate` | [docs/tools/xtrace-validate.md](docs/tools/xtrace-validate.md) |
+| `xtrace-semantic-to-dot` | [docs/tools/xtrace-semantic-to-dot.md](docs/tools/xtrace-semantic-to-dot.md) |
 | `java-src-cfg` | [docs/tools/java-src-cfg.md](docs/tools/java-src-cfg.md) |
 
 #### Python — Call tree and DDG

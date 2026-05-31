@@ -1,8 +1,8 @@
-"""Tests for ftrace_source module — source enrichment utilities."""
+"""Tests for xtrace_source module — source enrichment utilities."""
 
 from pathlib import Path
 
-from org.mojo.tools.ftrace_source import build_class_file_map, read_source_line
+from org.mojo.tools.xtrace_source import build_class_file_map, read_source_line
 
 
 class TestBuildClassFileMap:

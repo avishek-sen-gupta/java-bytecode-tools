@@ -1,8 +1,8 @@
-"""Tests for ftrace_semantic_to_dot: DOT rendering of semantic CFG trees."""
+"""Tests for xtrace_semantic_to_dot: DOT rendering of semantic CFG trees."""
 
 from copy import deepcopy
 
-from org.mojo.tools.ftrace_semantic_to_dot import (
+from org.mojo.tools.xtrace_semantic_to_dot import (
     _count_tree,
     _render_edge,
     _render_exception_edge,
@@ -12,7 +12,7 @@ from org.mojo.tools.ftrace_semantic_to_dot import (
     build_dot,
     escape,
 )
-from org.mojo.tools.ftrace_types import (
+from org.mojo.tools.xtrace_types import (
     ClusterRole,
     ExceptionEdge,
     MethodSemanticCFG,
@@ -317,7 +317,7 @@ class TestBuildDot:
     def test_digraph_structure(self):
         method = _simple_method(nodes=[_semantic_node("n0", label=["L10", "x = 42"])])
         dot = build_dot(method)
-        assert dot.startswith("digraph ftrace {")
+        assert dot.startswith("digraph xtrace {")
         assert dot.strip().endswith("}")
 
     def test_contains_rankdir(self):

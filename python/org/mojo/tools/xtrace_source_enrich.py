@@ -1,4 +1,4 @@
-"""ftrace-source-enrich: enriches semantic graph nodes with Java source text.
+"""xtrace-source-enrich: enriches semantic graph nodes with Java source text.
 
 Reads a FlatSemanticGraph JSON, lazily parses each referenced .java file using
 Tree-sitter, and adds a 'source' field to every node containing the collapsed
@@ -15,7 +15,7 @@ from typing import cast
 from tree_sitter import Parser
 
 from org.mojo.tools.ast_extract import JAVA_LANGUAGE
-from org.mojo.tools.ftrace_types import FlatSemanticGraph, SemanticNode
+from org.mojo.tools.xtrace_types import FlatSemanticGraph, SemanticNode
 
 _log = logging.getLogger(__name__)
 

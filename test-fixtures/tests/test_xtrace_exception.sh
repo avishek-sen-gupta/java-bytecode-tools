@@ -55,7 +55,7 @@ assert_json_contains "$OUT/exception.json" \
     "blocks[1] (first try block) in coveredBlocks of both traps"
 
 # Pipeline: raw → semantic → dot
-$UV ftrace-semantic --input "$OUT/exception.json" --output "$OUT/exception-semantic.json" 2>/dev/null
+$UV xtrace-semantic --input "$OUT/exception.json" --output "$OUT/exception-semantic.json" 2>/dev/null
 
 assert_json_contains "$OUT/exception-semantic.json" \
     '.nodes | length > 0' \
@@ -65,7 +65,7 @@ assert_json_contains "$OUT/exception-semantic.json" \
     '.clusters | length == 4' \
     "semantic graph has 4 clusters (2 traps x try+handler)"
 
-$UV ftrace-semantic-to-dot --input "$OUT/exception-semantic.json" --output "$OUT/exception.dot" 2>/dev/null
+$UV xtrace-semantic-to-dot --input "$OUT/exception-semantic.json" --output "$OUT/exception.dot" 2>/dev/null
 
 assert_file_contains "$OUT/exception.dot" "digraph" \
     "DOT output is a digraph"

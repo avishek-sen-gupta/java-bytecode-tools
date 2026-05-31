@@ -1,4 +1,4 @@
-"""Source enrichment utilities for ftrace-src-flat-paths.
+"""Source enrichment utilities for xtrace-src-flat-paths.
 
 Provides class-to-file mapping and cached source line reading.
 """

@@ -1,4 +1,4 @@
-"""Integration tests for ftrace-src-flat-paths CLI."""
+"""Integration tests for xtrace-src-flat-paths CLI."""
 
 import json
 import subprocess
@@ -11,7 +11,7 @@ class TestFtracePathsCLI:
         self, args: list[str], input_json: dict, cwd: str = "."
     ) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, "-m", "org.mojo.tools.ftrace_src_flat_paths", *args],
+            [sys.executable, "-m", "org.mojo.tools.xtrace_src_flat_paths", *args],
             input=json.dumps(input_json),
             capture_output=True,
             text=True,

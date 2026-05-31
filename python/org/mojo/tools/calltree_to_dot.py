@@ -7,7 +7,7 @@ Pipeline:
 
 import re
 
-from org.mojo.tools.ftrace_types import short_class
+from org.mojo.tools.xtrace_types import short_class
 
 NodeSig = str
 Edge = tuple[NodeSig, NodeSig]

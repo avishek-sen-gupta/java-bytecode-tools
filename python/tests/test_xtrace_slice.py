@@ -1,4 +1,4 @@
-"""Tests for xtrace_slice — consolidates ftrace_inter_slice, ftrace_intra_slice, ftrace_expand_refs."""
+"""Tests for xtrace_slice — consolidates xtrace_inter_slice, xtrace_intra_slice, xtrace_expand_refs."""
 
 import copy
 import json
@@ -185,7 +185,7 @@ class TestExpandRefs:
 
 
 # ---------------------------------------------------------------------------
-# collect_ref_signatures  (equivalent to test_ftrace_inter_slice_unit.py)
+# collect_ref_signatures  (equivalent to test_xtrace_inter_slice_unit.py)
 # ---------------------------------------------------------------------------
 
 
@@ -559,7 +559,7 @@ class TestPruneToTarget:
 
 
 # ---------------------------------------------------------------------------
-# Intra-slice helpers  (equivalent to test_ftrace_intra_slice.py)
+# Intra-slice helpers  (equivalent to test_xtrace_intra_slice.py)
 # ---------------------------------------------------------------------------
 
 
@@ -1190,7 +1190,7 @@ def _intra_envelope() -> dict:
 
 
 class TestXtraceSliceInterSliceCLI:
-    """Equivalent to TestSliceParamsInterSlice in test_ftrace_inter_slice_unit.py."""
+    """Equivalent to TestSliceParamsInterSlice in test_xtrace_inter_slice_unit.py."""
 
     def test_from_and_to_includes_all_four_fields(self):
         out = _run_xtrace_slice(
@@ -1271,7 +1271,7 @@ class TestXtraceSliceInterSliceCLI:
 
 
 class TestXtraceSliceIntraSliceCLI:
-    """Equivalent to TestSliceParamsIntraSlice in test_ftrace_intra_slice.py."""
+    """Equivalent to TestSliceParamsIntraSlice in test_xtrace_intra_slice.py."""
 
     def test_intra_includes_from_and_to_fields(self):
         out = _run_xtrace_slice(

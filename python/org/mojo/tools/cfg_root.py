@@ -24,7 +24,7 @@ from typing import cast
 
 import duckdb
 
-from org.mojo.tools.ftrace_types import (
+from org.mojo.tools.xtrace_types import (
     MethodCFG,
     RawBlock,
     RawBlockEdge,

@@ -1,10 +1,10 @@
-"""CLI entry point for ftrace-src-flat-paths — CFG path enumeration tool.
+"""CLI entry point for xtrace-src-flat-paths — CFG path enumeration tool.
 
 Usage:
-    ftrace-src-flat-paths --source-root ./project [--input file.json] [--output file.json]
-    ftrace-src-flat-paths --source-dir src/main/java [--input file.json] [--output file.json]
+    xtrace-src-flat-paths --source-root ./project [--input file.json] [--output file.json]
+    xtrace-src-flat-paths --source-dir src/main/java [--input file.json] [--output file.json]
 
-Reads a SlicedTrace envelope (from ftrace-inter-slice or ftrace-intra-slice),
+Reads a SlicedTrace envelope (from xtrace-inter-slice or xtrace-intra-slice),
 enumerates all source-to-sink execution paths, and outputs them as sequences
 of (line, class, source_text) steps for LLM-based test generation.
 """
@@ -15,8 +15,8 @@ import sys
 from pathlib import Path
 from typing import cast
 
-from org.mojo.tools.ftrace_src_flat_paths_assemble import assemble_inter_paths
-from org.mojo.tools.ftrace_types import MethodCFG
+from org.mojo.tools.xtrace_src_flat_paths_assemble import assemble_inter_paths
+from org.mojo.tools.xtrace_types import MethodCFG
 
 
 def _discover_source_dirs(root: Path) -> tuple[Path, ...]:

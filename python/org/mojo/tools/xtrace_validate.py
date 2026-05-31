@@ -7,7 +7,7 @@ No knowledge of how the graph was constructed.
 from collections import Counter
 from functools import reduce
 
-from org.mojo.tools.ftrace_types import (
+from org.mojo.tools.xtrace_types import (
     ExceptionEdge,
     MethodSemanticCFG,
     SemanticCluster,
@@ -293,7 +293,7 @@ def validate_tree(root: MethodSemanticCFG) -> list[Violation]:
 
 
 def main():
-    """CLI entry point for ftrace-validate UNIX pipeline tool.
+    """CLI entry point for xtrace-validate UNIX pipeline tool.
 
     Reads semantic JSON from stdin/file, validates invariants, logs violations
     to stderr, and passes through the JSON unchanged to stdout/file.

@@ -9,7 +9,7 @@ Three composable passes, each a pure function tree → tree:
 from functools import reduce
 from typing import TypedDict, cast
 
-from org.mojo.tools.ftrace_types import (
+from org.mojo.tools.xtrace_types import (
     ClusterAssignment,
     ClusterRole,
     BranchLabel,
@@ -714,7 +714,7 @@ def build_semantic_graph_pass(
 
 def transform(tree: MethodCFG) -> tuple[MethodSemanticCFG, list[Violation]]:
     """Run all three passes on a tree, then validate. Returns (result, violations)."""
-    from org.mojo.tools.ftrace_validate import (
+    from org.mojo.tools.xtrace_validate import (
         validate_tree,
     )  # local to avoid circular import
 

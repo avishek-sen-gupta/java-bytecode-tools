@@ -6,13 +6,13 @@ ready for JSON serialization.
 
 from pathlib import Path
 
-from org.mojo.tools.ftrace_src_flat_paths_core import (
+from org.mojo.tools.xtrace_src_flat_paths_core import (
     PathStep,
     collect_steps,
     enumerate_block_paths,
 )
-from org.mojo.tools.ftrace_source import build_class_file_map, read_source_line
-from org.mojo.tools.ftrace_types import MethodCFG, RawBlock, RawBlockEdge
+from org.mojo.tools.xtrace_source import build_class_file_map, read_source_line
+from org.mojo.tools.xtrace_types import MethodCFG, RawBlock, RawBlockEdge
 
 _LABEL_MAP = {"T": "True", "F": "False"}
 

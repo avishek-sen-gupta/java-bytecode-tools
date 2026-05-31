@@ -1,4 +1,4 @@
-"""Shared type definitions for the ftrace pipeline.
+"""Shared type definitions for the xtrace pipeline.
 
 All structured data flowing between pipeline stages is typed here.
 Uses TypedDict for JSON-compatible structures, StrEnum for constrained fields.
@@ -190,7 +190,7 @@ class SemanticNode(_SemanticNodeRequired, total=False):
     """Node in the semantic graph.
 
     Required: id, lines, kind, label, className.
-    Optional: source (added by ftrace-source-enrich).
+    Optional: source (added by xtrace-source-enrich).
     """
 
     source: str
@@ -341,7 +341,7 @@ class MethodSemanticCFG(_MethodSemanticCFGRequired, total=False):
 
 
 class FlatSemanticGraph(TypedDict):
-    """Flat semantic graph produced by ftrace_semantic2.
+    """Flat semantic graph produced by xtrace_semantic2.
 
     Single-level — no children. Drilldown edges connect call-site nodes
     to ref nodes that represent callees.
@@ -355,7 +355,7 @@ class FlatSemanticGraph(TypedDict):
 
 
 class SlicedTrace(TypedDict):
-    """Output of ftrace-slice: a sliced subtree plus a ref index for expansion.
+    """Output of xtrace-slice: a sliced subtree plus a ref index for expansion.
 
     Fields:
     - trace: the sliced subtree

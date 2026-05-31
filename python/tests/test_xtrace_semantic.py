@@ -1,8 +1,8 @@
-"""Tests for ftrace_semantic: pure-function passes for semantic graph building."""
+"""Tests for xtrace_semantic: pure-function passes for semantic graph building."""
 
 from copy import deepcopy
 
-from org.mojo.tools.ftrace_semantic import (
+from org.mojo.tools.xtrace_semantic import (
     _classify_group,
     _resolve_edge_triples,
     assign_clusters_pass,
@@ -12,7 +12,7 @@ from org.mojo.tools.ftrace_semantic import (
     merge_block_stmts,
     merge_stmts_pass,
 )
-from org.mojo.tools.ftrace_types import (
+from org.mojo.tools.xtrace_types import (
     ClusterRole,
     NodeCounter,
     RawStmt,

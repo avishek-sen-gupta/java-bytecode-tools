@@ -35,6 +35,8 @@ Requirements: Java 21+, Maven, Python 3.13+, `uv`, `jq`
 pre-commit install   # optional: run Black, google-java-format, Talisman, Pyright on commit
 ```
 
+For CBMC/JBMC integration: [docs/cprover-setup.md](docs/cprover-setup.md)
+
 ## Repo Layout
 
 ```

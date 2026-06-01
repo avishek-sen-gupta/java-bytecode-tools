@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.mojo.tools.bytecode</groupId>
+        <artifactId>java-bytecode-tools-parent</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>bytecode-cprover</artifactId>
+    <name>Bytecode CProver Integration</name>
+    <description>Optional module for CBMC/JBMC integration via the CProver API. Requires cprover-api-6.9.0.jar installed locally (see README).</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.cprover</groupId>
+            <artifactId>cprover-api</artifactId>
+            <version>6.9.0</version>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+
+</project>

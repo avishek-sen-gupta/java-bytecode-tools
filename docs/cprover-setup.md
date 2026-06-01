@@ -8,11 +8,11 @@ Only if you are working with code that calls `org.cprover.CProver` methods (e.g.
 
 ## One-time setup
 
-Download `cbmc.jar` (ships with the CBMC release) and install it into your local Maven repository:
+The API stub JAR is checked into the repo at `java/lib/cprover-api-6.9.0.jar`. Install it into your local Maven repository:
 
 ```bash
 mvn install:install-file \
-  -Dfile=/path/to/cbmc.jar \
+  -Dfile=java/lib/cprover-api-6.9.0.jar \
   -DgroupId=org.cprover \
   -DartifactId=cprover-api \
   -Dversion=6.9.0 \

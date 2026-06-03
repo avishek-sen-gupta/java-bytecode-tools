@@ -15,6 +15,12 @@ Operates on compiled `.class` files. Resolves polymorphic dispatch, crosses meth
 
 `java-src-cfg` builds intraprocedural CFGs directly from `.java` source text using tree-sitter. `symbol-types` resolves declared types, scopes, and call-site signatures using JavaParser + JavaSymbolSolver, optionally enriched with JARs. The CFG structure is source-derived; the call graph from `buildcg` can be layered on for dispatch resolution.
 
+**Source CFG sample (`java-src-cfg`):**
+
+<p align="center">
+  <img src="docs/src-cfg-sample.png" alt="Source CFG sample" width="700">
+</p>
+
 **Forward trace of `OrderService.processOrder`:**
 
 <p align="center">

@@ -99,12 +99,12 @@ uv --directory python run xtrace-slice --expand-refs \
 A `.war` file can be passed directly as a classpath entry — no need to unzip it yourself:
 
 ```bash
-scripts/bytecode.sh --prefix com.example myapp.war dump com.example.app.OrderService
+scripts/bytecode.sh --prefix com.example. myapp.war dump com.example.app.OrderService
 ```
 
 SootUp detects the `.war` extension and extracts `WEB-INF/classes` and every jar under
 `WEB-INF/lib/` internally (to a temp directory, with zip-slip and archive-bomb protection
-built in). It can be combined with other classpath entries: `scripts/bytecode.sh --prefix com.example myapp.war:extra-lib.jar dump com.example.app.OrderService`.
+built in). It can be combined with other classpath entries: `scripts/bytecode.sh --prefix com.example. myapp.war:extra-lib.jar dump com.example.app.OrderService`.
 
 Note: JARs provided by the servlet container itself (e.g. Tomcat's shared `lib/`
 directory) are outside the WAR and won't be visible to the analysis.

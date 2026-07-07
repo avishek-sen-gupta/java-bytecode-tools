@@ -55,6 +55,10 @@ Three existing call sites read `parent.classpath` directly and switch to `parent
 
 Wiring the extracted `WEB-INF/web.xml` / Spring config paths into the existing Python J2EE layer (`cross_war_bridge.py`, `bean_registry.py`) so it can consume a raw `.war` end-to-end. Deferred — those tools already take pre-extracted file paths as arguments and need no changes for this feature to land; auto-wiring them is a separate, smaller follow-up task.
 
+### Known Gap
+
+Some apps rely on JARs provided by the servlet container's shared/common lib directory (e.g. Tomcat's `$CATALINA_HOME/lib`) rather than bundling everything under `WEB-INF/lib`. Those classes are outside the WAR's own contents and won't be visible to the expanded classpath — this is a pre-existing limitation of analyzing a WAR in isolation, not something this feature attempts to solve.
+
 ## Testing (TDD order)
 
 1. **`ClasspathExpanderTest`** — pure, fake `Path` input, no I/O. Covers: correct two-entry output, path joining correctness.

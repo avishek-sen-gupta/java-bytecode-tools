@@ -94,6 +94,21 @@ uv --directory python run xtrace-slice --expand-refs \
   | uv --directory python run xtrace-semantic-to-dot --output trace.svg
 ```
 
+### Analyzing a WAR file
+
+A `.war` file can be passed directly as a classpath entry — no need to unzip it yourself:
+
+```bash
+scripts/bytecode.sh myapp.war --prefix com.example dump
+```
+
+SootUp detects the `.war` extension and extracts `WEB-INF/classes` and every jar under
+`WEB-INF/lib/` internally (to a temp directory, with zip-slip and archive-bomb protection
+built in). It can be combined with other classpath entries: `scripts/bytecode.sh myapp.war:extra-lib.jar --prefix com.example dump`.
+
+Note: JARs provided by the servlet container itself (e.g. Tomcat's shared `lib/`
+directory) are outside the WAR and won't be visible to the analysis.
+
 ## Documentation
 
 **[docs/tool-order.md](docs/tool-order.md)** — full pipeline diagram showing how all tools connect, with a complete tool index.

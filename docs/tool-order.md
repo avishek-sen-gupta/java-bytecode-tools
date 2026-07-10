@@ -76,7 +76,6 @@ flowchart LR
 | `buildcg` | [tools/buildcg.md](tools/buildcg.md) |
 | `dump` | [tools/dump.md](tools/dump.md) |
 | `cfg-index` | [tools/cfg-index.md](tools/cfg-index.md) |
-| `reaching-conditions` | [tools/reaching-conditions.md](tools/reaching-conditions.md) |
 | `ddg-inter-cfg` | [tools/ddg-inter-cfg.md](tools/ddg-inter-cfg.md) |
 | `ddg-slice` | [tools/ddg-slice.md](tools/ddg-slice.md) |
 | `build-index` | [tools/build-index.md](tools/build-index.md) |
@@ -90,6 +89,7 @@ flowchart LR
 |---|---|
 | `cfg-root` | [tools/cfg-root.md](tools/cfg-root.md) |
 | `xtrace-slice` | [tools/xtrace-slice.md](tools/xtrace-slice.md) |
+| `reaching-conditions` | [tools/reaching-conditions.md](tools/reaching-conditions.md) |
 | `xtrace-semantic` | [tools/xtrace-semantic.md](tools/xtrace-semantic.md) |
 | `xtrace-source-enrich` | [tools/xtrace-source-enrich.md](tools/xtrace-source-enrich.md) |
 | `xtrace-src-flat-paths` | [tools/xtrace-src-flat-paths.md](tools/xtrace-src-flat-paths.md) |

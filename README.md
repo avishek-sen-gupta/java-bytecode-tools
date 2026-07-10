@@ -122,7 +122,6 @@ directory) are outside the WAR and won't be visible to the analysis.
 | `buildcg` | [docs/tools/buildcg.md](docs/tools/buildcg.md) |
 | `dump` | [docs/tools/dump.md](docs/tools/dump.md) |
 | `cfg-index` | [docs/tools/cfg-index.md](docs/tools/cfg-index.md) |
-| `reaching-conditions` | [docs/tools/reaching-conditions.md](docs/tools/reaching-conditions.md) |
 | `ddg-inter-cfg` | [docs/tools/ddg-inter-cfg.md](docs/tools/ddg-inter-cfg.md) |
 | `ddg-slice` | [docs/tools/ddg-slice.md](docs/tools/ddg-slice.md) |
 | `build-index` | [docs/tools/build-index.md](docs/tools/build-index.md) |
@@ -134,6 +133,7 @@ directory) are outside the WAR and won't be visible to the analysis.
 |---|---|
 | `cfg-root` | [docs/tools/cfg-root.md](docs/tools/cfg-root.md) |
 | `xtrace-slice` | [docs/tools/xtrace-slice.md](docs/tools/xtrace-slice.md) |
+| `reaching-conditions` | [docs/tools/reaching-conditions.md](docs/tools/reaching-conditions.md) |
 | `xtrace-semantic` | [docs/tools/xtrace-semantic.md](docs/tools/xtrace-semantic.md) |
 | `xtrace-source-enrich` | [docs/tools/xtrace-source-enrich.md](docs/tools/xtrace-source-enrich.md) |
 | `xtrace-src-flat-paths` | [docs/tools/xtrace-src-flat-paths.md](docs/tools/xtrace-src-flat-paths.md) |

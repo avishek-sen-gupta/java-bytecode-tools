@@ -79,100 +79,75 @@ List all methods in a class with line ranges:
 jq '.methods[] | {method, lineStart, lineEnd}' order-service.json
 ```
 
-### `xtrace` — Forward interprocedural trace
+### `cfg-index` — Whole-program CFG dump
 
-By source line:
+Basic:
 
 ```bash
-$B xtrace \
-  --call-graph callgraph.json \
-  --from com.example.app.OrderService \
-  --from-line 17 \
-  --cfg-output forward.json \
-  --stmt-ast-output forward-stmts.json
+$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
 ```
 
-By method name:
+Without a call graph (callees computed on-demand from bytecode):
 
 ```bash
-$B xtrace \
-  --call-graph callgraph.json \
-  --from com.example.app.OrderService \
-  --from-method processOrder \
-  --cfg-output forward.json \
-  --stmt-ast-output forward-stmts.json
+$B cfg-index --cfg-output cfg-index.json
 ```
 
-With a filter file:
+Inspect:
 
 ```bash
-$B xtrace \
-  --call-graph callgraph.json \
-  --from com.example.app.OrderService \
-  --from-line 17 \
-  --filter test-fixtures/filter.json \
-  --cfg-output forward-filtered.json \
-  --stmt-ast-output forward-filtered-stmts.json
-```
-
-`xtrace` always writes two files: the CFG artifact and a stmt-AST sidecar keyed by stmt ID.
-
-Quick inspection:
-
-```bash
-jq '.trace | {class, method, lineStart, lineEnd}' forward.json
-jq 'keys' forward.json
-jq '.refIndex | keys[:10]' forward.json
+jq '.refIndex | keys[:5]' cfg-index.json
+jq '.refIndex | length' cfg-index.json
 ```
 
 Notes:
 
-- `--from-line` and `--from-method` are mutually exclusive
-- Output shape is `{ "trace": ..., "refIndex": ... }`
-- Non-root callees are usually emitted as `ref` leaves
+- Feeds [`cfg-root`](docs/tools/cfg-root.md), which roots the flat dump at an entry point
+- Whole-program forward tracing has moved from a single Java `xtrace` command to this
+  `cfg-index` (Java) → `cfg-root` → `xtrace-slice` (Python) pipeline — see below
 
 ### `ddg-inter-cfg` — Build interprocedural data dependency graph
 
-Read a `fw-calltree` artifact and emit a typed `{metadata, calltree, ddg}` artifact:
+Read a `calltree` artifact and emit a typed `{metadata, calltree, ddg}` artifact:
 
 ```bash
-$UV fw-calltree \
+$UV calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
-  | $B ddg-inter-cfg > artifact.json
+  | $B ddg-inter-cfg > ddg-artifact.json
 ```
 
 With heap edge analysis (field read/write dependencies across methods):
 
 ```bash
-$UV fw-calltree \
+$UV calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
-  | $B ddg-inter-cfg --unbounded > artifact.json
+  | $B ddg-inter-cfg --unbounded > ddg-artifact.json
 ```
 
 Read from file:
 
 ```bash
-$B ddg-inter-cfg --input calltree.json > artifact.json
-$B ddg-inter-cfg --input calltree.json --unbounded > artifact.json
+$B ddg-inter-cfg --input calltree.json --output ddg-artifact.json
+$B ddg-inter-cfg --input calltree.json --unbounded --output ddg-artifact.json
 ```
 
 Inspect the output:
 
 ```bash
-jq '.metadata' artifact.json
-jq '.ddg.nodes | length' artifact.json
-jq '.ddg.edges | map(.edge_info.kind) | unique' artifact.json
+jq '.metadata' ddg-artifact.json
+jq '.ddg.nodes | length' ddg-artifact.json
+jq '.ddg.edges | map(.edge_info.kind) | unique' ddg-artifact.json
 ```
 
 Notes:
 
-- Input: `fw-calltree` JSON (with `metadata.root` and `nodes`/`calls` fields)
+- Input: `calltree` JSON (with `metadata.root` and `nodes`/`calls` fields)
 - Output: typed artifact with `metadata`, `calltree`, and `ddg` keys
 - `ddg.nodes` have compound IDs: `"<methodSig>#sN"` (globally unique)
 - Without `--unbounded`, only LOCAL, PARAM, and RETURN edges are emitted
@@ -186,14 +161,14 @@ Slice backward from a seed variable in a given method:
 $B ddg-slice \
   --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
   --local-var "orderId" \
-  < artifact.json
+  < ddg-artifact.json
 ```
 
 Read from file:
 
 ```bash
 $B ddg-slice \
-  --input artifact.json \
+  --input ddg-artifact.json \
   --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
   --local-var "orderId" \
   > slice.json
@@ -213,7 +188,7 @@ Notes:
 - Input: `ddg-inter-cfg` artifact (`--method` and `--local-var` are required)
 - `--local-var` accepts bare Java variable names (`exportData`) or exact SSA-renamed Jimple names (`exportData#0`). Bare names match any SSA-renamed definition of that variable. Use `this` for the receiver, `$r0`-style for temporaries.
 - Output: `{seed, nodes, edges}` — the slice subgraph reachable backward from the seed
-- Edge kinds in output: `LOCAL`, `HEAP`, `PARAM`, `RETURN`
+- Edge kinds in output: `ddg`, `param`, `return`
 
 ### `ddg-format` — Render backward slice as ASCII / DOT / SVG
 
@@ -239,7 +214,7 @@ Pipe from `ddg-slice`:
 
 ```bash
 $B ddg-slice \
-  --input artifact.json \
+  --input ddg-artifact.json \
   --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
   --local-var "orderId" \
   | $UV ddg-format --ascii
@@ -247,96 +222,114 @@ $B ddg-slice \
 
 ## Python Tools
 
-These Python tools read stdin when `--input` is omitted and write stdout when `--output` is omitted, so pipelines compose naturally. `xtrace` itself is file-based and must run first.
+These Python tools read stdin when `--input` is omitted and write stdout when `--output` is omitted, so pipelines compose naturally.
 
-### `rev-calltree` — Backward call graph to a target
+### `cfg-root` — Root a whole-program CFG dump at an entry point
 
-Find all callers that reach a target line:
+By method name:
 
 ```bash
-$UV rev-calltree \
-  --call-graph callgraph.json \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-line 7 \
-  > backward.json
+$UV cfg-root \
+  --input cfg-index.json \
+  --from com.example.app.OrderService \
+  --from-method processOrder \
+  --output forward.json
 ```
 
-Constrain the search to a known entry point:
+By source line (use `dump` to find it; required when the method name is overloaded):
 
 ```bash
-$UV rev-calltree \
-  --call-graph callgraph.json \
-  --from-class com.example.app.OrderController \
-  --from-line 15 \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-line 7 \
-  > backward-from-controller.json
+$UV cfg-root \
+  --input cfg-index.json \
+  --from com.example.app.OrderService \
+  --from-line 17 \
+  --output forward.json
 ```
 
-Limit depth and number of chains:
+Inspect:
 
 ```bash
-$UV rev-calltree \
-  --call-graph callgraph.json \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-line 7 \
-  --max-depth 8 \
-  --max-chains 20 \
-  > backward-small.json
+jq '.trace | {class, method, lineStart, lineEnd}' forward.json
+jq '.refIndex | keys | length' forward.json
 ```
 
-Inspect metadata:
+### `xtrace-slice` — Slice and expand CFG traces
+
+Expand refs only:
 
 ```bash
-jq '.metadata' backward.json
+$UV xtrace-slice --expand-refs --input forward.json --output expanded.json
 ```
 
-### `frames-print` — Pretty-print backward chains
-
-From a saved file:
+Interprocedural slice (paths reaching a class):
 
 ```bash
-$UV frames-print --input backward.json
+$UV xtrace-slice \
+  --input forward.json \
+  --to com.example.app.JdbcOrderRepository \
+  --output sliced.json
 ```
 
-Write to a text file:
+Expand refs + interprocedural slice in one step:
 
 ```bash
-$UV frames-print --input backward.json --output backward.txt
+$UV xtrace-slice --expand-refs \
+  --input forward.json \
+  --to com.example.app.JdbcOrderRepository \
+  --output sliced.json
 ```
 
-Pipe directly from `rev-calltree`:
+Intraprocedural slice (same class, between two lines):
 
 ```bash
-$UV rev-calltree \
-  --call-graph callgraph.json \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-line 7 \
-  | $UV frames-print
+$UV xtrace-slice \
+  --input forward.json \
+  --from com.example.app.OrderService \
+  --to com.example.app.OrderService \
+  --from-line 17 --to-line 23 \
+  --output intra.json
 ```
 
-### `fw-calltree` — Forward method-level call graph
+Notes:
 
-Build a method-only reachable graph:
+- Operations execute in this order: `--expand-refs` → navigate to `--from` subtree → prune/slice to `--to`
+- Pass `--expand-refs` before using `--to-line` — raw `ref` nodes have `lineStart: null`
+- Input: `cfg-root` envelope JSON — `{ trace, refIndex }`
+
+### `calltree` — Forward and backward method-level call tree
+
+Forward (all transitively reachable methods from an entry point):
 
 ```bash
-$UV fw-calltree \
+$UV calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
   > calltree.json
 ```
 
-Scope to app code while excluding library noise:
+Backward (all call chains reaching a target):
 
 ```bash
-$UV fw-calltree \
+$UV calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderController \
-  --method handleGet \
-  --pattern '^com\.example\.' \
-  > controller-calltree.json
+  --to-class com.example.app.JdbcOrderRepository \
+  --to-method findById \
+  --max-depth 8 \
+  --max-chains 20 \
+  > backward.json
+```
+
+Bidirectional (from entry to target):
+
+```bash
+$UV calltree \
+  --callgraph callgraph.json \
+  --from-class com.example.app.OrderController \
+  --from-method handleGet \
+  --to-class com.example.app.JdbcOrderRepository \
+  --to-method findById
 ```
 
 Inspect nodes and edges:
@@ -344,176 +337,67 @@ Inspect nodes and edges:
 ```bash
 jq '.nodes | keys[:10]' calltree.json
 jq '.calls[:10]' calltree.json
+jq '.metadata' backward.json
 ```
 
-### `calltree-print` — ASCII rendering of flat graphs
+### `calltree-print` — Pretty-print call trees
 
-Render `fw-calltree` output:
+From a saved file:
 
 ```bash
 $UV calltree-print --input calltree.json
 ```
 
-Pipe from `fw-calltree`:
+Pipe from `calltree`:
 
 ```bash
-$UV fw-calltree \
+$UV calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
   | $UV calltree-print
 ```
 
-### `calltree-to-dot` — DOT/SVG/PNG for flat graphs
-
-Write DOT:
+### `frames-print` — Pretty-print backward call chains
 
 ```bash
-$UV calltree-to-dot --input calltree.json --output calltree.dot
+$UV calltree \
+  --callgraph callgraph.json \
+  --to-class com.example.app.JdbcOrderRepository \
+  --to-method findById \
+  | $UV frames-print --output backward.txt
 ```
 
-Write SVG:
+### `calltree-to-dot` — DOT/SVG/PNG for flat graphs
+
+Write SVG/PNG/DOT:
 
 ```bash
 $UV calltree-to-dot --input calltree.json --svg --output calltree.svg
-```
-
-Write PNG:
-
-```bash
 $UV calltree-to-dot --input calltree.json --png --output calltree.png
+$UV calltree-to-dot --input calltree.json --output calltree.dot
 ```
 
-Pipe from `fw-calltree`:
+Pipe from `calltree` (forward or backward):
 
 ```bash
-$UV fw-calltree \
+$UV calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
   | $UV calltree-to-dot --svg --output calltree.svg
-```
-
-Use the same renderer for backward graphs:
-
-```bash
-$UV rev-calltree \
-  --call-graph callgraph.json \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-line 7 \
-  | $UV calltree-to-dot --svg --output backward.svg
 ```
 
 Use the same renderer for `jspmap` output:
 
 ```bash
-$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
-  | $UV jspmap \
-      --jsp-dir path/to/jsps \
-      --bean-registry - \
-      --call-graph callgraph.json \
+$UV jspmap \
+  --beans unified-beans.json \
+  --call-graph callgraph.json \
+  --jsp-dir /path/to/jsps \
   | $UV calltree-to-dot --svg --output jspmap.svg
-```
-
-### `xtrace-inter-slice` — Interprocedural tree slicing
-
-Keep only paths reaching a target:
-
-```bash
-$UV xtrace-inter-slice \
-  --input forward.json \
-  --to com.example.app.JdbcOrderRepository \
-  --to-line 7 \
-  --output sliced-to-dao.json
-```
-
-Cut a subtree from a specific class:
-
-```bash
-$UV xtrace-inter-slice \
-  --input forward.json \
-  --from com.example.app.OrderService \
-  --from-line 17 \
-  --output sliced-from-service.json
-```
-
-Slice from one point to another:
-
-```bash
-$UV xtrace-inter-slice \
-  --input forward.json \
-  --from com.example.app.OrderService \
-  --from-line 17 \
-  --to com.example.app.JdbcOrderRepository \
-  --to-line 7 \
-  --output sliced-path.json
-```
-
-Slice after `xtrace` writes the forward CFG:
-
-```bash
-$UV xtrace-inter-slice \
-  --input forward.json \
-  --to com.example.app.JdbcOrderRepository \
-  --to-line 7 \
-  --output sliced.json
-```
-
-### `xtrace-intra-slice` — Intra-method CFG slicing
-
-Slice one method between two source lines:
-
-```bash
-$UV xtrace-intra-slice \
-  --input forward.json \
-  --class com.example.app.OrderService \
-  --from-line 17 \
-  --to-line 23 \
-  --output intra.json
-```
-
-Run after pruning the trace interprocedurally:
-
-```bash
-$UV xtrace-inter-slice \
-  --input forward.json \
-  --from com.example.app.OrderService \
-  --from-line 17 \
-  --output sliced-service.json
-
-$UV xtrace-intra-slice \
-  --input sliced-service.json \
-  --class com.example.app.OrderService \
-  --from-line 17 \
-  --to-line 23 \
-  --output intra.json
-```
-
-### `xtrace-expand-refs` — Inline `ref` bodies
-
-Expand a sliced trace:
-
-```bash
-$UV xtrace-expand-refs --input sliced-path.json --output expanded.json
-```
-
-Expand the raw forward trace:
-
-```bash
-$UV xtrace-expand-refs --input forward.json --output expanded-full.json
-```
-
-Pipe from the slicer:
-
-```bash
-$UV xtrace-inter-slice \
-  --input forward.json \
-  --to com.example.app.JdbcOrderRepository \
-  --to-line 7 \
-  | $UV xtrace-expand-refs \
-  > expanded.json
 ```
 
 ### `xtrace-src-flat-paths` — Enumerate execution paths with source enrichment
@@ -539,17 +423,15 @@ $UV xtrace-src-flat-paths \
   --output paths.json
 ```
 
-Pipe from inter-slice:
+Full pipeline:
 
 ```bash
-$B xtrace \
-  --call-graph callgraph.json \
-  --from com.example.app.OrderService \
-  --from-line 17 \
-  --cfg-output forward.json \
-  --stmt-ast-output forward-stmts.json
+$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
 
-$UV xtrace-inter-slice \
+$UV cfg-root --input cfg-index.json --from com.example.app.OrderService --from-line 17 \
+  --output forward.json
+
+$UV xtrace-slice \
   --input forward.json \
   --from com.example.app.OrderService --from-line 17 \
   --to com.example.app.JdbcOrderRepository --to-line 7 \
@@ -568,7 +450,7 @@ jq '[.paths[].steps[] | select(.branchOutcome)] | length' paths.json
 
 Notes:
 
-- Input: `xtrace-inter-slice` or `xtrace-intra-slice` output (must have `sliceParams`)
+- Input: `xtrace-slice` output (must have `sliceParams`)
 - `--source-root` and `--source-dir` are mutually exclusive; one is required
 - Output: `{sliceParams, paths}` — each path is a list of `{line, class, source, branchOutcome?}` steps
 - `branchOutcome` is `"True"` or `"False"` on branch steps; absent on non-branch steps
@@ -576,16 +458,16 @@ Notes:
 
 ### `xtrace-semantic` — Semantic CFG normalization
 
-Build semantic JSON from an expanded trace:
+Build semantic JSON from an expanded, sliced trace:
 
 ```bash
-$UV xtrace-semantic --input expanded.json --output semantic.json
+$UV xtrace-semantic --input sliced-expanded.json --output semantic.json
 ```
 
-Pipe directly from expansion:
+Pipe directly from slicing:
 
 ```bash
-$UV xtrace-expand-refs --input sliced-path.json \
+$UV xtrace-slice --expand-refs --input forward.json --to com.example.app.JdbcOrderRepository \
   | $UV xtrace-semantic \
   > semantic.json
 ```
@@ -598,37 +480,19 @@ jq 'keys' semantic.json
 
 ### `xtrace-validate` — Validate semantic graph output
 
-Validate and print the result:
-
 ```bash
-$UV xtrace-validate --input semantic.json
-```
-
-Validate a piped build:
-
-```bash
-$UV xtrace-expand-refs --input sliced-path.json \
+$UV xtrace-slice --expand-refs --input forward.json --to com.example.app.JdbcOrderRepository \
   | $UV xtrace-semantic \
   | $UV xtrace-validate
 ```
 
 ### `xtrace-semantic-to-dot` — DOT/SVG/PNG for semantic graphs
 
-Write DOT:
+Write DOT/SVG/PNG:
 
 ```bash
 $UV xtrace-semantic-to-dot --input semantic.json --output trace.dot
-```
-
-Write SVG:
-
-```bash
 $UV xtrace-semantic-to-dot --input semantic.json --output trace.svg
-```
-
-Write PNG:
-
-```bash
 $UV xtrace-semantic-to-dot --input semantic.json --output trace.png
 ```
 
@@ -644,37 +508,41 @@ $UV xtrace-semantic-to-dot \
 Pipe directly from semantic generation:
 
 ```bash
-$UV xtrace-expand-refs --input sliced-path.json \
+$UV xtrace-slice --expand-refs --input forward.json --to com.example.app.JdbcOrderRepository \
   | $UV xtrace-semantic \
   | $UV xtrace-semantic-to-dot --output trace.svg
 ```
 
-### `bean-registry` — unified bean registry
+### J2EE bean pipeline — `parse-faces-config`, `parse-spring-beans`, `scan-getbean`, `merge-beans`, `bridge-cross-war`
+
+There is no single `bean-registry` command — the unified bean registry is built by
+composing several tools. See [docs/j2ee-pipeline.md](docs/j2ee-pipeline.md) for the
+full dependency diagram; short version:
 
 ```bash
-# Auto-discover from web.xml
-$UV bean-registry --web-xml path/to/WEB-INF/web.xml
+$UV parse-faces-config --faces-config WEB-INF/faces-config.xml > jsf-beans.json
+$UV parse-spring-beans --config WEB-INF/applicationContext.xml > spring-beans.json
 
-# Explicit Spring configs (no web.xml needed)
-$UV bean-registry --spring-configs ctx1.xml,ctx2.xml
+# Layer in implicit getBean() wiring
+$UV scan-getbean --beans spring-beans.json --source-root src > spring-beans-scanned.json
 
-# Both — unions auto-discovered + explicit, deduplicates
-$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
-  --spring-configs extra-batch.xml,extra-jms.xml
-
-# Save to file
-$UV bean-registry --web-xml path/to/WEB-INF/web.xml --output beans.json
+# Merge JSF + Spring (JSF-first conflict resolution)
+$UV merge-beans \
+  --jsf jsf-beans.json \
+  --spring spring-beans.json \
+  --spring spring-beans-scanned.json \
+  --output unified-beans.json
 ```
 
 ### `jspmap` — JSP EL to Java call graph mapping
 
-Basic (piped from bean-registry):
+Basic (piped from `merge-beans`):
 
 ```bash
-$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
+$UV merge-beans --jsf jsf-beans.json --spring spring-beans.json \
   | $UV jspmap \
-      --jsp-dir path/to/jsps \
-      --bean-registry - \
+      --jsp-dir /path/to/jsps \
+      --beans - \
       --call-graph callgraph.json \
       --output jspmap.json
 ```
@@ -683,8 +551,8 @@ From a saved registry file:
 
 ```bash
 $UV jspmap \
-  --jsp-dir path/to/jsps \
-  --bean-registry beans.json \
+  --jsp-dir /path/to/jsps \
+  --beans unified-beans.json \
   --call-graph callgraph.json \
   --output jspmap.json
 ```
@@ -692,50 +560,35 @@ $UV jspmap \
 Restrict the Java side of the graph:
 
 ```bash
-$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
-  | $UV jspmap \
-      --jsp-dir path/to/jsps \
-      --bean-registry - \
-      --call-graph callgraph.json \
-      --pattern '^com\.example\.' \
-      --output jspmap.json
+$UV jspmap \
+  --beans unified-beans.json \
+  --call-graph callgraph.json \
+  --jsp-dir /path/to/jsps \
+  --pattern '^com\.example\.' \
+  --output jspmap.json
 ```
 
-Analyze one JSP only:
+Analyze one JSP only, optionally following includes:
 
 ```bash
-$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
-  | $UV jspmap \
-      --jsp-dir path/to/jsps \
-      --bean-registry - \
-      --call-graph callgraph.json \
-      --jsp-filter admin/orders.jsp \
-      --output admin-orders.json
-```
-
-Analyze one JSP plus its transitive includes:
-
-```bash
-$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
-  | $UV jspmap \
-      --jsp-dir path/to/jsps \
-      --bean-registry - \
-      --call-graph callgraph.json \
-      --jsp-filter admin/orders.jsp \
-      --recurse \
-      --output admin-orders-recursive.json
+$UV jspmap \
+  --beans unified-beans.json \
+  --call-graph callgraph.json \
+  --jsp-dir /path/to/jsps \
+  --jsp-filter admin/orders.jsp \
+  --recurse \
+  --output admin-orders.json
 ```
 
 Allow `.jspx` too:
 
 ```bash
-$UV bean-registry --web-xml path/to/WEB-INF/web.xml \
-  | $UV jspmap \
-      --jsp-dir path/to/jsps \
-      --bean-registry - \
-      --call-graph callgraph.json \
-      --extensions jsp,jspf,xhtml,jspx \
-      --output jspmap.json
+$UV jspmap \
+  --beans unified-beans.json \
+  --call-graph callgraph.json \
+  --jsp-dir /path/to/jsps \
+  --extensions jsp,jspf,xhtml,jspx \
+  --output jspmap.json
 ```
 
 Render the result:
@@ -751,7 +604,7 @@ Basic (auto-discover source dirs from a root):
 ```bash
 $UV ast-emit \
   --source-root /path/to/project \
-  --calltree expanded.json \
+  --calltree calltree.json \
   --output ast.json
 ```
 
@@ -761,21 +614,13 @@ Explicit source directories:
 $UV ast-emit \
   --source-dir src/main/java \
   --source-dir module-b/src/main/java \
-  --calltree expanded.json \
+  --calltree calltree.json \
   --output ast.json
-```
-
-Pipe to stdout:
-
-```bash
-$UV ast-emit \
-  --source-root /path/to/project \
-  --calltree expanded.json
 ```
 
 Notes:
 
-- `--calltree` accepts fw-calltree JSON (flat graph with nodes + calls)
+- `--calltree` accepts `calltree` flat graph JSON (`{nodes, calls}`)
 - `--source-root` auto-discovers `src/main/java` directories recursively
 - `--source-dir` can be repeated for multi-module projects
 - Output is a `{classes}` envelope with tree-sitter AST nodes and declarations
@@ -786,7 +631,7 @@ Basic:
 
 ```bash
 $UV prolog-emit \
-  --cfg expanded.json \
+  --cfg sliced-expanded.json \
   --ddg ddg-artifact.json \
   --ast ast.json \
   --output facts.pl
@@ -811,48 +656,45 @@ swipl -g "consult('facts.pl')" \
 
 Notes:
 
-- All three inputs (`--cfg`, `--ddg`, `--ast`) are required
+- All three inputs are required: `--cfg` (expanded, sliced `xtrace-slice` trace), `--ddg` (`ddg-inter-cfg` artifact), `--ast` (`ast-emit` output)
 - Uses short IDs (`m1`, `c1`, `f1`) from a decomposed identity registry
 - Full vocabulary documented in `docs/prolog-emit.md`
 
-### `jacoco-coverage` — Report uncovered lines from JaCoCo XML
+### Per-test JaCoCo coverage
 
-Report all uncovered lines in a JaCoCo XML report:
-
-```bash
-$UV jacoco-coverage --report target/site/jacoco/jacoco.xml
-```
-
-Filter to a specific class:
+There is no `jacoco-coverage` command — per-test coverage is produced by the
+`per-test-jacoco` JUnit library (one `.exec` file per test method) and read back
+with the JaCoCo CLI. See [docs/per-test-jacoco.md](docs/per-test-jacoco.md) for the
+full setup and query recipes, e.g.:
 
 ```bash
-$UV jacoco-coverage \
-  --report target/site/jacoco/jacoco.xml \
-  --class com/example/app/OrderService
+java -jar "$JACOCO_CLI" report \
+  /tmp/jacoco-per-test/com.example.OrderServiceTest/submitOrder_happyPath.exec \
+  --classfiles path/to/target/classes \
+  --sourcefiles path/to/src/main/java \
+  --xml /tmp/reports/submitOrder_happyPath.xml
+
+xmllint --xpath \
+  "//sourcefile[@name='OrderService.java']/line[@ci>0]/@nr" \
+  /tmp/reports/submitOrder_happyPath.xml
 ```
 
-Filter to a line range:
+### `reaching-conditions` — Branch conditions to a sink line
 
 ```bash
-$UV jacoco-coverage \
-  --report target/site/jacoco/jacoco.xml \
-  --class com/example/app/OrderService \
-  --from-line 10 \
-  --to-line 50
+scripts/bytecode.sh build-index --input "$CP" --output-dir /tmp/index-tsv
+$UV build-index-db --tsv-dir /tmp/index-tsv --db /tmp/program.duckdb
+
+$UV reaching-conditions \
+  --cfg intra.json \
+  --db /tmp/program.duckdb \
+  --output conditions.json
+
+jq '. | length' conditions.json
+jq '.[0].conditions' conditions.json
 ```
 
-Inspect the output:
-
-```bash
-jq '.uncovered_lines | length' coverage.json
-jq '.summary' coverage.json
-```
-
-Notes:
-
-- Output is JSON: `{summary, uncovered_lines}` — each entry has `class`, `line`, `covered_instructions`, `total_instructions`
-- `--class` uses JaCoCo's internal slash-separated path (`com/example/app/Foo`)
-- Combine with `xtrace-intra-slice` to cross-reference uncovered lines with CFG paths
+See [docs/tools/reaching-conditions.md](docs/tools/reaching-conditions.md) for the full pipeline (`build-index` → `build-index-db` → `cfg-index` → `cfg-root` → `xtrace-slice` → `reaching-conditions`).
 
 ### `prolog-runner` — Run Prolog micro-pass pipeline
 
@@ -933,21 +775,20 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
 ```bash
 $B buildcg --output callgraph.json
 $B dump com.example.app.OrderService --output order-service.json
-$B xtrace --call-graph callgraph.json --from com.example.app.OrderService --from-line 17 \
-  --cfg-output forward.json --stmt-ast-output forward-stmts.json
+$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
 ```
 
 ### Forward trace to SVG
 
 ```bash
-$B xtrace \
-  --call-graph callgraph.json \
-  --from com.example.app.OrderService \
-  --from-line 17 \
-  --cfg-output forward.json \
-  --stmt-ast-output forward-stmts.json
-$UV xtrace-inter-slice --input forward.json --to com.example.app.JdbcOrderRepository --to-line 7 \
-  | $UV xtrace-expand-refs \
+$B buildcg --output callgraph.json
+$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
+
+$UV cfg-root --input cfg-index.json --from com.example.app.OrderService --from-line 17 \
+  --output forward.json
+
+$UV xtrace-slice --expand-refs --input forward.json \
+  --to com.example.app.JdbcOrderRepository --to-line 7 \
   | $UV xtrace-semantic \
   | $UV xtrace-semantic-to-dot --output trace.svg
 ```
@@ -955,14 +796,14 @@ $UV xtrace-inter-slice --input forward.json --to com.example.app.JdbcOrderReposi
 ### Forward trace to semantic JSON and validation
 
 ```bash
-$B xtrace \
-  --call-graph callgraph.json \
-  --from com.example.app.OrderService \
-  --from-line 17 \
-  --cfg-output forward.json \
-  --stmt-ast-output forward-stmts.json
-$UV xtrace-inter-slice --input forward.json --to com.example.app.JdbcOrderRepository --to-line 7 \
-  | $UV xtrace-expand-refs \
+$B buildcg --output callgraph.json
+$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
+
+$UV cfg-root --input cfg-index.json --from com.example.app.OrderService --from-line 17 \
+  --output forward.json
+
+$UV xtrace-slice --expand-refs --input forward.json \
+  --to com.example.app.JdbcOrderRepository --to-line 7 \
   | $UV xtrace-semantic \
   > semantic.json
 
@@ -972,10 +813,10 @@ $UV xtrace-validate --input semantic.json
 ### Backward trace to pretty text and SVG
 
 ```bash
-$UV rev-calltree \
-  --call-graph callgraph.json \
+$UV calltree \
+  --callgraph callgraph.json \
   --to-class com.example.app.JdbcOrderRepository \
-  --to-line 7 \
+  --to-method findById \
   > backward.json
 
 $UV frames-print --input backward.json --output backward.txt
@@ -985,10 +826,10 @@ $UV calltree-to-dot --input backward.json --svg --output backward.svg
 ### Method-level call tree to text and SVG
 
 ```bash
-$UV fw-calltree \
+$UV calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern '^com\.example\.' \
   > calltree.json
 
@@ -999,14 +840,13 @@ $UV calltree-to-dot --input calltree.json --svg --output calltree.svg
 ### Forward trace to flat execution paths
 
 ```bash
-$B xtrace \
-  --call-graph callgraph.json \
-  --from com.example.app.OrderService \
-  --from-line 17 \
-  --cfg-output forward.json \
-  --stmt-ast-output forward-stmts.json
+$B buildcg --output callgraph.json
+$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
 
-$UV xtrace-inter-slice \
+$UV cfg-root --input cfg-index.json --from com.example.app.OrderService --from-line 17 \
+  --output forward.json
+
+$UV xtrace-slice \
   --input forward.json \
   --from com.example.app.OrderService --from-line 17 \
   --to com.example.app.JdbcOrderRepository --to-line 7 \
@@ -1023,10 +863,10 @@ jq '.paths[0].steps' paths.json
 Find all statements that `orderId` in `processOrder` depends on, across method boundaries:
 
 ```bash
-$UV fw-calltree \
+$UV calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg --unbounded \
   | $B ddg-slice \
@@ -1042,22 +882,25 @@ jq '.nodes[].stmt' slice.json                        # statements in the slice
 
 ```bash
 $B buildcg --output callgraph.json
+$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
 
-$B xtrace --call-graph callgraph.json \
+$UV cfg-root --input cfg-index.json \
   --from com.example.app.OrderController --from-method handleGet \
-  --cfg-output trace.json --stmt-ast-output trace-stmts.json
+  --output forward.json
 
-$UV xtrace-expand-refs --input trace.json > expanded.json
+$UV xtrace-slice --expand-refs --input forward.json --output expanded.json
 
-$UV fw-calltree \
+$UV calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderController --method handleGet \
+  --from-class com.example.app.OrderController --from-method handleGet \
   --pattern 'com\.example' \
-  | $B ddg-inter-cfg > ddg-artifact.json
+  --output calltree.json
+
+$B ddg-inter-cfg --input calltree.json --output ddg-artifact.json
 
 $UV ast-emit \
   --source-root /path/to/source \
-  --calltree expanded.json \
+  --calltree calltree.json \
   --output ast.json
 
 $UV prolog-emit \
@@ -1072,10 +915,10 @@ swipl -g "consult('facts.pl')" \
 Without heap edges (LOCAL/PARAM/RETURN only):
 
 ```bash
-$UV fw-calltree \
+$UV calltree \
   --callgraph callgraph.json \
-  --class com.example.app.OrderService \
-  --method processOrder \
+  --from-class com.example.app.OrderService \
+  --from-method processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg \
   | $B ddg-slice \

@@ -159,7 +159,7 @@ flowchart TD
 | `scan-getbean` | `--beans` `--source-root` | UnifiedBeans JSON + Java source | UnifiedBeans `{beans}` with implicit wiring from `getBean()` calls |
 | `merge-beans` | `--jsf` `--spring` (repeatable) | UnifiedBeans inputs | Merged UnifiedBeans `{beans}` (JSF-first conflict resolution) |
 | `parse-web-xml` | `--web-xml (--faces\|--spring)` | `web.xml` | Config file path(s) — one per line for `--spring` |
-| `jspmap` | `--beans` `--call-graph` `--jsp` | UnifiedBeans + callgraph + JSP dir | flat `{nodes, calls, metadata}` |
+| `jspmap` | `--beans` `--call-graph` `--jsp-dir` | UnifiedBeans + callgraph + JSP dir | flat `{nodes, calls, metadata}` |
 
 ## Composition Example
 

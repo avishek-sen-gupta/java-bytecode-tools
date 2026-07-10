@@ -8,7 +8,7 @@ Extracts a `MethodCFG` for every project method without requiring an entry point
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--call-graph <file>` | yes | Call graph JSON from [`buildcg`](buildcg.md) |
+| `--call-graph <file>` | no | Call graph JSON from [`buildcg`](buildcg.md). When omitted, callees are computed on-demand from bytecode (includes library calls, producing `filtered` leaves for them) |
 | `--cfg-output <file>` | yes | Write the cfg-index JSON to this file |
 
 ## Input

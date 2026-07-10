@@ -51,6 +51,6 @@ uv --directory python run calltree \
 uv --directory python run jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
-  --jsp /path/to/jsps \
+  --jsp-dir /path/to/jsps \
   | uv --directory python run calltree-to-dot --svg --output jspmap.svg
 ```

@@ -132,9 +132,9 @@ Maps JSP EL actions through the call graph using a UnifiedBeans registry. Emits 
 |--------|----------|-------------|
 | `--beans <file>` | yes | UnifiedBeans JSON from `merge-beans` (or `-` for stdin) |
 | `--call-graph <file>` | yes | Call graph JSON from [`buildcg`](buildcg.md) |
-| `--jsp <dir>` | yes | Directory containing JSP files |
-| `--pattern <regex>` | no | Restrict Java call graph traversal to this pattern |
-| `--jsp-filter <path>` | no | Analyze only this JSP (relative to `--jsp`) |
+| `--jsp-dir <dir>` | yes | Directory containing JSP files |
+| `--pattern <regex>` | no | Restrict Java call graph traversal to this pattern (default: `.` = all) |
+| `--jsp-filter <path>` | no | Analyze only this JSP (relative to `--jsp-dir`) |
 | `--recurse` | no | Follow transitive `<jsp:include>` from `--jsp-filter` |
 | `--extensions <list>` | no | Comma-separated file extensions (default: `jsp,jspf,xhtml`) |
 | `--output <file>` | no | Write flat graph JSON to file (writes stdout if omitted) |
@@ -147,8 +147,8 @@ uv --directory python run merge-beans \
   --jsf jsf-beans.json \
   --spring spring-beans.json \
   | uv --directory python run jspmap \
-      --jsp /path/to/jsps \
-      --bean-registry - \
+      --jsp-dir /path/to/jsps \
+      --beans - \
       --call-graph callgraph.json \
       | uv --directory python run calltree-print
 
@@ -156,7 +156,7 @@ uv --directory python run merge-beans \
 uv --directory python run jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
-  --jsp /path/to/jsps \
+  --jsp-dir /path/to/jsps \
   --pattern '^com\.example\.' \
   | uv --directory python run calltree-to-dot --svg --output jspmap.svg
 
@@ -164,7 +164,7 @@ uv --directory python run jspmap \
 uv --directory python run jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
-  --jsp /path/to/jsps \
+  --jsp-dir /path/to/jsps \
   --jsp-filter admin/orders.jsp \
   --recurse \
   --output admin-orders.json
@@ -204,6 +204,6 @@ uv --directory python run merge-beans \
 uv --directory python run jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
-  --jsp ClientWar/WebContent \
+  --jsp-dir ClientWar/WebContent \
   | uv --directory python run calltree-to-dot --svg --output jspmap.svg
 ```

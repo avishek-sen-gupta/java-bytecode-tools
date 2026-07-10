@@ -138,7 +138,7 @@ class ForwardTracerTest {
           new ForwardTracer(
               new BytecodeTracer(
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
-                  "com.example.app",
+                  List.of("com.example.app"),
                   null));
       BlockTrace result = ft.buildBlockTrace(processOrderMethod);
 
@@ -153,7 +153,7 @@ class ForwardTracerTest {
           new ForwardTracer(
               new BytecodeTracer(
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
-                  "com.example.app",
+                  List.of("com.example.app"),
                   null));
       BlockTrace result = ft.buildBlockTrace(processOrderMethod);
 
@@ -170,7 +170,7 @@ class ForwardTracerTest {
           new ForwardTracer(
               new BytecodeTracer(
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
-                  "com.example.app",
+                  List.of("com.example.app"),
                   null));
       BlockTrace result = ft.buildBlockTrace(processOrderMethod);
 
@@ -188,7 +188,7 @@ class ForwardTracerTest {
           new ForwardTracer(
               new BytecodeTracer(
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
-                  "com.example.app",
+                  List.of("com.example.app"),
                   null));
       BlockTrace result = ft.buildBlockTrace(processOrderMethod);
 
@@ -229,7 +229,7 @@ class ForwardTracerTest {
           new ForwardTracer(
               new BytecodeTracer(
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
-                  "com.example.app",
+                  List.of("com.example.app"),
                   null));
       BlockTrace result = ft.buildBlockTrace(handleExceptionMethod);
 
@@ -245,7 +245,7 @@ class ForwardTracerTest {
           new ForwardTracer(
               new BytecodeTracer(
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
-                  "com.example.app",
+                  List.of("com.example.app"),
                   null));
       BlockTrace result = ft.buildBlockTrace(handleExceptionMethod);
 
@@ -267,7 +267,7 @@ class ForwardTracerTest {
           new ForwardTracer(
               new BytecodeTracer(
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
-                  "com.example.app",
+                  List.of("com.example.app"),
                   null));
       BlockTrace result = ft.buildBlockTrace(handleExceptionMethod);
       List<CfgBlock> blocks = result.blocks();
@@ -291,7 +291,7 @@ class ForwardTracerTest {
           new ForwardTracer(
               new BytecodeTracer(
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
-                  "com.example.app",
+                  List.of("com.example.app"),
                   null));
       BlockTrace result = ft.buildBlockTrace(handleExceptionMethod);
 
@@ -313,7 +313,7 @@ class ForwardTracerTest {
           new ForwardTracer(
               new BytecodeTracer(
                   Paths.get("../../test-fixtures/classes").toAbsolutePath().toString(),
-                  "com.example.app",
+                  List.of("com.example.app"),
                   null));
       BlockTrace result = ft.buildBlockTrace(handleExceptionMethod);
       List<CfgEdge> trapEdges =

@@ -74,7 +74,7 @@ class CallGraphBuilderTest {
     @Test
     void producesNonEmptyGraphForTestFixtures() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
-      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      BytecodeTracer tracer = new BytecodeTracer(classpath, List.of("com.example.app"), null);
       CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
 
       CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
@@ -86,7 +86,7 @@ class CallGraphBuilderTest {
     @Test
     void graphContainsExpectedCallerToCalleeEdge() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
-      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      BytecodeTracer tracer = new BytecodeTracer(classpath, List.of("com.example.app"), null);
       CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
 
       CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
@@ -102,7 +102,7 @@ class CallGraphBuilderTest {
     @Test
     void overloadedMethodResolvesToExactSignature() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
-      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      BytecodeTracer tracer = new BytecodeTracer(classpath, List.of("com.example.app"), null);
       CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
 
       CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
@@ -124,7 +124,7 @@ class CallGraphBuilderTest {
     @Test
     void constructorCallProducesEdgeToInit() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
-      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      BytecodeTracer tracer = new BytecodeTracer(classpath, List.of("com.example.app"), null);
       CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
 
       CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
@@ -143,7 +143,7 @@ class CallGraphBuilderTest {
     @Test
     void privateMethodCallProducesEdge() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
-      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      BytecodeTracer tracer = new BytecodeTracer(classpath, List.of("com.example.app"), null);
       CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
 
       CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
@@ -162,7 +162,7 @@ class CallGraphBuilderTest {
     @Test
     void superCallProducesEdgeToParentMethod() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
-      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      BytecodeTracer tracer = new BytecodeTracer(classpath, List.of("com.example.app"), null);
       CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
 
       CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
@@ -179,7 +179,7 @@ class CallGraphBuilderTest {
     @Test
     void inheritedMethodCallResolvesToParentClass() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
-      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      BytecodeTracer tracer = new BytecodeTracer(classpath, List.of("com.example.app"), null);
       CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
 
       CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
@@ -198,7 +198,7 @@ class CallGraphBuilderTest {
     @Test
     void transitiveInterfaceImplementationProducesEdge() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
-      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      BytecodeTracer tracer = new BytecodeTracer(classpath, List.of("com.example.app"), null);
       CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
 
       CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
@@ -220,7 +220,7 @@ class CallGraphBuilderTest {
     @Test
     void deepTransitiveInterfaceChainProducesEdge() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
-      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      BytecodeTracer tracer = new BytecodeTracer(classpath, List.of("com.example.app"), null);
       CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
 
       CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
@@ -240,7 +240,7 @@ class CallGraphBuilderTest {
     @Test
     void transitiveImplAppearsExactlyOnceInCallees() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
-      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      BytecodeTracer tracer = new BytecodeTracer(classpath, List.of("com.example.app"), null);
       CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
 
       CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();
@@ -259,7 +259,7 @@ class CallGraphBuilderTest {
     @Test
     void methodLinesHaveValidRanges() {
       String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
-      BytecodeTracer tracer = new BytecodeTracer(classpath, "com.example.app", null);
+      BytecodeTracer tracer = new BytecodeTracer(classpath, List.of("com.example.app"), null);
       CallGraphBuilder cgBuilder = new CallGraphBuilder(tracer);
 
       CallGraphBuilder.CallGraphResult result = cgBuilder.buildCallGraph();

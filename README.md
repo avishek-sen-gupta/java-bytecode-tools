@@ -63,10 +63,10 @@ scripts/
 ## Command Shape
 
 ```bash
-scripts/bytecode.sh [--prefix <package-prefix>] <classpath> <subcommand> [options]
+scripts/bytecode.sh [--prefix <package-prefix>]... <classpath> <subcommand> [options]
 ```
 
-- `--prefix` limits analysis to classes whose name starts with the given prefix
+- `--prefix` limits analysis to classes whose name starts with the given prefix; repeatable — a class is included if it matches any given prefix
 - Java commands write JSON to stdout; use `--output <file>` to write a file
 - Python tools: `uv --directory python run <tool>`; read stdin when `--input` is omitted, write stdout when `--output` is omitted
 

@@ -14,7 +14,7 @@ class ForwardCallTreeBuilderTest {
 
   @Test
   void build_returns_nodes_calls_and_metadata() {
-    var tracer = new BytecodeTracer(CP, "com.example.app", null);
+    var tracer = new BytecodeTracer(CP, List.of("com.example.app"), null);
     var builder = new ForwardCallTreeBuilder(tracer);
     CallTree result = builder.build("com.example.app.OrderService", "processOrder", List.of(), 0);
 
@@ -37,7 +37,7 @@ class ForwardCallTreeBuilderTest {
 
   @Test
   void build_respects_max_depth() {
-    var tracer = new BytecodeTracer(CP, "com.example.app", null);
+    var tracer = new BytecodeTracer(CP, List.of("com.example.app"), null);
     var builder = new ForwardCallTreeBuilder(tracer);
     CallTree depth1 = builder.build("com.example.app.OrderService", "processOrder", List.of(), 1);
     CallTree unlimited =

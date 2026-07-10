@@ -3,6 +3,7 @@ package org.mojo.tools.bytecode;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Paths;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
@@ -28,7 +29,7 @@ class BidirectionalCallTreeBuilderTest {
 
   @BeforeAll
   static void buildOnce() {
-    var tracer = new BytecodeTracer(CP, "com.example.app", null);
+    var tracer = new BytecodeTracer(CP, List.of("com.example.app"), null);
     result = new BidirectionalCallTreeBuilder(tracer).build(SEED_SIG);
   }
 

@@ -22,7 +22,7 @@ class UsagesBuilderTest {
 
     @BeforeAll
     static void setUp() {
-      builder = new UsagesBuilder(new BytecodeTracer(CP, "com.example.app", null));
+      builder = new UsagesBuilder(new BytecodeTracer(CP, List.of("com.example.app"), null));
     }
 
     @Test
@@ -88,7 +88,7 @@ class UsagesBuilderTest {
 
     @BeforeAll
     static void setUp() {
-      builder = new UsagesBuilder(new BytecodeTracer(CP, "com.example.app", null));
+      builder = new UsagesBuilder(new BytecodeTracer(CP, List.of("com.example.app"), null));
     }
 
     @Test

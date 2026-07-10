@@ -1,5 +1,6 @@
 package org.mojo.tools.bytecode.cli;
 
+import java.util.List;
 import picocli.CommandLine;
 import picocli.CommandLine.*;
 
@@ -9,9 +10,10 @@ import picocli.CommandLine.*;
     description = {
       "SootUp-based interprocedural bytecode analysis.",
       "",
-      "Usage: bytecode [--prefix <pkg.>] <classpath> <subcommand> [options]",
+      "Usage: bytecode [--prefix <pkg.>]... <classpath> <subcommand> [options]",
       "",
       "  --prefix  Limit analysis to classes whose FQCN starts with this string.",
+      "            Repeatable — a class is included if it matches any given prefix.",
       "            Without it, every class visible on the classpath is analyzed.",
       "  classpath Colon-separated compiled .class directories or jars.",
       "",
@@ -35,9 +37,9 @@ public class CLI implements Runnable {
 
   @Option(
       names = "--prefix",
-      defaultValue = "",
-      description = "Limit analysis to classes whose FQCN starts with this prefix")
-  String prefix;
+      description =
+          "Limit analysis to classes whose FQCN starts with this prefix (repeatable — OR-matched)")
+  List<String> prefixes = List.of();
 
   @Parameters(
       index = "0",

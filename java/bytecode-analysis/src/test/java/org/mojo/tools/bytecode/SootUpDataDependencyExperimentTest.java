@@ -28,7 +28,7 @@ class SootUpDataDependencyExperimentTest {
 
   @BeforeAll
   static void setUp() {
-    tracer = new BytecodeTracer(CLASSPATH, "com.example.app", null);
+    tracer = new BytecodeTracer(CLASSPATH, List.of("com.example.app"), null);
   }
 
   @Test

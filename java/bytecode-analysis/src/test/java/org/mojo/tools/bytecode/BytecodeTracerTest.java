@@ -3,6 +3,7 @@ package org.mojo.tools.bytecode;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Paths;
+import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mojo.tools.bytecode.output.IntraTrace;
@@ -17,7 +18,35 @@ class BytecodeTracerTest {
 
   @BeforeAll
   static void setUp() {
-    tracer = new BytecodeTracer(CP, "com.example.app", null);
+    tracer = new BytecodeTracer(CP, List.of("com.example.app"), null);
+  }
+
+  @Test
+  void getProjectClasses_includesClassesMatchingEitherOfTwoPrefixes() {
+    var multiPrefixTracer =
+        new BytecodeTracer(CP, List.of("com.example.app.Order", "com.example.app.Deep"), null);
+
+    List<String> fqcns =
+        multiPrefixTracer.getProjectClasses().stream()
+            .map(c -> c.getType().getFullyQualifiedName())
+            .toList();
+
+    assertTrue(fqcns.contains("com.example.app.OrderService"));
+    assertTrue(fqcns.contains("com.example.app.DeepImpl"));
+    assertFalse(fqcns.contains("com.example.app.BaseService"));
+  }
+
+  @Test
+  void getProjectClasses_withSinglePrefix_filtersAsBefore() {
+    var singlePrefixTracer = new BytecodeTracer(CP, List.of("com.example.app.Order"), null);
+
+    List<String> fqcns =
+        singlePrefixTracer.getProjectClasses().stream()
+            .map(c -> c.getType().getFullyQualifiedName())
+            .toList();
+
+    assertTrue(fqcns.contains("com.example.app.OrderService"));
+    assertFalse(fqcns.contains("com.example.app.DeepImpl"));
   }
 
   @Test

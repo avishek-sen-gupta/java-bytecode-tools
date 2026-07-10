@@ -2,7 +2,7 @@
 
 Scans all project classes matching the prefix, extracts invoke statements, and records caller-to-callee edges. Resolves polymorphic dispatch by mapping interfaces to concrete implementations.
 
-**Invocation:** `scripts/bytecode.sh [--prefix <pkg>] <classpath> buildcg [options]`
+**Invocation:** `scripts/bytecode.sh [--prefix <pkg>]... <classpath> buildcg [options]`
 
 ## Options
 

@@ -2,7 +2,7 @@
 
 Enriches a `calltree` flat graph with per-method data dependency graphs (DDGs) and CFG edges. Produces the artifact consumed by [`ddg-slice`](ddg-slice.md).
 
-**Invocation:** `scripts/bytecode.sh [--prefix <pkg>] <classpath> ddg-inter-cfg [options]`
+**Invocation:** `scripts/bytecode.sh [--prefix <pkg>]... <classpath> ddg-inter-cfg [options]`
 
 ## Options
 

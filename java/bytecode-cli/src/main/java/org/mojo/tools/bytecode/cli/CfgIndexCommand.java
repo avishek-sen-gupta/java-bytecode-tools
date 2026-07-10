@@ -43,7 +43,7 @@ class CfgIndexCommand extends BaseCommand {
       long startMs = System.currentTimeMillis();
 
       System.err.println("[cfg-index] Loading project classes...");
-      BytecodeTracer tracer = new BytecodeTracer(parent.classpath, parent.prefix, callGraphFile);
+      BytecodeTracer tracer = new BytecodeTracer(parent.classpath, parent.prefixes, callGraphFile);
       Map<String, SootMethod> sigToMethod = indexProjectMethods(tracer);
       System.err.println("[cfg-index] Found " + sigToMethod.size() + " methods with bodies");
 

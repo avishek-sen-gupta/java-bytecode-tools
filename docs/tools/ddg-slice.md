@@ -2,7 +2,7 @@
 
 Performs an interprocedural backward slice from a seed variable in a given method. Walks DDG edges backward and crosses method boundaries via parameter identity statements and return values.
 
-**Invocation:** `scripts/bytecode.sh [--prefix <pkg>] <classpath> ddg-slice [options]`
+**Invocation:** `scripts/bytecode.sh [--prefix <pkg>]... <classpath> ddg-slice [options]`
 
 ## Options
 

@@ -2,7 +2,7 @@
 
 Extracts a `MethodCFG` for every project method without requiring an entry point. All methods are included; callees within the project are marked as `ref` leaves, callees outside (library calls, filtered-out classes) as `filtered` leaves. The output feeds [`cfg-root`](cfg-root.md).
 
-**Invocation:** `scripts/bytecode.sh [--prefix <pkg>] <classpath> cfg-index [options]`
+**Invocation:** `scripts/bytecode.sh [--prefix <pkg>]... <classpath> cfg-index [options]`
 
 ## Options
 

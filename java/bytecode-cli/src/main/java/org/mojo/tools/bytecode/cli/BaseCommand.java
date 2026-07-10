@@ -22,7 +22,7 @@ abstract class BaseCommand implements Runnable {
           .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
   BytecodeTracer createTracer() {
-    return new BytecodeTracer(parent.classpath, parent.prefix, null);
+    return new BytecodeTracer(parent.classpath, parent.prefixes, null);
   }
 
   protected void writeJson(Path output, Object result, String label) throws IOException {

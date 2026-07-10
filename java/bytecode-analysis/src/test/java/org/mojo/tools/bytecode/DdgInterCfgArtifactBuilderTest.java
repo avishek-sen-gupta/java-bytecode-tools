@@ -36,7 +36,7 @@ class DdgInterCfgArtifactBuilderTest {
   @BeforeAll
   static void setUp() {
     String classpath = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
-    tracer = new BytecodeTracer(classpath, "com.example.app", null);
+    tracer = new BytecodeTracer(classpath, List.of("com.example.app"), null);
   }
 
   private static CallTreeNode methodNode(String className, String method, String methodSignature) {

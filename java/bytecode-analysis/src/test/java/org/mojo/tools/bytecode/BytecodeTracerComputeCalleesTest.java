@@ -13,7 +13,7 @@ class BytecodeTracerComputeCalleesTest {
 
   @Test
   void computeCallees_returns_callees_of_processOrder() {
-    var tracer = new BytecodeTracer(CP, "com.example.app", null);
+    var tracer = new BytecodeTracer(CP, List.of("com.example.app"), null);
     String sig = "<com.example.app.OrderService: java.lang.String processOrder(int)>";
     List<String> callees = tracer.computeCallees(sig);
     assertFalse(callees.isEmpty(), "processOrder must call at least one other method");
@@ -34,7 +34,7 @@ class BytecodeTracerComputeCalleesTest {
 
   @Test
   void computeCallees_returns_empty_for_unknown_sig() {
-    var tracer = new BytecodeTracer(CP, "com.example.app", null);
+    var tracer = new BytecodeTracer(CP, List.of("com.example.app"), null);
     List<String> callees = tracer.computeCallees("<com.example.app.NoSuch: void missing()>");
     assertEquals(List.of(), callees);
   }

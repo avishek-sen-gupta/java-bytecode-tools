@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.zip.ZipEntry;
@@ -71,7 +72,8 @@ class BytecodeTracerWarClasspathTest {
   void war_file_as_classpath_entry_resolves_a_packaged_class(@TempDir Path dir) throws Exception {
     Path warFile = buildFixtureWar(dir);
 
-    BytecodeTracer tracer = new BytecodeTracer(warFile.toString(), "com.example.app", null);
+    BytecodeTracer tracer =
+        new BytecodeTracer(warFile.toString(), List.of("com.example.app"), null);
 
     LineMapOutput result = tracer.dumpLineMap("com.example.app.OrderService");
 

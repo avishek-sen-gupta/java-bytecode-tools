@@ -24,7 +24,7 @@ public class BytecodeTracer {
 
   private final JavaView view;
   private final String classpath;
-  private final String projectPrefix;
+  private final List<String> projectPrefixes;
   private final Path callGraphCache;
   private final StmtAnalyzer stmtAnalyzer;
   private final MethodResolver methodResolver;
@@ -32,10 +32,10 @@ public class BytecodeTracer {
   private final IntraproceduralSlicer slicer;
   private final LineMapReporter lineMapReporter;
 
-  public BytecodeTracer(String classpath, String prefix, Path callGraphCache) {
+  public BytecodeTracer(String classpath, List<String> prefixes, Path callGraphCache) {
     this.view = buildView(classpath);
     this.classpath = classpath;
-    this.projectPrefix = prefix;
+    this.projectPrefixes = prefixes;
     this.callGraphCache = callGraphCache;
     this.stmtAnalyzer = new StmtAnalyzer();
     this.methodResolver = new MethodResolver(view, stmtAnalyzer);
@@ -80,11 +80,15 @@ public class BytecodeTracer {
   }
 
   public List<JavaSootClass> getProjectClasses() {
-    log.info("[init] Enumerating classes (prefix={})...", projectPrefix);
+    log.info("[init] Enumerating classes (prefixes={})...", projectPrefixes);
     long t = System.currentTimeMillis();
     var stream = view.getClasses();
-    if (projectPrefix != null && !projectPrefix.isBlank()) {
-      stream = stream.filter(c -> c.getType().getFullyQualifiedName().startsWith(projectPrefix));
+    if (!projectPrefixes.isEmpty()) {
+      stream =
+          stream.filter(
+              c ->
+                  projectPrefixes.stream()
+                      .anyMatch(c.getType().getFullyQualifiedName()::startsWith));
     }
     List<JavaSootClass> result = stream.collect(Collectors.toList());
     log.info("[init] Found {} classes in {}ms", result.size(), System.currentTimeMillis() - t);

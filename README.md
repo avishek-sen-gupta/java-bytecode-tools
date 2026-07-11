@@ -111,8 +111,6 @@ directory) are outside the WAR and won't be visible to the analysis.
 
 ## Documentation
 
-**[docs/ARCHITECTURE-OVERVIEW.md](docs/ARCHITECTURE-OVERVIEW.md)** — deep-dive on the repo as a whole: module map, end-to-end walkthrough with real output, the DB index and Prolog inference layer, and where/how this toolkit gets used.
-
 **[docs/tool-order.md](docs/tool-order.md)** — full pipeline diagram showing how all tools connect, with a complete tool index.
 
 ### Individual tool docs

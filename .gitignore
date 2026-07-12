@@ -49,6 +49,9 @@ java/per-test-jacoco/.settings/
 java/catch-recorder/.classpath
 java/catch-recorder/.project
 java/catch-recorder/.settings/
+java/bytecode-cprover/.classpath
+java/bytecode-cprover/.project
+java/bytecode-cprover/.settings/
 
 # Standalone module Eclipse files
 logging-agent/.classpath

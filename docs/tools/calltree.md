@@ -8,16 +8,15 @@ Walks the call graph from a named entry point (forward) or toward a target metho
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--callgraph <file>` | yes | Call graph JSON from [`buildcg`](buildcg.md) |
+| `--callgraph <file>`, `-g <file>` | yes | Call graph JSON from [`buildcg`](buildcg.md) |
 | `--from-class <fqcn>` | no* | Entry class for forward or bidirectional traversal |
 | `--from-method <name>` | no* | Entry method for forward or bidirectional traversal |
 | `--to-class <fqcn>` | no* | Target class for backward or bidirectional traversal |
 | `--to-method <name>` | no* | Target method for backward or bidirectional traversal |
-| `--pattern <regex>` | no | Restrict traversal to methods matching this regex |
+| `--pattern <regex>` | no | Restrict traversal to methods matching this regex (repeatable; patterns are ORed) |
 | `--max-depth <n>` | no | Cap backward BFS depth |
 | `--max-chains <n>` | no | Cap number of returned chains (default: 50) |
-| `--input <file>` | no | Read from file instead of callgraph option |
-| `--output <file>` | no | Write to file instead of stdout |
+| `--output <file>`, `-o <file>` | no | Write to file instead of stdout |
 
 \* At least one of `--from-*` or `--to-*` is required.
 
@@ -35,31 +34,57 @@ Walks the call graph from a named entry point (forward) or toward a target metho
 
 ## Output Schema — flat `{nodes, calls, metadata}` graph
 
+`nodes` is a DICT keyed by method signature, not an array. Each edge in `calls` carries
+`edge_info` (always present, possibly empty) plus an optional `callSiteLine`.
+
 ```json
 {
-  "metadata": { "root": "<com.example.app.OrderService: void processOrder()>" },
-  "nodes": [
-    {
-      "id": "<com.example.app.OrderService: void processOrder()>",
-      "className": "OrderService",
-      "methodName": "processOrder",
-      "filtered": false,
-      "cycle": false
+  "nodes": {
+    "<com.example.app.OrderService: java.lang.String processOrder(int)>": {
+      "node_type": "java_method",
+      "class": "com.example.app.OrderService",
+      "method": "processOrder",
+      "methodSignature": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
+      "lineStart": 17,
+      "lineEnd": 23
     }
-  ],
+  },
   "calls": [
     {
-      "from": "<com.example.app.OrderService: void processOrder()>",
-      "to":   "<com.example.app.JdbcOrderRepository: Order findById(int)>",
-      "filtered": false,
-      "cycle": false
+      "from": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
+      "to": "<com.example.app.JdbcOrderRepository: java.lang.String findById(int)>",
+      "edge_info": {}
+    },
+    {
+      "from": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
+      "to": "<com.example.app.OrderService: java.lang.String transform(java.lang.String)>",
+      "edge_info": {},
+      "callSiteLine": 21
+    },
+    {
+      "from": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
+      "to": "<com.example.app.JdbcOrderRepository: java.lang.String findById(int)>",
+      "filtered": true,
+      "edge_info": {}
     }
-  ]
+  ],
+  "metadata": {
+    "tool": "calltree",
+    "entryClass": "com.example.app.OrderService",
+    "entryMethod": "processOrder",
+    "root": "<com.example.app.OrderService: java.lang.String processOrder(int)>"
+  }
 }
 ```
 
-- `filtered: true` — callee was out of scope (not matching `--pattern`)
-- `cycle: true` — recursive call, not expanded further
+- `nodes[sig]` — one entry per method reached, keyed by its method signature; `node_type` is
+  always `"java_method"`
+- `calls[].edge_info` — edge-level metadata object, always present (empty `{}` unless populated
+  by a later pass such as `ddg-inter-cfg`)
+- `calls[].filtered: true` — top-level flag on the edge; callee was out of scope (not matching
+  `--pattern`) and was not expanded further
+- `calls[].cycle: true` — top-level flag on the edge; recursive call, not expanded further
+- `calls[].callSiteLine` — source line of the call site, when known
 
 ## Examples
 

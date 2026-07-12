@@ -19,45 +19,84 @@ Performs an interprocedural backward slice from a seed variable in a given metho
 
 ## Output Schema
 
+Field names are snake_case (`stmt_id`, not `stmtId`) — same shared Jackson `ObjectMapper`
+convention as [`ddg-inter-cfg`](ddg-inter-cfg.md). `kind` values are UPPERCASE.
+
 ```json
 {
   "seed": {
-    "method": "<com.example.app.OrderController: java.lang.String handleGet(int)>",
-    "local_var": "$stack3"
+    "method": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
+    "local_var": "result"
   },
   "nodes": [
     {
-      "method": "<com.example.app.OrderController: java.lang.String handleGet(int)>",
-      "stmtId": "s3",
-      "stmt": "$stack3 = virtualinvoke ...",
-      "line": 15,
-      "kind": "assign_invoke"
+      "method": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
+      "stmt_id": "s6",
+      "stmt": "result = virtualinvoke this.<com.example.app.OrderService: java.lang.String transform(java.lang.String)>(order)",
+      "local_var": "result",
+      "line": 21,
+      "kind": "ASSIGN_INVOKE"
     },
     {
       "method": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
-      "stmtId": "s9",
-      "stmt": "return result",
-      "line": 21,
-      "kind": "return"
+      "stmt_id": "s2",
+      "stmt": "this := @this: com.example.app.OrderService",
+      "local_var": "this",
+      "line": 17,
+      "kind": "IDENTITY"
+    },
+    {
+      "method": "<com.example.app.OrderService: java.lang.String transform(java.lang.String)>",
+      "stmt_id": "s3",
+      "stmt": "return $stack2",
+      "local_var": "$stack2",
+      "line": 33,
+      "kind": "RETURN"
     }
   ],
   "edges": [
     {
-      "from": { "method": "<...processOrder...>", "stmtId": "s9" },
-      "to":   { "method": "<...handleGet...>",    "stmtId": "s3" },
-      "edge_info": { "kind": "return" }
+      "from": {
+        "method": "<com.example.app.OrderService: java.lang.String transform(java.lang.String)>",
+        "stmt_id": "s3"
+      },
+      "to": {
+        "method": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
+        "stmt_id": "s6"
+      },
+      "edge_info": { "kind": "RETURN" }
+    },
+    {
+      "from": {
+        "method": "<com.example.app.OrderController: java.lang.String handleGet(int)>",
+        "stmt_id": "s0"
+      },
+      "to": {
+        "method": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
+        "stmt_id": "s3"
+      },
+      "edge_info": { "kind": "PARAM" }
     }
   ]
 }
 ```
 
+- `nodes[].local_var` — the local variable name the node contributes to the slice (may be a
+  bare Java name, a `$stack`/SSA temp, `this`, or a parameter name)
+- `nodes[].kind` — one of `ASSIGN`, `ASSIGN_INVOKE`, `IDENTITY`, `RETURN` (uppercase, same
+  vocabulary as `ddg-inter-cfg` node kinds)
+
 ### Edge kinds in output
+
+Same vocabulary as [`ddg-inter-cfg`](ddg-inter-cfg.md#edge-kinds) — reused verbatim, all
+UPPERCASE. There is no separate `"ddg"` kind.
 
 | Kind | Description |
 |------|-------------|
-| `ddg` | Intra-method DDG edge |
-| `param` | Cross-method argument → parameter |
-| `return` | Cross-method callee return → caller use |
+| `LOCAL` | Def-use on a Jimple local variable, intra-method |
+| `PARAM` | Cross-method argument → parameter |
+| `RETURN` | Cross-method callee return value → caller use site |
+| `HEAP` | Field read/write via conservative may-alias (present only when the upstream `ddg-inter-cfg` artifact was built with `--unbounded`) |
 
 ## Examples
 

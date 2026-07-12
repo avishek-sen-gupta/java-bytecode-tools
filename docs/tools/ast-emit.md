@@ -22,21 +22,76 @@ Extracts AST facts from Java source files for the methods in a `calltree` flat g
 
 ## Output Schema
 
+`classes` is a LIST, not a dict keyed by FQCN — there is no `methods` grouping. Each class
+object carries a flat tree-sitter `nodes` list (with `parent`/`children` links) plus separate
+`declarations`/`imports` arrays, and a top-level `metadata` object describes the run.
+
 ```json
 {
-  "classes": {
-    "com.example.app.OrderService": {
-      "methods": {
-        "processOrder": {
-          "ast": [ ... ]
+  "classes": [
+    {
+      "class_name": "com.example.app.OrderService",
+      "source_file": "/abs/path/test-fixtures/src/com/example/app/OrderService.java",
+      "scoped_by_calltree": true,
+      "nodes": [
+        {
+          "id": "n0",
+          "kind": "package",
+          "parent": null,
+          "start_line": 1,
+          "end_line": 1,
+          "text": null,
+          "children": []
+        },
+        {
+          "id": "n3",
+          "kind": "field_declaration",
+          "parent": "n2",
+          "start_line": 9,
+          "end_line": 9,
+          "text": null,
+          "children": []
         }
-      }
+      ],
+      "declarations": {
+        "fields": [
+          { "name": "repo", "type": "OrderRepository", "line": 9 }
+        ],
+        "methods": [
+          {
+            "name": "processOrder",
+            "return_type": "String",
+            "start_line": 16,
+            "end_line": 24,
+            "params": [ { "index": 0, "name": "id", "type": "int", "line": 16 } ]
+          }
+        ],
+        "local_vars": []
+      },
+      "imports": []
     }
+  ],
+  "metadata": {
+    "source_dir": "/abs/path/test-fixtures/src",
+    "calltree_classes": 2,
+    "transitive_classes": 0,
+    "total_classes": 2,
+    "tool": "ast-emit",
+    "version": "0.1.0"
   }
 }
 ```
 
-The AST nodes are tree-sitter parse tree nodes with declarations extracted per method.
+- `classes[]` — one entry per class reached, both seed classes from the `calltree` and any
+  classes pulled in transitively via type references
+- `classes[].scoped_by_calltree` — `true` for classes that were seed nodes in the input
+  `calltree`; `false` for classes pulled in only via transitive type-reference resolution
+- `classes[].nodes` — flat list of tree-sitter parse tree nodes; `parent`/`children` hold node
+  `id` references, not nested objects
+- `classes[].declarations` — `fields`/`methods`/`local_vars` extracted per class (not nested
+  under each method)
+- `metadata.calltree_classes` / `transitive_classes` / `total_classes` — counts of seed vs.
+  transitively-discovered vs. all classes in the output
 
 ## Examples
 

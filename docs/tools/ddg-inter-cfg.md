@@ -18,14 +18,28 @@ Enriches a `calltree` flat graph with per-method data dependency graphs (DDGs) a
 
 ## Output Schema — ddg-inter-cfg artifact (v2)
 
+The shared Jackson `ObjectMapper` used across this project is configured for SNAKE_CASE
+property naming, so all `ddg` fields are snake_case (`stmt_id`, not `stmtId`). Note that
+`calltree.nodes[].class_name`/`method_name` are also snake_case here — this differs from the
+camelCase `class`/`method` fields `calltree` itself emits, because this artifact re-serializes
+the calltree nodes through the same ObjectMapper.
+
 ```json
 {
   "metadata": {
-    "root": "<com.example.app.OrderService: java.lang.String processOrder(int)>"
+    "root": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
+    "tool": "ddg-inter-cfg",
+    "inputTool": "calltree"
   },
   "calltree": {
     "nodes": [
-      { "id": "<sig>", "className": "OrderService", "methodName": "processOrder" }
+      {
+        "id": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
+        "class_name": "com.example.app.OrderService",
+        "method_name": "processOrder",
+        "return_type": { "kind": "class", "fqcn": "java.lang.String" },
+        "param_types": [ { "kind": "class", "fqcn": "int" } ]
+      }
     ],
     "edges": [
       { "from": "<caller-sig>", "to": "<callee-sig>" }
@@ -34,28 +48,82 @@ Enriches a `calltree` flat graph with per-method data dependency graphs (DDGs) a
   "ddg": {
     "nodes": [
       {
+        "id": "<sig>#s0",
+        "method": "<sig>",
+        "stmt_id": "s0",
+        "stmt": "if order != null",
+        "line": 18,
+        "kind": "ASSIGN",
+        "call": {},
+        "left_op": null,
+        "right_op": null,
+        "invoke_expr": null,
+        "return_op": null
+      },
+      {
+        "id": "<sig>#s5",
+        "method": "<sig>",
+        "stmt_id": "s5",
+        "stmt": "result = virtualinvoke this.<com.example.app.OrderService: java.lang.String transform(java.lang.String)>(order)",
+        "line": 21,
+        "kind": "ASSIGN_INVOKE",
+        "call": { "targetMethodSignature": "<com.example.app.OrderService: java.lang.String transform(java.lang.String)>" },
+        "left_op": { "name": "result", "kind": "local", "type": "java.lang.String" },
+        "right_op": {
+          "kind": "virtual_invoke_expr",
+          "method": "<com.example.app.OrderService: java.lang.String transform(java.lang.String)>",
+          "base": { "name": "this", "kind": "local", "type": "com.example.app.OrderService" },
+          "arg0": { "name": "order", "kind": "local", "type": "java.lang.String" }
+        },
+        "invoke_expr": {
+          "kind": "virtual_invoke_expr",
+          "method": "<com.example.app.OrderService: java.lang.String transform(java.lang.String)>",
+          "base": { "name": "this", "kind": "local", "type": "com.example.app.OrderService" },
+          "arg0": { "name": "order", "kind": "local", "type": "java.lang.String" }
+        },
+        "return_op": null
+      },
+      {
         "id": "<sig>#s1",
         "method": "<sig>",
-        "stmtId": "s1",
-        "stmt": "i0 := @parameter0: int",
-        "line": -1,
-        "kind": "IDENTITY"
+        "stmt_id": "s1",
+        "stmt": "return result",
+        "line": 23,
+        "kind": "RETURN",
+        "call": {},
+        "left_op": null,
+        "right_op": null,
+        "invoke_expr": null,
+        "return_op": { "name": "result", "kind": "local", "type": "java.lang.String" }
       }
     ],
     "edges": [
-      { "from": "<sig>#s1", "to": "<sig>#s6", "edge_info": { "kind": "LOCAL" } },
+      { "from": "<sig>#s5", "to": "<sig>#s0", "edge_info": { "kind": "LOCAL" } },
       {
-        "from": "<sigA>#s5",
-        "to": "<sigB>#s2",
+        "from": "<com.example.app.FieldProvenanceService: void update(int)>#s0",
+        "to": "<com.example.app.FieldProvenanceService: int read()>#s1",
         "edge_info": {
           "kind": "HEAP",
-          "field": "<com.example.app.Order: java.lang.String status>"
+          "field": "<com.example.app.FieldProvenanceService: int count>"
         }
       }
     ]
-  }
+  },
+  "field_types": {}
 }
 ```
+
+- `ddg.nodes[].call` — present (possibly `{}`) on every node; populated with
+  `targetMethodSignature` for `ASSIGN_INVOKE`/`INVOKE` statements
+- `ddg.nodes[].left_op` / `right_op` — assignment operands for `ASSIGN`/`ASSIGN_INVOKE` nodes;
+  `null` otherwise
+- `ddg.nodes[].invoke_expr` — the invoke expression for `INVOKE`/`ASSIGN_INVOKE` nodes; `null`
+  otherwise
+- `ddg.nodes[].return_op` — the returned value descriptor for `RETURN` nodes; `null` otherwise
+- `ddg.nodes[].kind` — one of `ASSIGN`, `ASSIGN_INVOKE`, `IDENTITY`, `INVOKE`, `RETURN`
+- `field_types` — top-level map of field signature → type tree, populated as fields are
+  resolved during DDG construction (may be `{}` when no field-typed data flows through the
+  traced slice)
 
 ### Edge kinds
 

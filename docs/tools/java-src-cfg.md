@@ -18,9 +18,10 @@ Builds an intraprocedural CFG from a Java source file using tree-sitter. Handles
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--source <file>` | yes | Java source file path |
+| `--source-file <file>` | yes | Java source file path |
 | `--class <fqcn>` | yes | Fully-qualified class name |
 | `--method <name>` | yes | Method name |
+| `--line <n>` | no | Declaration start line, to disambiguate an overloaded method (default: first match) |
 | `--output <file>` | no | Write CFG JSON to file (writes stdout if omitted) |
 
 ## Input
@@ -36,27 +37,48 @@ A `.java` source file. No prior tool output required.
     "method": "processOrder",
     "blocks": [
       {
-        "id": "b0",
+        "id": "B0",
         "stmts": [
-          { "line": 12, "text": "Order o = repo.findById(id);" }
+          { "line": 17, "text": "String order = repo.findById(id);" }
+        ]
+      },
+      {
+        "id": "B1",
+        "stmts": [
+          { "line": 18, "text": "(order == null)" }
         ]
       }
     ],
     "edges": [
-      { "from": "b0", "to": "b1", "label": "T" }
+      { "fromBlock": "B0", "toBlock": "B1" },
+      { "fromBlock": "B1", "toBlock": "B2", "label": "T" },
+      { "fromBlock": "B1", "toBlock": "B3", "label": "F" }
     ],
-    "regions": []
+    "regions": [],
+    "traps": [],
+    "children": []
   }
 }
 ```
+
+Block `id`s are uppercase (`B0`, `B1`, ...). Edge keys are `fromBlock`/`toBlock`, not `from`/`to`. `traps` (exception handler regions) and `children` (nested/lambda method traces) are always present, even when empty.
 
 ## Examples
 
 ```bash
 uv --directory python run java-src-cfg \
-  --source src/main/java/com/example/app/OrderService.java \
+  --source-file src/main/java/com/example/app/OrderService.java \
   --class com.example.app.OrderService \
   --method processOrder \
+  --output cfg.json
+
+# Disambiguate an overloaded method by its declaration line
+# (OverloadedService has process(int) at line 5 and process(String) at line 9)
+uv --directory python run java-src-cfg \
+  --source-file src/main/java/com/example/app/OverloadedService.java \
+  --class com.example.app.OverloadedService \
+  --method process \
+  --line 9 \
   --output cfg.json
 
 # Inspect blocks

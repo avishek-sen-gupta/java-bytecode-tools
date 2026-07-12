@@ -12,7 +12,7 @@ from org.mojo.tools.xtrace_types import short_class
 
 # --- Types ---
 
-NodeId = tuple[str, str]  # (method, stmtId)
+NodeId = tuple[str, str]  # (method, stmt_id)
 Edge = tuple[NodeId, NodeId, str]  # (from, to, edge_kind)
 
 
@@ -20,11 +20,11 @@ Edge = tuple[NodeId, NodeId, str]  # (from, to, edge_kind)
 
 
 def _node_id(node: dict) -> NodeId:
-    return (node["method"], node["stmtId"])
+    return (node["method"], node["stmt_id"])
 
 
 def _edge_id(endpoint: dict) -> NodeId:
-    return (endpoint["method"], endpoint["stmtId"])
+    return (endpoint["method"], endpoint["stmt_id"])
 
 
 def _short_method(method_sig: str) -> str:
@@ -78,7 +78,7 @@ def _render_ascii_subtree(
     edge_kind: str,
 ) -> list[str]:
     connector = "└── " if is_last else "├── "
-    node = nodes_by_id.get(nid, {"method": "?", "stmtId": "?", "stmt": "?"})
+    node = nodes_by_id.get(nid, {"method": "?", "stmt_id": "?", "stmt": "?"})
     kind_tag = f"--{edge_kind}--> " if edge_kind else ""
     label = kind_tag + _node_label(node)
     own_line = prefix + connector + label
@@ -114,7 +114,7 @@ def render_ascii(
     children = _build_children(edges)
     lines: list[str] = []
     for root in roots:
-        node = nodes_by_id.get(root, {"method": "?", "stmtId": "?", "stmt": "?"})
+        node = nodes_by_id.get(root, {"method": "?", "stmt_id": "?", "stmt": "?"})
         lines.append(_node_label(node))
         kids = children.get(root, [])
         for i, (child_nid, ek) in enumerate(kids):
@@ -138,6 +138,7 @@ EDGE_COLORS = {
     "LOCAL": "black",
     "PARAM": "blue",
     "RETURN": "forestgreen",
+    "HEAP": "darkorange",
 }
 
 

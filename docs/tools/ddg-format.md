@@ -1,6 +1,6 @@
 # ddg-format — Render DDG Slice as ASCII / DOT / SVG
 
-Renders a data dependency slice produced by [`ddg-slice`](ddg-slice.md) as an ASCII tree, DOT graph, or SVG. SVG output uses method clusters and colored edges (LOCAL=black, PARAM=blue, RETURN=green).
+Renders a data dependency slice produced by [`ddg-slice`](ddg-slice.md) as an ASCII tree, DOT graph, or SVG. SVG output uses method clusters and colored edges (LOCAL=black, PARAM=blue, RETURN=green, HEAP=orange).
 
 **Invocation:** `uv --directory python run ddg-format [options]`
 
@@ -22,12 +22,27 @@ Renders a data dependency slice produced by [`ddg-slice`](ddg-slice.md) as an AS
 
 ## ASCII Output Example
 
+The tree is rooted at data-origin nodes — nodes with **no incoming edge** in the slice, i.e.
+the deepest definitions/parameters the seed variable transitively depends on — and walks
+**toward** the seed usage site, not the other way around. Edge-kind tags reflect the raw
+`edge_info.kind` string exactly as `ddg-slice` emits it (currently `LOCAL`/`PARAM`/`RETURN`,
+uppercase); the renderer does not normalize case. Below is genuine output from
+`ddg-slice --method '<...OrderController: java.lang.String handleGet(int)>' --local-var id`,
+piped through `ddg-format --ascii`, against the `calltree`→`ddg-inter-cfg`→`ddg-slice` pipeline
+on `test-fixtures`:
+
 ```
-[OrderController.handleGet L15] $stack3 = virtualinvoke svc.<OrderService: String processOrder(int)>(i0)
-└── --RETURN--> [OrderService.processOrder L21] return result
-    └── --LOCAL--> [OrderService.processOrder L17] result = virtualinvoke repo.<JdbcOrderRepository: String findById(int)>(id)
-        └── --PARAM--> [JdbcOrderRepository.findById L7] id := @parameter0: int
+[OrderController.handleGet L15] id := @parameter0: int
+└── --PARAM--> [OrderService.processOrder L17] id := @parameter0: int
+    ├── --LOCAL--> [OrderService.processOrder L17] order = interfaceinvoke $stack4.<com.example.app.OrderRepository: java.lang.String findById(int)>(id)
+    └── --PARAM--> [JdbcOrderRepository.findById L7] id := @parameter0: int
+        └── --LOCAL--> [JdbcOrderRepository.findById L10] $stack2 = dynamicinvoke "makeConcatWithConstants" <java.lang.String (int)>(id) <java.lang.invoke.StringConcatFactory: java.lang.invoke.CallSite makeConcatWithConstants(java.lang.invoke.MethodHandles$Lookup,java.lang.String,java.lang.invoke.MethodType,java.lang.String,java.lang.Object[])>("order-")
+            └── --LOCAL--> [JdbcOrderRepository.findById L10] return $stack2
+                └── --RETURN--> [OrderService.processOrder L17] order = interfaceinvoke $stack4.<com.example.app.OrderRepository: java.lang.String findById(int)>(id)
 ```
+
+A slice can have more than one root (one per independent origin the seed depends on) — each
+root and its subtree is printed one after another, not merged into a single tree.
 
 ## Examples
 

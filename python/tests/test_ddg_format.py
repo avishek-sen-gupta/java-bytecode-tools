@@ -22,7 +22,7 @@ def _node(
 ) -> dict:
     return {
         "method": method,
-        "stmtId": stmt_id,
+        "stmt_id": stmt_id,
         "stmt": stmt,
         "line": line,
         "kind": kind,
@@ -37,8 +37,8 @@ def _edge(
     kind: str = "LOCAL",
 ) -> dict:
     return {
-        "from": {"method": from_method, "stmtId": from_stmt},
-        "to": {"method": to_method, "stmtId": to_stmt},
+        "from": {"method": from_method, "stmt_id": from_stmt},
+        "to": {"method": to_method, "stmt_id": to_stmt},
         "edge_info": {"kind": kind},
     }
 
@@ -101,7 +101,7 @@ class TestNodeLabel:
         assert label == "[Svc.handle L10] x = 42"
 
     def test_missing_line_defaults_zero(self):
-        node = {"method": SIG_A, "stmtId": "s1", "stmt": "nop"}
+        node = {"method": SIG_A, "stmt_id": "s1", "stmt": "nop"}
         label = _node_label(node)
         assert "L0" in label
 

@@ -20,6 +20,7 @@ Requires `graphviz` (`dot`) on `PATH`.
 | `--jar <file>` | no | Additional JARs for type resolution (repeatable) |
 | `--call-graph <file>` | no | Call graph JSON from [`buildcg`](buildcg.md) for interface dispatch resolution |
 | `--port <n>` | no | Port to listen on (default: `8080`) |
+| `--host <addr>` | no | Address to bind to (default: `127.0.0.1`) |
 
 ## Features
 
@@ -32,8 +33,10 @@ Requires `graphviz` (`dot`) on `PATH`.
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /cfg?class=<fqcn>&method=<name>` | Render CFG for the named method as an HTML page with inline SVG |
-| `GET /dot?class=<fqcn>&method=<name>` | Return the raw DOT source for debugging |
+| `GET /cfg?class=<fqcn>&method=<name>&line=<n>` | Render CFG for the named method as an HTML page with inline SVG |
+| `GET /dot?class=<fqcn>&method=<name>&line=<n>` | Return the raw DOT source for debugging |
+
+Both endpoints accept an optional `line` query parameter (source line number) to disambiguate overloaded methods. When `method` is overloaded and `line` is omitted (or `0`), the server does not guess — it returns a disambiguation page listing the candidate source lines instead of a CFG. Pass the line number (obtainable via [`dump`](dump.md) or [`symbol-types`](symbol-types.md)) to select the specific overload.
 
 ## Example
 

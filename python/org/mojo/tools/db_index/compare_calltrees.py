@@ -43,23 +43,41 @@ def main() -> None:
     parser.add_argument("--max-depth", type=int, default=0)
     args = parser.parse_args()
 
-    common_args = [
-        "--class",
-        args.cls,
-        "--method",
-        args.method,
+    shared_args = [
         *(["--max-depth", str(args.max_depth)] if args.max_depth else []),
         *[a for p in args.patterns for a in ("--pattern", p)],
     ]
 
     print("=== Running fw-calltree ===", file=sys.stderr)
     fw_out = run_tool(
-        ["uv", "run", "fw-calltree", "--callgraph", str(args.callgraph)] + common_args
+        [
+            "uv",
+            "run",
+            "calltree",
+            "--callgraph",
+            str(args.callgraph),
+            "--from-class",
+            args.cls,
+            "--from-method",
+            args.method,
+        ]
+        + shared_args
     )
 
     print("=== Running db-fw-calltree ===", file=sys.stderr)
     db_out = run_tool(
-        ["uv", "run", "db-fw-calltree", "--db", str(args.db)] + common_args
+        [
+            "uv",
+            "run",
+            "db-fw-calltree",
+            "--db",
+            str(args.db),
+            "--class",
+            args.cls,
+            "--method",
+            args.method,
+        ]
+        + shared_args
     )
 
     fw_nodes = set(fw_out["nodes"])

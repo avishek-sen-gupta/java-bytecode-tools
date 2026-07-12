@@ -43,7 +43,7 @@ Java source files. No prior tool output required.
             "return_type": "com.example.app.Order"
           }
         },
-        { "line": 18, "col": 12, "name": "doSomethingExternal", "resolved": null }
+        { "line": 18, "col": 12, "name": "doSomethingExternal" }
       ]
     }
   ]
@@ -69,7 +69,7 @@ Each `calls` entry:
 
 - `line`, `col` — position of the method **name token** (chained calls on the same line get distinct columns)
 - `name` — unqualified method name
-- `resolved` — resolved declaration, or `null` if JavaSymbolSolver cannot resolve it
+- `resolved` — resolved declaration; the key is omitted entirely (not present with a `null` value) when JavaSymbolSolver cannot resolve the call, since `CallEntry`/`ResolvedCall` are annotated `@JsonInclude(NON_NULL)`
 
 ## Examples
 

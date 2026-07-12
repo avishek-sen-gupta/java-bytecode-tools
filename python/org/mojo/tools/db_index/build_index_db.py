@@ -66,7 +66,7 @@ def main() -> None:
         required=True,
         type=Path,
         dest="tsv_dir",
-        help="Directory containing the 18 TSV files",
+        help="Directory containing the 19 TSV files",
     )
     parser.add_argument(
         "--db", required=True, type=Path, help="Output DuckDB file path"

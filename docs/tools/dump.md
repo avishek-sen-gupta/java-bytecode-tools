@@ -19,15 +19,33 @@ Compiled `.class` files on the classpath. No prior tool output required.
 ```json
 {
   "class": "com.example.app.OrderService",
+  "methodCount": 4,
   "methods": [
     {
       "method": "processOrder",
-      "lineStart": 12,
-      "lineEnd": 30
+      "signature": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
+      "lineStart": 17,
+      "lineEnd": 23,
+      "stmtCount": 10,
+      "sourceLines": 6,
+      "lineMap": {
+        "17": 4,
+        "18": 1,
+        "19": 1,
+        "21": 1,
+        "22": 2,
+        "23": 1
+      }
     }
   ]
 }
 ```
+
+- `methodCount` — number of methods in `methods`
+- `signature` — full SootUp method signature
+- `stmtCount` — total bytecode statement count for the method
+- `sourceLines` — number of distinct source lines the method's bytecode maps to
+- `lineMap` — map from source line number (string) to the count of bytecode instructions attributed to that line
 
 ## Examples
 

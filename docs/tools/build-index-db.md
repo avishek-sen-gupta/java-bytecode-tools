@@ -50,17 +50,19 @@ DB-backed forward call tree. Emits the same `{nodes, calls, metadata}` flat grap
 | Option | Required | Description |
 |--------|----------|-------------|
 | `--db <file>` | yes | DuckDB database path |
-| `--from-class <fqcn>` | yes | Entry class |
-| `--from-method <name>` | yes | Entry method |
-| `--pattern <regex>` | no | Restrict traversal to matching methods |
-| `--output <file>` | no | Write flat graph JSON to file (writes stdout if omitted) |
+| `--class <fqcn>` | yes | Entry class |
+| `--method <name>` | yes | Entry method |
+| `--pattern <regex>` | no | Restrict traversal to matching methods (repeatable, ORed; default: all) |
+| `--max-depth <n>` | no | Stop the DFS at this depth (default: `0`, meaning unlimited) |
+| `--output <file>`, `-o` | no | Write flat graph JSON to file (writes stdout if omitted) |
 
 ```bash
 uv --directory python run db-fw-calltree \
   --db /tmp/program.duckdb \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --class com.example.app.OrderService \
+  --method processOrder \
   --pattern 'com\.example' \
+  --max-depth 5 \
   > calltree.json
 ```
 
@@ -76,15 +78,17 @@ Runs both `calltree` (JSON-based) and `db-fw-calltree` (DuckDB-based) and prints
 |--------|----------|-------------|
 | `--callgraph <file>` | yes | Call graph JSON from [`buildcg`](buildcg.md) |
 | `--db <file>` | yes | DuckDB database path |
-| `--from-class <fqcn>` | yes | Entry class |
-| `--from-method <name>` | yes | Entry method |
-| `--pattern <regex>` | no | Restrict traversal |
+| `--class <fqcn>` | yes | Entry class |
+| `--method <name>` | yes | Entry method |
+| `--pattern <regex>` | no | Restrict traversal (repeatable, ORed) |
+| `--max-depth <n>` | no | Stop both DFS traversals at this depth (default: `0`, meaning unlimited) |
 
 ```bash
 uv --directory python run compare-calltrees \
   --callgraph callgraph.json \
   --db /tmp/program.duckdb \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
-  --pattern 'com\.example'
+  --class com.example.app.OrderService \
+  --method processOrder \
+  --pattern 'com\.example' \
+  --max-depth 5
 ```

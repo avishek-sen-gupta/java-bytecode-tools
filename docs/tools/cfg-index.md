@@ -21,27 +21,47 @@ Extracts a `MethodCFG` for every project method without requiring an entry point
 ```json
 {
   "refIndex": {
-    "<com.example.app.OrderService: void processOrder()>": {
+    "<com.example.app.OrderService: java.lang.String processOrder(int)>": {
       "class": "com.example.app.OrderService",
       "method": "processOrder",
-      "lineStart": 12,
-      "lineEnd": 30,
+      "methodSignature": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
+      "lineStart": 17,
+      "lineEnd": 23,
+      "sourceLineCount": 7,
+      "sourceTrace": [
+        { "line": 21, "calls": ["com.example.app.OrderService.transform"] },
+        { "line": 18, "branch": "order != null" },
+        { "line": 17 }
+      ],
       "blocks": [
         {
-          "id": "<sig>#s1",
+          "id": "<sig>#s0",
+          "kind": "cfg_block",
           "stmts": [
-            { "id": "<sig>#s1", "line": 12, "text": "...", "kind": "..." }
+            { "stmtId": "<sig>#s0", "line": 17 }
           ]
         }
       ],
       "edges": [
-        { "from": "<sig>#s1", "to": "<sig>#s3", "label": "T" }
+        { "fromBlock": "<sig>#s0", "toBlock": "<sig>#s9", "label": "T" },
+        { "fromBlock": "<sig>#s0", "toBlock": "R0", "kind": "drilldown" }
       ],
       "traps": [
-        { "exception": "java.lang.Exception", "handler": "<sig>#s7" }
+        {
+          "handler": "<sig>#s20",
+          "type": "java.lang.RuntimeException",
+          "coveredBlocks": ["<sig>#s2", "<sig>#s3"],
+          "handlerBlocks": ["<sig>#s20"]
+        }
       ],
       "children": [
-        { "class": "com.example.app.Repo", "method": "findById", "ref": true },
+        {
+          "class": "com.example.app.JdbcOrderRepository",
+          "method": "findById",
+          "methodSignature": "<com.example.app.JdbcOrderRepository: java.lang.String findById(int)>",
+          "callSiteLine": 17,
+          "ref": true
+        },
         { "class": "java.util.List", "method": "add", "filtered": true }
       ]
     }
@@ -50,8 +70,13 @@ Extracts a `MethodCFG` for every project method without requiring an entry point
 ```
 
 - `refIndex` — map from method signature to full `MethodCFG`. No `trace` key.
-- Each `MethodCFG` has `blocks`, `edges`, `traps`, and `children`
-- `children` with `ref: true` — project methods; their bodies are in `refIndex`
+- Each `MethodCFG` has `class`, `method`, `methodSignature`, `lineStart`, `lineEnd`, `sourceLineCount`, `sourceTrace`, `blocks`, `edges`, `traps`, and `children`
+- `sourceLineCount` — number of distinct source lines covered by the method
+- `sourceTrace` — per-source-line summary; each entry has `line` and, when applicable, `calls` (callee names on that line) or `branch` (condition text)
+- `blocks[].stmts[]` — each stmt has `stmtId` and `line`
+- `edges[]` — `fromBlock`/`toBlock`, plus either `label` (branch edge, e.g. `T`/`F`) or `kind: "drilldown"` (edge into a call's own CFG)
+- `traps[]` — `handler` (handler block id), `type` (exception type), `coveredBlocks`, `handlerBlocks`
+- `children` with `ref: true` — project methods; their bodies are in `refIndex`. Include `methodSignature` and `callSiteLine` (the source line of the call)
 - `children` with `filtered: true` — out-of-scope callees (library methods, outside prefix)
 
 ## Examples

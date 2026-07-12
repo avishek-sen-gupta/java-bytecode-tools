@@ -14,7 +14,7 @@ import sootup.java.core.views.JavaView;
 
 /**
  * Orchestrates the full program-model index build: loads classes via SootUp, fans out to all row
- * extractors, and flushes 18 TSV files.
+ * extractors, and flushes 19 TSV files.
  */
 public class IndexBuilder {
 

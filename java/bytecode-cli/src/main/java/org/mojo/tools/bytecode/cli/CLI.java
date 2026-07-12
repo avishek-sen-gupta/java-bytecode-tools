@@ -22,7 +22,7 @@ import picocli.CommandLine.*;
       "",
       "JSON-producing commands write to stdout by default; use --output <file> to write a file.",
       "cfg-index output feeds into the Python post-processing tools:",
-      "  cfg-root | xtrace-slice | ftrace-semantic | ftrace-semantic-to-dot",
+      "  cfg-root | xtrace-slice | xtrace-semantic | xtrace-semantic-to-dot",
       "  frames-print"
     },
     subcommands = {

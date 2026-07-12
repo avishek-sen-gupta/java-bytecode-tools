@@ -259,7 +259,7 @@ def _trace_regions(blocks, edges, regions):
     }
 
 
-_ACYCLIC = _trace_regions(
+_SIMPLE = _trace_regions(
     ["B0", "B1", "B2", "B3"],
     [("B0", "B1"), ("B1", "B2"), ("B2", "B3")],
     [{"kind": "try", "blocks": ["B1"]}, {"kind": "catch:E", "blocks": ["B2"]}],
@@ -267,8 +267,8 @@ _ACYCLIC = _trace_regions(
 
 # Two distinct try regions with a loop back-edge running from the second into
 # the first: try#1 -> try#2 -> try#1. This is the shape a screen loop with a
-# per-iteration try/catch produces, and it is what makes dot abort.
-_CYCLIC = _trace_regions(
+# per-iteration try/catch produces, and the one that made dot abort.
+_LOOPING = _trace_regions(
     ["B0", "B1", "B2", "B3", "B4"],
     [("B0", "B1"), ("B1", "B3"), ("B3", "B2"), ("B2", "B4")],
     [
@@ -278,33 +278,45 @@ _CYCLIC = _trace_regions(
 )
 
 
-def test_acyclic_region_graph_still_uses_clusters(tmp_path):
-    dot = build_dot(_ACYCLIC, [], tmp_path)
-    assert "subgraph cluster_" in dot
+@pytest.mark.parametrize("trace", [_SIMPLE, _LOOPING], ids=["simple", "looping"])
+def test_never_emits_graphviz_clusters(trace, tmp_path):
+    """Regions ride on the nodes, never on subgraph clusters.
+
+    dot's cluster layout aborts the entire drawing on CFG-shaped graphs -- with
+    "trouble in init_rank" when the region graph is cyclic, and with other errors
+    even when it is not. Regions are only a visual grouping, so they are not
+    worth a rendering path that can refuse to draw anything at all.
+    """
+    assert "subgraph cluster_" not in build_dot(trace, [], tmp_path)
 
 
-def test_cyclic_region_graph_emits_no_clusters(tmp_path):
-    """Clusters here would make dot abort; regions must be shown another way."""
-    dot = build_dot(_CYCLIC, [], tmp_path)
-    assert "subgraph cluster_" not in dot
+@pytest.mark.parametrize("trace", [_SIMPLE, _LOOPING], ids=["simple", "looping"])
+def test_region_membership_is_shown_on_the_node(trace, tmp_path):
+    dot = build_dot(trace, [], tmp_path)
+    assert "[try]" in dot
+    assert "steelblue" in dot  # the try tint
 
 
-def test_cyclic_region_graph_still_shows_region_membership(tmp_path):
-    dot = build_dot(_CYCLIC, [], tmp_path)
-    assert "try" in dot  # region name survives on the node itself
-
-
-def test_cyclic_region_graph_defines_each_block_once(tmp_path):
-    counts = _node_def_counts(build_dot(_CYCLIC, [], tmp_path))
-    assert {b["id"] for b in _CYCLIC["blocks"]} == set(counts)
+@pytest.mark.parametrize("trace", [_SIMPLE, _LOOPING], ids=["simple", "looping"])
+def test_defines_each_block_exactly_once(trace, tmp_path):
+    counts = _node_def_counts(build_dot(trace, [], tmp_path))
+    assert {b["id"] for b in trace["blocks"]} == set(counts)
     assert sorted(b for b, n in counts.items() if n > 1) == []
 
 
 @pytest.mark.skipif(shutil.which("dot") is None, reason="graphviz not installed")
-def test_cyclic_region_graph_renders(tmp_path):
-    assert "<svg" in render_svg(build_dot(_CYCLIC, [], tmp_path))
+@pytest.mark.parametrize("trace", [_SIMPLE, _LOOPING], ids=["simple", "looping"])
+def test_renders(trace, tmp_path):
+    assert "<svg" in render_svg(build_dot(trace, [], tmp_path))
 
 
 @pytest.mark.skipif(shutil.which("dot") is None, reason="graphviz not installed")
-def test_acyclic_region_graph_renders(tmp_path):
-    assert "<svg" in render_svg(build_dot(_ACYCLIC, [], tmp_path))
+def test_synchronized_in_try_in_loop_renders(tmp_path):
+    """Regression: this graph's region GRAPH is acyclic, so a cycle check would
+    happily cluster it -- and dot then dies with "source point not in any
+    triangle". Only dropping clusters outright makes it render."""
+    src = (
+        "class C { void m(int n) { outer: for (;;) { try { synchronized (lk) { a(); } }"
+        " catch (E e) { log(e); } } d(); } }"
+    )
+    assert "<svg" in render_svg(build_dot(_cfg_trace(src), [], tmp_path))

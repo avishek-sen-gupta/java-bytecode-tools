@@ -158,82 +158,6 @@ def _region_kind_of(regions: list[dict]) -> dict[str, str]:
     }
 
 
-def _region_index_of(regions: list[dict]) -> dict[str, int]:
-    """block id -> region INDEX.
-
-    Keyed by index, not kind: a method has many distinct `try` regions, and an
-    edge between two of them is a real inter-cluster edge, not a self-loop.
-    """
-    return {bid: idx for idx, r in enumerate(regions) for bid in r.get("blocks", [])}
-
-
-def can_cluster(regions: list[dict], edges: list[dict]) -> bool:
-    """Whether dot can lay these regions out as clusters.
-
-    dot collapses every cluster into one virtual node to assign ranks, so the
-    region-level graph has to be acyclic. It is not when a loop's back edge runs
-    from one try region into an earlier one -- exactly what a screen loop with a
-    per-iteration try/catch produces. Handed that, dot aborts the whole drawing
-    with "trouble in init_rank" rather than degrading.
-
-    Regions are only a visual grouping, so when they cannot be clustered we tint
-    the nodes instead of losing the graph.
-    """
-    owner = _region_index_of(regions)
-    successors: dict[int, set[int]] = {}
-    for edge in edges:
-        src = owner.get(edge.get("fromBlock", ""), -1)
-        dst = owner.get(edge.get("toBlock", ""), -1)
-        if src >= 0 and dst >= 0 and src != dst:
-            successors.setdefault(src, set()).add(dst)
-
-    visiting: set[int] = set()
-    settled: set[int] = set()
-
-    def cyclic(node: int) -> bool:
-        if node in visiting:
-            return True
-        if node in settled:
-            return False
-        visiting.add(node)
-        found = any(cyclic(nxt) for nxt in successors.get(node, ()))
-        visiting.discard(node)
-        settled.add(node)
-        return found
-
-    return not any(cyclic(idx) for idx in list(successors))
-
-
-def _cluster_lines(
-    region: dict,
-    idx: int,
-    blocks_by_id: dict,
-    calls_by_line: dict[int, list[dict]],
-    source_index: frozenset[str],
-    cg_by_line: dict[int, list[tuple[str, str]]],
-) -> list[str]:
-    kind = region["kind"]
-    block_ids = [bid for bid in region.get("blocks", []) if bid in blocks_by_id]
-    if not block_ids:
-        return []
-    color = _region_color(kind)
-    node_defs = [
-        f"    {_node_def(blocks_by_id[bid], calls_by_line, source_index, cg_by_line)};"
-        for bid in block_ids
-    ]
-    return (
-        [
-            f"  subgraph cluster_{idx} {{",
-            f'    label="{html.escape(kind)}";',
-            "    style=dashed;",
-            f"    color={color};",
-            f"    fontcolor={color};",
-        ]
-        + node_defs
-        + ["  }"]
-    )
-
-
 def build_dot(
     trace: dict,
     calls: list[dict],
@@ -262,48 +186,25 @@ def build_dot(
     ]
 
     blocks_by_id = {b["id"]: b for b in trace.get("blocks", [])}
-    regions = trace.get("regions", [])
-    edges = trace.get("edges", [])
+    # Regions ride on the nodes, never on Graphviz clusters: dot's cluster layout
+    # aborts the whole drawing on CFG-shaped graphs (a loop spanning two try
+    # regions makes the collapsed cluster graph cyclic and unrankable, and it
+    # fails other ways besides). A grouping box is not worth a renderer that can
+    # refuse to draw anything.
+    kind_of = _region_kind_of(trace.get("regions", []))
 
-    # Clusters are the nicer rendering, but dot cannot rank them when the
-    # region graph is cyclic. Then regions ride on the nodes instead.
-    use_clusters = can_cluster(regions, edges)
-    kind_of = {} if use_clusters else _region_kind_of(regions)
-    clustered = (
-        {bid for r in regions for bid in r.get("blocks", [])} if use_clusters else set()
-    )
-
-    cluster_sections = (
-        [
-            line
-            for idx, region in enumerate(regions)
-            for line in _cluster_lines(
-                region, idx, blocks_by_id, calls_by_line, source_index, cg_by_line
-            )
-        ]
-        if use_clusters
-        else []
-    )
-
-    top_level_nodes = [
+    node_defs = [
         "  "
         + _node_def(
-            blocks_by_id[bid],
-            calls_by_line,
-            source_index,
-            cg_by_line,
-            kind_of.get(bid, ""),
+            block, calls_by_line, source_index, cg_by_line, kind_of.get(bid, "")
         )
         + ";"
-        for bid in blocks_by_id
-        if bid not in clustered
+        for bid, block in blocks_by_id.items()
     ]
 
     edge_lines = [_edge_line(edge) for edge in trace.get("edges", [])]
 
-    return "\n".join(
-        header + cluster_sections + [""] + top_level_nodes + [""] + edge_lines + ["}"]
-    )
+    return "\n".join(header + node_defs + [""] + edge_lines + ["}"])
 
 
 def render_svg(dot_src: str) -> str:

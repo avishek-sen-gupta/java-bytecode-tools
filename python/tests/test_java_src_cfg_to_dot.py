@@ -117,3 +117,46 @@ class TestRenderDot:
         dot = render_dot(trace)
         assert "&lt;Evil&gt;" in dot
         assert "<Evil>" not in dot
+
+
+# ── regions ride on nodes, never on clusters ─────────────────────────────────
+
+
+class TestNoGraphvizClusters:
+    """dot's cluster layout aborts the whole drawing on CFG-shaped graphs: a loop
+    spanning two try regions makes the collapsed cluster graph cyclic and
+    unrankable ("trouble in init_rank"), and it fails other ways besides. A
+    grouping box is not worth a renderer that can refuse to draw anything, so
+    regions are shown on the nodes instead.
+    """
+
+    _TRACE = {
+        "class": "C",
+        "method": "m",
+        "blocks": [
+            {"id": "B0", "stmts": [{"line": 1, "text": "a();"}]},
+            {"id": "B1", "stmts": [{"line": 2, "text": "b();"}]},
+            {"id": "B2", "stmts": [{"line": 3, "text": "c();"}]},
+        ],
+        "edges": [
+            {"fromBlock": "B0", "toBlock": "B1"},
+            {"fromBlock": "B1", "toBlock": "B2"},
+        ],
+        "regions": [
+            {"kind": "try", "blocks": ["B1"]},
+            {"kind": "catch:E", "blocks": ["B2"]},
+        ],
+    }
+
+    def test_emits_no_clusters(self):
+        assert "subgraph cluster_" not in render_dot(self._TRACE)
+
+    def test_region_kind_appears_on_the_node(self):
+        dot = render_dot(self._TRACE)
+        assert "[try]" in dot
+        assert "[catch:E]" in dot
+
+    def test_every_block_defined_exactly_once(self):
+        dot = render_dot(self._TRACE)
+        for bid in ("B0", "B1", "B2"):
+            assert dot.count(f"{bid} [") == 1

@@ -34,10 +34,12 @@ public class CachingTypeHierarchy implements TypeHierarchy {
   private static final Logger log = LoggerFactory.getLogger(CachingTypeHierarchy.class);
   private static final int DEFAULT_LOG_INTERVAL_CALLS = 10_000;
   private static final long DEFAULT_SLOW_MISS_THRESHOLD_MS = 200;
+  private static final int DEFAULT_LARGE_RESULT_THRESHOLD = 500;
 
   private final TypeHierarchy delegate;
   private final int logIntervalCalls;
   private final long slowMissThresholdMs;
+  private final int largeResultThreshold;
   private final long startMs = System.currentTimeMillis();
   private final ConcurrentHashMap<ClassType, List<ClassType>> subtypesCache =
       new ConcurrentHashMap<>();
@@ -52,17 +54,31 @@ public class CachingTypeHierarchy implements TypeHierarchy {
   private long windowStartMs = startMs;
 
   public CachingTypeHierarchy(TypeHierarchy delegate) {
-    this(delegate, DEFAULT_LOG_INTERVAL_CALLS, DEFAULT_SLOW_MISS_THRESHOLD_MS);
+    this(
+        delegate,
+        DEFAULT_LOG_INTERVAL_CALLS,
+        DEFAULT_SLOW_MISS_THRESHOLD_MS,
+        DEFAULT_LARGE_RESULT_THRESHOLD);
   }
 
   CachingTypeHierarchy(TypeHierarchy delegate, int logIntervalCalls) {
-    this(delegate, logIntervalCalls, DEFAULT_SLOW_MISS_THRESHOLD_MS);
+    this(
+        delegate, logIntervalCalls, DEFAULT_SLOW_MISS_THRESHOLD_MS, DEFAULT_LARGE_RESULT_THRESHOLD);
   }
 
   CachingTypeHierarchy(TypeHierarchy delegate, int logIntervalCalls, long slowMissThresholdMs) {
+    this(delegate, logIntervalCalls, slowMissThresholdMs, DEFAULT_LARGE_RESULT_THRESHOLD);
+  }
+
+  CachingTypeHierarchy(
+      TypeHierarchy delegate,
+      int logIntervalCalls,
+      long slowMissThresholdMs,
+      int largeResultThreshold) {
     this.delegate = delegate;
     this.logIntervalCalls = logIntervalCalls;
     this.slowMissThresholdMs = slowMissThresholdMs;
+    this.largeResultThreshold = largeResultThreshold;
   }
 
   public long totalCalls() {
@@ -121,6 +137,7 @@ public class CachingTypeHierarchy implements TypeHierarchy {
       long missStartMs = System.currentTimeMillis();
       cached = subtypesCache.computeIfAbsent(type, this::computeSubtypes);
       logIfSlowMiss(type, cached.size(), System.currentTimeMillis() - missStartMs);
+      logIfLargeResult(type, cached.size());
     }
     long calls = totalCalls.incrementAndGet();
     if (calls % logIntervalCalls == 0) {
@@ -142,6 +159,22 @@ public class CachingTypeHierarchy implements TypeHierarchy {
     }
     log.info(
         "[buildcg] slow subtypesOf miss: {} -> {} subtypes in {}ms", type, subtypeCount, elapsedMs);
+  }
+
+  /**
+   * Logs the queried type and resolved subtype count whenever a result is large, regardless of how
+   * fast it was resolved. {@code subtypesOf} is cached per type, but SootUp CHA's {@code
+   * resolveAllCallTargets} is not cached at all — it re-does a per-candidate method lookup on every
+   * call site, even when the candidate list came from our cache. A type with a large subtype set
+   * can therefore still dominate wall-clock time via that uncached downstream cost, even though
+   * every individual {@code subtypesOf} call is fast — a case the slow-miss log alone can't see,
+   * since it only times this class's own traversal.
+   */
+  private void logIfLargeResult(ClassType type, int subtypeCount) {
+    if (subtypeCount < largeResultThreshold) {
+      return;
+    }
+    log.info("[buildcg] large subtypesOf result: {} -> {} subtypes", type, subtypeCount);
   }
 
   /**

@@ -303,6 +303,117 @@ class CachingTypeHierarchyTest {
         "expected no slow-miss log line for a fast miss, got: " + logged);
   }
 
+  /** A delegate whose directSubtypesOf returns a configurable number of direct subtypes. */
+  private class WideTypeHierarchy implements TypeHierarchy {
+    private final List<ClassType> children;
+
+    WideTypeHierarchy(int childCount) {
+      this.children =
+          java.util.stream.IntStream.range(0, childCount)
+              .mapToObj(i -> classType("com.example.wide.Impl" + i))
+              .collect(java.util.stream.Collectors.toList());
+    }
+
+    @Override
+    public Stream<ClassType> directSubtypesOf(ClassType type) {
+      return type.equals(iface) ? children.stream() : Stream.empty();
+    }
+
+    @Override
+    public Stream<ClassType> subtypesOf(ClassType type) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public Stream<ClassType> implementersOf(ClassType interfaceType) {
+      return Stream.empty();
+    }
+
+    @Override
+    public Stream<ClassType> subclassesOf(ClassType classType) {
+      return Stream.empty();
+    }
+
+    @Override
+    public Stream<ClassType> implementedInterfacesOf(ClassType type) {
+      return Stream.empty();
+    }
+
+    @Override
+    public Optional<ClassType> superClassOf(ClassType classType) {
+      return Optional.empty();
+    }
+
+    @Override
+    public Stream<ClassType> directlyImplementedInterfacesOf(ClassType type) {
+      return Stream.empty();
+    }
+
+    @Override
+    public boolean isInterface(ClassType type) {
+      return true;
+    }
+
+    @Override
+    public Stream<ClassType> directlyExtendedInterfacesOf(ClassType type) {
+      return Stream.empty();
+    }
+
+    @Override
+    public boolean contains(ClassType type) {
+      return true;
+    }
+
+    @Override
+    public java.util.Collection<ClassType> getLowestCommonAncestors(ClassType a, ClassType b) {
+      return List.of();
+    }
+  }
+
+  @Test
+  void logsLargeResultRegardlessOfSpeed() {
+    WideTypeHierarchy delegate = new WideTypeHierarchy(5);
+    // slowMissThreshold far above any realistic time, so only the size threshold can trigger.
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate, 10_000, 60_000, 3);
+
+    java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+    java.io.PrintStream originalErr = System.err;
+    System.setErr(new java.io.PrintStream(captured));
+    try {
+      caching.subtypesOf(iface);
+    } finally {
+      System.setErr(originalErr);
+    }
+
+    String logged = captured.toString();
+    assertTrue(
+        logged.contains("large subtypesOf result") && logged.contains(iface.toString()),
+        "expected a large-result log line naming the queried type, got: " + logged);
+    assertTrue(
+        logged.contains("5 subtypes"), "expected the resolved subtype count, got: " + logged);
+  }
+
+  @Test
+  void doesNotLogSmallResultAsLarge() {
+    CountingTypeHierarchy delegate = new CountingTypeHierarchy();
+    // Size threshold far above the 2 subtypes CountingTypeHierarchy returns.
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate, 10_000, 60_000, 1_000);
+
+    java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+    java.io.PrintStream originalErr = System.err;
+    System.setErr(new java.io.PrintStream(captured));
+    try {
+      caching.subtypesOf(iface);
+    } finally {
+      System.setErr(originalErr);
+    }
+
+    String logged = captured.toString();
+    assertFalse(
+        logged.contains("large subtypesOf result"),
+        "expected no large-result log line for a small result, got: " + logged);
+  }
+
   @Test
   void subtypesOfHandlesDiamondFanInWithoutDuplicates() {
     DiamondTypeHierarchy delegate = new DiamondTypeHierarchy();

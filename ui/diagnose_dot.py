@@ -77,9 +77,7 @@ def main() -> None:
 
     members = Counter(bid for r in regions for bid in r.get("blocks", []))
     print(f"  blocks in >1 region : {sorted(b for b, n in members.items() if n > 1)}")
-    print(
-        f"  region names unknown: {sorted({b for b in members if b not in ids})}"
-    )
+    print(f"  region names unknown: {sorted({b for b in members if b not in ids})}")
 
     endpoints = {e[k] for e in edges for k in ("fromBlock", "toBlock")}
     print(f"  edge -> unknown block: {sorted(endpoints - ids)}")

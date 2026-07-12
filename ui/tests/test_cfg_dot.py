@@ -236,3 +236,75 @@ def test_graphviz_actually_renders(src, tmp_path):
     """The end-to-end guard: dot must not abort on the emitted source."""
     svg = render_svg(build_dot(_cfg_trace(src), [], tmp_path))
     assert svg.startswith("<?xml") or "<svg" in svg
+
+
+# ── region clusters vs. inter-cluster cycles ─────────────────────────────────
+
+# dot collapses each cluster to a virtual node to assign ranks, and that
+# collapsed graph must be acyclic. A CFG whose loop back-edge spans two try
+# regions makes it cyclic, and dot aborts with "trouble in init_rank". This is
+# exactly what a Natural/CICS screen loop with per-screen try/catch produces.
+
+
+def _trace_regions(blocks, edges, regions):
+    return {
+        "class": "C",
+        "method": "m",
+        "blocks": [
+            {"id": b, "stmts": [{"line": i + 1, "text": f"s{i}();"}]}
+            for i, b in enumerate(blocks)
+        ],
+        "edges": [{"fromBlock": a, "toBlock": b} for a, b in edges],
+        "regions": regions,
+    }
+
+
+_ACYCLIC = _trace_regions(
+    ["B0", "B1", "B2", "B3"],
+    [("B0", "B1"), ("B1", "B2"), ("B2", "B3")],
+    [{"kind": "try", "blocks": ["B1"]}, {"kind": "catch:E", "blocks": ["B2"]}],
+)
+
+# Two distinct try regions with a loop back-edge running from the second into
+# the first: try#1 -> try#2 -> try#1. This is the shape a screen loop with a
+# per-iteration try/catch produces, and it is what makes dot abort.
+_CYCLIC = _trace_regions(
+    ["B0", "B1", "B2", "B3", "B4"],
+    [("B0", "B1"), ("B1", "B3"), ("B3", "B2"), ("B2", "B4")],
+    [
+        {"kind": "try", "blocks": ["B1", "B2"]},
+        {"kind": "try", "blocks": ["B3"]},
+    ],
+)
+
+
+def test_acyclic_region_graph_still_uses_clusters(tmp_path):
+    dot = build_dot(_ACYCLIC, [], tmp_path)
+    assert "subgraph cluster_" in dot
+
+
+def test_cyclic_region_graph_emits_no_clusters(tmp_path):
+    """Clusters here would make dot abort; regions must be shown another way."""
+    dot = build_dot(_CYCLIC, [], tmp_path)
+    assert "subgraph cluster_" not in dot
+
+
+def test_cyclic_region_graph_still_shows_region_membership(tmp_path):
+    dot = build_dot(_CYCLIC, [], tmp_path)
+    assert "try" in dot  # region name survives on the node itself
+
+
+def test_cyclic_region_graph_defines_each_block_once(tmp_path):
+    counts = _node_def_counts(build_dot(_CYCLIC, [], tmp_path))
+    assert {b["id"] for b in _CYCLIC["blocks"]} == set(counts)
+    assert sorted(b for b, n in counts.items() if n > 1) == []
+
+
+@pytest.mark.skipif(shutil.which("dot") is None, reason="graphviz not installed")
+def test_cyclic_region_graph_renders(tmp_path):
+    assert "<svg" in render_svg(build_dot(_CYCLIC, [], tmp_path))
+
+
+@pytest.mark.skipif(shutil.which("dot") is None, reason="graphviz not installed")
+def test_acyclic_region_graph_renders(tmp_path):
+    assert "<svg" in render_svg(build_dot(_ACYCLIC, [], tmp_path))

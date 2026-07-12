@@ -84,6 +84,7 @@ def _node_label(
     calls_by_line: dict[int, list[dict]],
     source_index: frozenset[str],
     cg_by_line: dict[int, list[tuple[str, str]]],
+    region_kind: str = "",
 ) -> str:
     block_id = block["id"]
     rows = [
@@ -98,14 +99,22 @@ def _node_label(
         + f"</TR>"
         for stmt in block.get("stmts", [])
     ]
-    header = f'<TR><TD COLSPAN="99"><B>{block_id}</B></TD></TR>'
-    body = "\n    ".join(rows)
-    return (
-        f'<<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0">\n'
-        f"    {header}\n"
-        f"    {body}\n"
-        f"  </TABLE>>"
+    # Without clusters the region has to be legible on the node itself.
+    tag = (
+        f' <FONT COLOR="{_region_color(region_kind)}">'
+        f"[{html.escape(region_kind)}]</FONT>"
+        if region_kind
+        else ""
     )
+    header = f'<TR><TD COLSPAN="99"><B>{block_id}</B>{tag}</TD></TR>'
+    table = (
+        f'<TABLE BORDER="2" CELLBORDER="1" CELLSPACING="0" '
+        f'COLOR="{_region_color(region_kind)}">'
+        if region_kind
+        else '<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0">'
+    )
+    body = "\n    ".join(rows)
+    return f"<{table}\n" f"    {header}\n" f"    {body}\n" f"  </TABLE>>"
 
 
 def _node_def(
@@ -113,13 +122,14 @@ def _node_def(
     calls_by_line: dict[int, list[dict]],
     source_index: frozenset[str],
     cg_by_line: dict[int, list[tuple[str, str]]],
+    region_kind: str = "",
 ) -> str:
     bid = block["id"]
     if not block.get("stmts"):
-        return f'{bid} [shape=point width=0.15 style=filled fillcolor="{_EMPTY_NODE_COLOR}"]'
-    return (
-        f"{bid} [label={_node_label(block, calls_by_line, source_index, cg_by_line)}]"
-    )
+        color = _region_color(region_kind) if region_kind else _EMPTY_NODE_COLOR
+        return f'{bid} [shape=point width=0.15 style=filled fillcolor="{color}"]'
+    label = _node_label(block, calls_by_line, source_index, cg_by_line, region_kind)
+    return f"{bid} [label={label}]"
 
 
 def _edge_line(edge: dict) -> str:
@@ -139,6 +149,59 @@ def _region_color(kind: str) -> str:
     if kind.startswith("catch:"):
         return "darkorange"
     return _REGION_COLORS.get(kind, "gray")
+
+
+def _region_kind_of(regions: list[dict]) -> dict[str, str]:
+    """block id -> region kind, for tinting. Regions are disjoint."""
+    return {
+        bid: r["kind"] for r in regions for bid in r.get("blocks", []) if r.get("kind")
+    }
+
+
+def _region_index_of(regions: list[dict]) -> dict[str, int]:
+    """block id -> region INDEX.
+
+    Keyed by index, not kind: a method has many distinct `try` regions, and an
+    edge between two of them is a real inter-cluster edge, not a self-loop.
+    """
+    return {bid: idx for idx, r in enumerate(regions) for bid in r.get("blocks", [])}
+
+
+def can_cluster(regions: list[dict], edges: list[dict]) -> bool:
+    """Whether dot can lay these regions out as clusters.
+
+    dot collapses every cluster into one virtual node to assign ranks, so the
+    region-level graph has to be acyclic. It is not when a loop's back edge runs
+    from one try region into an earlier one -- exactly what a screen loop with a
+    per-iteration try/catch produces. Handed that, dot aborts the whole drawing
+    with "trouble in init_rank" rather than degrading.
+
+    Regions are only a visual grouping, so when they cannot be clustered we tint
+    the nodes instead of losing the graph.
+    """
+    owner = _region_index_of(regions)
+    successors: dict[int, set[int]] = {}
+    for edge in edges:
+        src = owner.get(edge.get("fromBlock", ""), -1)
+        dst = owner.get(edge.get("toBlock", ""), -1)
+        if src >= 0 and dst >= 0 and src != dst:
+            successors.setdefault(src, set()).add(dst)
+
+    visiting: set[int] = set()
+    settled: set[int] = set()
+
+    def cyclic(node: int) -> bool:
+        if node in visiting:
+            return True
+        if node in settled:
+            return False
+        visiting.add(node)
+        found = any(cyclic(nxt) for nxt in successors.get(node, ()))
+        visiting.discard(node)
+        settled.add(node)
+        return found
+
+    return not any(cyclic(idx) for idx in list(successors))
 
 
 def _cluster_lines(
@@ -200,18 +263,38 @@ def build_dot(
 
     blocks_by_id = {b["id"]: b for b in trace.get("blocks", [])}
     regions = trace.get("regions", [])
-    clustered = {bid for r in regions for bid in r.get("blocks", [])}
+    edges = trace.get("edges", [])
 
-    cluster_sections = [
-        line
-        for idx, region in enumerate(regions)
-        for line in _cluster_lines(
-            region, idx, blocks_by_id, calls_by_line, source_index, cg_by_line
-        )
-    ]
+    # Clusters are the nicer rendering, but dot cannot rank them when the
+    # region graph is cyclic. Then regions ride on the nodes instead.
+    use_clusters = can_cluster(regions, edges)
+    kind_of = {} if use_clusters else _region_kind_of(regions)
+    clustered = (
+        {bid for r in regions for bid in r.get("blocks", [])} if use_clusters else set()
+    )
+
+    cluster_sections = (
+        [
+            line
+            for idx, region in enumerate(regions)
+            for line in _cluster_lines(
+                region, idx, blocks_by_id, calls_by_line, source_index, cg_by_line
+            )
+        ]
+        if use_clusters
+        else []
+    )
 
     top_level_nodes = [
-        f"  {_node_def(blocks_by_id[bid], calls_by_line, source_index, cg_by_line)};"
+        "  "
+        + _node_def(
+            blocks_by_id[bid],
+            calls_by_line,
+            source_index,
+            cg_by_line,
+            kind_of.get(bid, ""),
+        )
+        + ";"
         for bid in blocks_by_id
         if bid not in clustered
     ]

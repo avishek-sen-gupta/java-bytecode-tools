@@ -19,6 +19,7 @@ flowchart LR
         calltree[calltree]:::entry
         xslice[xtrace-slice]:::entry
         sem[xtrace-semantic]:::entry
+        enrich[xtrace-source-enrich]:::view
         flatpaths[xtrace-src-flat-paths]:::view
         cpview[calltree-print]:::view
         fpview[frames-print]:::view
@@ -28,6 +29,9 @@ flowchart LR
         ddgcfg[ddg-inter-cfg]:::entry
         ddgslice[ddg-slice]:::entry
         ddgfmt[ddg-format]:::view
+        symtypes[symbol-types]:::entry
+        repetition[call-target-repetition]:::entry
+        astemit[ast-emit]:::view
     end
 
     subgraph javaparser["JavaParser / tree-sitter — source"]
@@ -39,6 +43,8 @@ flowchart LR
     cp --> buildcg
     cp --> cfgindex
     cp --> ddgcfg
+    cp --> symtypes
+    cp --> repetition
 
     buildcg --> calltree
     buildcg --> cfgindex
@@ -52,9 +58,12 @@ flowchart LR
 
     src --> flatpaths
     src --> javasrccfg
+    src --> astemit
+    calltree --> astemit
 
     sem --> semdot
     sem --> validate
+    sem --> enrich
 
     calltree --> cpview
     calltree --> fpview
@@ -80,6 +89,7 @@ flowchart LR
 | `ddg-slice` | [tools/ddg-slice.md](tools/ddg-slice.md) |
 | `build-index` | [tools/build-index.md](tools/build-index.md) |
 | `symbol-types` | [tools/symbol-types.md](tools/symbol-types.md) |
+| `call-target-repetition` | [tools/call-target-repetition.md](tools/call-target-repetition.md) |
 
 ### Python (`uv --directory python run <tool>`)
 

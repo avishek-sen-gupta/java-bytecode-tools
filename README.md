@@ -147,6 +147,7 @@ BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
 | `ddg-slice` | [docs/tools/ddg-slice.md](docs/tools/ddg-slice.md) |
 | `build-index` | [docs/tools/build-index.md](docs/tools/build-index.md) |
 | `symbol-types` | [docs/tools/symbol-types.md](docs/tools/symbol-types.md) |
+| `call-target-repetition` | [docs/tools/call-target-repetition.md](docs/tools/call-target-repetition.md) |
 
 #### Python — CFG pipeline
 

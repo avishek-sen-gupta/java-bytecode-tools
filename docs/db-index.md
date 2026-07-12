@@ -8,7 +8,7 @@ A two-step pipeline that serializes the SootUp program model to 19 TSV files and
 classpath
    │
    ▼
-build-index (Java)           ──► output/tsv/*.tsv   (18 files)
+build-index (Java)           ──► output/tsv/*.tsv   (19 files)
    │
    ▼
 build-index-db (Python)      ──► output/index.duckdb
@@ -25,12 +25,12 @@ The convenience script `scripts/build-index.sh` runs steps 1–3 end to end.
 
 ## Step 1 — Extract TSVs (`build-index`)
 
-Java subcommand. Runs SootUp over the app classpath, emits 18 TSV files.
+Java subcommand. Runs SootUp over the app classpath, emits 19 TSV files.
 
 ```bash
 java -Xmx4g \
   -cp bytecode-cli-1.0-SNAPSHOT.jar:dependency/* \
-  tools.bytecode.cli.CLI \
+  org.mojo.tools.bytecode.cli.CLI \
   <first-app-entry> \
   build-index \
   -i <app-entry> [-i <app-entry> ...] \
@@ -186,7 +186,7 @@ Low-level query functions for use in Python analysis scripts. All accept a `duck
 
 ```python
 import duckdb
-from db_index.index_db import (
+from org.mojo.tools.db_index.index_db import (
     callers_of, callees_of, stmts_in, locals_of,
     methods_of, fields_of, subclasses_of, implementors_of,
 )
@@ -213,7 +213,7 @@ db = duckdb.connect("output/index.duckdb", read_only=True)
 
 ## Schema
 
-The full SQL schema is in `python/db_index/schema.sql`. Key tables:
+The full SQL schema is in `python/org/mojo/tools/db_index/schema.sql`. Key tables:
 
 - `clazz` — one row per class/interface
 - `method` — one row per method

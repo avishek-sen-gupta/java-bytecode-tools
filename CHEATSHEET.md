@@ -645,13 +645,11 @@ Query the emitted facts:
 swipl -g "consult('facts.pl'), method_id(M, Sig), writeln(M-Sig), fail ; true" -t halt
 ```
 
-Structured dataflow trace:
+Local dataflow edges within a method:
 
 ```bash
-swipl -g "consult('facts.pl')" \
-      -g "consult('trace_field.pl')" \
-      -g "run('OrderService', 'processOrder', 'orderDao')" \
-      -t halt
+swipl -g "consult('facts.pl'), data_flows(EP, M, FS, M, TS, Kind), \
+          writeln(FS-TS-Kind), fail ; true" -t halt
 ```
 
 Notes:
@@ -659,6 +657,8 @@ Notes:
 - All three inputs are required: `--cfg` (expanded, sliced `xtrace-slice` trace), `--ddg` (`ddg-inter-cfg` artifact), `--ast` (`ast-emit` output)
 - Uses short IDs (`m1`, `c1`, `f1`) from a decomposed identity registry
 - Full vocabulary documented in `docs/prolog-emit.md`
+- There is no `trace_field.pl` helper for structured, named (class/method/field) dataflow
+  traces — no such file exists in this repository. Query `data_flows/6`/`heap_flow/5` directly.
 
 ### Per-test JaCoCo coverage
 
@@ -906,10 +906,8 @@ $UV ast-emit \
 $UV prolog-emit \
   --cfg expanded.json --ddg ddg-artifact.json --ast ast.json --output facts.pl
 
-swipl -g "consult('facts.pl')" \
-      -g "consult('trace_field.pl')" \
-      -g "run('OrderController', 'handleGet', 'orderDao')" \
-      -t halt
+swipl -g "consult('facts.pl'), data_flows(EP, M, FS, M, TS, Kind), \
+          writeln(FS-TS-Kind), fail ; true" -t halt
 ```
 
 Without heap edges (LOCAL/PARAM/RETURN only):

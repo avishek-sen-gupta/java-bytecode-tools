@@ -37,12 +37,15 @@ uv --directory python run prolog-emit \
 # Query with SWI-Prolog
 swipl -g "consult('facts.pl'), method_id(M, Sig), writeln(M-Sig), fail ; true" -t halt
 
-# Structured dataflow trace
-swipl -g "consult('facts.pl')" \
-      -g "consult('trace_field.pl')" \
-      -g "run('OrderService', 'processOrder', 'orderDao')" \
-      -t halt
+# Local dataflow edges within a method
+swipl -g "consult('facts.pl'), data_flows(EP, M, FS, M, TS, Kind), \
+          writeln(FS-TS-Kind), fail ; true" -t halt
 ```
+
+> There is no `trace_field.pl` helper for structured, named (class/method/field) dataflow
+> traces — a prior version of this doc referenced one, but no such file exists anywhere in
+> this repository. Query `data_flows/6` and `heap_flow/5` directly (see
+> [docs/prolog-emit.md](../prolog-emit.md#fact-vocabulary)) until a replacement helper exists.
 
 ## Notes
 

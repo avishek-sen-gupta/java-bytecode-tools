@@ -33,9 +33,11 @@ public class CachingTypeHierarchy implements TypeHierarchy {
 
   private static final Logger log = LoggerFactory.getLogger(CachingTypeHierarchy.class);
   private static final int DEFAULT_LOG_INTERVAL_CALLS = 10_000;
+  private static final long DEFAULT_SLOW_MISS_THRESHOLD_MS = 200;
 
   private final TypeHierarchy delegate;
   private final int logIntervalCalls;
+  private final long slowMissThresholdMs;
   private final long startMs = System.currentTimeMillis();
   private final ConcurrentHashMap<ClassType, List<ClassType>> subtypesCache =
       new ConcurrentHashMap<>();
@@ -50,12 +52,17 @@ public class CachingTypeHierarchy implements TypeHierarchy {
   private long windowStartMs = startMs;
 
   public CachingTypeHierarchy(TypeHierarchy delegate) {
-    this(delegate, DEFAULT_LOG_INTERVAL_CALLS);
+    this(delegate, DEFAULT_LOG_INTERVAL_CALLS, DEFAULT_SLOW_MISS_THRESHOLD_MS);
   }
 
   CachingTypeHierarchy(TypeHierarchy delegate, int logIntervalCalls) {
+    this(delegate, logIntervalCalls, DEFAULT_SLOW_MISS_THRESHOLD_MS);
+  }
+
+  CachingTypeHierarchy(TypeHierarchy delegate, int logIntervalCalls, long slowMissThresholdMs) {
     this.delegate = delegate;
     this.logIntervalCalls = logIntervalCalls;
+    this.slowMissThresholdMs = slowMissThresholdMs;
   }
 
   public long totalCalls() {
@@ -111,13 +118,30 @@ public class CachingTypeHierarchy implements TypeHierarchy {
     if (cached != null) {
       cacheHits.incrementAndGet();
     } else {
+      long missStartMs = System.currentTimeMillis();
       cached = subtypesCache.computeIfAbsent(type, this::computeSubtypes);
+      logIfSlowMiss(type, cached.size(), System.currentTimeMillis() - missStartMs);
     }
     long calls = totalCalls.incrementAndGet();
     if (calls % logIntervalCalls == 0) {
       logProgress(calls);
     }
     return cached.stream();
+  }
+
+  /**
+   * Logs the queried type and resolved subtype count for any miss slower than {@code
+   * slowMissThresholdMs}, to identify which specific types are expensive to resolve. A high cache
+   * hit rate can still mean minutes of wall-clock time if a handful of distinct types have very
+   * large subtype sets — the periodic progress log alone can't distinguish "many cheap misses" from
+   * "one enormous one".
+   */
+  private void logIfSlowMiss(ClassType type, int subtypeCount, long elapsedMs) {
+    if (elapsedMs < slowMissThresholdMs) {
+      return;
+    }
+    log.info(
+        "[buildcg] slow subtypesOf miss: {} -> {} subtypes in {}ms", type, subtypeCount, elapsedMs);
   }
 
   /**

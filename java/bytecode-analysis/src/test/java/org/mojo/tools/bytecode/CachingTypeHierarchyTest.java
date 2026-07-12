@@ -189,6 +189,120 @@ class CachingTypeHierarchyTest {
     assertEquals(4, delegate.directSubtypesOfCalls.get());
   }
 
+  /** A delegate whose directSubtypesOf takes a deterministic, non-zero amount of time. */
+  private class SlowTypeHierarchy implements TypeHierarchy {
+    private final long delayMs;
+
+    SlowTypeHierarchy(long delayMs) {
+      this.delayMs = delayMs;
+    }
+
+    @Override
+    public Stream<ClassType> directSubtypesOf(ClassType type) {
+      try {
+        Thread.sleep(delayMs);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      return type.equals(iface) ? Stream.of(implA, implB) : Stream.empty();
+    }
+
+    @Override
+    public Stream<ClassType> subtypesOf(ClassType type) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public Stream<ClassType> implementersOf(ClassType interfaceType) {
+      return Stream.empty();
+    }
+
+    @Override
+    public Stream<ClassType> subclassesOf(ClassType classType) {
+      return Stream.empty();
+    }
+
+    @Override
+    public Stream<ClassType> implementedInterfacesOf(ClassType type) {
+      return Stream.empty();
+    }
+
+    @Override
+    public Optional<ClassType> superClassOf(ClassType classType) {
+      return Optional.empty();
+    }
+
+    @Override
+    public Stream<ClassType> directlyImplementedInterfacesOf(ClassType type) {
+      return Stream.empty();
+    }
+
+    @Override
+    public boolean isInterface(ClassType type) {
+      return true;
+    }
+
+    @Override
+    public Stream<ClassType> directlyExtendedInterfacesOf(ClassType type) {
+      return Stream.empty();
+    }
+
+    @Override
+    public boolean contains(ClassType type) {
+      return true;
+    }
+
+    @Override
+    public java.util.Collection<ClassType> getLowestCommonAncestors(ClassType a, ClassType b) {
+      return List.of();
+    }
+  }
+
+  @Test
+  void logsSlowMissWithTypeAndSubtypeCount() {
+    SlowTypeHierarchy delegate = new SlowTypeHierarchy(5);
+    // logIntervalCalls large enough to never trigger a periodic log; threshold 0 means any
+    // positive elapsed time (guaranteed by the delegate's 5ms sleep) counts as slow.
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate, 10_000, 0);
+
+    java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+    java.io.PrintStream originalErr = System.err;
+    System.setErr(new java.io.PrintStream(captured));
+    try {
+      caching.subtypesOf(iface);
+    } finally {
+      System.setErr(originalErr);
+    }
+
+    String logged = captured.toString();
+    assertTrue(
+        logged.contains("slow subtypesOf miss") && logged.contains(iface.toString()),
+        "expected a slow-miss log line naming the queried type, got: " + logged);
+    assertTrue(
+        logged.contains("2 subtypes"), "expected the resolved subtype count, got: " + logged);
+  }
+
+  @Test
+  void doesNotLogFastMissesAsSlow() {
+    CountingTypeHierarchy delegate = new CountingTypeHierarchy();
+    // Threshold far above any realistic in-memory computation time.
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate, 10_000, 60_000);
+
+    java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+    java.io.PrintStream originalErr = System.err;
+    System.setErr(new java.io.PrintStream(captured));
+    try {
+      caching.subtypesOf(iface);
+    } finally {
+      System.setErr(originalErr);
+    }
+
+    String logged = captured.toString();
+    assertFalse(
+        logged.contains("slow subtypesOf miss"),
+        "expected no slow-miss log line for a fast miss, got: " + logged);
+  }
+
   @Test
   void subtypesOfHandlesDiamondFanInWithoutDuplicates() {
     DiamondTypeHierarchy delegate = new DiamondTypeHierarchy();

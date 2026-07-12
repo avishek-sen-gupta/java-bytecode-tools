@@ -100,3 +100,38 @@ jq '.callsites["<com.example.app.OrderController: void handleGet()>"]' callgraph
   wrong could silently corrupt CHA's precision. Given the measured impact above, this is not
   currently needed; revisit only if a future run is still unacceptably slow after the
   `subtypesOf` caching fix.
+- **Diamond-shaped hierarchy fix**: SootUp's own `ViewTypeHierarchy.subtypesOf` re-walks a type's
+  entire subtree once per incoming path when a type is reachable via more than one path (e.g. an
+  interface extended by two other interfaces that are both implemented by the same class), with no
+  deduplication — this compounds with hierarchy depth/branching and, combined with recursive
+  `Stream.concat` nesting, made specific (uncached) misses pathologically slow even after the
+  memoization above. `CachingTypeHierarchy.subtypesOf` now computes results via its own
+  breadth-first traversal of `directSubtypesOf`, with a `HashSet` visited-set, instead of calling
+  the delegate's `subtypesOf` at all — same node-set, same edge-following rules per vertex type
+  (interface vs. class), just deduplicated and non-recursive.
+- **Per-type diagnostics**: two log lines, independent of the periodic progress summary, exist to
+  identify *which* specific types are expensive, since a high aggregate cache-hit rate can still
+  hide minutes of wall-clock time buried in one or two types:
+  - `[buildcg] slow subtypesOf miss: <type> -> N subtypes in Xms` — any individual (uncached)
+    `subtypesOf` resolution slower than 200ms.
+  - `[buildcg] large subtypesOf result: <type> -> N subtypes` — any resolved type with 500+
+    subtypes, regardless of how fast it resolved. This one matters even when no slow-miss line
+    appears: `subtypesOf` is cached per type, but SootUp CHA's `resolveAllCallTargets` (the code
+    that consumes its result) is not cached at all — it re-does a `getMethod` lookup per candidate
+    on *every* call site targeting that type, even when the candidate list itself came from cache.
+    A type with a large subtype set can dominate wall-clock time through that uncached downstream
+    cost alone.
+- **Classpath composition can dominate everything above**: on a ~53,000-project-class codebase
+  transpiled from COBOL (depending on Maven modules that reproduce COBOL runtime behavior in
+  Java), a run with those infrastructure modules included in the classpath argument took 78
+  minutes to resolve just the first 2% of estimated types (with no individual slow-miss or
+  large-result line ever firing — the cost was spread across many call sites via the uncached
+  `resolveAllCallTargets` path above, not concentrated in one type). Removing those infrastructure
+  modules' jars/directories from the classpath argument entirely — not merely excluding them via
+  `--prefix`, which only filters the entry-point/output scope *after* the full classpath has
+  already been resolved into the type hierarchy — let the same analysis complete in full in
+  ~4,613s (~77 minutes), roughly the same wall-clock time the old classpath needed for 2% alone.
+  If a generated/transpiled codebase depends on shared infrastructure modules that define
+  interfaces implemented by a very large fraction of the codebase, excluding those modules from
+  the classpath (when the analysis doesn't need call edges into them) is worth trying before
+  reaching for any of the fixes above.

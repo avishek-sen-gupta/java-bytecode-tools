@@ -1379,3 +1379,499 @@ public class DS {
         cond = _block_with(cfg, "a(i)")
         labels = {e.label for e in cfg.edges if e.from_id == cond}
         assert labels == {"T", "F"}
+
+
+# ── finally on abrupt-exit paths ──────────────────────────────────────────────
+
+
+def _stmts_of(cfg: MethodCfg, block_id: str) -> list[str]:
+    return [s["text"] for b in cfg.blocks if b.id == block_id for s in b.stmts]
+
+
+def _succs(cfg: MethodCfg, block_id: str) -> list[str]:
+    return [e.to_id for e in cfg.edges if e.from_id == block_id]
+
+
+def _blocks_containing(cfg: MethodCfg, needle: str) -> list[str]:
+    return [b.id for b in cfg.blocks if any(needle in s["text"] for s in b.stmts)]
+
+
+class TestFinallyOnAbruptExit:
+    """An abrupt exit from a try must run the finally body before jumping.
+
+    A plain CFG cannot share one finally block across paths with different
+    continuations (the jsr/ret problem), so the body is duplicated per path.
+    """
+
+    _BREAK = """\
+public class FB {
+    public void m(int n) {
+        while (n > 0) {
+            try {
+                if (bad(n)) {
+                    break;
+                }
+                work(n);
+            } finally {
+                cleanup();
+            }
+        }
+        done();
+    }
+}"""
+
+    _CONTINUE = """\
+public class FC {
+    public void m(int n) {
+        while (n > 0) {
+            try {
+                continue;
+            } finally {
+                cleanup();
+            }
+        }
+        done();
+    }
+}"""
+
+    _RETURN = """\
+public class FR {
+    public void m(int n) {
+        try {
+            return;
+        } finally {
+            cleanup();
+        }
+    }
+}"""
+
+    _BREAK_IN_CATCH = """\
+public class FIC {
+    public void m(int n) {
+        while (n > 0) {
+            try {
+                risky();
+            } catch (E e) {
+                break;
+            } finally {
+                cleanup();
+            }
+        }
+        done();
+    }
+}"""
+
+    _NESTED = """\
+public class FN {
+    public void m(int n) {
+        while (n > 0) {
+            try {
+                try {
+                    break;
+                } finally {
+                    inner();
+                }
+            } finally {
+                outer();
+            }
+        }
+        done();
+    }
+}"""
+
+    def test_break_runs_finally_before_leaving_loop(self):
+        tree = _parse(self._BREAK)
+        cfg = build_method_cfg(tree.root_node, self._BREAK.encode(), "FB", "m")
+        brk = _block_with(cfg, "break;")
+        succs = _succs(cfg, brk)
+        assert len(succs) == 1
+        assert any("cleanup()" in t for t in _stmts_of(cfg, succs[0]))
+
+    def test_break_does_not_jump_straight_to_loop_exit(self):
+        tree = _parse(self._BREAK)
+        cfg = build_method_cfg(tree.root_node, self._BREAK.encode(), "FB", "m")
+        header = _block_with(cfg, "n > 0")
+        loop_exit = _succ(cfg, header, "F")
+        brk = _block_with(cfg, "break;")
+        assert loop_exit not in _succs(cfg, brk)
+
+    def test_break_reaches_loop_exit_via_finally(self):
+        tree = _parse(self._BREAK)
+        cfg = build_method_cfg(tree.root_node, self._BREAK.encode(), "FB", "m")
+        header = _block_with(cfg, "n > 0")
+        loop_exit = _succ(cfg, header, "F")
+        brk = _block_with(cfg, "break;")
+        assert loop_exit in _reachable_from(cfg, brk)
+
+    def test_finally_is_duplicated_per_path(self):
+        """One copy for the normal path, one for the break path."""
+        tree = _parse(self._BREAK)
+        cfg = build_method_cfg(tree.root_node, self._BREAK.encode(), "FB", "m")
+        assert len(_blocks_containing(cfg, "cleanup()")) == 2
+
+    def test_continue_runs_finally_before_loop_header(self):
+        tree = _parse(self._CONTINUE)
+        cfg = build_method_cfg(tree.root_node, self._CONTINUE.encode(), "FC", "m")
+        header = _block_with(cfg, "n > 0")
+        cont = _block_with(cfg, "continue;")
+        succs = _succs(cfg, cont)
+        assert len(succs) == 1
+        assert any("cleanup()" in t for t in _stmts_of(cfg, succs[0]))
+        assert header in _succs(cfg, succs[0])
+
+    def test_return_runs_finally(self):
+        tree = _parse(self._RETURN)
+        cfg = build_method_cfg(tree.root_node, self._RETURN.encode(), "FR", "m")
+        ret = _block_with(cfg, "return;")
+        succs = _succs(cfg, ret)
+        assert len(succs) == 1
+        assert any("cleanup()" in t for t in _stmts_of(cfg, succs[0]))
+
+    def test_break_from_catch_runs_finally(self):
+        tree = _parse(self._BREAK_IN_CATCH)
+        cfg = build_method_cfg(
+            tree.root_node, self._BREAK_IN_CATCH.encode(), "FIC", "m"
+        )
+        brk = _block_with(cfg, "break;")
+        succs = _succs(cfg, brk)
+        assert len(succs) == 1
+        assert any("cleanup()" in t for t in _stmts_of(cfg, succs[0]))
+
+    def test_nested_finallys_run_innermost_first(self):
+        tree = _parse(self._NESTED)
+        cfg = build_method_cfg(tree.root_node, self._NESTED.encode(), "FN", "m")
+        brk = _block_with(cfg, "break;")
+        first = _succs(cfg, brk)
+        assert len(first) == 1
+        assert any("inner()" in t for t in _stmts_of(cfg, first[0]))
+        second = _succs(cfg, first[0])
+        assert len(second) == 1
+        assert any("outer()" in t for t in _stmts_of(cfg, second[0]))
+
+    def test_normal_path_still_runs_finally(self):
+        tree = _parse(self._BREAK)
+        cfg = build_method_cfg(tree.root_node, self._BREAK.encode(), "FB", "m")
+        work = _block_with(cfg, "work(n)")
+        assert any(
+            "cleanup()" in t
+            for succ in _reachable_from(cfg, work)
+            for t in _stmts_of(cfg, succ)
+        )
+
+
+# ── catch edges from throwing blocks ──────────────────────────────────────────
+
+
+class TestCatchEdges:
+    """A catch edge must leave every try-region block that can throw, not just
+    the try's entry block. Branching inside the try is what exposes this: without
+    it the whole body collapses into the entry block, which already has the edge.
+    """
+
+    # foo()/bar() land in their own blocks, downstream of the entry block
+    _BRANCHED = """\
+public class CE {
+    public void m(boolean c, int a, int b) {
+        try {
+            int x = a + b;
+            if (c) {
+                foo();
+            } else {
+                bar();
+            }
+            int y = x + 1;
+        } catch (E e) {
+            log(e);
+        }
+    }
+}"""
+
+    _TWO_HANDLERS = """\
+public class CE2 {
+    public void m(boolean c) {
+        try {
+            if (c) {
+                foo();
+            } else {
+                quiet = 1;
+            }
+        } catch (IOException e) {
+            io(e);
+        } catch (RuntimeException e) {
+            rt(e);
+        }
+    }
+}"""
+
+    def test_call_block_downstream_of_try_entry_has_catch_edge(self):
+        tree = _parse(self._BRANCHED)
+        cfg = build_method_cfg(tree.root_node, self._BRANCHED.encode(), "CE", "m")
+        catch_entry = _block_with(cfg, "catch (E e)")
+        sources = {e.from_id for e in cfg.edges if e.to_id == catch_entry}
+        assert _block_with(cfg, "foo()") in sources
+        assert _block_with(cfg, "bar()") in sources
+
+    def test_non_throwing_block_has_no_catch_edge(self):
+        """`int y = x + 1;` contains no call and cannot throw -- no catch edge."""
+        tree = _parse(self._BRANCHED)
+        cfg = build_method_cfg(tree.root_node, self._BRANCHED.encode(), "CE", "m")
+        catch_entry = _block_with(cfg, "catch (E e)")
+        sources = {e.from_id for e in cfg.edges if e.to_id == catch_entry}
+        assert _block_with(cfg, "int y = x + 1") not in sources
+
+    def test_throwing_block_gets_edge_to_each_handler(self):
+        tree = _parse(self._TWO_HANDLERS)
+        cfg = build_method_cfg(tree.root_node, self._TWO_HANDLERS.encode(), "CE2", "m")
+        foo = _block_with(cfg, "foo()")
+        labels = {
+            e.label
+            for e in cfg.edges
+            if e.from_id == foo and e.label.startswith("catch:")
+        }
+        assert labels == {"catch:IOException", "catch:RuntimeException"}
+
+
+class TestNoDeadFinallyCopies:
+    """When the try body always completes abruptly there is no normal path, so
+    no normal-path finally copy should be emitted for it."""
+
+    _ALWAYS_BREAKS = """\
+public class AB {
+    public void m(int n) {
+        while (n > 0) {
+            try {
+                break;
+            } finally {
+                cleanup();
+            }
+        }
+        done();
+    }
+}"""
+
+    def test_only_the_break_path_finally_copy_is_emitted(self):
+        tree = _parse(self._ALWAYS_BREAKS)
+        cfg = build_method_cfg(tree.root_node, self._ALWAYS_BREAKS.encode(), "AB", "m")
+        assert len(_blocks_containing(cfg, "cleanup()")) == 1
+
+    def test_every_block_is_reachable_from_entry(self):
+        tree = _parse(self._ALWAYS_BREAKS)
+        cfg = build_method_cfg(tree.root_node, self._ALWAYS_BREAKS.encode(), "AB", "m")
+        entry = cfg.blocks[0].id
+        reachable = _reachable_from(cfg, entry) | {entry}
+        orphans = [b.id for b in cfg.blocks if b.id not in reachable]
+        assert orphans == []
+
+
+class TestFinallyScoping:
+    """A finally that ENCLOSES the loop must not run on `break`.
+
+    break lands just past the loop, which is still inside the outer try -- so the
+    outer finally runs later, on normal completion, not at the jump. Only
+    finallys sitting between the break and the loop exit unwind.
+    """
+
+    _ENCLOSING = """\
+public class ES {
+    public void m(int n) {
+        try {
+            while (n > 0) {
+                try {
+                    break;
+                } finally {
+                    inner();
+                }
+            }
+            afterLoop();
+        } finally {
+            outer();
+        }
+        done();
+    }
+}"""
+
+    def test_break_runs_the_inner_finally(self):
+        tree = _parse(self._ENCLOSING)
+        cfg = build_method_cfg(tree.root_node, self._ENCLOSING.encode(), "ES", "m")
+        brk = _block_with(cfg, "break;")
+        succs = _succs(cfg, brk)
+        assert len(succs) == 1
+        assert any("inner()" in t for t in _stmts_of(cfg, succs[0]))
+
+    def test_break_does_not_run_the_enclosing_finally(self):
+        tree = _parse(self._ENCLOSING)
+        cfg = build_method_cfg(tree.root_node, self._ENCLOSING.encode(), "ES", "m")
+        brk = _block_with(cfg, "break;")
+        landing = _succs(cfg, brk)[0]
+        assert not any("outer()" in t for t in _stmts_of(cfg, landing))
+
+    def test_break_lands_at_the_loop_exit(self):
+        tree = _parse(self._ENCLOSING)
+        cfg = build_method_cfg(tree.root_node, self._ENCLOSING.encode(), "ES", "m")
+        header = _block_with(cfg, "n > 0")
+        loop_exit = _succ(cfg, header, "F")
+        landing = _succs(cfg, _block_with(cfg, "break;"))[0]
+        assert loop_exit in _succs(cfg, landing)
+
+    def test_enclosing_finally_still_runs_on_normal_completion(self):
+        tree = _parse(self._ENCLOSING)
+        cfg = build_method_cfg(tree.root_node, self._ENCLOSING.encode(), "ES", "m")
+        after_loop = _block_with(cfg, "afterLoop()")
+        assert any(
+            "outer()" in t
+            for b in _reachable_from(cfg, after_loop)
+            for t in _stmts_of(cfg, b)
+        )
+
+    def test_inner_finally_duplicated_break_path_and_normal_path(self):
+        tree = _parse(self._ENCLOSING)
+        cfg = build_method_cfg(tree.root_node, self._ENCLOSING.encode(), "ES", "m")
+        # break path only -- the inner try's body always breaks, so it has no
+        # normal completion and therefore no second copy
+        assert len(_blocks_containing(cfg, "inner()")) == 1
+        assert len(_blocks_containing(cfg, "outer()")) == 1
+
+    def test_no_orphan_blocks(self):
+        tree = _parse(self._ENCLOSING)
+        cfg = build_method_cfg(tree.root_node, self._ENCLOSING.encode(), "ES", "m")
+        entry = cfg.blocks[0].id
+        reachable = _reachable_from(cfg, entry) | {entry}
+        assert [b.id for b in cfg.blocks if b.id not in reachable] == []
+
+
+# ── structural invariants over a corpus ───────────────────────────────────────
+
+# Every construct the builder claims to support, plus the shapes that have
+# actually broken: unbraced bodies, labelled jumps, abrupt exits under finally.
+_CORPUS: list[tuple[str, str]] = [
+    ("sequential", "class C { void m(){ a(); b(); } }"),
+    ("if_else", "class C { void m(int n){ if(n>0){a();}else{b();} c(); } }"),
+    ("while", "class C { void m(int n){ while(n>0){ a(); n--; } b(); } }"),
+    ("for", "class C { void m(int n){ for(int i=0;i<n;i++){ a(); } b(); } }"),
+    ("enhanced_for", "class C { void m(List<X> xs){ for(X x : xs){ a(x); } b(); } }"),
+    ("do_while", "class C { void m(int n){ do { a(); } while(n>0); b(); } }"),
+    ("break", "class C { void m(int n){ while(n>0){ if(p()) break; a(); } b(); } }"),
+    (
+        "continue",
+        "class C { void m(int n){ while(n>0){ if(p()) continue; a(); } b(); } }",
+    ),
+    ("try_catch", "class C { void m(){ try { a(); } catch(E e){ b(); } c(); } }"),
+    ("try_finally", "class C { void m(){ try { a(); } finally { b(); } c(); } }"),
+    (
+        "try_catch_finally",
+        "class C { void m(){ try{a();}catch(E e){b();}finally{c();} d(); } }",
+    ),
+    (
+        "switch_colon",
+        "class C { void m(int n){ switch(n){ case 1: a(); break; default: b(); } c(); } }",
+    ),
+    (
+        "switch_arrow",
+        "class C { void m(int n){ switch(n){ case 1 -> a(); default -> b(); } c(); } }",
+    ),
+    (
+        "synchronized",
+        "class C { void m(int n){ synchronized(lk){ if(n>0){a();}else{b();} } c(); } }",
+    ),
+    (
+        "labelled_loop",
+        "class C { void m(int n){ o: for(int i=0;i<n;i++){ for(int j=0;j<n;j++){ if(p()) break o; } } d(); } }",
+    ),
+    (
+        "labelled_continue",
+        "class C { void m(int n){ o: for(int i=0;i<n;i++){ for(int j=0;j<n;j++){ if(p()) continue o; } } d(); } }",
+    ),
+    (
+        "labelled_block",
+        "class C { void m(int n){ b: { a(); if(n<0) break b; c(); } d(); } }",
+    ),
+    ("unbraced_while", "class C { void m(int n){ while(n>0) a(n); b(); } }"),
+    (
+        "unbraced_for_try",
+        "class C { void m(){ for(;;) try { a(); } catch(E e){ b(); } } }",
+    ),
+    (
+        "unbraced_for_if",
+        "class C { void m(int n){ for(int i=0;i<n;i++) if(p(i)) a(i); b(); } }",
+    ),
+    (
+        "break_under_finally",
+        "class C { void m(int n){ while(n>0){ try{ break; } finally { c(); } } d(); } }",
+    ),
+    (
+        "continue_under_finally",
+        "class C { void m(int n){ while(n>0){ try{ continue; } finally { c(); } } d(); } }",
+    ),
+    (
+        "return_under_finally",
+        "class C { void m(){ try { return; } finally { c(); } } }",
+    ),
+    (
+        "throw_under_finally",
+        "class C { void m(){ try { throw new E(); } finally { c(); } } }",
+    ),
+    (
+        "nested_finally",
+        "class C { void m(int n){ while(n>0){ try{ try{ break; } finally{ i(); } } finally{ o(); } } d(); } }",
+    ),
+    (
+        "finally_encloses_loop",
+        "class C { void m(int n){ try { while(n>0){ try{ break; } finally{ i(); } } a(); } finally { o(); } d(); } }",
+    ),
+    (
+        "return_in_try_in_loop",
+        "class C { void m(int n){ while(n>0){ try { return; } finally { c(); } } d(); } }",
+    ),
+    (
+        "labelled_break_out_of_try",
+        "class C { void m(int n){ o: while(n>0){ try { break o; } finally { c(); } } d(); } }",
+    ),
+]
+
+_CORPUS_IDS = [name for name, _ in _CORPUS]
+
+
+@pytest.mark.parametrize("src", [s for _, s in _CORPUS], ids=_CORPUS_IDS)
+class TestCfgInvariants:
+    """Properties that must hold for every CFG the builder emits.
+
+    These generalise the ad-hoc probes used while fixing the labelled-statement,
+    unbraced-body and finally-unwinding bugs -- each of those shipped a CFG that
+    violated one of these, and each violation was found by eye rather than by the
+    suite. Asserting them over a corpus makes the next one fail loudly.
+    """
+
+    def test_every_edge_endpoint_is_a_real_block(self, src):
+        cfg = build_method_cfg(_parse(src).root_node, src.encode(), "C", "m")
+        ids = {b.id for b in cfg.blocks}
+        dangling = [
+            (e.from_id, e.to_id)
+            for e in cfg.edges
+            if e.from_id not in ids or e.to_id not in ids
+        ]
+        assert dangling == []
+
+    def test_no_block_is_unreachable_from_entry(self, src):
+        cfg = build_method_cfg(_parse(src).root_node, src.encode(), "C", "m")
+        entry = cfg.blocks[0].id
+        reachable = _reachable_from(cfg, entry) | {entry}
+        assert [b.id for b in cfg.blocks if b.id not in reachable] == []
+
+    def test_block_ids_are_unique(self, src):
+        cfg = build_method_cfg(_parse(src).root_node, src.encode(), "C", "m")
+        ids = [b.id for b in cfg.blocks]
+        assert len(ids) == len(set(ids))
+
+    def test_every_region_block_exists(self, src):
+        cfg = build_method_cfg(_parse(src).root_node, src.encode(), "C", "m")
+        ids = {b.id for b in cfg.blocks}
+        assert [bid for r in cfg.regions for bid in r.block_ids if bid not in ids] == []
+
+    def test_no_self_loop_on_an_empty_block(self, src):
+        """A block with no statements looping to itself is a builder bug -- it
+        cannot make progress."""
+        cfg = build_method_cfg(_parse(src).root_node, src.encode(), "C", "m")
+        empty = {b.id for b in cfg.blocks if not b.stmts}
+        assert [
+            e for e in cfg.edges if e.from_id == e.to_id and e.from_id in empty
+        ] == []

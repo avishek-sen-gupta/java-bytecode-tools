@@ -78,13 +78,28 @@ class MethodCfg:
 
 
 @dataclass(frozen=True)
+class _Target:
+    """Where a jump lands, and the pending finallys it must NOT unwind.
+
+    `stack` is the finally_stack as it stood when this target was established.
+    Anything pushed since sits between the jump and the target, so it runs; the
+    finallys in `stack` enclose the target itself and run later, not now.
+    """
+
+    block: str = ""
+    stack: tuple[Node, ...] = ()
+
+
+@dataclass(frozen=True)
 class _BuildContext:
     builder: "_Builder"
     source: bytes
-    break_target: str
-    continue_target: str
+    break_target: _Target = _Target()
+    continue_target: _Target = _Target()
     # (label, break_target, continue_target), innermost binding first
-    label_targets: tuple[tuple[str, str, str], ...] = ()
+    label_targets: tuple[tuple[str, _Target, _Target], ...] = ()
+    # finally clauses enclosing the current statement, innermost first
+    finally_stack: tuple[Node, ...] = ()
 
 
 # ── Mutable builder (imperative shell) ───────────────────────────────────────
@@ -97,6 +112,7 @@ class _Builder:
         self._block_order: list[str] = []
         self._edges: list[CfgEdge] = []
         self._regions: list[CfgRegion] = []
+        self._throwing: set[str] = set()
 
     def new_block(self) -> str:
         bid = f"B{self._counter}"
@@ -118,6 +134,13 @@ class _Builder:
 
     def add_stmt(self, block_id: str, line: int, text: str) -> None:
         self._block_stmts[block_id].append({"line": line, "text": text})
+
+    def mark_throwing(self, block_id: str) -> None:
+        """Record that this block holds a statement that can raise."""
+        self._throwing.add(block_id)
+
+    def is_throwing(self, block_id: str) -> bool:
+        return block_id in self._throwing
 
     def add_edge(self, from_id: str, to_id: str, label: str = "") -> None:
         self._edges.append(CfgEdge(from_id, to_id, label))
@@ -197,6 +220,26 @@ def _body_stmts(node: Node) -> list[Node]:
     return _block_children(node) if node.type == "block" else [node]
 
 
+# Nodes that transfer control somewhere that could raise. Implicit runtime
+# exceptions (NPE on a field deref, divide-by-zero, array index) are not modelled
+# -- a block of pure arithmetic gets no catch edge.
+_THROWING_TYPES = frozenset(
+    {
+        "method_invocation",
+        "object_creation_expression",
+        "explicit_constructor_invocation",
+        "throw_statement",
+    }
+)
+
+
+def _can_throw(node: Node) -> bool:
+    """Whether this statement contains a call or an explicit throw."""
+    if node.type in _THROWING_TYPES:
+        return True
+    return any(_can_throw(c) for c in node.children)
+
+
 def _find_nested_switch_expr(node: Node) -> Node | None:
     """Return the first switch_expression descendant, or None."""
     for child in node.children:
@@ -212,11 +255,11 @@ def _find_nested_switch_expr(node: Node) -> Node | None:
 
 
 def _with_label(
-    label_targets: tuple[tuple[str, str, str], ...],
+    label_targets: tuple[tuple[str, _Target, _Target], ...],
     label: str,
-    break_target: str,
-    continue_target: str,
-) -> tuple[tuple[str, str, str], ...]:
+    break_target: _Target,
+    continue_target: _Target,
+) -> tuple[tuple[str, _Target, _Target], ...]:
     """Bind a label to its jump targets, innermost first.
 
     Prepending means a shadowed label resolves to the nearest enclosing binding.
@@ -239,20 +282,89 @@ def _label_name(node: Node, source: bytes) -> str:
     return source[ident.start_byte : ident.end_byte].decode("utf-8", errors="replace")
 
 
-def _break_target(node: Node, ctx: _BuildContext) -> str:
-    """Block a break jumps to; '' when it resolves to nothing."""
+def _break_target(node: Node, ctx: _BuildContext) -> _Target:
+    """Where a break jumps; an empty target when it resolves to nothing."""
     label = _label_name(node, ctx.source)
     if not label:
         return ctx.break_target
-    return next((brk for lbl, brk, _ in ctx.label_targets if lbl == label), "")
+    return next((brk for lbl, brk, _ in ctx.label_targets if lbl == label), _Target())
 
 
-def _continue_target(node: Node, ctx: _BuildContext) -> str:
-    """Block a continue jumps to; '' when it resolves to nothing."""
+def _continue_target(node: Node, ctx: _BuildContext) -> _Target:
+    """Where a continue jumps; an empty target when it resolves to nothing."""
     label = _label_name(node, ctx.source)
     if not label:
         return ctx.continue_target
-    return next((cont for lbl, _, cont in ctx.label_targets if lbl == label), "")
+    return next((cont for lbl, _, cont in ctx.label_targets if lbl == label), _Target())
+
+
+# ── Statement emission ────────────────────────────────────────────────────────
+
+
+def _add_stmt(block_id: str, node: Node, ctx: _BuildContext, text: str = "") -> None:
+    """Append node's text to a block, flagging the block if the node can raise.
+
+    The flag is what lets _build_try draw catch edges from every throwing block
+    in the try, rather than only from its entry block.
+    """
+    ctx.builder.add_stmt(
+        block_id, node.start_point[0] + 1, text or _stmt_text(node, ctx.source)
+    )
+    if _can_throw(node):
+        ctx.builder.mark_throwing(block_id)
+
+
+# ── finally unwinding ─────────────────────────────────────────────────────────
+
+
+def _finally_body(clause: Node) -> Node:
+    body = clause.child_by_field_name("body") or next(
+        (c for c in clause.children if c.type == "block"), None
+    )
+    assert body is not None, "finally_clause must have body"
+    return body
+
+
+def _pending_finallys(ctx: _BuildContext, target: _Target) -> tuple[Node, ...]:
+    """The finallys sitting between the current statement and `target`.
+
+    finally_stack grows innermost-first, so anything pushed since the target was
+    established is a prefix of it.
+    """
+    return ctx.finally_stack[: len(ctx.finally_stack) - len(target.stack)]
+
+
+def _unwind(current: str, finallys: tuple[Node, ...], ctx: _BuildContext) -> str:
+    """Emit a fresh copy of each finally body, innermost first.
+
+    A plain CFG cannot share one finally block between paths that continue to
+    different places -- the block would need a different successor per
+    predecessor. That is the jsr/ret problem the JVM abandoned, so like javac we
+    duplicate the body onto each path instead.
+
+    Returns the block control lands in afterwards, or '' when one of the copies
+    completes abruptly and the original jump therefore never happens.
+    """
+    for i, clause in enumerate(finallys):
+        snapshot = ctx.builder.block_count()
+        fin = ctx.builder.new_block()
+        ctx.builder.add_edge(current, fin)
+        ctx.builder.add_stmt(fin, clause.start_point[0] + 1, "finally {")
+        # An abrupt exit inside this copy still unwinds the finallys outside it.
+        inner = replace(ctx, finally_stack=ctx.finally_stack[i + 1 :])
+        exits = _build_stmts(_block_children(_finally_body(clause)), fin, inner)
+        ctx.builder.add_region("finally", ctx.builder.blocks_from(snapshot))
+        if not exits:
+            return ""
+        current = _join(exits, inner)
+    return current
+
+
+def _jump(current: str, target: _Target, ctx: _BuildContext) -> None:
+    """Unwind any intervening finallys, then wire the jump to its target."""
+    landing = _unwind(current, _pending_finallys(ctx, target), ctx)
+    if landing and target.block:
+        ctx.builder.add_edge(landing, target.block)
 
 
 # ── CFG construction ──────────────────────────────────────────────────────────
@@ -324,25 +436,17 @@ def _build_stmts(
                 return []
             current = _join(exits, ctx)
         elif t in ("return_statement", "throw_statement"):
-            ctx.builder.add_stmt(
-                current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
-            )
+            _add_stmt(current, stmt, ctx)
+            # Leaving the method unwinds every pending finally.
+            _jump(current, _Target(), ctx)
             return []
         elif t == "break_statement":
-            ctx.builder.add_stmt(
-                current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
-            )
-            target = _break_target(stmt, ctx)
-            if target:
-                ctx.builder.add_edge(current, target)
+            _add_stmt(current, stmt, ctx)
+            _jump(current, _break_target(stmt, ctx), ctx)
             return []
         elif t == "continue_statement":
-            ctx.builder.add_stmt(
-                current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
-            )
-            target = _continue_target(stmt, ctx)
-            if target:
-                ctx.builder.add_edge(current, target)
+            _add_stmt(current, stmt, ctx)
+            _jump(current, _continue_target(stmt, ctx), ctx)
             return []
         else:
             nested_sw = _find_nested_switch_expr(stmt)
@@ -351,13 +455,9 @@ def _build_stmts(
                 if not exits:
                     return []
                 current = _join(exits, ctx)
-                ctx.builder.add_stmt(
-                    current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
-                )
+                _add_stmt(current, stmt, ctx)
             else:
-                ctx.builder.add_stmt(
-                    current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
-                )
+                _add_stmt(current, stmt, ctx)
     return [current]
 
 
@@ -366,9 +466,7 @@ def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     assert cond is not None, "if_statement must have condition"
     cond_block = ctx.builder.new_block()
     ctx.builder.add_edge(entry, cond_block)
-    ctx.builder.add_stmt(
-        cond_block, cond.start_point[0] + 1, _stmt_text(cond, ctx.source)
-    )
+    _add_stmt(cond_block, cond, ctx)
 
     t_block = ctx.builder.new_block()
     ctx.builder.add_edge(cond_block, t_block, "T")
@@ -399,7 +497,7 @@ def _build_while(
 
     cond = node.child_by_field_name("condition")
     assert cond is not None, "while_statement must have condition"
-    ctx.builder.add_stmt(header, cond.start_point[0] + 1, _stmt_text(cond, ctx.source))
+    _add_stmt(header, cond, ctx)
 
     body_block = ctx.builder.new_block()
     ctx.builder.add_edge(header, body_block, "T")
@@ -407,11 +505,12 @@ def _build_while(
 
     body = node.child_by_field_name("body")
     assert body is not None, "while_statement must have body"
+    brk, cont = _Target(after, ctx.finally_stack), _Target(header, ctx.finally_stack)
     body_ctx = replace(
         ctx,
-        break_target=after,
-        continue_target=header,
-        label_targets=_with_label(ctx.label_targets, label, after, header),
+        break_target=brk,
+        continue_target=cont,
+        label_targets=_with_label(ctx.label_targets, label, brk, cont),
     )
     body_exits = _build_stmts(_body_stmts(body), body_block, body_ctx)
     for ex in body_exits:
@@ -429,14 +528,10 @@ def _build_for(
 
     cond = node.child_by_field_name("condition")
     if cond is not None:
-        ctx.builder.add_stmt(
-            header, cond.start_point[0] + 1, _stmt_text(cond, ctx.source)
-        )
+        _add_stmt(header, cond, ctx)
     else:
         # enhanced_for: use the whole node first line as header label
-        ctx.builder.add_stmt(
-            header, node.start_point[0] + 1, _stmt_text(node, ctx.source)
-        )
+        _add_stmt(header, node, ctx)
 
     body_block = ctx.builder.new_block()
     ctx.builder.add_edge(header, body_block, "T")
@@ -444,11 +539,12 @@ def _build_for(
 
     for_body = node.child_by_field_name("body")
     assert for_body is not None, "for_statement must have body"
+    brk, cont = _Target(after, ctx.finally_stack), _Target(header, ctx.finally_stack)
     body_ctx = replace(
         ctx,
-        break_target=after,
-        continue_target=header,
-        label_targets=_with_label(ctx.label_targets, label, after, header),
+        break_target=brk,
+        continue_target=cont,
+        label_targets=_with_label(ctx.label_targets, label, brk, cont),
     )
     body_exits = _build_stmts(_body_stmts(for_body), body_block, body_ctx)
     for ex in body_exits:
@@ -484,6 +580,17 @@ def _catch_exc_type(clause: Node, source: bytes) -> str:
 
 
 def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
+    finally_clause = next(
+        (c for c in node.children if c.type == "finally_clause"), None
+    )
+    # Inside the try and its handlers, this finally is pending: an abrupt exit
+    # from either must run it before jumping. It is not pending inside itself.
+    inner = (
+        ctx
+        if finally_clause is None
+        else replace(ctx, finally_stack=(finally_clause,) + ctx.finally_stack)
+    )
+
     # ── try region ────────────────────────────────────────────────────────────
     snap_try = ctx.builder.block_count()
     try_entry = ctx.builder.new_block()
@@ -492,13 +599,24 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
 
     try_body = node.child_by_field_name("body")
     assert try_body is not None, "try_statement must have body"
-    try_exit = ctx.builder.new_block()
-    body_exits = _build_stmts(_block_children(try_body), try_entry, ctx)
-    for ex in body_exits:
-        ctx.builder.add_edge(ex, try_exit)
-    ctx.builder.add_region("try", ctx.builder.blocks_from(snap_try))
+    # Reserved, not created: a try body that always completes abruptly (every
+    # path breaks/returns/throws) has no normal exit, and registering the block
+    # anyway would strand it -- along with any finally copy hung off it.
+    try_exit = ctx.builder.reserve_block()
+    body_exits = _build_stmts(_block_children(try_body), try_entry, inner)
+    if body_exits:
+        ctx.builder.register_block(try_exit)
+        for ex in body_exits:
+            ctx.builder.add_edge(ex, try_exit)
+    try_blocks = ctx.builder.blocks_from(snap_try)
+    ctx.builder.add_region("try", try_blocks)
 
-    all_exits: list[str] = [try_exit]
+    # An exception can be raised by any block in the try that makes a call or
+    # throws -- not just the entry block. If nothing in the try can raise, keep
+    # the handler wired to the entry so it does not dangle.
+    throwing = [b for b in try_blocks if ctx.builder.is_throwing(b)] or [try_entry]
+
+    all_exits: list[str] = [try_exit] if body_exits else []
 
     # ── catch regions ─────────────────────────────────────────────────────────
     catch_clauses = [c for c in node.children if c.type == "catch_clause"]
@@ -506,40 +624,28 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
         snap_catch = ctx.builder.block_count()
         exc_type = _catch_exc_type(clause, ctx.source)
         catch_entry = ctx.builder.new_block()
-        ctx.builder.add_edge(try_entry, catch_entry, f"catch:{exc_type}")
+        for source_block in throwing:
+            ctx.builder.add_edge(source_block, catch_entry, f"catch:{exc_type}")
         ctx.builder.add_stmt(
             catch_entry, clause.start_point[0] + 1, _stmt_text(clause, ctx.source)
         )
         catch_body = next((c for c in clause.children if c.type == "block"), None)
         assert catch_body is not None
-        catch_exits = _build_stmts(_block_children(catch_body), catch_entry, ctx)
+        catch_exits = _build_stmts(_block_children(catch_body), catch_entry, inner)
         all_exits.extend(catch_exits)
         ctx.builder.add_region(f"catch:{exc_type}", ctx.builder.blocks_from(snap_catch))
 
-    # ── finally region ────────────────────────────────────────────────────────
-    finally_clause = next(
-        (c for c in node.children if c.type == "finally_clause"), None
-    )
+    # ── finally region (the normal-completion copy) ───────────────────────────
+    # Abrupt exits out of the try/catch bodies emit their own copies via _unwind.
     if finally_clause is not None:
-        snap_finally = ctx.builder.block_count()
-        finally_block = ctx.builder.new_block()
-        ctx.builder.add_stmt(
-            finally_block, finally_clause.start_point[0] + 1, "finally {"
-        )
-        for ex in all_exits:
-            ctx.builder.add_edge(ex, finally_block)
-        finally_body = finally_clause.child_by_field_name("body") or next(
-            (c for c in finally_clause.children if c.type == "block"), None
-        )
-        assert finally_body is not None, "finally_clause must have body"
-        finally_exits = _build_stmts(_block_children(finally_body), finally_block, ctx)
-        ctx.builder.add_region("finally", ctx.builder.blocks_from(snap_finally))
-        if not finally_exits:
+        if not all_exits:
+            return []  # nothing completes normally; only the unwind copies exist
+        landing = _unwind(_join(all_exits, ctx), (finally_clause,), ctx)
+        if not landing:
             return []
         # Dedicated exit block keeps post-finally stmts out of the finally region
         after = ctx.builder.reserve_block()
-        for ex in finally_exits:
-            ctx.builder.add_edge(ex, after)
+        ctx.builder.add_edge(landing, after)
         ctx.builder.register_block(after)
         return [after]
 
@@ -568,20 +674,20 @@ def _build_do_while(
 
     body = node.child_by_field_name("body")
     assert body is not None, "do_statement must have body"
+    brk = _Target(after, ctx.finally_stack)
+    cont = _Target(cond_block, ctx.finally_stack)
     body_ctx = replace(
         ctx,
-        break_target=after,
-        continue_target=cond_block,
-        label_targets=_with_label(ctx.label_targets, label, after, cond_block),
+        break_target=brk,
+        continue_target=cont,
+        label_targets=_with_label(ctx.label_targets, label, brk, cont),
     )
     body_exits = _build_stmts(_body_stmts(body), body_block, body_ctx)
 
     ctx.builder.register_block(cond_block)
     cond = node.child_by_field_name("condition")
     assert cond is not None, "do_statement must have condition"
-    ctx.builder.add_stmt(
-        cond_block, cond.start_point[0] + 1, _stmt_text(cond, ctx.source)
-    )
+    _add_stmt(cond_block, cond, ctx)
 
     for ex in body_exits:
         ctx.builder.add_edge(ex, cond_block)
@@ -600,11 +706,7 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     assert cond is not None, "switch_statement must have condition"
     cond_block = ctx.builder.new_block()
     ctx.builder.add_edge(entry, cond_block)
-    ctx.builder.add_stmt(
-        cond_block,
-        cond.start_point[0] + 1,
-        "switch " + _stmt_text(cond, ctx.source),
-    )
+    _add_stmt(cond_block, cond, ctx, "switch " + _stmt_text(cond, ctx.source))
 
     switch_body = next((c for c in node.children if c.type == "switch_block"), None)
     if switch_body is None:
@@ -637,7 +739,7 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
                 )
 
             stmts = [c for c in group.children if c.type in _STMT_TYPES]
-            case_ctx = replace(ctx, break_target=after)
+            case_ctx = replace(ctx, break_target=_Target(after, ctx.finally_stack))
             exits = _build_stmts(stmts, case_entry, case_ctx)
 
             if exits:
@@ -659,7 +761,7 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
             (c for c in rule.children if c.type == "block" or c.type in _STMT_TYPES),
             None,
         )
-        rule_ctx = replace(ctx, break_target=after)
+        rule_ctx = replace(ctx, break_target=_Target(after, ctx.finally_stack))
         if body_node is None:
             all_exits.append(rule_entry)
         elif body_node.type == "block":
@@ -706,7 +808,10 @@ def _build_labeled(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
 
     after = ctx.builder.reserve_block()  # reserve before body so break_target is valid
     inner_ctx = replace(
-        ctx, label_targets=_with_label(ctx.label_targets, label, after, "")
+        ctx,
+        label_targets=_with_label(
+            ctx.label_targets, label, _Target(after, ctx.finally_stack), _Target()
+        ),
     )
     stmts = _body_stmts(inner)
     for ex in _build_stmts(stmts, entry, inner_ctx):
@@ -718,7 +823,7 @@ def _build_labeled(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
 def _build_synchronized(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     """`synchronized (x) { ... }` — acquiring the monitor is not a branch, so the
     body continues in the entry block rather than opening a new one."""
-    ctx.builder.add_stmt(entry, node.start_point[0] + 1, _stmt_text(node, ctx.source))
+    _add_stmt(entry, node, ctx)
     body = next((c for c in node.children if c.type == "block"), None)
     if body is None:
         return [entry]
@@ -749,9 +854,7 @@ def build_method_cfg(
     assert body is not None, f"Method {method_name} has no body"
     builder = _Builder()
     entry = builder.new_block()
-    ctx = _BuildContext(
-        builder=builder, source=source, break_target="", continue_target=""
-    )
+    ctx = _BuildContext(builder=builder, source=source)
     _build_stmts(_block_children(body), entry, ctx)
     return builder.to_cfg(class_name, method_name)
 

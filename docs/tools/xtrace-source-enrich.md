@@ -13,6 +13,7 @@ Adds a `source` field to every semantic graph node containing the collapsed sing
 | `--source-root <dir>` | no* | Walk DIR and discover source roots matching `--source-pattern` (repeatable) |
 | `--source-pattern <glob>` | no | Glob pattern used by `--source-root` discovery (default: `src/main/java`) |
 | `--source-dir <dir>` | no* | Explicit Java source root (repeatable; combined with any `--source-root` results) |
+| `--db <path>` | no | DuckDB database path for Jimple-text lookup on branch nodes |
 
 \* At least one of `--source-root` or `--source-dir` is required.
 
@@ -22,20 +23,29 @@ Adds a `source` field to every semantic graph node containing the collapsed sing
 
 ## Output Schema
 
-Same structure as input with a `source` field added to each node:
+Same recursive `MethodSemanticCFG` structure as [`xtrace-semantic`](xtrace-semantic.md) output
+(or a flat `{nodes, edges, ...}` graph if that's what's passed in), with a `source` field added
+in place to each node that has a resolved statement at its line:
 
 ```json
 {
   "nodes": [
     {
-      "id": "n1",
-      "line": 15,
-      "class": "com.example.app.OrderService",
-      "source": "Order o = repo.findById(id);"
+      "id": "n0",
+      "lines": [17],
+      "kind": "plain",
+      "label": ["L17"],
+      "className": "com.example.app.OrderService",
+      "stmtId": "<com.example.app.OrderService: java.lang.String processOrder(int)>#s0",
+      "source": "String order = repo.findById(id);"
     }
   ]
 }
 ```
+
+Note `lines` (a list) and `className`, not `line`/`class` — see
+[`xtrace-semantic`](xtrace-semantic.md) for the full node shape this tool enriches. Nodes with
+no statement at their line (e.g. placeholder `Rn` nodes) are left without a `source` field.
 
 Progress is logged to stderr at DEBUG level: `[parsed]` per file loaded, `[not-found]` per missing class, `[no-stmt]` per node with no statement at the given line, and a summary at the end.
 

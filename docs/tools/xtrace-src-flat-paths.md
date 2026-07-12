@@ -18,7 +18,10 @@ Enumerates all source-to-sink execution paths through a sliced CFG, producing so
 
 ## Input
 
-`xtrace-slice` output — `{ trace, refIndex }` envelope.
+`xtrace-slice` output — `{ sliceParams, trace, refIndex }` envelope. Requires `sliceParams` to
+be present and non-empty; errors out otherwise. See the [`xtrace-slice`](xtrace-slice.md) notes
+on when `sliceParams` is populated (only when `--from`/`--to` are supplied — an
+`--expand-refs`-only invocation is not sufficient input for this tool).
 
 ## Output Schema
 

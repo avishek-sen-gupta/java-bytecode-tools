@@ -42,6 +42,29 @@ Same envelope shape as the input, with `refIndex` reduced to only the signatures
 }
 ```
 
+When any of `--from`, `--from-line`, `--to`, `--to-line` is supplied, a `sliceParams` key is
+prepended to the envelope recording the flags actually used (only the supplied ones — e.g.
+`--to` alone yields `{"toClass": "..."}` with no `fromClass`/`fromLine`/`toLine` keys):
+
+```json
+{
+  "sliceParams": {
+    "fromClass": "com.example.app.OrderService",
+    "fromLine": 17,
+    "toClass": "com.example.app.JdbcOrderRepository",
+    "toLine": 7
+  },
+  "trace": { ... },
+  "refIndex": { "<sig>": { ... } }
+}
+```
+
+`--expand-refs` used alone (no `--from`/`--to`) does **not** populate `sliceParams` — the
+output is just `{ trace, refIndex }`. This matters because
+[`xtrace-src-flat-paths`](xtrace-src-flat-paths.md) requires `sliceParams` in its input and
+errors out if it's absent, so an `--expand-refs`-only invocation is not sufficient input for
+that downstream tool; add `--to`/`--from` (even a broad one) to produce `sliceParams`.
+
 ## Examples
 
 ```bash

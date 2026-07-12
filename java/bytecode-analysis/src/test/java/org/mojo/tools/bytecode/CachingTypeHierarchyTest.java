@@ -126,4 +126,39 @@ class CachingTypeHierarchyTest {
 
     assertTrue(caching.isInterface(iface));
   }
+
+  @Test
+  void tracksTotalCallsAndCacheHits() {
+    CountingTypeHierarchy delegate = new CountingTypeHierarchy();
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate);
+
+    caching.subtypesOf(iface); // miss
+    caching.subtypesOf(iface); // hit
+    caching.subtypesOf(implA); // miss
+
+    assertEquals(3, caching.totalCalls());
+    assertEquals(1, caching.cacheHits());
+  }
+
+  @Test
+  void logsProgressEveryLogIntervalCalls() {
+    CountingTypeHierarchy delegate = new CountingTypeHierarchy();
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate, 2);
+
+    java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+    java.io.PrintStream originalErr = System.err;
+    System.setErr(new java.io.PrintStream(captured));
+    try {
+      caching.subtypesOf(iface);
+      caching.subtypesOf(implA);
+      caching.subtypesOf(implB);
+    } finally {
+      System.setErr(originalErr);
+    }
+
+    String logged = captured.toString();
+    assertTrue(
+        logged.contains("subtypesOf") && logged.contains("2"),
+        "expected a progress log line after 2 calls, got: " + logged);
+  }
 }

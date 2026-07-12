@@ -4,7 +4,10 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import sootup.core.typehierarchy.TypeHierarchy;
 import sootup.core.types.ClassType;
 
@@ -17,20 +20,57 @@ import sootup.core.types.ClassType;
  * target. {@code subtypesOf} is a pure function of the wrapped hierarchy's graph and the given
  * {@link ClassType}, so caching by {@link ClassType} is safe. Every other method delegates
  * uncached.
+ *
+ * <p>Also logs progress every {@code logIntervalCalls} calls, since CHA's worklist loop is
+ * single-threaded and offers no other hook to observe a long-running build.
  */
 public class CachingTypeHierarchy implements TypeHierarchy {
 
+  private static final Logger log = LoggerFactory.getLogger(CachingTypeHierarchy.class);
+  private static final int DEFAULT_LOG_INTERVAL_CALLS = 10_000;
+
   private final TypeHierarchy delegate;
+  private final int logIntervalCalls;
+  private final long startMs = System.currentTimeMillis();
   private final ConcurrentHashMap<ClassType, List<ClassType>> subtypesCache =
       new ConcurrentHashMap<>();
+  private final AtomicLong totalCalls = new AtomicLong();
+  private final AtomicLong cacheHits = new AtomicLong();
 
   public CachingTypeHierarchy(TypeHierarchy delegate) {
+    this(delegate, DEFAULT_LOG_INTERVAL_CALLS);
+  }
+
+  CachingTypeHierarchy(TypeHierarchy delegate, int logIntervalCalls) {
     this.delegate = delegate;
+    this.logIntervalCalls = logIntervalCalls;
+  }
+
+  public long totalCalls() {
+    return totalCalls.get();
+  }
+
+  public long cacheHits() {
+    return cacheHits.get();
   }
 
   @Override
   public Stream<ClassType> subtypesOf(ClassType type) {
-    return subtypesCache.computeIfAbsent(type, t -> delegate.subtypesOf(t).toList()).stream();
+    List<ClassType> cached = subtypesCache.get(type);
+    if (cached != null) {
+      cacheHits.incrementAndGet();
+    } else {
+      cached = subtypesCache.computeIfAbsent(type, t -> delegate.subtypesOf(t).toList());
+    }
+    long calls = totalCalls.incrementAndGet();
+    if (calls % logIntervalCalls == 0) {
+      log.info(
+          "[buildcg] subtypesOf: {} calls, {} cache hits, {}ms elapsed",
+          calls,
+          cacheHits.get(),
+          System.currentTimeMillis() - startMs);
+    }
+    return cached.stream();
   }
 
   @Override

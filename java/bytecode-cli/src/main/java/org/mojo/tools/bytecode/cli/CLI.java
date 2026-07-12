@@ -18,6 +18,7 @@ import picocli.CommandLine.*;
       "  classpath Colon-separated compiled .class directories or jars.",
       "",
       "Subcommands: buildcg  dump  cfg-index  ddg-inter-cfg  ddg-slice  build-index  symbol-types",
+      "             call-target-repetition",
       "",
       "JSON-producing commands write to stdout by default; use --output <file> to write a file.",
       "cfg-index output feeds into the Python post-processing tools:",
@@ -31,7 +32,8 @@ import picocli.CommandLine.*;
       DdgInterCfgCommand.class,
       DdgSliceCommand.class,
       BuildIndexCommand.class,
-      SymbolTypesCommand.class
+      SymbolTypesCommand.class,
+      CallTargetRepetitionCommand.class
     })
 public class CLI implements Runnable {
 

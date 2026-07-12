@@ -4,7 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.mojo.tools.bytecode.BytecodeTracer;
+import java.util.stream.Collectors;
 import org.mojo.tools.bytecode.StmtAnalyzer;
 import sootup.core.jimple.common.expr.AbstractInvokeExpr;
 import sootup.core.jimple.common.expr.JInterfaceInvokeExpr;
@@ -19,25 +19,18 @@ import sootup.java.core.JavaSootClass;
  * resolveAllCallTargets by target MethodSignature (a level above what CachingTypeHierarchy already
  * caches) would be worth the cost of reimplementing part of SootUp's private algorithm — only
  * worthwhile if many call sites share the same target method signature.
- *
- * <p>Usage: java -cp &lt;classpath&gt;
- * org.mojo.tools.bytecode.diagnostics.CallTargetRepetitionAnalysis &lt;target-classpath&gt;
- * [prefix1,prefix2,...]
  */
-public final class CallTargetRepetitionAnalysis {
+public class CallTargetRepetitionAnalyzer {
 
-  public static void main(String[] args) {
-    if (args.length < 1) {
-      System.err.println("usage: CallTargetRepetitionAnalysis <classpath> [prefix1,prefix2,...]");
-      System.exit(2);
-    }
-    String classpath = args[0];
-    List<String> prefixes = args.length > 1 ? List.of(args[1].split(",")) : List.of();
+  private static final int TOP_TARGETS_LIMIT = 20;
 
-    BytecodeTracer tracer = new BytecodeTracer(classpath, prefixes, null);
-    List<JavaSootClass> entryClasses = tracer.getProjectClasses();
-    StmtAnalyzer stmtAnalyzer = tracer.getStmtAnalyzer();
+  private final StmtAnalyzer stmtAnalyzer;
 
+  public CallTargetRepetitionAnalyzer(StmtAnalyzer stmtAnalyzer) {
+    this.stmtAnalyzer = stmtAnalyzer;
+  }
+
+  public CallTargetRepetitionReport analyze(List<JavaSootClass> entryClasses) {
     Map<String, Long> callCountsByTarget = new HashMap<>();
     long totalVirtualCallSites = 0;
 
@@ -53,24 +46,19 @@ public final class CallTargetRepetitionAnalysis {
             continue;
           }
           totalVirtualCallSites++;
-          String targetSig = invoke.getMethodSignature().toString();
-          callCountsByTarget.merge(targetSig, 1L, Long::sum);
+          callCountsByTarget.merge(invoke.getMethodSignature().toString(), 1L, Long::sum);
         }
       }
     }
 
-    long distinctTargets = callCountsByTarget.size();
-    System.out.printf("Total virtual/interface call sites: %d%n", totalVirtualCallSites);
-    System.out.printf("Distinct target method signatures:  %d%n", distinctTargets);
-    System.out.printf(
-        "Repetition ratio (call sites / distinct targets): %.2fx%n",
-        distinctTargets == 0 ? 0.0 : (double) totalVirtualCallSites / distinctTargets);
+    List<CallTargetRepetitionReport.TargetCount> topTargets =
+        callCountsByTarget.entrySet().stream()
+            .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+            .limit(TOP_TARGETS_LIMIT)
+            .map(e -> new CallTargetRepetitionReport.TargetCount(e.getKey(), e.getValue()))
+            .collect(Collectors.toList());
 
-    System.out.println();
-    System.out.println("Top 20 most-repeated call targets:");
-    callCountsByTarget.entrySet().stream()
-        .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
-        .limit(20)
-        .forEach(e -> System.out.printf("  %6d  %s%n", e.getValue(), e.getKey()));
+    return new CallTargetRepetitionReport(
+        totalVirtualCallSites, callCountsByTarget.size(), topTargets);
   }
 }

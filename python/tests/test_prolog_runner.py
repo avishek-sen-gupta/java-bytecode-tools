@@ -6,7 +6,13 @@ from unittest.mock import patch
 
 import pytest
 
-from org.mojo.tools.prolog_runner import Pass, resolve_passes, run_pipeline, PASSES
+from org.mojo.tools.prolog_runner import (
+    Pass,
+    resolve_passes,
+    run_pipeline,
+    default_prolog_dir,
+    PASSES,
+)
 
 
 class TestPassStructure:
@@ -54,6 +60,16 @@ class TestResolvePass:
         resolved = resolve_passes(PASSES, selected=("type-simplify",))
         assert len(resolved) == 1
         assert resolved[0].name == "type-simplify"
+
+
+class TestDefaultPrologDir:
+    """Tests for default_prolog_dir, which locates the repo-root prolog/ directory."""
+
+    def test_resolves_to_repo_root_prolog_dir(self):
+        prolog_dir = default_prolog_dir()
+        assert prolog_dir.name == "prolog"
+        assert (prolog_dir / "lib" / "driver.pl").exists()
+        assert (prolog_dir / "passes" / "pass01_type_simplify.pl").exists()
 
 
 class TestRunPipeline:

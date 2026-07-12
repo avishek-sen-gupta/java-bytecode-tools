@@ -81,6 +81,15 @@ def resolve_passes(
     return tuple(p for p in all_passes if p.name in selected_set)
 
 
+def default_prolog_dir() -> Path:
+    """Locates the repo-root prolog/ directory (lib/driver.pl, passes/*.pl).
+
+    This file lives at python/org/mojo/tools/prolog_runner.py, five directories
+    below the repo root — parents[4] from the resolved file path is the root.
+    """
+    return Path(__file__).resolve().parents[4] / "prolog"
+
+
 def run_pipeline(
     input_path: Path,
     output_path: Path,
@@ -164,7 +173,7 @@ def main():
 
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
 
-    prolog_dir = Path(__file__).resolve().parent.parent / "prolog"
+    prolog_dir = default_prolog_dir()
 
     selected = tuple(s.strip() for s in args.passes.split(",") if s.strip())
     passes = resolve_passes(PASSES, selected)

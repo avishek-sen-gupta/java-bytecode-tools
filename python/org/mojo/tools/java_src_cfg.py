@@ -185,6 +185,18 @@ def _block_children(node: Node) -> list[Node]:
     return [c for c in node.children if c.type in _STMT_TYPES]
 
 
+def _body_stmts(node: Node) -> list[Node]:
+    """Statements of a body that may or may not be braced.
+
+    Java allows any single statement as the body of a loop or `if` without
+    braces (`while (x) foo();`, `for (;;) try { ... } catch ...`). Such a body
+    is not a `block` node, so descending into its children would walk the wrong
+    level -- yielding nothing, or worse, yielding an `if`'s consequence while
+    discarding its condition.
+    """
+    return _block_children(node) if node.type == "block" else [node]
+
+
 def _find_nested_switch_expr(node: Node) -> Node | None:
     """Return the first switch_expression descendant, or None."""
     for child in node.children:
@@ -363,7 +375,7 @@ def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     consequence = node.child_by_field_name("consequence")
     assert consequence is not None, "if_statement must have consequence"
     t_exits = _build_stmts(
-        _block_children(consequence) if consequence.type == "block" else [consequence],
+        _body_stmts(consequence),
         t_block,
         ctx,
     )
@@ -373,9 +385,7 @@ def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     ctx.builder.add_edge(cond_block, f_block, "F")
     if alternative is None:
         return t_exits + [f_block]
-    alt_stmts = (
-        _block_children(alternative) if alternative.type == "block" else [alternative]
-    )
+    alt_stmts = _body_stmts(alternative)
     f_exits = _build_stmts(alt_stmts, f_block, ctx)
     return t_exits + f_exits
 
@@ -403,7 +413,7 @@ def _build_while(
         continue_target=header,
         label_targets=_with_label(ctx.label_targets, label, after, header),
     )
-    body_exits = _build_stmts(_block_children(body), body_block, body_ctx)
+    body_exits = _build_stmts(_body_stmts(body), body_block, body_ctx)
     for ex in body_exits:
         ctx.builder.add_edge(ex, header)
     ctx.builder.register_block(after)  # after block appears after all body blocks
@@ -440,7 +450,7 @@ def _build_for(
         continue_target=header,
         label_targets=_with_label(ctx.label_targets, label, after, header),
     )
-    body_exits = _build_stmts(_block_children(for_body), body_block, body_ctx)
+    body_exits = _build_stmts(_body_stmts(for_body), body_block, body_ctx)
     for ex in body_exits:
         ctx.builder.add_edge(ex, header)
     ctx.builder.register_block(after)  # after block appears after all body blocks
@@ -564,7 +574,7 @@ def _build_do_while(
         continue_target=cond_block,
         label_targets=_with_label(ctx.label_targets, label, after, cond_block),
     )
-    body_exits = _build_stmts(_block_children(body), body_block, body_ctx)
+    body_exits = _build_stmts(_body_stmts(body), body_block, body_ctx)
 
     ctx.builder.register_block(cond_block)
     cond = node.child_by_field_name("condition")
@@ -698,7 +708,7 @@ def _build_labeled(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     inner_ctx = replace(
         ctx, label_targets=_with_label(ctx.label_targets, label, after, "")
     )
-    stmts = _block_children(inner) if inner.type == "block" else [inner]
+    stmts = _body_stmts(inner)
     for ex in _build_stmts(stmts, entry, inner_ctx):
         ctx.builder.add_edge(ex, after)
     ctx.builder.register_block(after)  # after block appears after all body blocks

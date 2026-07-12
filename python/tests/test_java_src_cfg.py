@@ -1282,3 +1282,100 @@ public class Sync {
         after = _block_with(cfg, "after()")
         incoming = [e for e in cfg.edges if e.to_id == after]
         assert len(incoming) >= 1
+
+
+# ── unbraced (single-statement) loop bodies ───────────────────────────────────
+
+
+class TestUnbracedLoopBody:
+    """Java allows any single statement as a loop body without braces.
+
+    The loop builders must not assume the body is a `block` node, or the body's
+    control flow is walked from the wrong node and silently dropped.
+    """
+
+    _FOR_TRY = """\
+public class FT {
+    public void m() {
+        for (;;)
+            try {
+                work();
+                risky();
+            } catch (E e) {
+                log(e);
+            }
+    }
+}"""
+
+    _WHILE_STMT = """\
+public class WS {
+    public void m(int x) {
+        while (x > 0)
+            doWork(x);
+        done();
+    }
+}"""
+
+    _FOR_IF = """\
+public class FI {
+    public void m(int n) {
+        for (int i = 0; i < n; i++)
+            if (a(i))
+                b(i);
+        done();
+    }
+}"""
+
+    _DO_STMT = """\
+public class DS {
+    public void m(int x) {
+        do
+            doWork(x);
+        while (x > 0);
+        done();
+    }
+}"""
+
+    def test_for_with_unbraced_try_body_builds_try(self):
+        tree = _parse(self._FOR_TRY)
+        cfg = build_method_cfg(tree.root_node, self._FOR_TRY.encode(), "FT", "m")
+        texts = _texts(cfg)
+        assert any("work()" in t for t in texts)
+        assert any("risky()" in t for t in texts)
+        assert any("log(e)" in t for t in texts)
+
+    def test_for_with_unbraced_try_body_has_catch_edge(self):
+        tree = _parse(self._FOR_TRY)
+        cfg = build_method_cfg(tree.root_node, self._FOR_TRY.encode(), "FT", "m")
+        assert any(e.label.startswith("catch:") for e in cfg.edges)
+
+    def test_while_with_unbraced_stmt_body_builds_body(self):
+        tree = _parse(self._WHILE_STMT)
+        cfg = build_method_cfg(tree.root_node, self._WHILE_STMT.encode(), "WS", "m")
+        assert any("doWork(x)" in t for t in _texts(cfg))
+
+    def test_while_with_unbraced_body_has_back_edge(self):
+        tree = _parse(self._WHILE_STMT)
+        cfg = build_method_cfg(tree.root_node, self._WHILE_STMT.encode(), "WS", "m")
+        header = _block_with(cfg, "x > 0")
+        body = _succ(cfg, header, "T")
+        assert header in {e.to_id for e in cfg.edges if e.from_id == body}
+
+    def test_do_while_with_unbraced_stmt_body_builds_body(self):
+        tree = _parse(self._DO_STMT)
+        cfg = build_method_cfg(tree.root_node, self._DO_STMT.encode(), "DS", "m")
+        assert any("doWork(x)" in t for t in _texts(cfg))
+
+    def test_for_with_unbraced_if_body_keeps_condition(self):
+        """The `if` must not be flattened away -- b(i) is conditional, and a CFG
+        that shows it running unconditionally is silently wrong."""
+        tree = _parse(self._FOR_IF)
+        cfg = build_method_cfg(tree.root_node, self._FOR_IF.encode(), "FI", "m")
+        assert any("a(i)" in t for t in _texts(cfg))
+
+    def test_for_with_unbraced_if_body_has_t_and_f_edges(self):
+        tree = _parse(self._FOR_IF)
+        cfg = build_method_cfg(tree.root_node, self._FOR_IF.encode(), "FI", "m")
+        cond = _block_with(cfg, "a(i)")
+        labels = {e.label for e in cfg.edges if e.from_id == cond}
+        assert labels == {"T", "F"}

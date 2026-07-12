@@ -62,7 +62,7 @@ public class BytecodeTracer {
     }
     log.info("[init] Building JavaView from {} location(s)...", locations.size());
     long t = System.currentTimeMillis();
-    JavaView javaView = new JavaView(locations);
+    JavaView javaView = new CachedHierarchyJavaView(locations);
     log.info("[init] JavaView ready in {}ms", System.currentTimeMillis() - t);
     return javaView;
   }

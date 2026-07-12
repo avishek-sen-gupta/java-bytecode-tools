@@ -1,0 +1,129 @@
+package org.mojo.tools.bytecode;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import sootup.core.typehierarchy.TypeHierarchy;
+import sootup.core.types.ClassType;
+import sootup.java.core.JavaIdentifierFactory;
+
+class CachingTypeHierarchyTest {
+
+  private static ClassType classType(String fqn) {
+    return JavaIdentifierFactory.getInstance().getClassType(fqn);
+  }
+
+  private final ClassType iface = classType("com.example.Dao");
+  private final ClassType implA = classType("com.example.DaoImplA");
+  private final ClassType implB = classType("com.example.DaoImplB");
+
+  /** Counts invocations per method so tests can assert delegation and cache-hit behavior. */
+  private class CountingTypeHierarchy implements TypeHierarchy {
+    final AtomicInteger subtypesOfCalls = new AtomicInteger();
+    final AtomicInteger implementersOfCalls = new AtomicInteger();
+
+    @Override
+    public Stream<ClassType> implementersOf(ClassType interfaceType) {
+      implementersOfCalls.incrementAndGet();
+      return Stream.empty();
+    }
+
+    @Override
+    public Stream<ClassType> subclassesOf(ClassType classType) {
+      return Stream.empty();
+    }
+
+    @Override
+    public Stream<ClassType> implementedInterfacesOf(ClassType type) {
+      return Stream.empty();
+    }
+
+    @Override
+    public Stream<ClassType> subtypesOf(ClassType type) {
+      subtypesOfCalls.incrementAndGet();
+      return Stream.of(implA, implB);
+    }
+
+    @Override
+    public Stream<ClassType> directSubtypesOf(ClassType type) {
+      return Stream.empty();
+    }
+
+    @Override
+    public Optional<ClassType> superClassOf(ClassType classType) {
+      return Optional.empty();
+    }
+
+    @Override
+    public Stream<ClassType> directlyImplementedInterfacesOf(ClassType type) {
+      return Stream.empty();
+    }
+
+    @Override
+    public boolean isInterface(ClassType type) {
+      return true;
+    }
+
+    @Override
+    public Stream<ClassType> directlyExtendedInterfacesOf(ClassType type) {
+      return Stream.empty();
+    }
+
+    @Override
+    public boolean contains(ClassType type) {
+      return true;
+    }
+
+    @Override
+    public java.util.Collection<ClassType> getLowestCommonAncestors(ClassType a, ClassType b) {
+      return List.of();
+    }
+  }
+
+  @Test
+  void subtypesOfCachesResultPerClassType() {
+    CountingTypeHierarchy delegate = new CountingTypeHierarchy();
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate);
+
+    List<ClassType> first = caching.subtypesOf(iface).toList();
+    List<ClassType> second = caching.subtypesOf(iface).toList();
+
+    assertEquals(List.of(implA, implB), first);
+    assertEquals(List.of(implA, implB), second);
+    assertEquals(1, delegate.subtypesOfCalls.get(), "delegate should be queried only once");
+  }
+
+  @Test
+  void subtypesOfQueriesDelegateSeparatelyForDifferentClassTypes() {
+    CountingTypeHierarchy delegate = new CountingTypeHierarchy();
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate);
+
+    caching.subtypesOf(iface);
+    caching.subtypesOf(implA);
+
+    assertEquals(2, delegate.subtypesOfCalls.get());
+  }
+
+  @Test
+  void nonSubtypesOfMethodsDelegateUncached() {
+    CountingTypeHierarchy delegate = new CountingTypeHierarchy();
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate);
+
+    caching.implementersOf(iface);
+    caching.implementersOf(iface);
+
+    assertEquals(2, delegate.implementersOfCalls.get(), "non-cached methods delegate every call");
+  }
+
+  @Test
+  void isInterfaceDelegatesToWrappedHierarchy() {
+    CountingTypeHierarchy delegate = new CountingTypeHierarchy();
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate);
+
+    assertTrue(caching.isInterface(iface));
+  }
+}

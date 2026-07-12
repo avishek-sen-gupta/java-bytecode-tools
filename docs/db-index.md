@@ -15,8 +15,8 @@ build-index-db (Python)      ──► output/index.duckdb
    │
    ▼
 index-sanity-check           ──► row counts to stdout
-db-fw-calltree               ──► {nodes, calls, metadata} JSON (same schema as fw-calltree)
-compare-calltrees            ──► diff summary: fw-calltree vs db-fw-calltree
+db-fw-calltree               ──► {nodes, calls, metadata} JSON (same schema as calltree)
+compare-calltrees            ──► diff summary: calltree vs db-fw-calltree
 ```
 
 The convenience script `scripts/build-index.sh` runs steps 1–3 end to end.
@@ -115,7 +115,7 @@ Outputs to `output/index.duckdb` and `output/tsv/`.
 
 ## DB-Backed Call Tree (`db-fw-calltree`)
 
-Replaces `fw-calltree` for large codebases where loading the full JSON call graph is slow. Reads the call graph directly from the DuckDB index. Produces identical `{nodes, calls, metadata}` output.
+Replaces `calltree` for large codebases where loading the full JSON call graph is slow. Reads the call graph directly from the DuckDB index. Produces identical `{nodes, calls, metadata}` output.
 
 ```bash
 uv --directory python run db-fw-calltree \
@@ -138,13 +138,13 @@ uv --directory python run db-fw-calltree \
 | `--max-depth` | Stop DFS at this depth (default: unlimited) |
 | `--output` | Write JSON to file instead of stdout |
 
-Output schema is identical to `fw-calltree`: `{nodes, calls, metadata}`.
+Output schema is identical to `calltree`: `{nodes, calls, metadata}`.
 
 ---
 
 ## Call Tree Comparison (`compare-calltrees`)
 
-Runs both `fw-calltree` (JSON call graph) and `db-fw-calltree` (DuckDB) on the same entry point and prints a node/edge diff. Useful for validating that the DB index matches the call graph.
+Runs both `calltree` (JSON call graph) and `db-fw-calltree` (DuckDB) on the same entry point and prints a node/edge diff. Useful for validating that the DB index matches the call graph.
 
 ```bash
 uv --directory python run compare-calltrees \
@@ -164,14 +164,14 @@ Entry: com.example.app.OrderService.processOrder
 ============================================================
 
 NODES
-  fw-calltree  :    142
+  calltree     :    142
   db-calltree  :    142
   common       :    142
   only in fw   :      0
   only in db   :      0
 
 EDGES
-  fw-calltree  :    189
+  calltree     :    189
   db-calltree  :    189
   ...
 ```

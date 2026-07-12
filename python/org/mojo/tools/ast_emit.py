@@ -43,9 +43,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Emit AST JSON from Java source files scoped by a call tree."
     )
-    parser.add_argument(
-        "--calltree", required=True, help="Path to fw-calltree JSON file"
-    )
+    parser.add_argument("--calltree", required=True, help="Path to calltree JSON file")
     source_group = parser.add_mutually_exclusive_group(required=True)
     source_group.add_argument(
         "--source-root",

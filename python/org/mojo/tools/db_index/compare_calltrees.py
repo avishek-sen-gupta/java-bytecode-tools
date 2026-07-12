@@ -1,6 +1,6 @@
 # python/compare_calltrees.py
 """
-compare-calltrees — run fw-calltree and db-fw-calltree on the same entry point
+compare-calltrees — run calltree and db-fw-calltree on the same entry point
 and print a node/edge diff summary.
 
 Usage:
@@ -48,7 +48,7 @@ def main() -> None:
         *[a for p in args.patterns for a in ("--pattern", p)],
     ]
 
-    print("=== Running fw-calltree ===", file=sys.stderr)
+    print("=== Running calltree ===", file=sys.stderr)
     fw_out = run_tool(
         [
             "uv",
@@ -96,20 +96,20 @@ def main() -> None:
     print(f"Entry: {args.cls}.{args.method}")
     print(f"{'='*60}")
     print("\nNODES")
-    print(f"  fw-calltree  : {len(fw_nodes):>6}")
+    print(f"  calltree     : {len(fw_nodes):>6}")
     print(f"  db-calltree  : {len(db_nodes):>6}")
     print(f"  common       : {len(common_nodes):>6}")
     print(f"  only in fw   : {len(only_fw):>6}")
     print(f"  only in db   : {len(only_db):>6}")
     print("\nEDGES")
-    print(f"  fw-calltree  : {len(fw_edges):>6}")
+    print(f"  calltree     : {len(fw_edges):>6}")
     print(f"  db-calltree  : {len(db_edges):>6}")
     print(f"  common       : {len(common_edges):>6}")
     print(f"  only in fw   : {len(only_fw_edges):>6}")
     print(f"  only in db   : {len(only_db_edges):>6}")
 
     if only_fw:
-        print(f"\nNodes only in fw-calltree ({len(only_fw)}):")
+        print(f"\nNodes only in calltree ({len(only_fw)}):")
         for n in sorted(only_fw):
             print(f"  {n}")
     if only_db:

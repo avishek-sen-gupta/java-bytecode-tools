@@ -109,6 +109,27 @@ built in). It can be combined with other classpath entries: `scripts/bytecode.sh
 Note: JARs provided by the servlet container itself (e.g. Tomcat's shared `lib/`
 directory) are outside the WAR and won't be visible to the analysis.
 
+### Large codebases
+
+`buildcg` resolves every class on the classpath (not just classes matching `--prefix`) before
+filtering, and runs SootUp's whole-program CHA (Class Hierarchy Analysis) — for classpaths with
+hundreds of thousands of classes, this needs more than the default 8g heap. Override it with
+`BYTECODE_JAVA_OPTS`:
+
+```bash
+BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
+  scripts/bytecode.sh --prefix com.example. "$CP" buildcg --output callgraph.json
+```
+
+- Start around `-Xmx32g` and increase if the run OOMs or stalls — heap needs scale with total
+  classpath size (including JDK/dependency jars pulled onto the classpath), not just your
+  project's own classes.
+- `-XX:+UseG1GC` generally performs better than the default collector at this heap size.
+- Progress is logged periodically during the CHA phase (call counts, cache hit rate, elapsed
+  time, and an approximate completion percentage), so a long-running build can be observed
+  instead of appearing to hang.
+- See [docs/tools/buildcg.md](docs/tools/buildcg.md#notes) for more detail.
+
 ## Documentation
 
 **[docs/tool-order.md](docs/tool-order.md)** — full pipeline diagram showing how all tools connect, with a complete tool index.
@@ -198,6 +219,7 @@ bash test-fixtures/run-e2e.sh
 
 ## Notes
 
-- Java launchers set `-Xss4m -Xmx8g`
+- Java launchers set `-Xss4m -Xmx8g` by default; override with `BYTECODE_JAVA_OPTS` (see
+  [Large codebases](#large-codebases))
 - The CLI expects compiled bytecode (`.class` files), not source files
 - Most JSON-writing commands create parent directories for `--output` automatically

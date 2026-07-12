@@ -13,7 +13,7 @@ import sootup.java.core.views.JavaView;
  */
 public class CachedHierarchyJavaView extends JavaView {
 
-  private volatile TypeHierarchy cachingTypeHierarchy;
+  private volatile CachingTypeHierarchy cachingTypeHierarchy;
 
   public CachedHierarchyJavaView(@Nonnull List<AnalysisInputLocation> inputLocations) {
     super(inputLocations);
@@ -26,5 +26,10 @@ public class CachedHierarchyJavaView extends JavaView {
       cachingTypeHierarchy = new CachingTypeHierarchy(super.getTypeHierarchy());
     }
     return cachingTypeHierarchy;
+  }
+
+  /** Forwards to {@link CachingTypeHierarchy#setTotalTypesEstimate(long)}. */
+  public void setTotalTypesEstimate(long totalTypesEstimate) {
+    ((CachingTypeHierarchy) getTypeHierarchy()).setTotalTypesEstimate(totalTypesEstimate);
   }
 }

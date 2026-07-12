@@ -82,15 +82,20 @@ public class BytecodeTracer {
   public List<JavaSootClass> getProjectClasses() {
     log.info("[init] Enumerating classes (prefixes={})...", projectPrefixes);
     long t = System.currentTimeMillis();
-    var stream = view.getClasses();
-    if (!projectPrefixes.isEmpty()) {
-      stream =
-          stream.filter(
-              c ->
-                  projectPrefixes.stream()
-                      .anyMatch(c.getType().getFullyQualifiedName()::startsWith));
+    List<JavaSootClass> allClasses = view.getClasses().collect(Collectors.toList());
+    if (view instanceof CachedHierarchyJavaView cachedView) {
+      cachedView.setTotalTypesEstimate(allClasses.size());
     }
-    List<JavaSootClass> result = stream.collect(Collectors.toList());
+
+    List<JavaSootClass> result =
+        projectPrefixes.isEmpty()
+            ? allClasses
+            : allClasses.stream()
+                .filter(
+                    c ->
+                        projectPrefixes.stream()
+                            .anyMatch(c.getType().getFullyQualifiedName()::startsWith))
+                .collect(Collectors.toList());
     log.info("[init] Found {} classes in {}ms", result.size(), System.currentTimeMillis() - t);
     return result;
   }

@@ -161,4 +161,41 @@ class CachingTypeHierarchyTest {
         logged.contains("subtypesOf") && logged.contains("2"),
         "expected a progress log line after 2 calls, got: " + logged);
   }
+
+  @Test
+  void progressLogIncludesPercentageWhenTotalTypesEstimateIsSet() {
+    CountingTypeHierarchy delegate = new CountingTypeHierarchy();
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate, 1);
+    caching.setTotalTypesEstimate(4);
+
+    java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+    java.io.PrintStream originalErr = System.err;
+    System.setErr(new java.io.PrintStream(captured));
+    try {
+      caching.subtypesOf(iface); // 1st distinct type cached: 1/4 = 25%
+    } finally {
+      System.setErr(originalErr);
+    }
+
+    String logged = captured.toString();
+    assertTrue(logged.contains("25%"), "expected a 25% progress figure, got: " + logged);
+  }
+
+  @Test
+  void progressLogOmitsPercentageWhenTotalTypesEstimateIsUnset() {
+    CountingTypeHierarchy delegate = new CountingTypeHierarchy();
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate, 1);
+
+    java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+    java.io.PrintStream originalErr = System.err;
+    System.setErr(new java.io.PrintStream(captured));
+    try {
+      caching.subtypesOf(iface);
+    } finally {
+      System.setErr(originalErr);
+    }
+
+    String logged = captured.toString();
+    assertFalse(logged.contains("%"), "expected no percentage figure, got: " + logged);
+  }
 }

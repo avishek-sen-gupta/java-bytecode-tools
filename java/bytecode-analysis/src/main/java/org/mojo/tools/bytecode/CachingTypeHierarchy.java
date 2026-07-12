@@ -36,6 +36,7 @@ public class CachingTypeHierarchy implements TypeHierarchy {
       new ConcurrentHashMap<>();
   private final AtomicLong totalCalls = new AtomicLong();
   private final AtomicLong cacheHits = new AtomicLong();
+  private volatile long totalTypesEstimate = -1;
 
   public CachingTypeHierarchy(TypeHierarchy delegate) {
     this(delegate, DEFAULT_LOG_INTERVAL_CALLS);
@@ -54,6 +55,16 @@ public class CachingTypeHierarchy implements TypeHierarchy {
     return cacheHits.get();
   }
 
+  /**
+   * Sets the total number of distinct classpath types, used as an approximate denominator for the
+   * progress percentage logged periodically. CHA's worklist is discovered dynamically, so there is
+   * no exact "total work" figure — the fraction of classpath types whose subtype set has been
+   * resolved (and cached) so far is a monotonic, if approximate, progress signal.
+   */
+  public void setTotalTypesEstimate(long totalTypesEstimate) {
+    this.totalTypesEstimate = totalTypesEstimate;
+  }
+
   @Override
   public Stream<ClassType> subtypesOf(ClassType type) {
     List<ClassType> cached = subtypesCache.get(type);
@@ -65,12 +76,21 @@ public class CachingTypeHierarchy implements TypeHierarchy {
     long calls = totalCalls.incrementAndGet();
     if (calls % logIntervalCalls == 0) {
       log.info(
-          "[buildcg] subtypesOf: {} calls, {} cache hits, {}ms elapsed",
+          "[buildcg] subtypesOf: {} calls, {} cache hits, {}{}ms elapsed",
           calls,
           cacheHits.get(),
+          progressPercentagePrefix(),
           System.currentTimeMillis() - startMs);
     }
     return cached.stream();
+  }
+
+  private String progressPercentagePrefix() {
+    if (totalTypesEstimate <= 0) {
+      return "";
+    }
+    long percent = Math.round(100.0 * subtypesCache.size() / totalTypesEstimate);
+    return "~" + percent + "% of types resolved, ";
   }
 
   @Override

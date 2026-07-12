@@ -61,3 +61,13 @@ jq '.callsites["<com.example.app.OrderController: void handleGet()>"]' callgraph
 
 - Rebuild whenever compiled classes change
 - Required by: [cfg-index](cfg-index.md), [calltree](calltree.md), [jspmap](jspmap.md)
+- Runs SootUp's whole-program CHA (Class Hierarchy Analysis), seeded from every non-abstract
+  project method — CHA precision over RTA is intentional for DI-heavy codebases; see
+  `docs/superpowers/specs/2026-05-26-rta-callgraph-design.md`
+- For very large classpaths (100,000+ classes), the default `-Xmx8g` heap may not be enough.
+  Override it with `BYTECODE_JAVA_OPTS`, e.g.:
+  ```bash
+  BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" scripts/bytecode.sh --prefix com.example. <classpath> buildcg --output callgraph.json
+  ```
+  Progress is logged periodically (every 10,000 type-hierarchy lookups) during the CHA phase, so a
+  long-running build can be observed instead of appearing to hang.

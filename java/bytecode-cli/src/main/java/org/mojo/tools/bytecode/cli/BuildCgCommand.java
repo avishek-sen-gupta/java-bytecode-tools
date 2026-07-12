@@ -1,9 +1,11 @@
 package org.mojo.tools.bytecode.cli;
 
+import com.fasterxml.jackson.core.JsonEncoding;
+import com.fasterxml.jackson.core.JsonGenerator;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.mojo.tools.bytecode.CallGraphBuilder;
-import org.mojo.tools.bytecode.cli.output.CallGraphOutput;
+import org.mojo.tools.bytecode.cli.output.CallGraphJsonWriter;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -29,17 +31,21 @@ class BuildCgCommand extends BaseCommand {
     try {
       var tracer = createTracer();
       CallGraphBuilder.CallGraphResult result = new CallGraphBuilder(tracer).buildCallGraph();
-      CallGraphOutput out =
-          new CallGraphOutput(result.graph(), result.callsites(), result.methodLines());
+      CallGraphJsonWriter writer = new CallGraphJsonWriter();
       if (output != null) {
         Path parentDir = output.getParent();
         if (parentDir != null) {
           Files.createDirectories(parentDir);
         }
-        mapper.writeValue(output.toFile(), out);
+        try (JsonGenerator gen = mapper.createGenerator(output.toFile(), JsonEncoding.UTF8)) {
+          writer.write(gen, result);
+        }
         System.err.println("Wrote call graph to " + output);
       } else {
-        writeStdout(out);
+        try (JsonGenerator gen = mapper.createGenerator(System.out, JsonEncoding.UTF8)) {
+          writer.write(gen, result);
+        }
+        System.out.println();
       }
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());

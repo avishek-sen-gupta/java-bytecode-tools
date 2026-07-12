@@ -1,8 +1,13 @@
 package org.mojo.tools.bytecode;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
@@ -71,13 +76,42 @@ public class CachingTypeHierarchy implements TypeHierarchy {
     this.totalTypesEstimate = totalTypesEstimate;
   }
 
+  /**
+   * Computes all subtypes of {@code root} via breadth-first traversal of {@code
+   * delegate.directSubtypesOf}, deduplicating with a visited set. SootUp's own {@code
+   * ViewTypeHierarchy.subtypesOf} re-walks shared subtrees once per incoming path in diamond-shaped
+   * hierarchies (no visited-set) and nests recursive {@code Stream.concat} calls, both of which
+   * make it pathologically slow on wide/deep interface graphs. {@code directSubtypesOf} is a single
+   * non-recursive pass over incoming graph edges, so building our own traversal on top of it avoids
+   * both problems.
+   */
+  private List<ClassType> computeSubtypes(ClassType root) {
+    Set<ClassType> seen = new HashSet<>();
+    List<ClassType> result = new ArrayList<>();
+    Deque<ClassType> queue = new ArrayDeque<>();
+    queue.add(root);
+    while (!queue.isEmpty()) {
+      ClassType current = queue.poll();
+      delegate
+          .directSubtypesOf(current)
+          .forEach(
+              child -> {
+                if (seen.add(child)) {
+                  result.add(child);
+                  queue.add(child);
+                }
+              });
+    }
+    return result;
+  }
+
   @Override
   public Stream<ClassType> subtypesOf(ClassType type) {
     List<ClassType> cached = subtypesCache.get(type);
     if (cached != null) {
       cacheHits.incrementAndGet();
     } else {
-      cached = subtypesCache.computeIfAbsent(type, t -> delegate.subtypesOf(t).toList());
+      cached = subtypesCache.computeIfAbsent(type, this::computeSubtypes);
     }
     long calls = totalCalls.incrementAndGet();
     if (calls % logIntervalCalls == 0) {

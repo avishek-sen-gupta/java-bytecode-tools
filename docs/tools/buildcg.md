@@ -70,4 +70,10 @@ jq '.callsites["<com.example.app.OrderController: void handleGet()>"]' callgraph
   BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" scripts/bytecode.sh --prefix com.example. <classpath> buildcg --output callgraph.json
   ```
   Progress is logged periodically (every 10,000 type-hierarchy lookups) during the CHA phase, so a
-  long-running build can be observed instead of appearing to hang.
+  long-running build can be observed instead of appearing to hang. Each line reports both
+  cumulative and since-last-log ("window") stats — the window figures are what show whether the
+  run is speeding up or slowing down, without having to diff consecutive cumulative numbers by
+  hand:
+  ```
+  [buildcg] subtypesOf: 60000 calls total, 57109 cache hits (~8% of types resolved) | window: 10000 calls, 476 misses, 95% hit rate, 118234ms | 712045ms total elapsed
+  ```

@@ -182,7 +182,7 @@ class CachingTypeHierarchyTest {
   }
 
   @Test
-  void progressLogOmitsPercentageWhenTotalTypesEstimateIsUnset() {
+  void progressLogOmitsTypesResolvedPercentageWhenTotalTypesEstimateIsUnset() {
     CountingTypeHierarchy delegate = new CountingTypeHierarchy();
     CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate, 1);
 
@@ -196,6 +196,51 @@ class CachingTypeHierarchyTest {
     }
 
     String logged = captured.toString();
-    assertFalse(logged.contains("%"), "expected no percentage figure, got: " + logged);
+    assertFalse(
+        logged.contains("of types resolved"),
+        "expected no types-resolved percentage figure, got: " + logged);
+  }
+
+  @Test
+  void progressLogReportsPerWindowStatsNotCumulative() {
+    CountingTypeHierarchy delegate = new CountingTypeHierarchy();
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate, 3);
+    ClassType implC = classType("com.example.DaoImplC");
+
+    java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+    java.io.PrintStream originalErr = System.err;
+    System.setErr(new java.io.PrintStream(captured));
+    try {
+      // Window 1 (calls 1-3): 2 misses (iface, implA), 1 hit (iface again).
+      caching.subtypesOf(iface);
+      caching.subtypesOf(implA);
+      caching.subtypesOf(iface);
+
+      // Window 2 (calls 4-6): 1 miss (implC), 2 hits (implC again x2).
+      caching.subtypesOf(implC);
+      caching.subtypesOf(implC);
+      caching.subtypesOf(implC);
+    } finally {
+      System.setErr(originalErr);
+    }
+
+    List<String> progressLines =
+        captured.toString().lines().filter(l -> l.contains("subtypesOf")).toList();
+    assertEquals(
+        2, progressLines.size(), "expected exactly 2 progress lines, got: " + progressLines);
+
+    String window1 = progressLines.get(0);
+    assertTrue(window1.contains("3 calls total"), "window 1: " + window1);
+    assertTrue(window1.contains("1 cache hits"), "window 1 cumulative hits: " + window1);
+    assertTrue(window1.contains("2 misses"), "window 1 window misses: " + window1);
+    assertTrue(window1.contains("33% hit rate"), "window 1 hit rate: " + window1);
+
+    String window2 = progressLines.get(1);
+    assertTrue(window2.contains("6 calls total"), "window 2: " + window2);
+    assertTrue(window2.contains("3 cache hits"), "window 2 cumulative hits: " + window2);
+    assertTrue(
+        window2.contains("1 misses"),
+        "window 2 should report only this window's 1 miss, not the cumulative 3: " + window2);
+    assertTrue(window2.contains("67% hit rate"), "window 2 hit rate: " + window2);
   }
 }

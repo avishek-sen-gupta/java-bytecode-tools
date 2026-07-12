@@ -38,6 +38,12 @@ public class CachingTypeHierarchy implements TypeHierarchy {
   private final AtomicLong cacheHits = new AtomicLong();
   private volatile long totalTypesEstimate = -1;
 
+  // Progress logging is driven from subtypesOf, which CHA's single-threaded worklist loop calls
+  // exclusively — safe to keep as plain fields rather than atomics.
+  private long windowStartCalls;
+  private long windowStartHits;
+  private long windowStartMs = startMs;
+
   public CachingTypeHierarchy(TypeHierarchy delegate) {
     this(delegate, DEFAULT_LOG_INTERVAL_CALLS);
   }
@@ -75,22 +81,48 @@ public class CachingTypeHierarchy implements TypeHierarchy {
     }
     long calls = totalCalls.incrementAndGet();
     if (calls % logIntervalCalls == 0) {
-      log.info(
-          "[buildcg] subtypesOf: {} calls, {} cache hits, {}{}ms elapsed",
-          calls,
-          cacheHits.get(),
-          progressPercentagePrefix(),
-          System.currentTimeMillis() - startMs);
+      logProgress(calls);
     }
     return cached.stream();
   }
 
-  private String progressPercentagePrefix() {
+  /**
+   * Logs both cumulative and since-last-log ("window") stats. The window figures are what actually
+   * show whether the run is speeding up or slowing down — comparing cumulative numbers across log
+   * lines requires computing that delta by hand.
+   */
+  private void logProgress(long calls) {
+    long hits = cacheHits.get();
+    long now = System.currentTimeMillis();
+
+    long windowCalls = calls - windowStartCalls;
+    long windowHits = hits - windowStartHits;
+    long windowMisses = windowCalls - windowHits;
+    long windowElapsedMs = now - windowStartMs;
+    long windowHitRatePercent = windowCalls == 0 ? 0 : Math.round(100.0 * windowHits / windowCalls);
+    windowStartCalls = calls;
+    windowStartHits = hits;
+    windowStartMs = now;
+
+    log.info(
+        "[buildcg] subtypesOf: {} calls total, {} cache hits{} | window: {} calls, {} misses, {}%"
+            + " hit rate, {}ms | {}ms total elapsed",
+        calls,
+        hits,
+        progressPercentageSuffix(),
+        windowCalls,
+        windowMisses,
+        windowHitRatePercent,
+        windowElapsedMs,
+        now - startMs);
+  }
+
+  private String progressPercentageSuffix() {
     if (totalTypesEstimate <= 0) {
       return "";
     }
     long percent = Math.round(100.0 * subtypesCache.size() / totalTypesEstimate);
-    return "~" + percent + "% of types resolved, ";
+    return " (~" + percent + "% of types resolved)";
   }
 
   @Override

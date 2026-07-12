@@ -49,13 +49,21 @@ def _stmt_td(
     resolved = [c for c in calls_on_line if c.get("resolved") is not None]
 
     # Priority 1: call graph callees + local source (concrete bytecode targets)
-    cg_with_source = [(cls, meth) for cls, meth in cg_candidates if _source_in_index(cls, source_index)]
+    cg_with_source = [
+        (cls, meth)
+        for cls, meth in cg_candidates
+        if _source_in_index(cls, source_index)
+    ]
     if cg_with_source:
         impl_tds = "".join(_impl_td(cls, meth) for cls, meth in cg_with_source)
         return f'<TD ALIGN="LEFT">{text}</TD>{impl_tds}'
 
     # Priority 2: JavaParser resolved + local source (declared type fallback)
-    jp_with_source = [c for c in resolved if _source_in_index(c["resolved"]["declaring_type"], source_index)]
+    jp_with_source = [
+        c
+        for c in resolved
+        if _source_in_index(c["resolved"]["declaring_type"], source_index)
+    ]
     if jp_with_source:
         primary = jp_with_source[0]
         href = _href(primary["name"], primary["resolved"]["declaring_type"])
@@ -63,7 +71,9 @@ def _stmt_td(
 
     # Priority 3: grey — known call but no local source
     if resolved or cg_candidates:
-        return f'<TD ALIGN="LEFT"><FONT COLOR="{_LIBRARY_CALL_COLOR}">{text}</FONT></TD>'
+        return (
+            f'<TD ALIGN="LEFT"><FONT COLOR="{_LIBRARY_CALL_COLOR}">{text}</FONT></TD>'
+        )
 
     # Priority 4: plain
     return f'<TD ALIGN="LEFT">{text}</TD>'
@@ -107,7 +117,9 @@ def _node_def(
     bid = block["id"]
     if not block.get("stmts"):
         return f'{bid} [shape=point width=0.15 style=filled fillcolor="{_EMPTY_NODE_COLOR}"]'
-    return f"{bid} [label={_node_label(block, calls_by_line, source_index, cg_by_line)}]"
+    return (
+        f"{bid} [label={_node_label(block, calls_by_line, source_index, cg_by_line)}]"
+    )
 
 
 def _edge_line(edge: dict) -> str:
@@ -169,7 +181,9 @@ def build_dot(
     source_index = _build_source_index(source_root)
     calls_by_line: dict[int, list[dict]] = {
         line: list(group)
-        for line, group in groupby(sorted(calls, key=lambda c: c["line"]), key=lambda c: c["line"])
+        for line, group in groupby(
+            sorted(calls, key=lambda c: c["line"]), key=lambda c: c["line"]
+        )
     }
 
     class_name = html.escape(trace.get("class", ""))
@@ -191,7 +205,9 @@ def build_dot(
     cluster_sections = [
         line
         for idx, region in enumerate(regions)
-        for line in _cluster_lines(region, idx, blocks_by_id, calls_by_line, source_index, cg_by_line)
+        for line in _cluster_lines(
+            region, idx, blocks_by_id, calls_by_line, source_index, cg_by_line
+        )
     ]
 
     top_level_nodes = [

@@ -1,9 +1,14 @@
 import copy
+import re
+import shutil
 from pathlib import Path
-from cfg_dot import build_dot
 
+import pytest
+
+from cfg_dot import build_dot, render_svg
 
 # ── helpers ───────────────────────────────────────────────────────────────────
+
 
 def _trace(line: int, text: str = "service.save(x)") -> dict:
     return {
@@ -36,6 +41,7 @@ def _make_source(tmp_path: Path, fqcn: str) -> None:
 
 
 # ── tests ─────────────────────────────────────────────────────────────────────
+
 
 def test_plain_stmt_no_calls(tmp_path):
     dot = build_dot(_trace(10), [], tmp_path)
@@ -120,8 +126,8 @@ def test_multiple_cg_callees_all_get_links(tmp_path):
     _make_source(tmp_path, "com.example.ImplB")
     cg_by_line = {10: [("com.example.ImplA", "run"), ("com.example.ImplB", "run")]}
     dot = build_dot(_trace(10), [], tmp_path, cg_by_line)
-    assert 'class=com.example.ImplA' in dot
-    assert 'class=com.example.ImplB' in dot
+    assert "class=com.example.ImplA" in dot
+    assert "class=com.example.ImplB" in dot
     assert "[ImplA]" in dot
     assert "[ImplB]" in dot
 
@@ -141,8 +147,8 @@ def test_cg_takes_priority_over_jp(tmp_path):
     calls = [_call(10, "save", "com.example.Service")]
     cg_by_line = {10: [("com.example.ServiceImpl", "save")]}
     dot = build_dot(_trace(10), calls, tmp_path, cg_by_line)
-    assert 'class=com.example.ServiceImpl' in dot
-    assert 'class=com.example.Service&amp;' not in dot
+    assert "class=com.example.ServiceImpl" in dot
+    assert "class=com.example.Service&amp;" not in dot
 
 
 def test_cg_on_different_line_ignored(tmp_path):
@@ -158,3 +164,75 @@ def test_empty_cg_by_line_unchanged(tmp_path):
     dot_without = build_dot(_trace(10), [], tmp_path)
     dot_with = build_dot(_trace(10), [], tmp_path, {})
     assert dot_without == dot_with
+
+
+# ── clustering: a node may appear in at most one Graphviz cluster ─────────────
+
+# Shapes where java-src-cfg emits nested/duplicated regions: a finally copy on an
+# abrupt-exit path sits inside the enclosing try's span, and a nested try sits
+# inside the outer one. If any block ends up in two regions, build_dot writes its
+# node definition into two `subgraph cluster_N` blocks and dot aborts with
+# "trouble in init_rank".
+_REGION_HEAVY_SOURCES = {
+    "break_under_finally": """\
+class C { void m(int n){ while(n>0){ try { if(p()) break; a(); } finally { c(); } } d(); } }""",
+    "return_under_finally": """\
+class C { void m(){ try { a(); return; } finally { c(); } } }""",
+    "nested_try_finally": """\
+class C { void m(int n){ while(n>0){ try { try { break; } finally { i(); } } finally { o(); } } d(); } }""",
+    "try_catch_finally_with_break": """\
+class C { void m(int n){ o: for(;;){ try { if(a(n)) break o; w(n); } catch(E e){ log(e); } finally { c(n); } } d(); } }""",
+}
+
+
+def _cfg_trace(src: str) -> dict:
+    import tree_sitter_java as tsjava
+    from tree_sitter import Language, Parser
+
+    from org.mojo.tools.java_src_cfg import build_method_cfg, cfg_to_json
+
+    tree = Parser(Language(tsjava.language())).parse(src.encode())
+    cfg = build_method_cfg(tree.root_node, src.encode(), "C", "m")
+    return cfg_to_json(cfg)["trace"]
+
+
+def _node_def_counts(dot_src: str) -> dict[str, int]:
+    """Count node DEFINITIONS -- lines whose first token is a block id.
+
+    Deliberately not a substring count: `B7 -> B8 [label="T"]` would otherwise
+    register as a definition of B8.
+    """
+    counts: dict[str, int] = {}
+    for line in dot_src.splitlines():
+        match = re.match(r"\s*(B\d+)\s*\[", line)
+        if match:
+            counts[match.group(1)] = counts.get(match.group(1), 0) + 1
+    return counts
+
+
+@pytest.mark.parametrize(
+    "src", _REGION_HEAVY_SOURCES.values(), ids=_REGION_HEAVY_SOURCES
+)
+def test_each_block_is_defined_exactly_once_in_dot(src, tmp_path):
+    trace = _cfg_trace(src)
+    counts = _node_def_counts(build_dot(trace, [], tmp_path))
+    assert sorted(b for b, n in counts.items() if n > 1) == []
+
+
+@pytest.mark.parametrize(
+    "src", _REGION_HEAVY_SOURCES.values(), ids=_REGION_HEAVY_SOURCES
+)
+def test_every_block_gets_a_node_definition(src, tmp_path):
+    trace = _cfg_trace(src)
+    counts = _node_def_counts(build_dot(trace, [], tmp_path))
+    assert {b["id"] for b in trace["blocks"]} == set(counts)
+
+
+@pytest.mark.skipif(shutil.which("dot") is None, reason="graphviz not installed")
+@pytest.mark.parametrize(
+    "src", _REGION_HEAVY_SOURCES.values(), ids=_REGION_HEAVY_SOURCES
+)
+def test_graphviz_actually_renders(src, tmp_path):
+    """The end-to-end guard: dot must not abort on the emitted source."""
+    svg = render_svg(build_dot(_cfg_trace(src), [], tmp_path))
+    assert svg.startswith("<?xml") or "<svg" in svg

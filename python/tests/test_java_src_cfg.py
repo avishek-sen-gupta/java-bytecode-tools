@@ -1,5 +1,7 @@
 """Tests for java_src_cfg: tree-sitter-based intraprocedural CFG builder."""
 
+from collections import Counter
+
 import pytest
 import tree_sitter_java as tsjava
 from tree_sitter import Language, Parser
@@ -1866,6 +1868,16 @@ class TestCfgInvariants:
         cfg = build_method_cfg(_parse(src).root_node, src.encode(), "C", "m")
         ids = {b.id for b in cfg.blocks}
         assert [bid for r in cfg.regions for bid in r.block_ids if bid not in ids] == []
+
+    def test_regions_are_pairwise_disjoint(self, src):
+        """A block belongs to at most one region.
+
+        cfg-ui renders each region as a Graphviz cluster, and a node in two
+        clusters makes dot abort with "trouble in init_rank".
+        """
+        cfg = build_method_cfg(_parse(src).root_node, src.encode(), "C", "m")
+        memberships = Counter(bid for r in cfg.regions for bid in r.block_ids)
+        assert [bid for bid, n in memberships.items() if n > 1] == []
 
     def test_no_self_loop_on_an_empty_block(self, src):
         """A block with no statements looping to itself is a builder bug -- it

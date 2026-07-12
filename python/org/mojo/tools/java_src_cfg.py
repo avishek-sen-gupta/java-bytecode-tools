@@ -113,6 +113,7 @@ class _Builder:
         self._edges: list[CfgEdge] = []
         self._regions: list[CfgRegion] = []
         self._throwing: set[str] = set()
+        self._claimed: set[str] = set()
 
     def new_block(self) -> str:
         bid = f"B{self._counter}"
@@ -152,7 +153,20 @@ class _Builder:
         return list(self._block_order[snapshot:])
 
     def add_region(self, kind: str, block_ids: list[str]) -> None:
-        self._regions.append(CfgRegion(kind, tuple(block_ids)))
+        """Claim blocks for a region, skipping any already claimed.
+
+        Regions are added innermost-first: a nested try, and the finally copies
+        that _unwind emits while walking a try body, both land before the
+        enclosing try claims its span. Letting the outer region re-claim them
+        would put one block in two regions -- and cfg-ui renders each region as a
+        Graphviz cluster, where a node in two clusters makes dot abort with
+        "trouble in init_rank".
+        """
+        fresh = [bid for bid in block_ids if bid not in self._claimed]
+        if not fresh:
+            return
+        self._claimed.update(fresh)
+        self._regions.append(CfgRegion(kind, tuple(fresh)))
 
     def to_cfg(self, class_name: str, method_name: str) -> MethodCfg:
         blocks = tuple(

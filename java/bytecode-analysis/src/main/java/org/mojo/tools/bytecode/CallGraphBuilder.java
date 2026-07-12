@@ -100,6 +100,9 @@ public class CallGraphBuilder {
 
     log.info("[buildcg] Running CHA with {} entry points...", entryPoints.size());
     CallGraph cg = new ClassHierarchyAnalysisAlgorithm(tracer.getView()).initialize(entryPoints);
+    if (tracer.getView().getTypeHierarchy() instanceof CachingTypeHierarchy caching) {
+      caching.logFinalProgress();
+    }
     log.info(
         "[buildcg] CHA complete: {} methods, {} edges",
         cg.getMethodSignatures().size(),

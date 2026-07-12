@@ -87,6 +87,20 @@ public class CachingTypeHierarchy implements TypeHierarchy {
   }
 
   /**
+   * Logs a final progress line covering any calls since the last periodic log, since the tail end
+   * of a run (fewer than {@code logIntervalCalls} since the last periodic log) would otherwise
+   * never be reported — CHA can finish mid-window. No-op if the last periodic log already covered
+   * every call.
+   */
+  public void logFinalProgress() {
+    long calls = totalCalls.get();
+    if (calls == windowStartCalls) {
+      return;
+    }
+    logProgress(calls);
+  }
+
+  /**
    * Logs both cumulative and since-last-log ("window") stats. The window figures are what actually
    * show whether the run is speeding up or slowing down — comparing cumulative numbers across log
    * lines requires computing that delta by hand.

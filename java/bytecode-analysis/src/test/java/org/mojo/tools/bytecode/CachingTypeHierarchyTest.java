@@ -243,4 +243,59 @@ class CachingTypeHierarchyTest {
         "window 2 should report only this window's 1 miss, not the cumulative 3: " + window2);
     assertTrue(window2.contains("67% hit rate"), "window 2 hit rate: " + window2);
   }
+
+  @Test
+  void logFinalProgressReportsPartialWindowNeverCoveredByPeriodicLog() {
+    CountingTypeHierarchy delegate = new CountingTypeHierarchy();
+    // Interval of 10 means these 4 calls never trigger a periodic log on their own.
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate, 10);
+
+    java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+    java.io.PrintStream originalErr = System.err;
+    System.setErr(new java.io.PrintStream(captured));
+    try {
+      caching.subtypesOf(iface); // miss
+      caching.subtypesOf(iface); // hit
+      caching.subtypesOf(implA); // miss
+      caching.subtypesOf(implA); // hit
+      caching.logFinalProgress();
+    } finally {
+      System.setErr(originalErr);
+    }
+
+    List<String> progressLines =
+        captured.toString().lines().filter(l -> l.contains("subtypesOf")).toList();
+    assertEquals(
+        1, progressLines.size(), "expected exactly 1 final progress line, got: " + progressLines);
+    String line = progressLines.get(0);
+    assertTrue(line.contains("4 calls total"), "final line calls: " + line);
+    assertTrue(line.contains("2 cache hits"), "final line cumulative hits: " + line);
+    assertTrue(line.contains("4 calls, 2 misses"), "final line window: " + line);
+    assertTrue(line.contains("50% hit rate"), "final line hit rate: " + line);
+  }
+
+  @Test
+  void logFinalProgressIsNoOpWhenPeriodicLogAlreadyCoveredEveryCall() {
+    CountingTypeHierarchy delegate = new CountingTypeHierarchy();
+    CachingTypeHierarchy caching = new CachingTypeHierarchy(delegate, 2);
+
+    java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+    java.io.PrintStream originalErr = System.err;
+    System.setErr(new java.io.PrintStream(captured));
+    try {
+      caching.subtypesOf(iface);
+      caching.subtypesOf(implA); // triggers periodic log at call 2 (the interval)
+      caching.logFinalProgress(); // nothing new since that log — should be a no-op
+    } finally {
+      System.setErr(originalErr);
+    }
+
+    List<String> progressLines =
+        captured.toString().lines().filter(l -> l.contains("subtypesOf")).toList();
+    assertEquals(
+        1,
+        progressLines.size(),
+        "logFinalProgress should not duplicate a periodic log with nothing new to report, got: "
+            + progressLines);
+  }
 }

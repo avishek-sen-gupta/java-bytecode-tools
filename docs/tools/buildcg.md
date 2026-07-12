@@ -77,3 +77,10 @@ jq '.callsites["<com.example.app.OrderController: void handleGet()>"]' callgraph
   ```
   [buildcg] subtypesOf: 60000 calls total, 57109 cache hits (~8% of types resolved) | window: 10000 calls, 476 misses, 95% hit rate, 118234ms | 712045ms total elapsed
   ```
+  A final line is also logged immediately once CHA's worklist drains, covering any calls made
+  since the last periodic line — otherwise a partial tail window (fewer than 10,000 calls since
+  the last log) would go unreported, and the run would appear to jump straight from some
+  intermediate percentage to `CHA complete`. Note the `~N% of types resolved` figure is measured
+  against every class on the classpath, not just types actually dispatched through virtual/
+  interface calls, so it's expected to plateau well below 100% — CHA finishes when its worklist
+  drains, not when that percentage reaches any particular value.

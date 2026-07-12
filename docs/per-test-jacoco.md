@@ -45,9 +45,9 @@ Two additions to the target project's `pom.xml` — nothing else.
 
 ```xml
 <dependency>
-    <groupId>tools.bytecode</groupId>
+    <groupId>org.mojo.tools.bytecode</groupId>
     <artifactId>per-test-jacoco</artifactId>
-    <version>1.0</version>
+    <version>1.0-SNAPSHOT</version>
     <scope>test</scope>
 </dependency>
 ```
@@ -66,7 +66,7 @@ the JAR that allows test code to call back into the running JaCoCo agent.
         <properties>
             <property>
                 <name>listener</name>
-                <value>tools.bytecode.coverage.PerTestCoverageListener</value>
+                <value>org.mojo.tools.bytecode.coverage.PerTestCoverageListener</value>
             </property>
         </properties>
     </configuration>
@@ -177,7 +177,7 @@ If you prefer explicit opt-in rather than a global listener, skip the Surefire
 `<properties>` block and add a `@Rule` to individual test classes instead:
 
 ```java
-import tools.bytecode.coverage.PerTestCoverageRule;
+import org.mojo.tools.bytecode.coverage.PerTestCoverageRule;
 import org.junit.Rule;
 
 public class OrderServiceTest {

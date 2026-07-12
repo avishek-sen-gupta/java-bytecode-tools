@@ -49,8 +49,11 @@ The agent fails with an error if no config file is provided.
 | `-Dlogging.agent.branch=true` | Branch decision trace — logs every conditional jump with runtime operand values and TAKEN/NOT TAKEN outcome |
 | `-Dlogging.agent.json=true` | JSON output — replaces human-readable text with newline-delimited JSON events prefixed `[J]` |
 | `-Dlogging.agent.stack=true` | Include call stack (up to 12 frames) in every JSON event |
+| `-Dlogging.agent.jfr=true` | JFR exception recording — records every exception thrown (including implicit NPEs) via the JDK Flight Recorder |
+| `-Dlogging.agent.jfr.output=<path>` | JFR binary output path (default: `jfr-exceptions.jfr`) |
+| `-Dlogging.agent.jfr.json.output=<path>` | JSON summary output path (default: `jfr-throws.json`) |
 
-Modes compose freely: `enabled`, `trace`, `branch`, `json`, and `stack` can be combined in any combination.
+Modes compose freely: `enabled`, `trace`, `branch`, `json`, `stack`, and `jfr` can be combined in any combination.
 
 ## Output
 
@@ -80,6 +83,45 @@ Note: the `"t":"sql"` event type and `"sql"` field name are legacy from the orig
 
 The `depth` field tracks call nesting. The optional `stk` field is an array of up to 12 frame strings (requires `-Dlogging.agent.stack=true`).
 
+## Mode 5: JFR Exception Recording
+
+`-Dlogging.agent.jfr=true` is independent of the bytecode-instrumentation modes above — instead
+of rewriting classes, it starts a JDK Flight Recorder (JFR) recording scoped to
+`jdk.JavaExceptionThrow` and `jdk.JavaErrorThrow` events (with stack traces enabled) for the
+lifetime of the JVM. This captures **every** exception thrown, including implicit ones (e.g.
+`NullPointerException`) that never reach a `catch` block and would be invisible to the other
+modes.
+
+On JVM shutdown, the recording is stopped and filtered down to events whose stack trace touches
+at least one class matching `class_patterns`, then written as JSON.
+
+Flags:
+
+| Flag | Description |
+|------|-------------|
+| `-Dlogging.agent.jfr=true` | Enable JFR exception recording |
+| `-Dlogging.agent.jfr.output=<path>` | Where to write the raw JFR binary recording (default: `jfr-exceptions.jfr`) |
+| `-Dlogging.agent.jfr.json.output=<path>` | Where to write the filtered JSON summary (default: `jfr-throws.json`) |
+
+Output — a JSON array, one object per matching thrown exception:
+
+```json
+[
+  {
+    "type": "java.lang.NullPointerException",
+    "message": "Cannot invoke \"String.length()\" because \"s\" is null",
+    "stackTrace": [
+      {"class": "com.example.MyClass", "method": "myMethod", "line": 42},
+      {"class": "com.example.Caller", "method": "run", "line": 17}
+    ]
+  }
+]
+```
+
+If no matching exceptions were thrown, the JSON file contains `[]`. Both output paths are also
+logged to stderr (`[LoggingAgent] JFR recording started → ...` and `... JFR recording written to
+...`).
+
 ## Examples
 
 ```bash
@@ -104,6 +146,13 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
     -Dlogging.agent.json=true \
     -jar myapp.jar \
   | grep '^\[J\]' | sed 's/^\[J\]//' | jq .
+
+# JFR exception recording (independent of the other modes)
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
+    -Dlogging.agent.jfr=true \
+    -Dlogging.agent.jfr.output=/tmp/myapp-exceptions.jfr \
+    -Dlogging.agent.jfr.json.output=/tmp/myapp-throws.json \
+    -jar myapp.jar
 ```
 
 ## Notes

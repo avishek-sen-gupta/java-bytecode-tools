@@ -31,7 +31,7 @@ import org.junit.runner.notification.RunListener;
  * <dependency>
  *     <groupId>org.mojo.tools.bytecode</groupId>
  *     <artifactId>per-test-jacoco</artifactId>
- *     <version>1.0</version>
+ *     <version>1.0-SNAPSHOT</version>
  *     <scope>test</scope>
  * </dependency>
  *
@@ -42,7 +42,7 @@ import org.junit.runner.notification.RunListener;
  *         <properties>
  *             <property>
  *                 <name>listener</name>
- *                 <value>tools.bytecode.coverage.PerTestCoverageListener</value>
+ *                 <value>org.mojo.tools.bytecode.coverage.PerTestCoverageListener</value>
  *             </property>
  *         </properties>
  *     </configuration>

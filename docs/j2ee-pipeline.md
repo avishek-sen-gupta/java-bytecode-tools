@@ -161,70 +161,88 @@ flowchart TD
 | `parse-web-xml` | `--web-xml (--faces\|--spring)` | `web.xml` | Config file path(s) — one per line for `--spring` |
 | `jspmap` | `--beans` `--call-graph` `--jsp-dir` | UnifiedBeans + callgraph + JSP dir | flat `{nodes, calls, metadata}` |
 
+## `parse-spring-configs.sh`
+
+`python/j2ee/parse-spring-configs.sh` is a small bash wrapper (not a Python console script) that
+reads one or more Spring config file paths from stdin, runs `parse-spring-beans` on each, and
+merges the results with `merge-beans`. It exists so the two-step "parse each config, then merge"
+pattern doesn't have to be repeated inline at every call site (see the diagram's `psc_web` /
+`psc_srv` subgraphs). Because it shells out to `parse-spring-beans` and `merge-beans` by their
+bare command names internally, it requires those console scripts to already be on `PATH` — i.e.
+an activated `python` venv — rather than going through `uv --directory python run`.
+
 ## Composition Example
 
+The commands below follow [`docs/tools/jspmap.md`](tools/jspmap.md)'s convention and are invoked
+via `uv --directory python run <tool>`. The one exception is `parse-spring-configs.sh` itself
+(see above): since it internally calls `parse-spring-beans`/`merge-beans` as bare commands, running
+it — and therefore this whole example — requires an activated venv (e.g. `source
+python/.venv/bin/activate`) so those commands resolve on `PATH`.
+
 ```bash
+UV="uv --directory python run"
+
 # 0. Get config paths from web.xml
-FACES_CFG=$(parse-web-xml --web-xml ClientWar/WEB-INF/web.xml --faces)
-SPRING_CFG=$(parse-web-xml --web-xml ClientWar/WEB-INF/web.xml --spring)
+FACES_CFG=$($UV parse-web-xml --web-xml ClientWar/WEB-INF/web.xml --faces)
+SPRING_CFG=$($UV parse-web-xml --web-xml ClientWar/WEB-INF/web.xml --spring)
 
 # 1. Parse web-layer entry points (JSF managed beans → UnifiedBeans)
-parse-faces-config \
+$UV parse-faces-config \
   --faces-config "$FACES_CFG" \
   --ctags ctags.json \
   > jsf-beans.json
 
 # 2. Parse web-layer Spring beans → UnifiedBeans (handles multiple contextConfigLocation entries)
-echo "$SPRING_CFG" | parse-spring-configs.sh > spring-beans-web.json
+echo "$SPRING_CFG" | python/j2ee/parse-spring-configs.sh > spring-beans-web.json
 
 # 3. Extract HttpInvoker proxies (client side)
-extract-http-invokers --beans spring-beans-web.json > proxies.json
+$UV extract-http-invokers --beans spring-beans-web.json > proxies.json
 
 # 4. Parse server-side remoting config
-parse-remoting-config \
+$UV parse-remoting-config \
   --remoting-config ServerWar/WEB-INF/remoting-servlet.xml \
   > endpoints.json
 
 # 5. Bridge the two WARs on service interface + URL tail
-bridge-cross-war --proxies proxies.json --endpoints endpoints.json > bridges.json
+$UV bridge-cross-war --proxies proxies.json --endpoints endpoints.json > bridges.json
 
 # 6. Parse server-layer Spring beans → UnifiedBeans
-parse-web-xml --web-xml ServerWar/WEB-INF/web.xml --spring \
-  | parse-spring-configs.sh \
+$UV parse-web-xml --web-xml ServerWar/WEB-INF/web.xml --spring \
+  | python/j2ee/parse-spring-configs.sh \
   > spring-beans-server.json
 
 # 6a. Scan server beans for implicit getBean() deps
-scan-getbean \
+$UV scan-getbean \
   --beans spring-beans-server.json \
   --source-root ServerWar/src \
   > server-scanned.json
 
 # 6b. Merge original + scanned to layer implicit wiring back
-merge-beans \
+$UV merge-beans \
   --spring spring-beans-server.json \
   --spring server-scanned.json \
   > unified-beans-server.json
 
 # 7. First merge: combine JSF + web-layer Spring beans
-merge-beans \
+$UV merge-beans \
   --jsf jsf-beans.json \
   --spring spring-beans-web.json \
   > merged-pre-scan.json
 
 # 8. Scan merged beans for implicit getBean() deps → enriched UnifiedBeans
-scan-getbean \
+$UV scan-getbean \
   --beans merged-pre-scan.json \
   --source-root ClientWar/src \
   > merged-scanned.json
 
 # 9. Second merge: layer implicit wiring back onto the pre-scan registry
-merge-beans \
+$UV merge-beans \
   --spring merged-pre-scan.json \
   --spring merged-scanned.json \
   > unified-beans-web.json
 
 # 10. Generate JSP/EL calltree
-jspmap \
+$UV jspmap \
   --beans unified-beans-web.json \
   --call-graph callgraph.json \
   --jsp-dir ClientWar/WEB-INF/views

@@ -36,18 +36,6 @@ mvn install:install-file \
   -DgeneratePom=true
 ```
 
-The API stub JAR is also checked into the repo at `java/lib/cprover-api-6.9.0.jar` for reference.
-
-```bash
-mvn install:install-file \
-  -Dfile=java/lib/cprover-api-6.9.0.jar \
-  -DgroupId=org.cprover \
-  -DartifactId=cprover-api \
-  -Dversion=6.9.0 \
-  -Dpackaging=jar \
-  -DgeneratePom=true
-```
-
 ## Building with the cprover module
 
 Pass `-Pcprover` to include `bytecode-cprover` in the build:

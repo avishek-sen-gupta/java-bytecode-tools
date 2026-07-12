@@ -84,3 +84,19 @@ jq '.callsites["<com.example.app.OrderController: void handleGet()>"]' callgraph
   against every class on the classpath, not just types actually dispatched through virtual/
   interface calls, so it's expected to plateau well below 100% — CHA finishes when its worklist
   drains, not when that percentage reaches any particular value.
+- **Measured impact**: a run against a ~hundreds-of-thousands-of-classes codebase that previously
+  hadn't finished after 2 days (SootUp's per-call-site `subtypesOf` resolution with no caching,
+  once the classpath had a small number of interfaces called from very many sites) completed in
+  ~4,000s (~67 minutes) after the `subtypesOf` memoization landed — at least a ~43x speedup, likely
+  more since the old run was killed rather than allowed to finish.
+- **Considered but not implemented**: pruning classpath entries before resolution, since
+  `BytecodeTracer.getProjectClasses()` currently resolves every class on the *entire* classpath
+  (JDK + all dependency jars, not just `--prefix`-matched classes) before filtering — see
+  `view.getClasses()` in `BytecodeTracer.java`. The idea was a cheap filename-only pre-scan of each
+  classpath jar/directory to drop entries provably irrelevant to the project's type hierarchy
+  (stale/duplicate jars, source/javadoc jars, unrelated tool jars), without touching entries that
+  might supply a superclass or interface to project code. Deferred as too risky to do
+  speculatively — no SootUp hook exists for it, and getting the "provably irrelevant" heuristic
+  wrong could silently corrupt CHA's precision. Given the measured impact above, this is not
+  currently needed; revisit only if a future run is still unacceptably slow after the
+  `subtypesOf` caching fix.

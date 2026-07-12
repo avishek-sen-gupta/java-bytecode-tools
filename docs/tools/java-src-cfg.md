@@ -13,6 +13,8 @@ Builds an intraprocedural CFG from a Java source file using tree-sitter. Handles
 - `try`/`catch`/`finally`
 - `switch` (colon and arrow style)
 - Switch expressions
+- `synchronized` blocks
+- Labelled statements (`lbl: for (...)`, `lbl: { ... }`), including labelled `break lbl` / `continue lbl`, which target the labelled loop rather than the innermost one
 
 ## Options
 

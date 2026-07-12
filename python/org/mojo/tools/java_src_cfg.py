@@ -83,6 +83,8 @@ class _BuildContext:
     source: bytes
     break_target: str
     continue_target: str
+    # (label, break_target, continue_target), innermost binding first
+    label_targets: tuple[tuple[str, str, str], ...] = ()
 
 
 # ── Mutable builder (imperative shell) ───────────────────────────────────────
@@ -194,6 +196,53 @@ def _find_nested_switch_expr(node: Node) -> Node | None:
     return None
 
 
+# ── Label resolution ──────────────────────────────────────────────────────────
+
+
+def _with_label(
+    label_targets: tuple[tuple[str, str, str], ...],
+    label: str,
+    break_target: str,
+    continue_target: str,
+) -> tuple[tuple[str, str, str], ...]:
+    """Bind a label to its jump targets, innermost first.
+
+    Prepending means a shadowed label resolves to the nearest enclosing binding.
+    An empty label leaves the bindings untouched.
+    """
+    if not label:
+        return label_targets
+    return ((label, break_target, continue_target),) + label_targets
+
+
+def _label_name(node: Node, source: bytes) -> str:
+    """Untruncated text of the `identifier` child; '' when there is none.
+
+    Declaration sites and jump sites must agree exactly, so this deliberately
+    avoids _stmt_text's 80-char truncation.
+    """
+    ident = next((c for c in node.children if c.type == "identifier"), None)
+    if ident is None:
+        return ""
+    return source[ident.start_byte : ident.end_byte].decode("utf-8", errors="replace")
+
+
+def _break_target(node: Node, ctx: _BuildContext) -> str:
+    """Block a break jumps to; '' when it resolves to nothing."""
+    label = _label_name(node, ctx.source)
+    if not label:
+        return ctx.break_target
+    return next((brk for lbl, brk, _ in ctx.label_targets if lbl == label), "")
+
+
+def _continue_target(node: Node, ctx: _BuildContext) -> str:
+    """Block a continue jumps to; '' when it resolves to nothing."""
+    label = _label_name(node, ctx.source)
+    if not label:
+        return ctx.continue_target
+    return next((cont for lbl, _, cont in ctx.label_targets if lbl == label), "")
+
+
 # ── CFG construction ──────────────────────────────────────────────────────────
 
 
@@ -252,6 +301,16 @@ def _build_stmts(
             if not exits:
                 return []
             current = _join(exits, ctx)
+        elif t == "labeled_statement":
+            exits = _build_labeled(stmt, current, ctx)
+            if not exits:
+                return []
+            current = _join(exits, ctx)
+        elif t == "synchronized_statement":
+            exits = _build_synchronized(stmt, current, ctx)
+            if not exits:
+                return []
+            current = _join(exits, ctx)
         elif t in ("return_statement", "throw_statement"):
             ctx.builder.add_stmt(
                 current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
@@ -261,15 +320,17 @@ def _build_stmts(
             ctx.builder.add_stmt(
                 current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
             )
-            if ctx.break_target:
-                ctx.builder.add_edge(current, ctx.break_target)
+            target = _break_target(stmt, ctx)
+            if target:
+                ctx.builder.add_edge(current, target)
             return []
         elif t == "continue_statement":
             ctx.builder.add_stmt(
                 current, stmt.start_point[0] + 1, _stmt_text(stmt, ctx.source)
             )
-            if ctx.continue_target:
-                ctx.builder.add_edge(current, ctx.continue_target)
+            target = _continue_target(stmt, ctx)
+            if target:
+                ctx.builder.add_edge(current, target)
             return []
         else:
             nested_sw = _find_nested_switch_expr(stmt)
@@ -319,7 +380,9 @@ def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     return t_exits + f_exits
 
 
-def _build_while(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
+def _build_while(
+    node: Node, entry: str, ctx: _BuildContext, label: str = ""
+) -> list[str]:
     after = ctx.builder.reserve_block()  # reserve before body so break_target is valid
     header = ctx.builder.new_block()
     ctx.builder.add_edge(entry, header)
@@ -334,7 +397,12 @@ def _build_while(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
 
     body = node.child_by_field_name("body")
     assert body is not None, "while_statement must have body"
-    body_ctx = replace(ctx, break_target=after, continue_target=header)
+    body_ctx = replace(
+        ctx,
+        break_target=after,
+        continue_target=header,
+        label_targets=_with_label(ctx.label_targets, label, after, header),
+    )
     body_exits = _build_stmts(_block_children(body), body_block, body_ctx)
     for ex in body_exits:
         ctx.builder.add_edge(ex, header)
@@ -342,7 +410,9 @@ def _build_while(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     return [after]
 
 
-def _build_for(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
+def _build_for(
+    node: Node, entry: str, ctx: _BuildContext, label: str = ""
+) -> list[str]:
     after = ctx.builder.reserve_block()  # reserve before body so break_target is valid
     header = ctx.builder.new_block()
     ctx.builder.add_edge(entry, header)
@@ -364,7 +434,12 @@ def _build_for(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
 
     for_body = node.child_by_field_name("body")
     assert for_body is not None, "for_statement must have body"
-    body_ctx = replace(ctx, break_target=after, continue_target=header)
+    body_ctx = replace(
+        ctx,
+        break_target=after,
+        continue_target=header,
+        label_targets=_with_label(ctx.label_targets, label, after, header),
+    )
     body_exits = _build_stmts(_block_children(for_body), body_block, body_ctx)
     for ex in body_exits:
         ctx.builder.add_edge(ex, header)
@@ -470,7 +545,9 @@ def _switch_label_text(label_node: Node, source: bytes) -> str:
     )
 
 
-def _build_do_while(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
+def _build_do_while(
+    node: Node, entry: str, ctx: _BuildContext, label: str = ""
+) -> list[str]:
     after = ctx.builder.reserve_block()
     # Reserve condition block now so continue_target can reference it,
     # but register it only after the body blocks are built.
@@ -481,7 +558,12 @@ def _build_do_while(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
 
     body = node.child_by_field_name("body")
     assert body is not None, "do_statement must have body"
-    body_ctx = replace(ctx, break_target=after, continue_target=cond_block)
+    body_ctx = replace(
+        ctx,
+        break_target=after,
+        continue_target=cond_block,
+        label_targets=_with_label(ctx.label_targets, label, after, cond_block),
+    )
     body_exits = _build_stmts(_block_children(body), body_block, body_ctx)
 
     ctx.builder.register_block(cond_block)
@@ -581,6 +663,56 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
         ctx.builder.add_edge(ex, after)
     ctx.builder.register_block(after)
     return [after]
+
+
+_LOOP_BUILDERS = {
+    "while_statement": _build_while,
+    "for_statement": _build_for,
+    "enhanced_for_statement": _build_for,
+    "do_statement": _build_do_while,
+}
+
+
+def _build_labeled(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
+    """`lbl: <stmt>` — bind the label to the statement's jump targets.
+
+    A labelled loop delegates to the loop builder, which already owns the blocks
+    the label must bind to. Any other labelled statement gets a dedicated exit
+    block so `break lbl;` has somewhere to land. `continue lbl;` is only legal on
+    a loop, so non-loop labels bind an empty continue target.
+    """
+    label = _label_name(node, ctx.source)
+    inner = next(
+        (c for c in node.children if c.type in _STMT_TYPES or c.type == "block"), None
+    )
+    if inner is None:
+        ctx.builder.add_stmt(
+            entry, node.start_point[0] + 1, _stmt_text(node, ctx.source)
+        )
+        return [entry]
+
+    if inner.type in _LOOP_BUILDERS:
+        return _LOOP_BUILDERS[inner.type](inner, entry, ctx, label)
+
+    after = ctx.builder.reserve_block()  # reserve before body so break_target is valid
+    inner_ctx = replace(
+        ctx, label_targets=_with_label(ctx.label_targets, label, after, "")
+    )
+    stmts = _block_children(inner) if inner.type == "block" else [inner]
+    for ex in _build_stmts(stmts, entry, inner_ctx):
+        ctx.builder.add_edge(ex, after)
+    ctx.builder.register_block(after)  # after block appears after all body blocks
+    return [after]
+
+
+def _build_synchronized(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
+    """`synchronized (x) { ... }` — acquiring the monitor is not a branch, so the
+    body continues in the entry block rather than opening a new one."""
+    ctx.builder.add_stmt(entry, node.start_point[0] + 1, _stmt_text(node, ctx.source))
+    body = next((c for c in node.children if c.type == "block"), None)
+    if body is None:
+        return [entry]
+    return _build_stmts(_block_children(body), entry, ctx)
 
 
 # ── Public API ────────────────────────────────────────────────────────────────

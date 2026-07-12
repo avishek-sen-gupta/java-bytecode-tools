@@ -965,3 +965,320 @@ class TestBuildMethodCfgWithLineHint:
         stmts = [s["text"] for b in cfg.blocks for s in b.stmts]
         # First overload is "process(String s)" with log(s)
         assert any("log" in t for t in stmts)
+
+
+# ── labeled statements ────────────────────────────────────────────────────────
+
+
+def _texts(cfg: MethodCfg) -> list[str]:
+    return [s["text"] for b in cfg.blocks for s in b.stmts]
+
+
+def _block_with(cfg: MethodCfg, needle: str) -> str:
+    """ID of the (first) block containing a statement whose text contains needle."""
+    return next(b.id for b in cfg.blocks if any(needle in s["text"] for s in b.stmts))
+
+
+def _succ(cfg: MethodCfg, block_id: str, label: str) -> str:
+    """Target of the single edge leaving block_id with the given label."""
+    return next(
+        e.to_id for e in cfg.edges if e.from_id == block_id and e.label == label
+    )
+
+
+def _reachable_from(cfg: MethodCfg, start: str) -> set[str]:
+    """Block IDs reachable from start by following edges."""
+    reached: set[str] = set()
+    frontier = [start]
+    while frontier:
+        current = frontier.pop()
+        for edge in [e for e in cfg.edges if e.from_id == current]:
+            if edge.to_id not in reached:
+                reached.add(edge.to_id)
+                frontier.append(edge.to_id)
+    return reached
+
+
+class TestLabeledStatement:
+    _LABELED_LOOP = """\
+public class Lbl {
+    public void scan(int n) {
+        int total = 0;
+        outer:
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                if (bad(j)) {
+                    break outer;
+                }
+                total += j;
+            }
+        }
+        done();
+    }
+}"""
+
+    _LABELED_CONTINUE = """\
+public class LblCont {
+    public void scan(int n) {
+        outer:
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                if (skip(j)) {
+                    continue outer;
+                }
+                work(j);
+            }
+        }
+        done();
+    }
+}"""
+
+    _UNLABELED_INSIDE_LABELED = """\
+public class LblInner {
+    public void scan(int n) {
+        outer:
+        for (int i = 0; i < n; i++) {
+            while (more(i)) {
+                if (bad(i)) {
+                    break;
+                }
+                work(i);
+            }
+        }
+        done();
+    }
+}"""
+
+    _LABELED_BLOCK = """\
+public class LblBlk {
+    public void run(int n) {
+        blk: {
+            setup();
+            if (n < 0) {
+                break blk;
+            }
+            work(n);
+        }
+        done();
+    }
+}"""
+
+    _SHADOWED = """\
+public class Shadow {
+    public void scan(int n) {
+        same:
+        for (int i = 0; i < n; i++) {
+            same:
+            for (int j = 0; j < n; j++) {
+                break same;
+            }
+            outerWork(i);
+        }
+        done();
+    }
+}"""
+
+    def test_labeled_loop_body_statements_appear(self):
+        tree = _parse(self._LABELED_LOOP)
+        cfg = build_method_cfg(
+            tree.root_node, self._LABELED_LOOP.encode(), "Lbl", "scan"
+        )
+        texts = _texts(cfg)
+        assert any("total += j" in t for t in texts)
+        assert any("bad(j)" in t for t in texts)
+
+    def test_labeled_loop_produces_edges(self):
+        tree = _parse(self._LABELED_LOOP)
+        cfg = build_method_cfg(
+            tree.root_node, self._LABELED_LOOP.encode(), "Lbl", "scan"
+        )
+        assert len(cfg.edges) > 0
+
+    def test_labeled_loop_has_two_loop_headers(self):
+        tree = _parse(self._LABELED_LOOP)
+        cfg = build_method_cfg(
+            tree.root_node, self._LABELED_LOOP.encode(), "Lbl", "scan"
+        )
+        headers = [
+            b.id
+            for b in cfg.blocks
+            if any("i < n" in s["text"] or "j < n" in s["text"] for s in b.stmts)
+        ]
+        assert len(headers) == 2
+
+    def test_break_label_targets_outer_loop_after_block(self):
+        tree = _parse(self._LABELED_LOOP)
+        cfg = build_method_cfg(
+            tree.root_node, self._LABELED_LOOP.encode(), "Lbl", "scan"
+        )
+        outer_header = _block_with(cfg, "i < n")
+        inner_header = _block_with(cfg, "j < n")
+        outer_after = _succ(cfg, outer_header, "F")
+        inner_after = _succ(cfg, inner_header, "F")
+        brk = _block_with(cfg, "break outer")
+        targets = {e.to_id for e in cfg.edges if e.from_id == brk}
+        assert outer_after in targets
+        assert inner_after not in targets
+
+    def test_continue_label_targets_outer_loop_header(self):
+        tree = _parse(self._LABELED_CONTINUE)
+        cfg = build_method_cfg(
+            tree.root_node, self._LABELED_CONTINUE.encode(), "LblCont", "scan"
+        )
+        outer_header = _block_with(cfg, "i < n")
+        cont = _block_with(cfg, "continue outer")
+        targets = {e.to_id for e in cfg.edges if e.from_id == cont}
+        assert outer_header in targets
+
+    def test_unlabeled_break_inside_labeled_loop_targets_innermost(self):
+        tree = _parse(self._UNLABELED_INSIDE_LABELED)
+        cfg = build_method_cfg(
+            tree.root_node, self._UNLABELED_INSIDE_LABELED.encode(), "LblInner", "scan"
+        )
+        outer_header = _block_with(cfg, "i < n")
+        inner_header = _block_with(cfg, "more(i)")
+        outer_after = _succ(cfg, outer_header, "F")
+        inner_after = _succ(cfg, inner_header, "F")
+        brk = _block_with(cfg, "break;")
+        targets = {e.to_id for e in cfg.edges if e.from_id == brk}
+        assert inner_after in targets
+        assert outer_after not in targets
+
+    def test_labeled_block_body_statements_appear(self):
+        tree = _parse(self._LABELED_BLOCK)
+        cfg = build_method_cfg(
+            tree.root_node, self._LABELED_BLOCK.encode(), "LblBlk", "run"
+        )
+        texts = _texts(cfg)
+        assert any("setup()" in t for t in texts)
+        assert any("work(n)" in t for t in texts)
+
+    def test_break_from_labeled_block_reaches_done(self):
+        tree = _parse(self._LABELED_BLOCK)
+        cfg = build_method_cfg(
+            tree.root_node, self._LABELED_BLOCK.encode(), "LblBlk", "run"
+        )
+        brk = _block_with(cfg, "break blk")
+        # break blk exits the labeled block; done() must be reachable from it
+        assert _block_with(cfg, "done()") in _reachable_from(cfg, brk)
+
+    def test_long_label_is_not_truncated(self):
+        """Declaration and jump sites must agree on the label text.
+
+        _stmt_text truncates at 80 chars; if the declaration used it and the jump
+        site did not, a >80-char label would silently lose its break edge.
+        """
+        name = "l" + "o" * 90 + "ng"
+        src = f"""\
+public class LongLbl {{
+    public void scan(int n) {{
+        {name}:
+        for (int i = 0; i < n; i++) {{
+            break {name};
+        }}
+        done();
+    }}
+}}"""
+        tree = _parse(src)
+        cfg = build_method_cfg(tree.root_node, src.encode(), "LongLbl", "scan")
+        header = _block_with(cfg, "i < n")
+        after = _succ(cfg, header, "F")
+        brk = _block_with(cfg, "break l")
+        assert after in {e.to_id for e in cfg.edges if e.from_id == brk}
+
+    _DOUBLY_LABELED = """\
+public class TwoLbl {
+    public void scan(int n) {
+        a:
+        b:
+        for (int i = 0; i < n; i++) {
+            if (bad(i)) {
+                break a;
+            }
+            work(i);
+        }
+        done();
+    }
+}"""
+
+    def test_break_outer_of_doubly_labeled_loop_leaves_the_loop(self):
+        """`a: b: for (...)` binds two distinct targets: `b` is the loop's exit,
+        `a` is past the whole labelled statement. `break a` must not re-enter
+        the loop."""
+        tree = _parse(self._DOUBLY_LABELED)
+        cfg = build_method_cfg(
+            tree.root_node, self._DOUBLY_LABELED.encode(), "TwoLbl", "scan"
+        )
+        header = _block_with(cfg, "i < n")
+        brk = _block_with(cfg, "break a")
+        targets = {e.to_id for e in cfg.edges if e.from_id == brk}
+        assert header not in targets
+
+    def test_break_outer_of_doubly_labeled_loop_reaches_done(self):
+        tree = _parse(self._DOUBLY_LABELED)
+        cfg = build_method_cfg(
+            tree.root_node, self._DOUBLY_LABELED.encode(), "TwoLbl", "scan"
+        )
+        brk = _block_with(cfg, "break a")
+        assert _block_with(cfg, "done()") in _reachable_from(cfg, brk)
+
+    def test_shadowed_label_resolves_to_innermost(self):
+        tree = _parse(self._SHADOWED)
+        cfg = build_method_cfg(
+            tree.root_node, self._SHADOWED.encode(), "Shadow", "scan"
+        )
+        outer_header = _block_with(cfg, "i < n")
+        inner_header = _block_with(cfg, "j < n")
+        outer_after = _succ(cfg, outer_header, "F")
+        inner_after = _succ(cfg, inner_header, "F")
+        brk = _block_with(cfg, "break same")
+        targets = {e.to_id for e in cfg.edges if e.from_id == brk}
+        assert inner_after in targets
+        assert outer_after not in targets
+
+
+# ── synchronized ──────────────────────────────────────────────────────────────
+
+
+class TestSynchronized:
+    _SYNC = """\
+public class Sync {
+    public void run(int n) {
+        synchronized (lock) {
+            if (n > 0) {
+                yes();
+            } else {
+                no();
+            }
+            inside();
+        }
+        after();
+    }
+}"""
+
+    def test_synchronized_body_control_flow_is_built(self):
+        tree = _parse(self._SYNC)
+        cfg = build_method_cfg(tree.root_node, self._SYNC.encode(), "Sync", "run")
+        labels = {e.label for e in cfg.edges}
+        assert "T" in labels
+        assert "F" in labels
+
+    def test_synchronized_body_statements_appear(self):
+        tree = _parse(self._SYNC)
+        cfg = build_method_cfg(tree.root_node, self._SYNC.encode(), "Sync", "run")
+        texts = _texts(cfg)
+        assert any("yes()" in t for t in texts)
+        assert any("no()" in t for t in texts)
+        assert any("inside()" in t for t in texts)
+
+    def test_synchronized_header_line_appears(self):
+        tree = _parse(self._SYNC)
+        cfg = build_method_cfg(tree.root_node, self._SYNC.encode(), "Sync", "run")
+        assert any("synchronized" in t for t in _texts(cfg))
+
+    def test_statement_after_synchronized_is_reachable(self):
+        tree = _parse(self._SYNC)
+        cfg = build_method_cfg(tree.root_node, self._SYNC.encode(), "Sync", "run")
+        after = _block_with(cfg, "after()")
+        incoming = [e for e in cfg.edges if e.to_id == after]
+        assert len(incoming) >= 1

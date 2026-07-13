@@ -5,29 +5,59 @@
 
 ## Problem
 
-The model's unit is the **(caller, callee) pair**. It should be the **call site**. Because it isn't,
-the model cannot represent a method calling the same callee from two places, and it cannot say which
-resolved targets came from which invoke.
+The model's unit is the **(caller, callee) pair**. It should be the **call site**.
 
-Both losses are real, and both are large. Measured on jdtcore (169,928 call edges):
+### What the output actually says today
+
+Measured against SootUp's own call graph as ground truth, on jdtcore, with the current code (i.e.
+*after* the determinism fix and *after* `--call-graph` was made mandatory):
 
 | | count |
 |---|---|
-| invokes resolving to **more than one target** (1:N — virtual/interface dispatch) | **19,711** |
-| (caller, target) pairs called from **more than one line** (N:1) | **24,418** |
+| children emitted, checked against ground truth | 74,626 |
+| **`callSiteLine` is flat wrong** — names a line where that call does not happen | **4,296 (5.8%)** |
+| **real call sites dropped entirely** — no child, no ref block, no drilldown edge | **45,384** |
+
+A concrete falsehood:
+
+```
+caller  : Scribe.printNextToken(int, boolean)
+callee  : AbortFormatting.<init>(...)
+reported: line 1322
+ACTUAL  : line 1326
+```
+
+There is no call to `AbortFormatting.<init>` on line 1322. cfg-index says there is.
+
+And 45,384 of roughly 120,000 call sites — **38%** — never appear in the output at all. Not
+mis-attributed: absent. In `cfg-ui`, those calls have no hyperlink.
+
+**This is not the nondeterminism bug.** That one (fixed: `getNodes()` -> `getStmts()`) was about
+statement order leaking into derived data — same input, a different answer each run. This is the
+model being unable to *hold* the answer at all: same input, the same answer every run, and 5.8% of
+it false while 38% of the call sites are missing. Fixing the first could never have fixed this.
+
+### Why — the underlying shape
+
+The relation between call sites and targets is **many-to-many** (jdtcore, 169,928 call edges):
+
+| | count |
+|---|---|
+| invokes resolving to **more than one target** (1:N — virtual/interface dispatch) | 19,711 |
+| (caller, target) pairs called from **more than one line** (N:1) | 24,418 |
 | call edges whose statement carries **no line info** | 1,142 |
 
-The relation is many-to-many. The model flattens it to a pair holding a single line.
+The model flattens that to a pair holding a single line.
 
 ### Loss 1 — many call sites collapse to one
 
-`BytecodeTracer.computeCallees` ends with `.distinct()`. `CallGraphBuilder` records
-`callsites.computeIfAbsent(caller).putIfAbsent(calleeSig, line)` — a map keyed by callee, so one line
-survives per pair. (And `putIfAbsent` runs inside a **parallel stream**, so *which* line survives is a
-race: `buildcg` is nondeterministic in this dimension today.)
+`CallGraphBuilder` records `callsites.computeIfAbsent(caller).putIfAbsent(calleeSig, line)` — a map
+keyed by callee, so exactly one line survives per pair. (And `putIfAbsent` runs inside a **parallel
+stream**, so *which* line survives is a race: `buildcg` is nondeterministic in this dimension today.)
 
 `DiscoveryResult.CalleeEntry(signature, classification)` has nowhere to put a line even if one were
-kept.
+kept, and `buildMethodCFG` iterates *callees*, not call sites — so it emits one child, one ref block
+and one drilldown edge per callee, no matter how many times the method calls it. That is the 45,384.
 
 A method calling `foo()` on lines 10 and 20 therefore produces one child, at line 10. The call at
 line 20 gets **no ref block and no drilldown edge**, silently. In `cfg-ui` — whose
@@ -52,8 +82,22 @@ across two incompatible key spaces**:
 ... .anyMatch(call -> call.endsWith("." + callee.methodName()))   // ANY receiver of that name
 ```
 
-A name-only join is how `getStartPosition()` was attributed to line 38 when it is called at line 42:
-two different receivers, same method name, first one wins.
+A name-only join is what produces the 4,296 flat-wrong lines. It finds *some* call with a matching
+method name earlier in the method and reports that line — which is how `AbortFormatting.<init>` is
+reported at line 1322 when the only call to it is at 1326.
+
+### Note: `--call-graph` is now mandatory, and that simplifies this
+
+When this spec was first written, `cfg-index` had two callee providers: the call graph
+(CHA-resolved signatures) and an on-demand bytecode walk (declared signatures). Reconciling them was
+a large part of the design.
+
+That is gone. `--call-graph` is now **required** (commit `33a95a7`), the on-demand fallback is
+deleted, and `BytecodeTracer.computeCallees` with it. There is **one** provider and **one** signature
+space.
+
+So the fix no longer has to reconcile anything. It only has to stop throwing away what
+`CallGraph.callsFrom()` already hands over.
 
 ### The information was never missing
 
@@ -138,18 +182,17 @@ The `callees` -> `callsites` join is therefore **onto but not total**: every `ca
 
 Keyed by the resolved target, so it joins `callees` exactly. No name matching.
 
-### 2. `CalleeEntry` carries the line; `computeCallees` stops de-duplicating
+### 2. `CalleeEntry` carries the line
 
 ```diff
 - public record CalleeEntry(String signature, Classification classification) {}
 + public record CalleeEntry(String signature, Classification classification, int callSiteLine) {}
 ```
 
-The on-demand path (`computeCallees`, used when `--call-graph` is absent) drops `.distinct()` and
-returns `(signature, line)` pairs. The line is already in hand at `extractInvoke`.
-
 The callee provider's type changes from `Function<String, List<String>>` to
-`Function<String, List<CallSite>>`, where `CallSite` is `(String signature, int line)`.
+`Function<String, List<CallSite>>`, where `CallSite` is `(String signature, int line)`. It reads the
+line lists straight out of `callsites` — there is only one provider now, so there is nothing to
+reconcile.
 
 ### 3. `buildMethodCFG` — one child, ref block and drilldown edge **per call site**
 
@@ -211,14 +254,11 @@ does not need to distinguish them.
 
 ## Non-goals
 
-**The `--call-graph` / no-`--call-graph` semantic divergence.** Verified: the two callee providers
-return **different callee sets**, not merely different lines. The call-graph path yields CHA-resolved
-implementations; the on-demand path yields declared invoke targets. 15 of 55 fixture methods differ.
-On a DI-heavy codebase the default (no `--call-graph`) mode therefore misses interface dispatch
-almost entirely.
-
-That is a real and serious bug — but it is about **which callees exist**, not **where they are
-called**. Fixing both at once would entangle two breaking changes. It gets its own spec.
+**The `--call-graph` / no-`--call-graph` divergence — RESOLVED, no longer a non-goal.**
+When this spec was written the on-demand provider silently under-approximated the program (it read
+declared invoke targets, so every interface call dead-ended at the abstract declaring type; 15 of 55
+fixture methods saw a different callee set). Rather than carry that into this design, `--call-graph`
+was made **required** and the fallback deleted (`33a95a7`). This spec now assumes a single provider.
 
 **Determinism of the other 7 `getNodes()` call sites.** Out of scope; tracked separately.
 

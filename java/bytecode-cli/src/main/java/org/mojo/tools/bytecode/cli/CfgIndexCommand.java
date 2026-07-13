@@ -7,7 +7,9 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.mojo.tools.bytecode.BytecodeTracer;
+import org.mojo.tools.bytecode.CalleeClassifier;
 import org.mojo.tools.bytecode.ForwardTracer;
+import org.mojo.tools.bytecode.RootedDiscovery;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import sootup.core.model.SootMethod;
@@ -16,11 +18,14 @@ import sootup.core.model.SootMethod;
     name = "cfg-index",
     mixinStandardHelpOptions = true,
     description = {
-      "Whole-program CFG index — dumps a full MethodCFG for every project method.",
+      "CFG index — dumps a full MethodCFG for every indexed method.",
       "",
-      "Unlike xtrace, there is no entry point and no DFS filtering. Every method",
-      "with a body is included. Callees in the project are marked as ref leaves;",
-      "callees outside the project are marked as filtered leaves.",
+      "Without --from: whole-program. Every method with a body is included.",
+      "With --from: rooted. Only methods reachable from the entry point are",
+      "  discovered and built, which is dramatically cheaper on a large codebase.",
+      "",
+      "Callees in the project are marked as ref leaves; callees outside the",
+      "project are marked as filtered leaves. The schema is identical either way.",
       "",
       "Output envelope: {\"refIndex\": {\"<sig>\": <body>, ...}}",
       "  No 'trace' key is emitted.",
@@ -37,20 +42,40 @@ class CfgIndexCommand extends BaseCommand {
   @Option(names = "--cfg-output", required = true, description = "Write CFG index JSON here")
   Path cfgOutput;
 
+  @Option(
+      names = "--from",
+      description =
+          "Entry-point class (FQCN). When omitted, the whole program is indexed."
+              + " Requires exactly one of --from-method or --from-line.")
+  String fromClass;
+
+  @Option(
+      names = "--from-method",
+      description = "Entry-point method name. Requires --from. Exclusive with --from-line.")
+  String fromMethod;
+
+  @Option(
+      names = "--from-line",
+      description =
+          "Any source line within the entry-point method. Requires --from."
+              + " Exclusive with --from-method.")
+  Integer fromLine;
+
   @Override
   public void run() {
     try {
+      validateRootOptions();
       long startMs = System.currentTimeMillis();
 
-      System.err.println("[cfg-index] Loading project classes...");
       BytecodeTracer tracer = new BytecodeTracer(parent.classpath, parent.prefixes, callGraphFile);
-      Map<String, SootMethod> sigToMethod = indexProjectMethods(tracer);
-      System.err.println("[cfg-index] Found " + sigToMethod.size() + " methods with bodies");
-
       ForwardTracer forwardTracer = new ForwardTracer(tracer);
       Function<String, List<String>> calleeProvider = forwardTracer.buildCalleeProvider();
 
-      forwardTracer.writeCfgIndex(sigToMethod, calleeProvider, cfgOutput);
+      if (isRooted()) {
+        runRooted(tracer, forwardTracer, calleeProvider);
+      } else {
+        runWholeProgram(tracer, forwardTracer, calleeProvider);
+      }
 
       long elapsed = (System.currentTimeMillis() - startMs) / 1000;
       System.err.println("[cfg-index] Total time: " + elapsed + "s");
@@ -58,6 +83,58 @@ class CfgIndexCommand extends BaseCommand {
       System.err.println("Error: " + e.getMessage());
       throw new RuntimeException(e.getMessage(), e);
     }
+  }
+
+  private boolean isRooted() {
+    return fromClass != null && !fromClass.isBlank();
+  }
+
+  private void validateRootOptions() {
+    if (!isRooted()) {
+      if (fromMethod != null || fromLine != null) {
+        throw new IllegalArgumentException("--from-method and --from-line require --from");
+      }
+      return;
+    }
+    boolean hasMethod = fromMethod != null && !fromMethod.isBlank();
+    boolean hasLine = fromLine != null;
+    if (hasMethod == hasLine) {
+      throw new IllegalArgumentException(
+          "--from requires exactly one of --from-method or --from-line");
+    }
+  }
+
+  private void runWholeProgram(
+      BytecodeTracer tracer,
+      ForwardTracer forwardTracer,
+      Function<String, List<String>> calleeProvider)
+      throws Exception {
+    System.err.println("[cfg-index] Loading project classes...");
+    Map<String, SootMethod> sigToMethod = indexProjectMethods(tracer);
+    System.err.println("[cfg-index] Found " + sigToMethod.size() + " methods with bodies");
+    forwardTracer.writeCfgIndex(sigToMethod, calleeProvider, cfgOutput);
+  }
+
+  private void runRooted(
+      BytecodeTracer tracer,
+      ForwardTracer forwardTracer,
+      Function<String, List<String>> calleeProvider)
+      throws Exception {
+    SootMethod root =
+        fromMethod != null && !fromMethod.isBlank()
+            ? tracer.resolveMethodByName(fromClass, fromMethod)
+            : tracer.resolveMethod(fromClass, fromLine);
+    String rootSig = root.getSignature().toString();
+    System.err.println("[cfg-index] Root: " + rootSig);
+
+    CalleeClassifier classifier =
+        new CalleeClassifier(tracer.getView(), tracer.getProjectPrefixes());
+    RootedDiscovery discovery = new RootedDiscovery(classifier, calleeProvider);
+    RootedDiscovery.Discovered found = discovery.discoverFrom(rootSig, root);
+
+    System.err.println(
+        "[cfg-index] Reachable from root: " + found.sigToMethod().size() + " methods");
+    forwardTracer.emitCfgIndex(found.discovery(), found.sigToMethod(), cfgOutput);
   }
 
   private Map<String, SootMethod> indexProjectMethods(BytecodeTracer tracer) {

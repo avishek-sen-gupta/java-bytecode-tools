@@ -129,4 +129,151 @@ class CfgIndexCommandIntegrationTest {
 
     assertTrue(foundRefChild, "At least one refIndex entry must have a child with ref==true");
   }
+
+  private static final String CONTROLLER_CLASS = "com.example.app.OrderController";
+  private static final String CONTROLLER_METHOD = "handleGet";
+
+  private int runCfgIndex(Path out, String... extra) {
+    List<String> args =
+        new java.util.ArrayList<>(
+            List.of(
+                "--prefix",
+                "com.example.app",
+                fixtureClasses().toString(),
+                "cfg-index",
+                "--cfg-output",
+                out.toString()));
+    args.addAll(List.of(extra));
+    return new CommandLine(new CLI()).execute(args.toArray(new String[0]));
+  }
+
+  @SuppressWarnings("unchecked")
+  private Map<String, Map<String, Object>> refIndexOf(Path json) throws Exception {
+    Map<String, Object> root = new ObjectMapper().readValue(json.toFile(), Map.class);
+    return (Map<String, Map<String, Object>>) root.get("refIndex");
+  }
+
+  /** Replicates cfg-root's DFS: follow children with ref == true. */
+  @SuppressWarnings("unchecked")
+  private java.util.Set<String> reachableFrom(
+      String rootSig, Map<String, Map<String, Object>> index) {
+    java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+    java.util.Deque<String> stack = new java.util.ArrayDeque<>();
+    stack.push(rootSig);
+    while (!stack.isEmpty()) {
+      String sig = stack.pop();
+      if (!seen.add(sig)) continue;
+      Map<String, Object> entry = index.get(sig);
+      if (entry == null) continue;
+      List<Map<String, Object>> children =
+          (List<Map<String, Object>>) entry.getOrDefault("children", List.of());
+      for (Map<String, Object> child : children) {
+        if (Boolean.TRUE.equals(child.get("ref"))) {
+          String s = (String) child.get("methodSignature");
+          if (s != null && !seen.contains(s)) stack.push(s);
+        }
+      }
+    }
+    return seen;
+  }
+
+  @Test
+  void rootedIndexEqualsReachableSubsetOfWholeProgram() throws Exception {
+    Path whole = outputDir.resolve("whole.json");
+    Path rooted = outputDir.resolve("rooted.json");
+
+    assertEquals(0, runCfgIndex(whole));
+    assertEquals(
+        0, runCfgIndex(rooted, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD));
+
+    Map<String, Map<String, Object>> wholeIdx = refIndexOf(whole);
+    Map<String, Map<String, Object>> rootedIdx = refIndexOf(rooted);
+
+    String rootSig =
+        wholeIdx.keySet().stream()
+            .filter(s -> s.startsWith("<" + CONTROLLER_CLASS + ":"))
+            .filter(s -> s.contains(" " + CONTROLLER_METHOD + "("))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("root not found in whole-program index"));
+
+    java.util.Set<String> expected = reachableFrom(rootSig, wholeIdx);
+
+    assertEquals(expected, rootedIdx.keySet(), "rooted index must be exactly the reachable set");
+    for (String sig : expected) {
+      assertEquals(wholeIdx.get(sig), rootedIdx.get(sig), "CFG must be identical for " + sig);
+    }
+  }
+
+  @Test
+  void rootedIndexIsSmallerThanWholeProgram() throws Exception {
+    Path whole = outputDir.resolve("w2.json");
+    Path rooted = outputDir.resolve("r2.json");
+    assertEquals(0, runCfgIndex(whole));
+    assertEquals(
+        0, runCfgIndex(rooted, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD));
+    assertTrue(
+        refIndexOf(rooted).size() < refIndexOf(whole).size(),
+        "the whole point is to build fewer methods");
+  }
+
+  @Test
+  void rootedIndexHasNoTraceKeyAndNoCycleFlag() throws Exception {
+    Path rooted = outputDir.resolve("r3.json");
+    assertEquals(
+        0, runCfgIndex(rooted, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD));
+
+    Map<String, Object> root = new ObjectMapper().readValue(rooted.toFile(), Map.class);
+    assertFalse(root.containsKey("trace"), "schema must match whole-program: no trace key");
+    assertFalse(
+        new String(java.nio.file.Files.readAllBytes(rooted)).contains("\"cycle\""),
+        "CYCLE must never be emitted");
+  }
+
+  @Test
+  void fromLineSelectsTheSameRootAsFromMethod() throws Exception {
+    Path byMethod = outputDir.resolve("bm.json");
+    assertEquals(
+        0, runCfgIndex(byMethod, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD));
+
+    Map<String, Map<String, Object>> idx = refIndexOf(byMethod);
+    String rootSig =
+        idx.keySet().stream()
+            .filter(s -> s.startsWith("<" + CONTROLLER_CLASS + ":"))
+            .findFirst()
+            .orElseThrow();
+    int line = (Integer) idx.get(rootSig).get("lineStart");
+
+    Path byLine = outputDir.resolve("bl.json");
+    assertEquals(
+        0, runCfgIndex(byLine, "--from", CONTROLLER_CLASS, "--from-line", String.valueOf(line)));
+    assertEquals(refIndexOf(byMethod).keySet(), refIndexOf(byLine).keySet());
+  }
+
+  @Test
+  void fromMethodWithoutFromIsRejected() {
+    Path out = outputDir.resolve("bad1.json");
+    assertNotEquals(0, runCfgIndex(out, "--from-method", "handleGet"));
+  }
+
+  @Test
+  void fromWithBothMethodAndLineIsRejected() {
+    Path out = outputDir.resolve("bad2.json");
+    assertNotEquals(
+        0,
+        runCfgIndex(
+            out, "--from", CONTROLLER_CLASS, "--from-method", "handleGet", "--from-line", "5"));
+  }
+
+  @Test
+  void fromWithNeitherMethodNorLineIsRejected() {
+    Path out = outputDir.resolve("bad3.json");
+    assertNotEquals(0, runCfgIndex(out, "--from", CONTROLLER_CLASS));
+  }
+
+  @Test
+  void unknownRootClassFails() {
+    Path out = outputDir.resolve("bad4.json");
+    assertNotEquals(
+        0, runCfgIndex(out, "--from", "com.example.app.NoSuchClass", "--from-method", "x"));
+  }
 }

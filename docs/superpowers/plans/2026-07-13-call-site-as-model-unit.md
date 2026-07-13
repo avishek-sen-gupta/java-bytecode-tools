@@ -279,13 +279,71 @@ Update their expected values to the list shape. **This is the one place in the p
 change an existing test's expectations**, because the schema is deliberately changing. Report exactly
 what you changed, old value and new.
 
+- [ ] **Step 7b: Keep the Python consumers working — this commit CANNOT land without it**
+
+**Why this is in Task 1 and not Task 4.** An all-tests pre-commit hook runs the full Java **and
+Python** suite on every commit. The moment `callsites`' value becomes a list, `calltree.py:87` does
+`if callsite_line > 0` on a list and 8 E2E tests die with `TypeError`. So the schema change and a
+Python that survives it are **one atomic commit**. (This plan originally split them across Tasks 1
+and 4. That was wrong — those two facts cannot both hold.)
+
+This step is *expand*, not *migrate*: **preserve today's behaviour exactly.** Normalise a list back
+to the single line each consumer already expects (the first, i.e. lowest, since lists are sorted).
+Task 4 replaces this shim with real per-call-site handling.
+
+Add one shared helper. Put it in `python/org/mojo/tools/callsite_compat.py`:
+
+```python
+"""Transitional shim: read a callsites value that may be a scalar line or a line list.
+
+buildcg's `callsites` value changed from a single line to a sorted list of every line at which
+the caller invokes that callee. Consumers are migrated to use the whole list in a later step; until
+then this preserves their existing single-line behaviour by taking the first (lowest) line.
+"""
+
+
+def first_line(value: int | list[int]) -> int:
+    """The single call-site line a legacy consumer expects. 0 when unknown."""
+    if isinstance(value, list):
+        return value[0] if value else 0
+    return value or 0
+```
+
+Apply it at every consumer that reads a `callsites` value:
+
+- `python/org/mojo/tools/calltree.py` — lines ~85 and ~95:
+  `callsite_line = first_line(callsites.get(caller_sig, {}).get(sig, 0)) if caller_sig else 0`
+  Update the type hints on the `callsites` parameter (line ~63) to
+  `dict[str, dict[str, int | list[int]]]`.
+- `python/org/mojo/tools/j2ee/jspmap/jspmap.py` — the `callsites` parameter (line ~162) and the
+  `cg_data.get("callsites", {})` read (line ~270). Apply `first_line` wherever a value is used as a
+  number; widen the type hints the same way.
+- `ui/cfg_lookup.py` — `load_callgraph_index` unpacks `for callee_sig, line in callee_lines.items()`.
+  Change to `for callee_sig, v in callee_lines.items()` and `line = first_line(v)`. **Do not** expand
+  to one entry per line here — that is Task 4's job, and doing it now would change cfg-ui's behaviour
+  in a commit that is supposed to be behaviour-preserving.
+- `python/org/mojo/tools/db_index/calltree_loader.py` — `load_callsites` reads the **DuckDB**, not the
+  JSON, so it still returns scalars. It feeds the same `calltree.py` function. Leave it returning
+  scalars: `first_line` accepts both, so the two sources stay compatible. Do not change it.
+
+Run the Python suites:
+
+```bash
+cd python && uv run pytest -q --ignore=mutants
+cd ui && uv run pytest -q
+./test-fixtures/run-e2e.sh
+```
+
+All three must be green. **Behaviour must be unchanged** — the E2E suite is the proof.
+
 - [ ] **Step 8: Commit**
 
 ```bash
 git add java/bytecode-analysis/src/main/java/org/mojo/tools/bytecode/CallGraphBuilder.java \
         java/bytecode-cli/src/main/java/org/mojo/tools/bytecode/cli/output/CallGraphJsonWriter.java \
-        java/bytecode-analysis/src/test/java/org/mojo/tools/bytecode/CallGraphBuilderCallSitesTest.java
-git add -u java
+        java/bytecode-analysis/src/test/java/org/mojo/tools/bytecode/CallGraphBuilderCallSitesTest.java \
+        python/org/mojo/tools/callsite_compat.py
+git add -u java python ui
 git commit -m "feat(buildcg): record every call site with its line, from one callsFrom() walk
 
 callees and callsites were built from two different walks: callees from

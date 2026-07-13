@@ -10,6 +10,9 @@ Extracts a `MethodCFG` for every project method without requiring an entry point
 |--------|----------|-------------|
 | `--call-graph <file>` | no | Call graph JSON from [`buildcg`](buildcg.md). When omitted, callees are computed on-demand from bytecode (includes library calls, producing `filtered` leaves for them) |
 | `--cfg-output <file>` | yes | Write the cfg-index JSON to this file |
+| `--from <fqcn>` | no | Entry-point class. When omitted, the whole program is indexed. Requires exactly one of `--from-method` / `--from-line`. |
+| `--from-method <name>` | no | Entry-point method name. Requires `--from`. Exclusive with `--from-line`. Fails, listing candidates, if the name is overloaded. |
+| `--from-line <n>` | no | Any source line **within** the entry-point method. Requires `--from`. Exclusive with `--from-method`. |
 
 ## Input
 
@@ -91,6 +94,27 @@ jq '.refIndex | keys[:5]' cfg-index.json
 # Count methods indexed
 jq '.refIndex | length' cfg-index.json
 ```
+
+## Rooted mode
+
+With `--from`, `cfg-index` discovers only the methods reachable from an entry point and builds
+CFGs only for those. The output schema is **identical** — `{"refIndex": {...}}`, no `trace` key —
+so `cfg-root` consumes it unchanged.
+
+```bash
+bytecode --prefix com.example. build/classes cfg-index \
+    --from com.example.OrderService --from-method processOrder \
+    --cfg-output rooted.json
+
+cfg-root --input rooted.json --from com.example.OrderService \
+    --from-method processOrder --output envelope.json
+```
+
+Whole-program `cfg-index` spends most of its time building method bodies, and a single root
+typically needs a tiny fraction of them: measured on a 15,165-method corpus, the mean root reached
+0.26% of the program and the worst reached 17.9%. Rooted mode is the right tool for "one method out
+of a large codebase"; whole-program mode is still right when you will query many roots, since its
+cost is amortised across all of them.
 
 ## Notes
 

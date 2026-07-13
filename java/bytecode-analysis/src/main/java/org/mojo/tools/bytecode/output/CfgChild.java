@@ -12,6 +12,7 @@ public record CfgChild(
     String method,
     String methodSignature,
     Integer callSiteLine,
+    String callSiteStmtId,
     Boolean ref,
     Boolean cycle,
     Boolean filtered) {}

@@ -25,14 +25,18 @@ def parse_sig(sig: str) -> tuple[str, str]:
 
 
 def load_callgraph_index(path: Path) -> dict[tuple[str, str, int], list[tuple[str, str]]]:
-    """Build (caller_class, caller_method, line) → [(callee_class, callee_method)] index."""
+    """Build (caller_class, caller_method, line) → [(callee_class, callee_method)] index.
+
+    `callsites` values are lists of {stmtId, line} call-site objects -- one per invoke statement,
+    so two invokes of the same callee on one line are two distinct entries here too.
+    """
     callsites = json.loads(path.read_text()).get("callsites", {})
     pairs = sorted(
         [
             ((caller_cls, caller_method, line), parse_sig(callee_sig))
             for caller_sig, callee_lines in callsites.items()
-            for callee_sig, lines in callee_lines.items()
-            for line in lines
+            for callee_sig, sites in callee_lines.items()
+            for line in (s["line"] for s in sites)
             for caller_cls, caller_method in (parse_sig(caller_sig),)
         ],
         key=lambda p: p[0],

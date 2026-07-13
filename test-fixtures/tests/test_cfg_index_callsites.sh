@@ -53,4 +53,38 @@ assert_json_contains "$OUT/cfg-index.json" \
       | $withline == $dd' \
     "fixture has no unreachable code: total drilldown edges equal total children with a line"
 
+# CallSiteFixture.sameLineTwice: two invokes of trim() on ONE line -- a call site is an invoke
+# STATEMENT, not a (callee, line) pair. Must yield TWO children, distinguishable only by
+# callSiteStmtId (both share the same callSiteLine).
+CALLER2='<com.example.app.CallSiteFixture: java.lang.String sameLineTwice(java.lang.String,java.lang.String)>'
+N2=$(jq --arg c "$CALLER2" \
+    '[.refIndex[$c].children[] | select(.methodSignature | contains("trim"))] | length' \
+    "$OUT/cfg-index.json")
+if [ "$N2" -eq 2 ]; then
+    pass "two invokes of the same callee on one line yield two children ($N2)"
+else
+    fail "same-line repeat call sites are still collapsed" "expected 2 trim() children, got $N2"
+fi
+
+DISTINCT_STMT_IDS=$(jq --arg c "$CALLER2" \
+    '[.refIndex[$c].children[] | select(.methodSignature | contains("trim")) | .callSiteStmtId] | unique | length' \
+    "$OUT/cfg-index.json")
+if [ "$DISTINCT_STMT_IDS" -eq 2 ]; then
+    pass "the two trim() children have distinct callSiteStmtId ($DISTINCT_STMT_IDS)"
+else
+    fail "trim() children do not have distinct callSiteStmtId" "expected 2 distinct ids, got $DISTINCT_STMT_IDS"
+fi
+
+# CallSiteFixture.forEachHeader: iterator()/hasNext()/next() share one line but live in
+# different blocks, so their drilldown edges must originate from different fromBlocks.
+CALLER3='<com.example.app.CallSiteFixture: int forEachHeader(java.util.List)>'
+DISTINCT_FROM_BLOCKS=$(jq --arg c "$CALLER3" \
+    '[.refIndex[$c].edges[] | select(.kind == "drilldown") | .fromBlock] | unique | length' \
+    "$OUT/cfg-index.json")
+if [ "$DISTINCT_FROM_BLOCKS" -gt 1 ]; then
+    pass "for-each header drilldown edges come from different blocks ($DISTINCT_FROM_BLOCKS)"
+else
+    fail "for-each header drilldown edges all hang off one block" "expected > 1 distinct fromBlock, got $DISTINCT_FROM_BLOCKS"
+fi
+
 report

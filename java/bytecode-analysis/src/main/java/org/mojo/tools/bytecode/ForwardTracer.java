@@ -40,8 +40,8 @@ public class ForwardTracer {
 
   private static final Logger log = LoggerFactory.getLogger(ForwardTracer.class);
 
-  /** One invoke: the resolved callee, and the source line it is called from (0 if unknown). */
-  public record CallSite(String signature, int line) {}
+  /** One invoke: the resolved callee, its line, and its statement id ("" when unreachable). */
+  public record CallSite(String signature, int line, String stmtId) {}
 
   /**
    * Extract the fully qualified class name from a SootUp signature like {@code <com.example.Foo:
@@ -64,25 +64,19 @@ public class ForwardTracer {
    * @param calleeSig callee method signature
    * @param classification how this callee was classified during discovery
    * @param callSiteLine source line of the call site (omitted if <= 0)
+   * @param callSiteStmtId id of the invoke statement ("" when unreachable, omitted from JSON)
    * @return map suitable for inclusion in the "children" list
    */
-  CfgChild buildChildNode(String calleeSig, Classification classification, int callSiteLine) {
+  CfgChild buildChildNode(
+      String calleeSig, Classification classification, int callSiteLine, String callSiteStmtId) {
     String className = extractClassName(calleeSig);
     String method = extractMethodName(calleeSig);
     Integer csLine = callSiteLine > 0 ? callSiteLine : null;
+    String csStmtId = callSiteStmtId == null || callSiteStmtId.isEmpty() ? null : callSiteStmtId;
     Boolean ref = classification == Classification.NORMAL ? Boolean.TRUE : null;
     Boolean cycle = classification == Classification.CYCLE ? Boolean.TRUE : null;
     Boolean filtered = classification == Classification.FILTERED ? Boolean.TRUE : null;
-    return new CfgChild(className, method, calleeSig, csLine, ref, cycle, filtered);
-  }
-
-  /** Return the ID of the first block whose stmts contain {@code line}, or {@code ""}. */
-  static String findBlockForLine(List<CfgBlockLike> blocks, int line) {
-    return blocks.stream()
-        .filter(b -> b.stmts().stream().anyMatch(s -> s.line() == line))
-        .map(CfgBlockLike::id)
-        .findFirst()
-        .orElse("");
+    return new CfgChild(className, method, calleeSig, csLine, csStmtId, ref, cycle, filtered);
   }
 
   /**
@@ -103,30 +97,39 @@ public class ForwardTracer {
     }
     List<CfgEdge> edges = new ArrayList<>(blockInfo.edges());
 
+    // stmtId -> the block containing it. Exact; no searching by line.
+    Map<String, String> stmtToBlock = new HashMap<>();
+    for (CfgBlock block : blockInfo.blocks())
+      for (var stmt : block.stmts()) stmtToBlock.put(stmt.stmtId(), block.id());
+
     List<DiscoveryResult.CalleeEntry> callSites =
         discovery.calleeMap().getOrDefault(sig, List.of());
     List<CfgChild> children = new ArrayList<>();
     int refCount = 0;
     for (DiscoveryResult.CalleeEntry entry : callSites) {
       int csLine = entry.callSiteLine();
-      children.add(buildChildNode(entry.signature(), entry.classification(), csLine));
+      children.add(
+          buildChildNode(
+              entry.signature(), entry.classification(), csLine, entry.callSiteStmtId()));
 
       // A call site with no line info (synthetic/bridge/compiler-generated) gets a child -- it is
       // really called -- but no ref block and no drilldown edge: we do not know where to hang them,
       // and the old code hung them off the FIRST block, which was a fabricated location.
       if (csLine <= 0) continue;
 
-      // A call site can legitimately have a real line that is in no block: SootUp's getStmts()
-      // (the linearised statement list, which is what buildcg walks via CallGraph.callsFrom())
-      // is a SUPERSET of getBlocksSorted() (the reachable block graph, which is what we build
-      // blocks from). Statements in unreachable code -- e.g. a catch handler the block graph
-      // does not reach -- exist as call sites but belong to no block. On jdtcore this is real:
-      // Main.relocalize() has 19 statements but only 5 of them are in blocks.
+      // A call site can legitimately have a real line whose STATEMENT is in no block: SootUp's
+      // getStmts() (the linearised statement list, which is what buildcg walks via
+      // CallGraph.callsFrom()) is a SUPERSET of getBlocksSorted() (the reachable block graph,
+      // which is what we build blocks from). Statements in unreachable code -- e.g. a catch
+      // handler the block graph does not reach -- exist as call sites but belong to no block. On
+      // jdtcore this is real: Main.relocalize() has 19 statements but only 5 of them are in
+      // blocks. "Has no stmtId" and "is unreachable" are the same fact: StatementIdIndex only
+      // assigns ids while walking getBlocksSorted().
       //
       // Such a call site still gets a CHILD (it really is called) but no ref block and no
       // drilldown edge -- we have nowhere honest to hang them. Do NOT turn this into a throw.
-      String srcBlock = findBlockForLine(blocks, csLine);
-      if (srcBlock.isEmpty()) {
+      String srcBlock = stmtToBlock.get(entry.callSiteStmtId());
+      if (srcBlock == null) {
         noBlockForCallSiteLine.incrementAndGet();
         continue;
       }
@@ -180,7 +183,8 @@ public class ForwardTracer {
                                         knownSignatures.contains(site.signature())
                                             ? Classification.NORMAL
                                             : Classification.FILTERED,
-                                        site.line()))
+                                        site.line(),
+                                        site.stmtId()))
                             .toList(),
                     (a, b) -> a,
                     LinkedHashMap::new));
@@ -296,7 +300,8 @@ public class ForwardTracer {
 
   /** Both maps from callgraph.json. */
   record CallGraphMaps(
-      Map<String, List<String>> callees, Map<String, Map<String, List<Integer>>> callsites) {}
+      Map<String, List<String>> callees,
+      Map<String, Map<String, List<CallGraphBuilder.CallSiteRef>>> callsites) {}
 
   CallGraphMaps loadCallGraphMaps() throws IOException {
     Path cache = tracer.getCallGraphCache();
@@ -316,18 +321,24 @@ public class ForwardTracer {
     JsonNode callsitesNode = root.get("callsites");
     String rebuildMessage =
         "callgraph.json predates the per-call-site schema (callsites must map each callee to a"
-            + " LIST of lines). Run `buildcg` again to rebuild it.";
+            + " LIST of {stmtId, line} objects, one per invoke statement). Run `buildcg` again to"
+            + " rebuild it.";
     if (callsitesNode == null || callsitesNode.isNull()) {
       throw new RuntimeException(rebuildMessage);
     }
-    boolean hasScalarCallsiteValue =
+    boolean hasInvalidCallsiteValue =
         callsitesNode.properties().stream()
             .flatMap(callerEntry -> callerEntry.getValue().properties().stream())
-            .anyMatch(calleeEntry -> !calleeEntry.getValue().isArray());
-    if (hasScalarCallsiteValue) {
+            .anyMatch(
+                calleeEntry ->
+                    !calleeEntry.getValue().isArray()
+                        || java.util.stream.StreamSupport.stream(
+                                calleeEntry.getValue().spliterator(), false)
+                            .anyMatch(elem -> !elem.isObject()));
+    if (hasInvalidCallsiteValue) {
       throw new RuntimeException(rebuildMessage);
     }
-    Map<String, Map<String, List<Integer>>> callsites;
+    Map<String, Map<String, List<CallGraphBuilder.CallSiteRef>>> callsites;
     try {
       callsites = m.convertValue(callsitesNode, new TypeReference<>() {});
     } catch (IllegalArgumentException e) {
@@ -356,11 +367,14 @@ public class ForwardTracer {
     CallGraphMaps maps = loadCallGraphMaps();
     return sig -> {
       List<CallSite> out = new ArrayList<>();
-      Map<String, List<Integer>> sites = maps.callsites().getOrDefault(sig, Map.of());
-      sites.forEach((target, lines) -> lines.forEach(l -> out.add(new CallSite(target, l))));
+      Map<String, List<CallGraphBuilder.CallSiteRef>> sites =
+          maps.callsites().getOrDefault(sig, Map.of());
+      sites.forEach(
+          (target, refs) ->
+              refs.forEach(ref -> out.add(new CallSite(target, ref.line(), ref.stmtId()))));
       // callees with no recorded line (line <= 0 statements) still need a child
       for (String callee : maps.callees().getOrDefault(sig, List.of())) {
-        if (!sites.containsKey(callee)) out.add(new CallSite(callee, 0));
+        if (!sites.containsKey(callee)) out.add(new CallSite(callee, 0, ""));
       }
       out.sort(Comparator.comparingInt(cs -> cs.line() <= 0 ? Integer.MAX_VALUE : cs.line()));
       return out;

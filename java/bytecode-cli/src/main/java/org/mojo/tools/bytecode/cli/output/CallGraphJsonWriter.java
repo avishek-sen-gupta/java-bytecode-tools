@@ -25,7 +25,8 @@ public class CallGraphJsonWriter {
     gen.writeEndObject();
 
     gen.writeObjectFieldStart("callsites");
-    for (Map.Entry<String, Map<String, List<Integer>>> entry : result.callsites().entrySet()) {
+    for (Map.Entry<String, Map<String, List<CallGraphBuilder.CallSiteRef>>> entry :
+        result.callsites().entrySet()) {
       gen.writeObjectField(entry.getKey(), entry.getValue());
     }
     gen.writeEndObject();

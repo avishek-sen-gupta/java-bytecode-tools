@@ -57,7 +57,7 @@ public class RootedDiscovery {
         Optional<SootMethod> callee = classifier.resolve(site.signature());
         entries.add(
             new DiscoveryResult.CalleeEntry(
-                site.signature(), classifier.classify(callee), site.line()));
+                site.signature(), classifier.classify(callee), site.line(), site.stmtId()));
         if (callee.isPresent() && !visited.contains(site.signature())) {
           sigToMethod.put(site.signature(), callee.get());
           stack.push(site.signature());

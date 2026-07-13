@@ -432,4 +432,91 @@ class CfgIndexCommandIntegrationTest {
     Path out = outputDir.resolve("bad5.json");
     assertNotEquals(0, runCfgIndex(out, "--from", "java.lang.String", "--from-method", "length"));
   }
+
+  @Test
+  void sameLineTwiceYieldsTwoChildrenWithDistinctStmtIds() throws Exception {
+    Path out = outputDir.resolve("samelinetwice.json");
+    assertEquals(0, runCfgIndex(out));
+    Map<String, Map<String, Object>> idx = refIndexOf(out);
+    String caller =
+        "<com.example.app.CallSiteFixture: java.lang.String"
+            + " sameLineTwice(java.lang.String,java.lang.String)>";
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> children =
+        (List<Map<String, Object>>) idx.get(caller).get("children");
+    List<Map<String, Object>> trims =
+        children.stream()
+            .filter(c -> String.valueOf(c.get("methodSignature")).contains("trim"))
+            .toList();
+    assertEquals(2, trims.size(), "two invokes on one line => two children");
+    assertEquals(
+        2,
+        trims.stream().map(c -> c.get("callSiteStmtId")).distinct().count(),
+        "the two children must be distinguishable by callSiteStmtId");
+    assertEquals(
+        1,
+        trims.stream().map(c -> c.get("callSiteLine")).distinct().count(),
+        "...while sharing a line");
+  }
+
+  @Test
+  void forEachHeaderDrilldownEdgesComeFromDifferentBlocks() throws Exception {
+    Path out = outputDir.resolve("foreach.json");
+    assertEquals(0, runCfgIndex(out));
+    Map<String, Map<String, Object>> idx = refIndexOf(out);
+    String caller = "<com.example.app.CallSiteFixture: int forEachHeader(java.util.List)>";
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> edges = (List<Map<String, Object>>) idx.get(caller).get("edges");
+    List<Object> fromBlocks =
+        edges.stream()
+            .filter(e -> "drilldown".equals(e.get("kind")))
+            .map(e -> e.get("fromBlock"))
+            .toList();
+    assertTrue(
+        new java.util.HashSet<>(fromBlocks).size() > 1,
+        "a for-each header's invokes live in DIFFERENT blocks, so their drilldown edges must "
+            + "come from different blocks -- got "
+            + fromBlocks);
+  }
+
+  @Test
+  void everyDrilldownEdgeComesFromTheBlockContainingItsStatement() throws Exception {
+    Path out = outputDir.resolve("blocks.json");
+    assertEquals(0, runCfgIndex(out));
+    Map<String, Map<String, Object>> idx = refIndexOf(out);
+    for (var e : idx.entrySet()) {
+      Map<String, Object> m = e.getValue();
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> blocks =
+          (List<Map<String, Object>>) m.getOrDefault("blocks", List.of());
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> children =
+          (List<Map<String, Object>>) m.getOrDefault("children", List.of());
+      @SuppressWarnings("unchecked")
+      List<Map<String, Object>> edges =
+          (List<Map<String, Object>>) m.getOrDefault("edges", List.of());
+
+      // stmtId -> the block that contains it
+      Map<Object, Object> stmtToBlock = new java.util.HashMap<>();
+      for (Map<String, Object> b : blocks) {
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> stmts =
+            (List<Map<String, Object>>) b.getOrDefault("stmts", List.of());
+        for (Map<String, Object> s : stmts) stmtToBlock.put(s.get("stmtId"), b.get("id"));
+      }
+      // R<n> -> the child it came from (children with a stmtId get ref blocks, in order)
+      List<Map<String, Object>> withStmt =
+          children.stream().filter(c -> c.get("callSiteStmtId") != null).toList();
+      for (Map<String, Object> edge : edges) {
+        if (!"drilldown".equals(edge.get("kind"))) continue;
+        int n = Integer.parseInt(String.valueOf(edge.get("toBlock")).substring(1));
+        Object stmtId = withStmt.get(n).get("callSiteStmtId");
+        assertEquals(
+            stmtToBlock.get(stmtId),
+            edge.get("fromBlock"),
+            "drilldown edge must originate from the block CONTAINING its invoke statement, in "
+                + e.getKey());
+      }
+    }
+  }
 }

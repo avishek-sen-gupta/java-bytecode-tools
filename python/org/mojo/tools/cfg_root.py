@@ -309,7 +309,7 @@ def _method_cfg_from_db(
     # the JSON call-graph's `callsites` map, never treats these as calls, so including them here
     # would invent call sites with no counterpart on the JSON side.
     call_sites = con.execute(
-        "SELECT i.target_sig, s.block_id, s.line FROM invocation i "
+        "SELECT i.target_sig, s.block_id, s.line, s.stmt_id FROM invocation i "
         "JOIN statement s ON s.stmt_id = i.stmt_id "
         "WHERE s.method_sig = ? AND i.invoke_kind != ? ORDER BY s.ordinal",
         [sig, InvokeKind.DYNAMIC],
@@ -319,7 +319,7 @@ def _method_cfg_from_db(
     # distinct target), so resolve each distinct unresolved target_sig once per method rather than
     # once per call site -- otherwise a target called from N lines fires N identical DuckDB queries.
     unresolved_targets = {
-        target_sig for target_sig, _, _ in call_sites if target_sig not in known_sigs
+        target_sig for target_sig, _, _, _ in call_sites if target_sig not in known_sigs
     }
     resolved_impls_by_target = {
         target_sig: _resolve_interface_impls(con, target_sig, known_sigs)
@@ -330,7 +330,7 @@ def _method_cfg_from_db(
     synth_blocks: list[RawBlock] = []
     synth_edges: list[RawBlockEdge] = []
     ref_index = 0
-    for target_sig, call_block_id, call_site_line in call_sites:
+    for target_sig, call_block_id, call_site_line, call_site_stmt_id in call_sites:
         resolved = (
             [target_sig]
             if target_sig in known_sigs
@@ -345,6 +345,7 @@ def _method_cfg_from_db(
                         "methodSignature": callee_sig,
                         ("ref" if is_ref else "filtered"): True,
                         "callSiteLine": call_site_line,
+                        "callSiteStmtId": call_site_stmt_id,
                     },
                 )
             )

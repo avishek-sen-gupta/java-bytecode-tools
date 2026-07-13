@@ -26,15 +26,17 @@ class CallGraphJsonWriterTest {
   @JsonNaming(PropertyNamingStrategies.LowerCamelCaseStrategy.class)
   private record LegacyCallGraphOutput(
       Map<String, List<String>> callees,
-      Map<String, Map<String, List<Integer>>> callsites,
+      Map<String, Map<String, List<CallGraphBuilder.CallSiteRef>>> callsites,
       Map<String, CallGraphBuilder.MethodLineRange> methodLines) {}
 
   private CallGraphBuilder.CallGraphResult sampleResult() {
     Map<String, List<String>> graph = new LinkedHashMap<>();
     graph.put(CALLER, List.of(CALLEE));
 
-    Map<String, Map<String, List<Integer>>> callsites = new LinkedHashMap<>();
-    callsites.put(CALLER, Map.of(CALLEE, List.of(42)));
+    Map<String, Map<String, List<CallGraphBuilder.CallSiteRef>>> callsites = new LinkedHashMap<>();
+    callsites.put(
+        CALLER,
+        Map.of(CALLEE, List.of(new CallGraphBuilder.CallSiteRef("<Svc: void process()>#s0", 42))));
 
     Map<String, CallGraphBuilder.MethodLineRange> methodLines = new LinkedHashMap<>();
     methodLines.put(CALLER, new CallGraphBuilder.MethodLineRange(10, 20));

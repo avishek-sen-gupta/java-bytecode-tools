@@ -13,8 +13,12 @@ import java.util.Set;
  */
 public record DiscoveryResult(Set<String> normalMethods, Map<String, List<CalleeEntry>> calleeMap) {
 
-  /** A single callee at a specific call site, with its classification and source line. */
-  public record CalleeEntry(String signature, Classification classification, int callSiteLine) {}
+  /**
+   * A single callee at a specific call site, with its classification, source line, and the id of
+   * the invoke statement it lives in ("" when the statement is in unreachable code).
+   */
+  public record CalleeEntry(
+      String signature, Classification classification, int callSiteLine, String callSiteStmtId) {}
 
   public DiscoveryResult {
     normalMethods = Set.copyOf(normalMethods);

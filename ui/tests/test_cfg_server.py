@@ -152,7 +152,7 @@ def test_load_callgraph_index(tmp_path):
     cg_file.write_text(json.dumps({
         "callsites": {
             "<com.example.Foo: void bar()>": {
-                "<com.example.Baz: void qux()>": [42]
+                "<com.example.Baz: void qux()>": [{"stmtId": "<com.example.Foo: void bar()>#s0", "line": 42}]
             }
         }
     }))
@@ -168,13 +168,38 @@ def test_load_callgraph_index_indexes_every_call_site(tmp_path):
     cg_file.write_text(json.dumps({
         "callsites": {
             "<com.example.Foo: void bar()>": {
-                "<com.example.Baz: void qux()>": [10, 20]
+                "<com.example.Baz: void qux()>": [
+                    {"stmtId": "<com.example.Foo: void bar()>#s0", "line": 10},
+                    {"stmtId": "<com.example.Foo: void bar()>#s1", "line": 20},
+                ]
             }
         }
     }))
     index = load_callgraph_index(cg_file)
     assert index[("com.example.Foo", "bar", 10)] == [("com.example.Baz", "qux")]
     assert index[("com.example.Foo", "bar", 20)] == [("com.example.Baz", "qux")]
+
+
+def test_load_callgraph_index_two_call_sites_same_line_are_both_indexed(tmp_path):
+    """Two invokes of the SAME callee on ONE line are two call sites, distinguishable only by
+    stmtId; both must resolve under the same (class, method, line) index key."""
+    from cfg_lookup import load_callgraph_index
+    cg_file = tmp_path / "cg.json"
+    cg_file.write_text(json.dumps({
+        "callsites": {
+            "<com.example.Foo: void bar()>": {
+                "<com.example.Baz: void qux()>": [
+                    {"stmtId": "<com.example.Foo: void bar()>#s0", "line": 42},
+                    {"stmtId": "<com.example.Foo: void bar()>#s1", "line": 42},
+                ]
+            }
+        }
+    }))
+    index = load_callgraph_index(cg_file)
+    assert index[("com.example.Foo", "bar", 42)] == [
+        ("com.example.Baz", "qux"),
+        ("com.example.Baz", "qux"),
+    ]
 
 
 def test_callgraph_endpoint_uses_cg(tmp_path):

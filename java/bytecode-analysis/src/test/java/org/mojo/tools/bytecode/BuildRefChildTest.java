@@ -16,7 +16,7 @@ class BuildRefChildTest {
 
     @Test
     void normalClassificationProducesRefNode() {
-      CfgChild node = tracer.buildChildNode(SIG, Classification.NORMAL, 42);
+      CfgChild node = tracer.buildChildNode(SIG, Classification.NORMAL, 42, "sig#s0");
 
       assertEquals("com.example.Foo", node.className());
       assertEquals("bar", node.method());
@@ -33,7 +33,7 @@ class BuildRefChildTest {
 
     @Test
     void cycleClassificationProducesCycleNode() {
-      CfgChild node = tracer.buildChildNode(SIG, Classification.CYCLE, 10);
+      CfgChild node = tracer.buildChildNode(SIG, Classification.CYCLE, 10, "sig#s0");
 
       assertEquals(Boolean.TRUE, node.cycle());
       assertNull(node.ref());
@@ -46,7 +46,7 @@ class BuildRefChildTest {
 
     @Test
     void filteredClassificationProducesFilteredNode() {
-      CfgChild node = tracer.buildChildNode(SIG, Classification.FILTERED, 5);
+      CfgChild node = tracer.buildChildNode(SIG, Classification.FILTERED, 5, "sig#s0");
 
       assertEquals(Boolean.TRUE, node.filtered());
       assertNull(node.ref());
@@ -59,21 +59,21 @@ class BuildRefChildTest {
 
     @Test
     void positiveCallSiteLineIncluded() {
-      CfgChild node = tracer.buildChildNode(SIG, Classification.NORMAL, 42);
+      CfgChild node = tracer.buildChildNode(SIG, Classification.NORMAL, 42, "sig#s0");
 
       assertEquals(42, node.callSiteLine());
     }
 
     @Test
     void negativeCallSiteLineOmitted() {
-      CfgChild node = tracer.buildChildNode(SIG, Classification.NORMAL, -1);
+      CfgChild node = tracer.buildChildNode(SIG, Classification.NORMAL, -1, "sig#s0");
 
       assertNull(node.callSiteLine());
     }
 
     @Test
     void zeroCallSiteLineOmitted() {
-      CfgChild node = tracer.buildChildNode(SIG, Classification.NORMAL, 0);
+      CfgChild node = tracer.buildChildNode(SIG, Classification.NORMAL, 0, "sig#s0");
 
       assertNull(node.callSiteLine());
     }
@@ -86,7 +86,10 @@ class BuildRefChildTest {
     void extractsClassAndMethodFromSignature() {
       CfgChild node =
           tracer.buildChildNode(
-              "<com.example.app.OrderService: void processOrder(int)>", Classification.NORMAL, 7);
+              "<com.example.app.OrderService: void processOrder(int)>",
+              Classification.NORMAL,
+              7,
+              "sig#s0");
 
       assertEquals("com.example.app.OrderService", node.className());
       assertEquals("processOrder", node.method());

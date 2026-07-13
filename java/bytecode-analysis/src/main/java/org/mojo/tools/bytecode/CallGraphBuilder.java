@@ -1,5 +1,7 @@
 package org.mojo.tools.bytecode;
 
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
@@ -44,15 +46,26 @@ public class CallGraphBuilder {
 
   public record MethodLineRange(int lineStart, int lineEnd) {}
 
+  /**
+   * One invoke: the statement it lives in, and its source line. stmtId is "" when unreachable.
+   *
+   * <p>Pinned to camelCase regardless of the writer's ambient naming strategy (buildcg's JSON
+   * writer runs under a snake_case {@code ObjectMapper}): the schema in docs/tools/buildcg.md and
+   * every downstream reader (cfg-index's {@code loadCallGraphMaps}, the Python consumers) expects
+   * {@code {"stmtId": ..., "line": ...}} literally, matching {@code CfgChild}'s own pin.
+   */
+  @JsonNaming(PropertyNamingStrategies.LowerCamelCaseStrategy.class)
+  public record CallSiteRef(String stmtId, int line) {}
+
   public record CallGraphResult(
       Map<String, List<String>> graph,
-      Map<String, Map<String, List<Integer>>> callsites,
+      Map<String, Map<String, List<CallSiteRef>>> callsites,
       Map<String, MethodLineRange> methodLines) {}
 
   private record BodyExtras(Map<String, MethodLineRange> methodLines, Set<String> bridgeSigs) {}
 
   private record ChaResult(
-      Map<String, List<String>> graph, Map<String, Map<String, List<Integer>>> callsites) {}
+      Map<String, List<String>> graph, Map<String, Map<String, List<CallSiteRef>>> callsites) {}
 
   public CallGraphResult buildCallGraph() {
     long totalStart = System.currentTimeMillis();
@@ -65,7 +78,7 @@ public class CallGraphBuilder {
 
     log.info("[buildcg] Collapsing {} bridge method(s)...", extras.bridgeSigs().size());
     Map<String, List<String>> graph = collapseBridgeMethods(cha.graph(), extras.bridgeSigs());
-    Map<String, Map<String, List<Integer>>> callsites =
+    Map<String, Map<String, List<CallSiteRef>>> callsites =
         collapseCallsiteBridges(cha.callsites(), extras.bridgeSigs(), cha.graph());
 
     int edges = graph.values().stream().mapToInt(List::size).sum();
@@ -113,8 +126,8 @@ public class CallGraphBuilder {
         cg.getMethodSignatures().size(),
         cg.callCount());
 
-    Map<String, Map<String, TreeSet<Integer>>> sites = new LinkedHashMap<>();
     Map<String, List<String>> graph = new LinkedHashMap<>();
+    Map<String, Map<String, List<CallSiteRef>>> callsites = new LinkedHashMap<>();
 
     // Iterate callers in sorted signature order for deterministic key ordering.
     List<MethodSignature> sortedCallers =
@@ -125,7 +138,11 @@ public class CallGraphBuilder {
 
     for (MethodSignature sig : sortedCallers) {
       String caller = sig.toString();
+      SootMethod m = tracer.resolveMethod(caller);
+      StatementIdIndex ids = StatementIdIndex.create(m);
+
       List<String> callees = new ArrayList<>();
+      Map<String, List<CallSiteRef>> callerSites = new LinkedHashMap<>();
       for (CallGraph.Call call : cg.callsFrom(sig)) {
         String target = call.getTargetMethodSignature().toString();
 
@@ -134,28 +151,31 @@ public class CallGraphBuilder {
 
         // `callsites` is NOT filtered -- library targets belong here, and are what make
         // `filtered` children (and their lines) possible downstream.
-        int line = stmtAnalyzer.stmtLine(call.getInvokableStmt());
+        Stmt st = call.getInvokableStmt();
+        int line = stmtAnalyzer.stmtLine(st);
         if (line <= 0) continue;
-        sites
-            .computeIfAbsent(caller, k -> new LinkedHashMap<>())
-            .computeIfAbsent(target, k -> new TreeSet<>())
-            .add(line);
+        String stmtId = ids.globalId(st); // null when the stmt is in NO block (unreachable)
+        callerSites
+            .computeIfAbsent(target, k -> new ArrayList<>())
+            .add(new CallSiteRef(stmtId == null ? "" : stmtId, line));
       }
       if (!callees.isEmpty()) graph.put(caller, callees);
-    }
 
-    Map<String, Map<String, List<Integer>>> callsites = new LinkedHashMap<>();
-    // Process all callers (not just graph's) and sort inner callees by signature.
-    // Since sortedCallers was iterated in order, sites keys are already sorted.
-    sites.forEach(
-        (caller, m) -> {
-          Map<String, List<Integer>> inner = new LinkedHashMap<>();
-          // Process callees in sorted order for deterministic inner key ordering.
-          m.keySet().stream()
-              .sorted()
-              .forEach(target -> inner.put(target, List.copyOf(m.get(target))));
-          callsites.put(caller, inner);
-        });
+      // Deterministic order -- byte-identical buildcg output is an existing guarantee (d352963),
+      // do NOT regress it. Sort the call-site list, and insert the callee keys in sorted order.
+      callerSites
+          .values()
+          .forEach(
+              l ->
+                  l.sort(
+                      Comparator.comparing(CallSiteRef::stmtId)
+                          .thenComparingInt(CallSiteRef::line)));
+      Map<String, List<CallSiteRef>> orderedSites = new LinkedHashMap<>();
+      callerSites.keySet().stream()
+          .sorted()
+          .forEach(k -> orderedSites.put(k, List.copyOf(callerSites.get(k))));
+      if (!orderedSites.isEmpty()) callsites.put(caller, orderedSites);
+    }
 
     return new ChaResult(graph, callsites);
   }
@@ -257,34 +277,40 @@ public class CallGraphBuilder {
    * the original callsite line number. Bridge caller entries are removed. Output is deterministic:
    * callees are sorted by signature when populating the output map.
    */
-  Map<String, Map<String, List<Integer>>> collapseCallsiteBridges(
-      Map<String, Map<String, List<Integer>>> callsites,
+  Map<String, Map<String, List<CallSiteRef>>> collapseCallsiteBridges(
+      Map<String, Map<String, List<CallSiteRef>>> callsites,
       Set<String> bridgeSigs,
       Map<String, List<String>> rawGraph) {
     if (bridgeSigs.isEmpty()) return callsites;
-    Map<String, Map<String, List<Integer>>> result = new LinkedHashMap<>();
+    Map<String, Map<String, List<CallSiteRef>>> result = new LinkedHashMap<>();
     for (var outer : callsites.entrySet()) {
       String callerSig = outer.getKey();
       if (bridgeSigs.contains(callerSig)) continue;
-      Map<String, TreeSet<Integer>> redirected = new LinkedHashMap<>();
+      Map<String, List<CallSiteRef>> redirected = new LinkedHashMap<>();
       for (var inner : outer.getValue().entrySet()) {
         String calleeSig = inner.getKey();
-        List<Integer> lines = inner.getValue();
+        List<CallSiteRef> sites = inner.getValue();
         if (bridgeSigs.contains(calleeSig)) {
           for (String real : rawGraph.getOrDefault(calleeSig, List.of())) {
             if (!real.equals(calleeSig)) {
-              redirected.computeIfAbsent(real, k -> new TreeSet<>()).addAll(lines);
+              redirected.computeIfAbsent(real, k -> new ArrayList<>()).addAll(sites);
             }
           }
         } else {
-          redirected.computeIfAbsent(calleeSig, k -> new TreeSet<>()).addAll(lines);
+          redirected.computeIfAbsent(calleeSig, k -> new ArrayList<>()).addAll(sites);
         }
       }
-      // Populate output with sorted keys for deterministic ordering.
-      Map<String, List<Integer>> out = new LinkedHashMap<>();
+      // Populate output with sorted keys and sorted call-site lists for deterministic ordering.
+      Map<String, List<CallSiteRef>> out = new LinkedHashMap<>();
       redirected.keySet().stream()
           .sorted()
-          .forEach(k -> out.put(k, List.copyOf(redirected.get(k))));
+          .forEach(
+              k -> {
+                List<CallSiteRef> sorted = new ArrayList<>(redirected.get(k));
+                sorted.sort(
+                    Comparator.comparing(CallSiteRef::stmtId).thenComparingInt(CallSiteRef::line));
+                out.put(k, List.copyOf(sorted));
+              });
       if (!out.isEmpty()) result.put(callerSig, out);
     }
     return result;

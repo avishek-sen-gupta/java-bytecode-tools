@@ -455,6 +455,38 @@ def test_call_site_cardinality_not_collapsed_complex_entry(
     )
 
 
+def _norm_children_with_stmt_ids(children: list[dict]) -> frozenset:
+    """(methodSignature, callSiteLine, callSiteStmtId) triples for children that carry a line."""
+    return frozenset(
+        (
+            c.get("methodSignature", ""),
+            c.get("callSiteLine"),
+            c.get("callSiteStmtId", ""),
+        )
+        for c in children
+        if c.get("callSiteLine") is not None
+    )
+
+
+def test_call_site_stmt_ids_agree(from_json: dict, from_db: dict) -> None:
+    """Both paths must carry the SAME stmtId identity per call site: the JSON path (buildcg /
+    cfg-index, via StatementIdIndex) and the DB path (already keyed on stmt_id via
+    StatementRowExtractor) must agree on what a call site IS, not just on line numbers.
+    """
+    sigs = set(from_json["refIndex"]) & set(from_db["refIndex"])
+    mismatches = []
+    for sig in sorted(sigs):
+        j = _norm_children_with_stmt_ids(from_json["refIndex"][sig].get("children", []))
+        d = _norm_children_with_stmt_ids(from_db["refIndex"][sig].get("children", []))
+        if j != d:
+            mismatches.append((sig, {"only_json": j - d, "only_db": d - j}))
+    assert (
+        not mismatches
+    ), f"{len(mismatches)} callSiteStmtId mismatches:\n" + "\n".join(
+        f"  {sig}: {diff}" for sig, diff in mismatches[:5]
+    )
+
+
 def test_ref_children_consistent(from_json: dict, from_db: dict) -> None:
     """ref=True children in each entry must name the same set of signatures."""
     sigs = set(from_json["refIndex"]) & set(from_db["refIndex"])

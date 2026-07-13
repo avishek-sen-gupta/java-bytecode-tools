@@ -16,11 +16,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mojo.tools.bytecode.output.BlockTrace;
 import org.mojo.tools.bytecode.output.CfgBlock;
-import org.mojo.tools.bytecode.output.CfgBlockLike;
-import org.mojo.tools.bytecode.output.CfgBlockStmt;
 import org.mojo.tools.bytecode.output.CfgChild;
 import org.mojo.tools.bytecode.output.CfgEdge;
-import org.mojo.tools.bytecode.output.RegularBlock;
 import org.mojo.tools.bytecode.output.TrapHandler;
 import sootup.core.model.SootMethod;
 import sootup.core.types.ClassType;
@@ -38,11 +35,13 @@ class ForwardTracerTest {
     @Test
     void normalClassificationSetsRef() {
       CfgChild child =
-          tracer.buildChildNode("<com.example.Foo: void bar(int)>", Classification.NORMAL, 42);
+          tracer.buildChildNode(
+              "<com.example.Foo: void bar(int)>", Classification.NORMAL, 42, "sig#s0");
       assertEquals("com.example.Foo", child.className());
       assertEquals("bar", child.method());
       assertEquals("<com.example.Foo: void bar(int)>", child.methodSignature());
       assertEquals(42, child.callSiteLine());
+      assertEquals("sig#s0", child.callSiteStmtId());
       assertEquals(Boolean.TRUE, child.ref());
       assertNull(child.cycle());
       assertNull(child.filtered());
@@ -51,7 +50,7 @@ class ForwardTracerTest {
     @Test
     void cycleClassificationSetsCycle() {
       CfgChild child =
-          tracer.buildChildNode("<com.example.Foo: void bar(int)>", Classification.CYCLE, 0);
+          tracer.buildChildNode("<com.example.Foo: void bar(int)>", Classification.CYCLE, 0, "");
       assertNull(child.callSiteLine());
       assertNull(child.ref());
       assertEquals(Boolean.TRUE, child.cycle());
@@ -61,7 +60,8 @@ class ForwardTracerTest {
     @Test
     void filteredClassificationSetsFiltered() {
       CfgChild child =
-          tracer.buildChildNode("<com.example.Foo: void bar(int)>", Classification.FILTERED, 5);
+          tracer.buildChildNode(
+              "<com.example.Foo: void bar(int)>", Classification.FILTERED, 5, "sig#s1");
       assertEquals(5, child.callSiteLine());
       assertNull(child.ref());
       assertNull(child.cycle());
@@ -71,8 +71,15 @@ class ForwardTracerTest {
     @Test
     void zeroCallSiteLineYieldsNullCallSiteLine() {
       CfgChild child =
-          tracer.buildChildNode("<com.example.Foo: void bar(int)>", Classification.NORMAL, 0);
+          tracer.buildChildNode("<com.example.Foo: void bar(int)>", Classification.NORMAL, 0, "");
       assertNull(child.callSiteLine());
+    }
+
+    @Test
+    void emptyStmtIdYieldsNullCallSiteStmtId() {
+      CfgChild child =
+          tracer.buildChildNode("<com.example.Foo: void bar(int)>", Classification.NORMAL, 3, "");
+      assertNull(child.callSiteStmtId());
     }
   }
 
@@ -358,33 +365,6 @@ class ForwardTracerTest {
   }
 
   @Nested
-  class FindBlockForLine {
-
-    private RegularBlock block(String id, int... lines) {
-      List<CfgBlockStmt> stmts =
-          java.util.Arrays.stream(lines).mapToObj(l -> new CfgBlockStmt("s" + l, l)).toList();
-      return new RegularBlock(id, stmts);
-    }
-
-    @Test
-    void returnsBlockIdWhenLinePresent() {
-      List<CfgBlockLike> blocks = List.of(block("B0", 10, 11), block("B1", 20, 21));
-      assertEquals("B1", ForwardTracer.findBlockForLine(blocks, 21));
-    }
-
-    @Test
-    void returnsEmptyStringWhenNoMatch() {
-      List<CfgBlockLike> blocks = List.of(block("B0", 10));
-      assertEquals("", ForwardTracer.findBlockForLine(blocks, 99));
-    }
-
-    @Test
-    void returnsEmptyStringForEmptyList() {
-      assertEquals("", ForwardTracer.findBlockForLine(List.of(), 5));
-    }
-  }
-
-  @Nested
   class FillCoverageGaps {
 
     // B0 → B1 → B2 where B1 and B2 are explicitly covered (try body),
@@ -488,14 +468,32 @@ class ForwardTracerTest {
     }
 
     @Test
-    void loadsNormallyWhenCallsitesIsListValued() throws IOException {
+    void throwsClearMessageWhenCallsitesIsPlainIntListValued() throws IOException {
+      // The OLD per-call-site schema: a list of raw line ints, not {stmtId, line} objects.
       Path cache =
           writeJson(
               "{\"callees\": {\"<A: void a()>\": [\"<B: void b()>\"]}, "
                   + "\"callsites\": {\"<A: void a()>\": {\"<B: void b()>\": [10, 20]}}}");
+      RuntimeException ex =
+          assertThrows(RuntimeException.class, () -> tracer.loadCallGraphMaps(cache));
+      assertTrue(ex.getMessage().contains("predates the per-call-site schema"));
+    }
+
+    @Test
+    void loadsNormallyWhenCallsitesIsStmtObjectListValued() throws IOException {
+      Path cache =
+          writeJson(
+              "{\"callees\": {\"<A: void a()>\": [\"<B: void b()>\"]}, "
+                  + "\"callsites\": {\"<A: void a()>\": {\"<B: void b()>\": "
+                  + "[{\"stmtId\": \"<A: void a()>#s0\", \"line\": 10}, "
+                  + "{\"stmtId\": \"<A: void a()>#s1\", \"line\": 20}]}}}");
       ForwardTracer.CallGraphMaps maps = tracer.loadCallGraphMaps(cache);
       assertEquals(List.of("<B: void b()>"), maps.callees().get("<A: void a()>"));
-      assertEquals(List.of(10, 20), maps.callsites().get("<A: void a()>").get("<B: void b()>"));
+      assertEquals(
+          List.of(
+              new CallGraphBuilder.CallSiteRef("<A: void a()>#s0", 10),
+              new CallGraphBuilder.CallSiteRef("<A: void a()>#s1", 20)),
+          maps.callsites().get("<A: void a()>").get("<B: void b()>"));
     }
   }
 }

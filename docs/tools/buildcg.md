@@ -25,7 +25,9 @@ Compiled `.class` files on the classpath. No prior tool output required.
   },
   "callsites": {
     "<com.example.app.OrderController: void handleGet()>": {
-      "<com.example.app.OrderService: void processOrder()>": [42]
+      "<com.example.app.OrderService: void processOrder()>": [
+        {"stmtId": "<com.example.app.OrderController: void handleGet()>#s3", "line": 42}
+      ]
     }
   },
   "methodLines": {
@@ -38,20 +40,23 @@ Compiled `.class` files on the classpath. No prior tool output required.
 ```
 
 - `callees` — map from caller signature to list of callee signatures
-- `callsites` — map from caller signature → callee signature → a sorted list of every source
-  line at which the caller invokes that callee (a callee invoked twice from the same method
-  yields two lines, e.g. `[10, 20]`, not a single scalar line). Keyed by the same
-  CHA-resolved target signature space as `callees`, but unlike `callees`, `callsites` is
-  **not** project-filtered — it also carries call sites whose target is a library method
-  outside `--prefix`. buildcg's output (including `callsites`) is byte-identical across
-  repeated runs on the same input.
-- **A call site is identified by `(callee, line)`, not by the invoke statement.** The line
-  list for each callee is a set, so two invokes of the *same* callee on the *same* source
-  line (e.g. `foo(); foo();` written on one line) collapse into a single recorded line, not
-  two. Two invokes of the same callee on two *different* lines still yield two entries, e.g.
-  `[10, 20]`. This is a deliberate consequence of keying call sites by line rather than by
-  invoke statement — there is no field in `callsites` (or in downstream schemas built from it)
-  that could distinguish two otherwise-identical invokes on the same line.
+- `callsites` — map from caller signature → callee signature → a sorted list of `{stmtId, line}`
+  objects, **one per invoke statement**. Keyed by the same CHA-resolved target signature space as
+  `callees`, but unlike `callees`, `callsites` is **not** project-filtered — it also carries call
+  sites whose target is a library method outside `--prefix`. buildcg's output (including
+  `callsites`) is byte-identical across repeated runs on the same input: the list is sorted by
+  `(stmtId, line)`, not by line alone.
+- **A call site is an invoke statement, not a `(callee, line)` pair.** `stmtId` is the same
+  `<method-signature>#sN` id `cfg-index` assigns to every statement (see cfg-index.md), and the
+  same id the DuckDB `invocation` table already keys on. Two invokes of the *same* callee on the
+  *same* source line (e.g. `foo(a); foo(b);` written on one line) are recorded as **two** entries
+  sharing one `line` but with distinct `stmtId`s — not collapsed into one. Two invokes of the same
+  callee on two *different* lines also yield two entries, each with its own `stmtId` and `line`.
+- `stmtId` is `""` when the invoke statement is in code the reachable block graph never reaches
+  (e.g. an unreached catch handler) — SootUp's linearised statement list is a superset of its
+  block graph, so such a statement has no block and therefore no id. `cfg-index` still records a
+  child for such a call site; it just cannot hang a drilldown edge off a block that doesn't exist
+  for it. See cfg-index.md.
 - `methodLines` — map from method signature → `{lineStart, lineEnd}` source line range
 
 ## Examples

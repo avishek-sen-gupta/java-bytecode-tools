@@ -51,7 +51,9 @@ class RootedDiscoveryTest {
         (caller, callees) ->
             sites.put(
                 caller,
-                callees.stream().map(callee -> new ForwardTracer.CallSite(callee, 1)).toList()));
+                callees.stream()
+                    .map(callee -> new ForwardTracer.CallSite(callee, 1, ""))
+                    .toList()));
     return siteProviderOf(sites);
   }
 
@@ -72,7 +74,7 @@ class RootedDiscoveryTest {
     assertTrue(found.discovery().normalMethods().contains(SERVICE));
     assertTrue(found.sigToMethod().containsKey(SERVICE), "callee must carry its SootMethod");
     assertEquals(
-        List.of(new DiscoveryResult.CalleeEntry(SERVICE, Classification.NORMAL, 1)),
+        List.of(new DiscoveryResult.CalleeEntry(SERVICE, Classification.NORMAL, 1, "")),
         found.discovery().calleeMap().get(CONTROLLER));
   }
 
@@ -85,7 +87,7 @@ class RootedDiscoveryTest {
 
     assertEquals(java.util.Set.of(SERVICE), found.discovery().normalMethods());
     assertEquals(
-        List.of(new DiscoveryResult.CalleeEntry(lib, Classification.FILTERED, 1)),
+        List.of(new DiscoveryResult.CalleeEntry(lib, Classification.FILTERED, 1, "")),
         found.discovery().calleeMap().get(SERVICE));
   }
 
@@ -98,7 +100,7 @@ class RootedDiscoveryTest {
     assertEquals(java.util.Set.of(SERVICE), found.discovery().normalMethods());
     // The back-edge is a plain ref, NOT a cycle -- see the CYCLE constraint in the plan header.
     assertEquals(
-        List.of(new DiscoveryResult.CalleeEntry(SERVICE, Classification.NORMAL, 1)),
+        List.of(new DiscoveryResult.CalleeEntry(SERVICE, Classification.NORMAL, 1, "")),
         found.discovery().calleeMap().get(SERVICE));
   }
 
@@ -112,7 +114,7 @@ class RootedDiscoveryTest {
 
     assertEquals(java.util.Set.of(CONTROLLER, SERVICE), found.discovery().normalMethods());
     assertEquals(
-        List.of(new DiscoveryResult.CalleeEntry(CONTROLLER, Classification.NORMAL, 1)),
+        List.of(new DiscoveryResult.CalleeEntry(CONTROLLER, Classification.NORMAL, 1, "")),
         found.discovery().calleeMap().get(SERVICE));
   }
 
@@ -158,11 +160,11 @@ class RootedDiscoveryTest {
     assertEquals(java.util.Set.of(root, a, b, c), found.discovery().normalMethods());
     assertEquals(1, java.util.Collections.frequency(found.sigToMethod().keySet(), c));
     assertEquals(
-        List.of(new DiscoveryResult.CalleeEntry(c, Classification.NORMAL, 1)),
+        List.of(new DiscoveryResult.CalleeEntry(c, Classification.NORMAL, 1, "")),
         found.discovery().calleeMap().get(a),
         "A must list C as a NORMAL callee");
     assertEquals(
-        List.of(new DiscoveryResult.CalleeEntry(c, Classification.NORMAL, 1)),
+        List.of(new DiscoveryResult.CalleeEntry(c, Classification.NORMAL, 1, "")),
         found.discovery().calleeMap().get(b),
         "B must list C as a NORMAL callee");
   }
@@ -176,8 +178,8 @@ class RootedDiscoveryTest {
                 Map.of(
                     CONTROLLER,
                     List.of(
-                        new ForwardTracer.CallSite(SERVICE, 10),
-                        new ForwardTracer.CallSite(SERVICE, 20)))));
+                        new ForwardTracer.CallSite(SERVICE, 10, ""),
+                        new ForwardTracer.CallSite(SERVICE, 20, "")))));
     RootedDiscovery.Discovered found = d.discoverFrom(CONTROLLER, method(CONTROLLER));
 
     List<DiscoveryResult.CalleeEntry> entries = found.discovery().calleeMap().get(CONTROLLER);
@@ -194,10 +196,11 @@ class RootedDiscoveryTest {
     RootedDiscovery d =
         new RootedDiscovery(
             classifier(),
-            siteProviderOf(Map.of(CONTROLLER, List.of(new ForwardTracer.CallSite(SERVICE, 42)))));
+            siteProviderOf(
+                Map.of(CONTROLLER, List.of(new ForwardTracer.CallSite(SERVICE, 42, "")))));
     RootedDiscovery.Discovered found = d.discoverFrom(CONTROLLER, method(CONTROLLER));
     assertEquals(
-        List.of(new DiscoveryResult.CalleeEntry(SERVICE, Classification.NORMAL, 42)),
+        List.of(new DiscoveryResult.CalleeEntry(SERVICE, Classification.NORMAL, 42, "")),
         found.discovery().calleeMap().get(CONTROLLER));
   }
 

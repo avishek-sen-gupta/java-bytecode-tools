@@ -360,6 +360,33 @@ line nondeterministic."
 
 ---
 
+> **AMENDED MID-EXECUTION — Tasks 2 and 3 are MERGED, and they absorb `cfg_root --db` from Task 4.**
+>
+> Task 2 originally claimed to be "pure plumbing, output unchanged". That is impossible.
+> `buildMethodCFG` iterates `discovery.calleeMap()`, so the moment the provider returns one
+> `CallSite` per call site, the calleeMap's **cardinality** changes and duplicate children appear
+> immediately — in Task 2, not Task 3. The cardinality change **is** the fix; splitting it from the
+> line it carries was artificial.
+>
+> And it reaches further: `test_cfg_root_db_equivalence.py` compares the JSON refIndex against the
+> DuckDB one. Java will now emit one child per call site, but `cfg_root --db` still dedups them with
+> a `seen` set — so the two diverge until that dedup is removed. That removal was in Task 4.
+>
+> Because an all-tests pre-commit hook gates every commit on the **whole** suite, task boundaries in
+> this repo must fall on *suite-green* boundaries, not *logical-unit* boundaries. The atomic unit is:
+>
+> 1. `CalleeEntry` carries the line (below)
+> 2. `buildMethodCFG` emits one child / ref block / drilldown edge per call site (Task 3 below)
+> 3. `findCallSiteLine` + `resolveCallSiteLine` deleted (Task 3 below)
+> 4. `cfg_root --db` stops de-duplicating (from Task 4)
+> 5. the two tests that pin the old cardinality are updated:
+>    - `test-fixtures/tests/test_ftrace_inter_slice.sh:48` asserts `.trace.children | length == 1`;
+>      it becomes 2, because `ComplexService.entryMethod` calls `handleException` **twice** — which is
+>      precisely the bug being fixed. Updating it is correct, not a weakening.
+>    - `python/tests/test_cfg_root_db_equivalence.py` re-converges once (4) lands.
+>
+> Task 4 keeps only: `ui/cfg_lookup.py` (one index entry per line), docs, and the new E2E gate.
+
 ### Task 2: `CalleeEntry` carries the call-site line
 
 **Files:**

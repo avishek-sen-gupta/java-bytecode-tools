@@ -166,15 +166,7 @@ public class ForwardTracer {
    * @param calleeProvider maps a signature to its list of callee signatures
    * @return map from signature to MethodCFG suitable for the refIndex envelope
    */
-  /**
-   * Build all per-method CFGs and stream the {@code {"refIndex": {...}}} envelope directly to
-   * {@code output}, writing each method entry as soon as it is built to avoid accumulating the
-   * entire index in heap.
-   *
-   * @param sigToMethod all project methods indexed by signature
-   * @param calleeProvider maps a signature to its list of callee signatures
-   * @param output path to write the CFG index JSON envelope
-   */
+  /** Whole-program: every method with a body is indexed; every project callee is a ref leaf. */
   public void writeCfgIndex(
       Map<String, SootMethod> sigToMethod,
       Function<String, List<String>> calleeProvider,
@@ -202,12 +194,30 @@ public class ForwardTracer {
                     (a, b) -> a,
                     LinkedHashMap::new));
 
-    DiscoveryResult discovery =
-        new DiscoveryResult(new LinkedHashSet<>(sigToMethod.keySet()), calleeMap);
+    emitCfgIndex(
+        new DiscoveryResult(new LinkedHashSet<>(sigToMethod.keySet()), calleeMap),
+        sigToMethod,
+        output);
+  }
 
-    // Pre-load all method bodies in the main thread. SootUp's body-parsing path is synchronized
-    // inside JavaView, so loading bodies from worker threads serializes them anyway. Loading here
-    // first means the parallel phase is purely CPU-bound CFG analysis.
+  /**
+   * Build and stream a CFG for every method in {@code discovery}. Shared by the whole-program and
+   * rooted paths -- they differ only in how the DiscoveryResult was produced.
+   */
+  public void emitCfgIndex(
+      DiscoveryResult discovery, Map<String, SootMethod> sigToMethod, Path output)
+      throws IOException {
+    int total = sigToMethod.size();
+
+    // Pre-load all method bodies in the main thread, so the parallel phase below is purely
+    // CPU-bound CFG analysis over already-built bodies.
+    //
+    // Keep this serial. A parallel pre-load was measured faster (17.0s -> 12.1s on a
+    // 15,165-method corpus) but produced output differing from the serial baseline in 10,679 of
+    // those methods. SootMethod.getBody() is an unsynchronised per-method memoised Supplier, so
+    // concurrent first-touch is not obviously safe, and whether the serial path is even
+    // deterministic run-to-run was never established. Do not parallelise this without settling
+    // that first.
     log.info("[cfg-index] Pre-loading {} method bodies...", total);
     long t0 = System.currentTimeMillis();
     sigToMethod.values().forEach(SootMethod::getBody);
@@ -224,7 +234,6 @@ public class ForwardTracer {
 
     // Submit all buildMethodCFG calls in sig order; drain in the same order so output is
     // deterministic and the JsonGenerator (not thread-safe) is always written from this thread.
-    // Memory is bounded by nThreads in-flight bodies, not the full corpus.
     ExecutorService pool = Executors.newFixedThreadPool(nThreads);
     List<Map.Entry<String, Future<MethodCfg>>> futures = new ArrayList<>(total);
     for (String sig : sigToMethod.keySet()) {

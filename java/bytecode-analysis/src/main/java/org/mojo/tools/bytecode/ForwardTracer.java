@@ -294,15 +294,17 @@ public class ForwardTracer {
   }
 
   /**
-   * Build a callee-provider function from the call graph cache (if configured) or fall back to
-   * on-demand SootUp computation.
+   * Build a callee-provider function from the call graph.
+   *
+   * <p>The call graph is mandatory. There used to be an on-demand fallback that read declared
+   * invoke targets straight from bytecode, but a declared target is the STATIC type: an interface
+   * call resolved to the abstract declaring type, which has no body, was classified FILTERED, and
+   * the walk stopped dead at the abstraction boundary without entering the implementation. It did
+   * so silently, and on a DI-heavy codebase that means finding almost nothing.
    */
   public Function<String, List<String>> buildCalleeProvider() throws IOException {
-    if (tracer.getCallGraphCache() != null) {
-      Map<String, List<String>> cg = loadForwardCallGraph();
-      return sig -> cg.getOrDefault(sig, List.of());
-    }
-    return tracer::computeCallees;
+    Map<String, List<String>> cg = loadForwardCallGraph();
+    return sig -> cg.getOrDefault(sig, List.of());
   }
 
   /** Mutable accumulator used while building trap data during block traversal. */

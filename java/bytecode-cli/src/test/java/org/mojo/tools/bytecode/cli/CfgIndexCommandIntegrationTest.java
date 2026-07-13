@@ -133,7 +133,29 @@ class CfgIndexCommandIntegrationTest {
   private static final String CONTROLLER_CLASS = "com.example.app.OrderController";
   private static final String CONTROLLER_METHOD = "handleGet";
 
+  /**
+   * Runs cfg-index with the shared call graph. --call-graph is REQUIRED: without it cfg-index would
+   * read declared invoke targets straight from bytecode and dead-end at every interface or abstract
+   * method, silently under-approximating the program.
+   */
   private int runCfgIndex(Path out, String... extra) {
+    List<String> args =
+        new java.util.ArrayList<>(
+            List.of(
+                "--prefix",
+                "com.example.app",
+                fixtureClasses().toString(),
+                "cfg-index",
+                "--call-graph",
+                resolveCallGraph().toString(),
+                "--cfg-output",
+                out.toString()));
+    args.addAll(List.of(extra));
+    return new CommandLine(new CLI()).execute(args.toArray(new String[0]));
+  }
+
+  /** Same, but WITHOUT --call-graph -- used only to prove the command rejects that. */
+  private int runCfgIndexWithoutCallGraph(Path out, String... extra) {
     List<String> args =
         new java.util.ArrayList<>(
             List.of(
@@ -145,6 +167,18 @@ class CfgIndexCommandIntegrationTest {
                 out.toString()));
     args.addAll(List.of(extra));
     return new CommandLine(new CLI()).execute(args.toArray(new String[0]));
+  }
+
+  @Test
+  void callGraphIsRequired() {
+    // cfg-index is layered on buildcg: the call graph is what resolves virtual dispatch to a
+    // concrete implementation. Without it, an interface call resolves to the DECLARED type, which
+    // is abstract, has no body, and is therefore classified FILTERED -- so the walk stops dead at
+    // the abstraction boundary and never enters the implementation. Silently. Fail instead.
+    assertNotEquals(
+        0,
+        runCfgIndexWithoutCallGraph(outputDir.resolve("no-cg.json")),
+        "cfg-index must refuse to run without --call-graph");
   }
 
   @SuppressWarnings("unchecked")

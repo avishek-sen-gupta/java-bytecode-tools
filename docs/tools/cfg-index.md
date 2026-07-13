@@ -8,7 +8,7 @@ Extracts a `MethodCFG` for every project method without requiring an entry point
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--call-graph <file>` | no | Call graph JSON from [`buildcg`](buildcg.md). When omitted, callees are computed on-demand from bytecode (includes library calls, producing `filtered` leaves for them) |
+| `--call-graph <file>` | **yes** | Call graph JSON from [`buildcg`](buildcg.md). See below — this is not optional |
 | `--cfg-output <file>` | yes | Write the cfg-index JSON to this file |
 | `--from <fqcn>` | no | Entry-point class. When omitted, the whole program is indexed. Requires exactly one of `--from-method` / `--from-line`. |
 | `--from-method <name>` | no | Entry-point method name. Requires `--from`. Exclusive with `--from-line`. Fails, listing candidates, if the name is overloaded. |
@@ -95,6 +95,29 @@ jq '.refIndex | keys[:5]' cfg-index.json
 jq '.refIndex | length' cfg-index.json
 ```
 
+## Why `--call-graph` is required
+
+`cfg-index` is layered on [`buildcg`](buildcg.md). It reads the blocks and branches of each method
+out of the bytecode itself, but to say *which* method a call actually reaches it needs the call
+graph.
+
+The reason is virtual dispatch. Bytecode records only the **declared** type at a call site — the
+static type of the variable, not the object that will actually be there at runtime:
+
+```java
+CovBaseDao dao = new CovConcreteDao();
+dao.lookup(x);            // bytecode says: invokevirtual CovBaseDao.lookup
+```
+
+`CovBaseDao` is abstract. It has no body. So a callee read straight off the bytecode is classified
+`filtered`, becomes a leaf, and the walk **stops at the abstraction boundary and never enters the
+implementation**. The call graph is what resolves `CovBaseDao.lookup` to `CovConcreteDao.lookup`.
+
+`--call-graph` used to be optional, with an on-demand fallback that did exactly the above. It
+produced well-formed output, raised no error, and silently under-approximated the program — every
+interface and abstract call became a dead end indistinguishable from a library call. On a
+DI-heavy codebase that means finding almost nothing. The fallback is gone; the flag is required.
+
 ## Rooted mode
 
 With `--from`, `cfg-index` discovers only the methods reachable from an entry point and builds
@@ -103,6 +126,7 @@ so `cfg-root` consumes it unchanged.
 
 ```bash
 bytecode --prefix com.example. build/classes cfg-index \
+    --call-graph callgraph.json \
     --from com.example.OrderService --from-method processOrder \
     --cfg-output rooted.json
 

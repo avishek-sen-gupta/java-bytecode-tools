@@ -140,24 +140,4 @@ public class BytecodeTracer {
   public LineMapOutput dumpLineMap(String className) {
     return lineMapReporter.dumpLineMap(className);
   }
-
-  /**
-   * Returns the method signatures of all direct callees of the given method, computed on-demand by
-   * scanning the method body. Returns empty list if the method is not found, has no body, or throws
-   * during analysis.
-   */
-  public List<String> computeCallees(String methodSig) {
-    try {
-      SootMethod method = resolveMethod(methodSig);
-      if (!method.hasBody()) return List.of();
-      return method.getBody().getStmtGraph().getStmts().stream()
-          .flatMap(stmt -> stmtAnalyzer.extractInvoke(stmt).stream())
-          .map(invoke -> invoke.getMethodSignature().toString())
-          .distinct()
-          .toList();
-    } catch (Exception e) {
-      log.warn("computeCallees: could not resolve callees for {}: {}", methodSig, e.getMessage());
-      return List.of();
-    }
-  }
 }

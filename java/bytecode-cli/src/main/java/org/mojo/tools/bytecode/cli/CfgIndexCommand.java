@@ -34,9 +34,12 @@ class CfgIndexCommand extends BaseCommand {
 
   @Option(
       names = "--call-graph",
+      required = true,
       description =
-          "Path to call graph JSON file. When omitted, callees are computed on-demand from"
-              + " bytecode (includes library calls, producing filtered leaves for them).")
+          "Call graph JSON from buildcg. REQUIRED: cfg-index is layered on buildcg. The call graph"
+              + " is what resolves a virtual call to its concrete implementation; without it an"
+              + " interface call resolves to the declared (abstract, bodiless) type, is classified"
+              + " FILTERED, and the walk dead-ends at the abstraction boundary -- silently.")
   Path callGraphFile;
 
   @Option(names = "--cfg-output", required = true, description = "Write CFG index JSON here")

@@ -86,19 +86,6 @@ class CfgDeterminismTest {
     }
   }
 
-  @Test
-  void computeCalleesIsStableAcrossIndependentViews() {
-    BytecodeTracer t1 = newTracer();
-    BytecodeTracer t2 = newTracer();
-    for (SootMethod m : methodsOf(t1)) {
-      String sig = m.getSignature().toString();
-      assertEquals(
-          t1.computeCallees(sig),
-          t2.computeCallees(sig),
-          "callee ORDER must be identical for " + sig);
-    }
-  }
-
   /**
    * {@code CallFrame.sourceTrace} is the field that differed in every one of the 793 bad methods:
    * {@link FrameBuilder#buildFrame} feeds {@code stmtAnalyzer.deduplicateToSourceLines(details)}

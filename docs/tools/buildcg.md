@@ -25,7 +25,7 @@ Compiled `.class` files on the classpath. No prior tool output required.
   },
   "callsites": {
     "<com.example.app.OrderController: void handleGet()>": {
-      "<com.example.app.OrderService: void processOrder()>": 42
+      "<com.example.app.OrderService: void processOrder()>": [42]
     }
   },
   "methodLines": {
@@ -38,7 +38,13 @@ Compiled `.class` files on the classpath. No prior tool output required.
 ```
 
 - `callees` — map from caller signature to list of callee signatures
-- `callsites` — map from caller signature → callee signature → source line number of the call
+- `callsites` — map from caller signature → callee signature → a sorted list of every source
+  line at which the caller invokes that callee (a callee invoked twice from the same method
+  yields two lines, e.g. `[10, 20]`, not a single scalar line). Keyed by the same
+  CHA-resolved target signature space as `callees`, but unlike `callees`, `callsites` is
+  **not** project-filtered — it also carries call sites whose target is a library method
+  outside `--prefix`. buildcg's output (including `callsites`) is byte-identical across
+  repeated runs on the same input.
 - `methodLines` — map from method signature → `{lineStart, lineEnd}` source line range
 
 ## Examples
@@ -53,7 +59,7 @@ scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg > callgr
 # Inspect a few callers
 jq '.callees | to_entries[:5]' callgraph.json
 
-# Inspect callsite lines for one method
+# Inspect callsite lines for one method (each callee maps to a list of lines)
 jq '.callsites["<com.example.app.OrderController: void handleGet()>"]' callgraph.json
 ```
 

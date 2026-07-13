@@ -81,6 +81,12 @@ Extracts a `MethodCFG` for every project method without requiring an entry point
 - `traps[]` — `handler` (handler block id), `type` (exception type), `coveredBlocks`, `handlerBlocks`
 - `children` with `ref: true` — project methods; their bodies are in `refIndex`. Include `methodSignature` and `callSiteLine` (the source line of the call)
 - `children` with `filtered: true` — out-of-scope callees (library methods, outside prefix)
+- `children[]` has **one entry per call site**, not one per distinct callee: if a method calls
+  the same target from two different lines, the same `methodSignature` appears twice in
+  `children`, each with its own `callSiteLine`. A call site with no line info (synthetic,
+  bridge, or compiler-generated code) still yields a child, but that child has no
+  `callSiteLine` and contributes no `drilldown` edge — there is nowhere in the source to hang
+  one.
 
 ## Examples
 

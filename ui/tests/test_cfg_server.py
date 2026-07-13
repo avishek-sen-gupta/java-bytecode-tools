@@ -152,12 +152,29 @@ def test_load_callgraph_index(tmp_path):
     cg_file.write_text(json.dumps({
         "callsites": {
             "<com.example.Foo: void bar()>": {
-                "<com.example.Baz: void qux()>": 42
+                "<com.example.Baz: void qux()>": [42]
             }
         }
     }))
     index = load_callgraph_index(cg_file)
     assert index[("com.example.Foo", "bar", 42)] == [("com.example.Baz", "qux")]
+
+
+def test_load_callgraph_index_indexes_every_call_site(tmp_path):
+    """A callee invoked from two lines must produce two index entries, one per line --
+    collapsing to a single (lowest) line loses the hyperlink for the second call site."""
+    from cfg_lookup import load_callgraph_index
+    cg_file = tmp_path / "cg.json"
+    cg_file.write_text(json.dumps({
+        "callsites": {
+            "<com.example.Foo: void bar()>": {
+                "<com.example.Baz: void qux()>": [10, 20]
+            }
+        }
+    }))
+    index = load_callgraph_index(cg_file)
+    assert index[("com.example.Foo", "bar", 10)] == [("com.example.Baz", "qux")]
+    assert index[("com.example.Foo", "bar", 20)] == [("com.example.Baz", "qux")]
 
 
 def test_callgraph_endpoint_uses_cg(tmp_path):

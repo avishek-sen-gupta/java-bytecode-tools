@@ -25,7 +25,7 @@ def test_first_line_of_zero_returns_zero() -> None:
     assert first_line(0) == 0
 
 
-def test_first_line_of_dict_list_returns_first_entrys_line() -> None:
+def test_first_line_of_dict_list_returns_lowest_line() -> None:
     assert (
         first_line(
             [
@@ -37,5 +37,36 @@ def test_first_line_of_dict_list_returns_first_entrys_line() -> None:
     )
 
 
+def test_first_line_of_dict_list_is_lowest_line_not_positionally_first() -> None:
+    """buildcg sorts call sites by stmtId STRING, so '#s10' precedes '#s3' lexicographically.
+
+    The list is therefore NOT in line order, and the positionally-first entry is not the
+    lowest line. Single-digit stmtIds hide this: their lexicographic and numeric orders
+    coincide. It takes a caller with ten or more statements to expose it.
+    """
+    assert (
+        first_line(
+            [
+                {"stmtId": "<A: void a()>#s10", "line": 10},
+                {"stmtId": "<A: void a()>#s3", "line": 7},
+            ]
+        )
+        == 7
+    )
+
+
 def test_first_line_of_dict_list_with_missing_line_returns_zero() -> None:
     assert first_line([{"stmtId": "<A: void a()>#s0"}]) == 0
+
+
+def test_first_line_ignores_line_less_call_sites_when_a_real_line_exists() -> None:
+    """A call site with no source line (synthetic/bridge) must not mask a sibling that has one."""
+    assert (
+        first_line(
+            [
+                {"stmtId": "<A: void a()>#s1"},
+                {"stmtId": "<A: void a()>#s2", "line": 5},
+            ]
+        )
+        == 5
+    )

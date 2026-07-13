@@ -13,8 +13,10 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
+from org.mojo.tools.callsite_compat import first_line
 from org.mojo.tools.node_types import NodeType
 
 
@@ -60,7 +62,7 @@ def build_graph(
     visited: set[str],
     nodes: dict[str, dict],
     calls: list[dict],
-    callsites: dict[str, dict[str, int]],
+    callsites: Mapping[str, Mapping[str, int | list[int]]],
     method_lines: dict[str, dict],
     caller_sig: str,
     depth: int,
@@ -82,7 +84,9 @@ def build_graph(
         in_scope = sig in scope_sigs
 
     if sig in on_path:
-        callsite_line = callsites.get(caller_sig, {}).get(sig, 0) if caller_sig else 0
+        callsite_line = (
+            first_line(callsites.get(caller_sig, {}).get(sig, 0)) if caller_sig else 0
+        )
         edge: dict = {"from": caller_sig, "to": sig, "cycle": True, "edge_info": {}}
         if callsite_line > 0:
             edge["callSiteLine"] = callsite_line
@@ -92,7 +96,7 @@ def build_graph(
 
     if not in_scope:
         if caller_sig:
-            callsite_line = callsites.get(caller_sig, {}).get(sig, 0)
+            callsite_line = first_line(callsites.get(caller_sig, {}).get(sig, 0))
             edge = {"from": caller_sig, "to": sig, "filtered": True, "edge_info": {}}
             if callsite_line > 0:
                 edge["callSiteLine"] = callsite_line
@@ -100,7 +104,7 @@ def build_graph(
         return False
 
     if caller_sig:
-        callsite_line = callsites.get(caller_sig, {}).get(sig, 0)
+        callsite_line = first_line(callsites.get(caller_sig, {}).get(sig, 0))
         edge = {"from": caller_sig, "to": sig, "edge_info": {}}
         if callsite_line > 0:
             edge["callSiteLine"] = callsite_line
@@ -234,7 +238,7 @@ def enumerate_chains(
 
 def build_frames_graph(
     chains: list[list[str]],
-    callsites: dict[str, dict[str, int]],
+    callsites: Mapping[str, Mapping[str, int | list[int]]],
     method_lines: dict[str, dict],
 ) -> tuple[dict[str, dict], list[dict]]:
     """Build flat nodes+calls from a list of [root, ..., target] sig chains."""
@@ -248,7 +252,7 @@ def build_frames_graph(
             callee = chain[i + 1]
             if (caller, callee) not in seen_edges:
                 seen_edges.add((caller, callee))
-                callsite_line = callsites.get(caller, {}).get(callee, 0)
+                callsite_line = first_line(callsites.get(caller, {}).get(callee, 0))
                 edge: dict = {"from": caller, "to": callee, "edge_info": {}}
                 if callsite_line > 0:
                     edge["callSiteLine"] = callsite_line
@@ -298,7 +302,7 @@ def main() -> None:
         cg_data: dict = json.load(f)
 
     cg: dict[str, list[str]] = cg_data.get("callees", cg_data)
-    callsites: dict[str, dict[str, int]] = cg_data.get("callsites", {})
+    callsites: dict[str, dict[str, int | list[int]]] = cg_data.get("callsites", {})
     method_lines: dict[str, dict] = cg_data.get("methodLines", {})
     callee_sigs = {sig for callee_list in cg.values() for sig in callee_list}
     all_sigs: set[str] = set(cg.keys()) | callee_sigs | set(method_lines.keys())

@@ -24,32 +24,33 @@ class CallGraphBuilderTest {
 
     @Test
     void noBridgesReturnsUnchanged() {
-      Map<String, Map<String, Integer>> callsites = Map.of(CALLER, Map.of(REAL, 42));
-      Map<String, Map<String, Integer>> result =
+      Map<String, Map<String, List<Integer>>> callsites = Map.of(CALLER, Map.of(REAL, List.of(42)));
+      Map<String, Map<String, List<Integer>>> result =
           builder.collapseCallsiteBridges(callsites, Set.of(), Map.of());
       assertEquals(callsites, result);
     }
 
     @Test
     void redirectsBridgeCalleeToRealTarget() {
-      Map<String, Map<String, Integer>> callsites = Map.of(CALLER, Map.of(BRIDGE, 55));
+      Map<String, Map<String, List<Integer>>> callsites =
+          Map.of(CALLER, Map.of(BRIDGE, List.of(55)));
       Map<String, List<String>> rawGraph = Map.of(BRIDGE, List.of(BRIDGE, REAL));
 
-      Map<String, Map<String, Integer>> result =
+      Map<String, Map<String, List<Integer>>> result =
           builder.collapseCallsiteBridges(callsites, Set.of(BRIDGE), rawGraph);
 
       assertTrue(result.containsKey(CALLER));
-      assertEquals(55, result.get(CALLER).get(REAL));
+      assertEquals(List.of(55), result.get(CALLER).get(REAL));
       assertFalse(result.get(CALLER).containsKey(BRIDGE));
     }
 
     @Test
     void removesBridgeCallerEntries() {
-      Map<String, Map<String, Integer>> callsites = new LinkedHashMap<>();
-      callsites.put(BRIDGE, Map.of(REAL, 10));
-      callsites.put(CALLER, Map.of(REAL, 42));
+      Map<String, Map<String, List<Integer>>> callsites = new LinkedHashMap<>();
+      callsites.put(BRIDGE, Map.of(REAL, List.of(10)));
+      callsites.put(CALLER, Map.of(REAL, List.of(42)));
 
-      Map<String, Map<String, Integer>> result =
+      Map<String, Map<String, List<Integer>>> result =
           builder.collapseCallsiteBridges(callsites, Set.of(BRIDGE), Map.of());
 
       assertFalse(result.containsKey(BRIDGE));
@@ -58,13 +59,14 @@ class CallGraphBuilderTest {
 
     @Test
     void preservesLineNumberFromOriginalCallsite() {
-      Map<String, Map<String, Integer>> callsites = Map.of(CALLER, Map.of(BRIDGE, 77, REAL, 77));
+      Map<String, Map<String, List<Integer>>> callsites =
+          Map.of(CALLER, Map.of(BRIDGE, List.of(77), REAL, List.of(77)));
       Map<String, List<String>> rawGraph = Map.of(BRIDGE, List.of(REAL));
 
-      Map<String, Map<String, Integer>> result =
+      Map<String, Map<String, List<Integer>>> result =
           builder.collapseCallsiteBridges(callsites, Set.of(BRIDGE), rawGraph);
 
-      assertEquals(77, result.get(CALLER).get(REAL));
+      assertEquals(List.of(77), result.get(CALLER).get(REAL));
     }
   }
 

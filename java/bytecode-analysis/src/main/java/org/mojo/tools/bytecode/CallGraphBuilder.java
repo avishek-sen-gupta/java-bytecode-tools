@@ -8,7 +8,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import sootup.callgraph.CallGraph;
 import sootup.callgraph.ClassHierarchyAnalysisAlgorithm;
-import sootup.core.jimple.common.expr.AbstractInvokeExpr;
 import sootup.core.jimple.common.stmt.Stmt;
 import sootup.core.model.Body;
 import sootup.core.model.MethodModifier;
@@ -44,13 +43,13 @@ public class CallGraphBuilder {
 
   public record CallGraphResult(
       Map<String, List<String>> graph,
-      Map<String, Map<String, Integer>> callsites,
+      Map<String, Map<String, List<Integer>>> callsites,
       Map<String, MethodLineRange> methodLines) {}
 
-  private record BodyExtras(
-      Map<String, Map<String, Integer>> callsites,
-      Map<String, MethodLineRange> methodLines,
-      Set<String> bridgeSigs) {}
+  private record BodyExtras(Map<String, MethodLineRange> methodLines, Set<String> bridgeSigs) {}
+
+  private record ChaResult(
+      Map<String, List<String>> graph, Map<String, Map<String, List<Integer>>> callsites) {}
 
   public CallGraphResult buildCallGraph() {
     long totalStart = System.currentTimeMillis();
@@ -58,13 +57,13 @@ public class CallGraphBuilder {
     List<JavaSootClass> projectClasses = tracer.getProjectClasses();
     log.info("[buildcg] Loaded {} classes.", projectClasses.size());
 
-    Map<String, List<String>> rawGraph = buildChaGraph(projectClasses);
+    ChaResult cha = buildChaGraph(projectClasses);
     BodyExtras extras = scanBodyExtras(projectClasses);
 
     log.info("[buildcg] Collapsing {} bridge method(s)...", extras.bridgeSigs().size());
-    Map<String, List<String>> graph = collapseBridgeMethods(rawGraph, extras.bridgeSigs());
-    Map<String, Map<String, Integer>> callsites =
-        collapseCallsiteBridges(extras.callsites(), extras.bridgeSigs(), rawGraph);
+    Map<String, List<String>> graph = collapseBridgeMethods(cha.graph(), extras.bridgeSigs());
+    Map<String, Map<String, List<Integer>>> callsites =
+        collapseCallsiteBridges(cha.callsites(), extras.bridgeSigs(), cha.graph());
 
     int edges = graph.values().stream().mapToInt(List::size).sum();
     log.info(
@@ -79,11 +78,13 @@ public class CallGraphBuilder {
   }
 
   /**
-   * Step 1: Run SootUp CHA with all non-abstract project methods as entry points. Translates the
-   * resulting CallGraph to a Map<callerSig, List<calleeSig>>, filtering both sides to project
-   * methods only.
+   * Step 1: Run SootUp CHA with all non-abstract project methods as entry points. Walks {@code
+   * cg.callsFrom(sig)} ONCE per caller to build both outputs from the same {@code CallGraph.Call}
+   * objects: {@code graph} (project-filtered, drives reachability) and {@code callsites}
+   * (unfiltered — library targets included — keyed by the SAME CHA-resolved signature used in
+   * {@code graph}, with every distinct call-site line recorded, sorted).
    */
-  private Map<String, List<String>> buildChaGraph(List<JavaSootClass> projectClasses) {
+  private ChaResult buildChaGraph(List<JavaSootClass> projectClasses) {
     Set<String> projectSigs =
         projectClasses.stream()
             .flatMap(c -> c.getMethods().stream())
@@ -108,23 +109,40 @@ public class CallGraphBuilder {
         cg.getMethodSignatures().size(),
         cg.callCount());
 
-    return cg.getMethodSignatures().stream()
-        .filter(sig -> projectSigs.contains(sig.toString()))
-        .flatMap(
-            sig -> {
-              List<String> callees =
-                  cg.callsFrom(sig).stream()
-                      .map(call -> call.getTargetMethodSignature().toString())
-                      .filter(projectSigs::contains)
-                      .distinct()
-                      .collect(Collectors.toList());
-              return callees.isEmpty()
-                  ? java.util.stream.Stream.empty()
-                  : java.util.stream.Stream.of(Map.entry(sig.toString(), callees));
-            })
-        .collect(
-            Collectors.toMap(
-                Map.Entry::getKey, Map.Entry::getValue, (a, b) -> a, LinkedHashMap::new));
+    Map<String, Map<String, TreeSet<Integer>>> sites = new LinkedHashMap<>();
+    Map<String, List<String>> graph = new LinkedHashMap<>();
+
+    for (MethodSignature sig : cg.getMethodSignatures()) {
+      if (!projectSigs.contains(sig.toString())) continue;
+      String caller = sig.toString();
+      List<String> callees = new ArrayList<>();
+      for (CallGraph.Call call : cg.callsFrom(sig)) {
+        String target = call.getTargetMethodSignature().toString();
+
+        // `graph` (callees) is PROJECT-FILTERED -- it drives reachability.
+        if (projectSigs.contains(target) && !callees.contains(target)) callees.add(target);
+
+        // `callsites` is NOT filtered -- library targets belong here, and are what make
+        // `filtered` children (and their lines) possible downstream.
+        int line = stmtAnalyzer.stmtLine(call.getInvokableStmt());
+        if (line <= 0) continue;
+        sites
+            .computeIfAbsent(caller, k -> new LinkedHashMap<>())
+            .computeIfAbsent(target, k -> new TreeSet<>())
+            .add(line);
+      }
+      if (!callees.isEmpty()) graph.put(caller, callees);
+    }
+
+    Map<String, Map<String, List<Integer>>> callsites = new LinkedHashMap<>();
+    sites.forEach(
+        (caller, m) -> {
+          Map<String, List<Integer>> inner = new LinkedHashMap<>();
+          m.forEach((target, lines) -> inner.put(target, List.copyOf(lines)));
+          callsites.put(caller, inner);
+        });
+
+    return new ChaResult(graph, callsites);
   }
 
   /**
@@ -132,7 +150,6 @@ public class CallGraphBuilder {
    * per-method source line ranges. Also identifies bridge methods for Step 3.
    */
   private BodyExtras scanBodyExtras(List<JavaSootClass> projectClasses) {
-    Map<String, Map<String, Integer>> callsites = new ConcurrentHashMap<>();
     Map<String, MethodLineRange> methodLines = new ConcurrentHashMap<>();
     Set<String> bridgeSigs = ConcurrentHashMap.newKeySet();
 
@@ -167,25 +184,13 @@ public class CallGraphBuilder {
                               } else if (minL > 0 && maxL > 0) {
                                 methodLines.put(mSig, new MethodLineRange(minL, maxL));
                               }
-
-                              for (Stmt stmt : stmts) {
-                                Optional<AbstractInvokeExpr> invokeOpt =
-                                    stmtAnalyzer.extractInvoke(stmt);
-                                if (invokeOpt.isEmpty()) continue;
-                                int line = stmtAnalyzer.stmtLine(stmt);
-                                if (line <= 0) continue;
-                                String calleeSig = invokeOpt.get().getMethodSignature().toString();
-                                callsites
-                                    .computeIfAbsent(mSig, k -> new ConcurrentHashMap<>())
-                                    .putIfAbsent(calleeSig, line);
-                              }
                             }
                           }))
           .join();
     } finally {
       pool.shutdown();
     }
-    return new BodyExtras(callsites, methodLines, bridgeSigs);
+    return new BodyExtras(methodLines, bridgeSigs);
   }
 
   private String elapsedSecs(long startMs) {
@@ -226,28 +231,32 @@ public class CallGraphBuilder {
    * Redirects callsite entries whose callee is a bridge method to the real target(s), preserving
    * the original callsite line number. Bridge caller entries are removed.
    */
-  Map<String, Map<String, Integer>> collapseCallsiteBridges(
-      Map<String, Map<String, Integer>> callsites,
+  Map<String, Map<String, List<Integer>>> collapseCallsiteBridges(
+      Map<String, Map<String, List<Integer>>> callsites,
       Set<String> bridgeSigs,
       Map<String, List<String>> rawGraph) {
     if (bridgeSigs.isEmpty()) return callsites;
-    Map<String, Map<String, Integer>> result = new LinkedHashMap<>();
+    Map<String, Map<String, List<Integer>>> result = new LinkedHashMap<>();
     for (var outer : callsites.entrySet()) {
       String callerSig = outer.getKey();
       if (bridgeSigs.contains(callerSig)) continue;
-      Map<String, Integer> redirected = new LinkedHashMap<>();
+      Map<String, TreeSet<Integer>> redirected = new LinkedHashMap<>();
       for (var inner : outer.getValue().entrySet()) {
         String calleeSig = inner.getKey();
-        int line = inner.getValue();
+        List<Integer> lines = inner.getValue();
         if (bridgeSigs.contains(calleeSig)) {
           for (String real : rawGraph.getOrDefault(calleeSig, List.of())) {
-            if (!real.equals(calleeSig)) redirected.putIfAbsent(real, line);
+            if (!real.equals(calleeSig)) {
+              redirected.computeIfAbsent(real, k -> new TreeSet<>()).addAll(lines);
+            }
           }
         } else {
-          redirected.putIfAbsent(calleeSig, line);
+          redirected.computeIfAbsent(calleeSig, k -> new TreeSet<>()).addAll(lines);
         }
       }
-      if (!redirected.isEmpty()) result.put(callerSig, redirected);
+      Map<String, List<Integer>> out = new LinkedHashMap<>();
+      redirected.forEach((k, v) -> out.put(k, List.copyOf(v)));
+      if (!out.isEmpty()) result.put(callerSig, out);
     }
     return result;
   }

@@ -8,6 +8,7 @@ from pathlib import Path
 import tree_sitter_java as tsjava
 from tree_sitter import Language, Parser
 
+from org.mojo.tools.callsite_compat import first_line
 from org.mojo.tools.java_src_cfg import find_method_overload_lines as _overload_lines
 
 _JAVA_LANGUAGE = Language(tsjava.language())
@@ -29,9 +30,9 @@ def load_callgraph_index(path: Path) -> dict[tuple[str, str, int], list[tuple[st
     callsites = json.loads(path.read_text()).get("callsites", {})
     pairs = sorted(
         [
-            ((caller_cls, caller_method, line), parse_sig(callee_sig))
+            ((caller_cls, caller_method, first_line(v)), parse_sig(callee_sig))
             for caller_sig, callee_lines in callsites.items()
-            for callee_sig, line in callee_lines.items()
+            for callee_sig, v in callee_lines.items()
             for caller_cls, caller_method in (parse_sig(caller_sig),)
         ],
         key=lambda p: p[0],

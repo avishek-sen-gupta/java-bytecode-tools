@@ -1,0 +1,11 @@
+{
+  "beans": {
+    "callSiteFixture": {
+      "fqcn": "com.example.app.CallSiteFixture",
+      "scope": "request",
+      "framework": "jsf",
+      "wiring": {},
+      "metadata": {"entry_points": []}
+    }
+  }
+}

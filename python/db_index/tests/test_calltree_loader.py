@@ -12,6 +12,7 @@ from org.mojo.tools.db_index.calltree_loader import (
 FIXTURES = Path(__file__).parent / "fixtures"
 DOG_SPEAK = "<com.example.Dog: void speak()>"
 PRINTLN = "<java.io.PrintStream: void println(java.lang.String)>"
+BARK = "<com.example.Dog: void bark()>"
 
 
 @pytest.fixture
@@ -22,9 +23,23 @@ def db():
     conn.close()
 
 
-def test_load_callees_dog_speak_calls_println(db):
-    callees = load_callees(db)
-    assert PRINTLN in callees[DOG_SPEAK]
+def test_load_callees_excludes_println_because_it_is_a_library_method(db):
+    """`callees` is PROJECT-FILTERED, exactly as buildcg's is.
+
+    This test used to assert the opposite -- that PrintStream.println IS a callee -- which
+    encoded the very divergence it should have caught: buildcg keeps a callee only when the
+    target is a project method with a body (verified on real output: its `callees` map contains
+    ZERO library targets), while the DuckDB backend read the raw `invocation` table and walked
+    into java.lang.String. The two backends of one tool disagreed about scope.
+    """
+    assert PRINTLN not in load_callees(db).get(DOG_SPEAK, [])
+
+
+def test_load_callsites_still_records_the_println_call_site(db):
+    """`callsites` is NOT filtered -- the library call SITE is kept, so downstream can show it
+    as a `filtered` leaf. Only `callees`, which drives traversal, is project-filtered.
+    """
+    assert PRINTLN in load_callsites(db)[DOG_SPEAK]
 
 
 def test_load_callees_returns_dict_of_lists(db):
@@ -63,21 +78,24 @@ def repeated_db():
     conn.execute(
         "CREATE TABLE invocation (stmt_id VARCHAR, method_sig VARCHAR, target_sig VARCHAR)"
     )
+    # BARK is a PROJECT method: it has statements, i.e. a body. That matters -- `callees` is
+    # project-filtered, so a library callee (PRINTLN, no body) would not appear there at all.
     conn.execute(
         "INSERT INTO statement VALUES "
-        f"('{DOG_SPEAK}#s2', '{DOG_SPEAK}', 7), ('{DOG_SPEAK}#s5', '{DOG_SPEAK}', 10)"
+        f"('{DOG_SPEAK}#s2', '{DOG_SPEAK}', 7), ('{DOG_SPEAK}#s5', '{DOG_SPEAK}', 10), "
+        f"('{BARK}#s1', '{BARK}', 20)"
     )
     conn.execute(
         "INSERT INTO invocation VALUES "
-        f"('{DOG_SPEAK}#s2', '{DOG_SPEAK}', '{PRINTLN}'), "
-        f"('{DOG_SPEAK}#s5', '{DOG_SPEAK}', '{PRINTLN}')"
+        f"('{DOG_SPEAK}#s2', '{DOG_SPEAK}', '{BARK}'), "
+        f"('{DOG_SPEAK}#s5', '{DOG_SPEAK}', '{BARK}')"
     )
     yield conn
     conn.close()
 
 
 def test_two_invokes_of_one_callee_are_two_call_sites(repeated_db):
-    sites = load_callsites(repeated_db)[DOG_SPEAK][PRINTLN]
+    sites = load_callsites(repeated_db)[DOG_SPEAK][BARK]
     assert len(sites) == 2
     assert sorted(s.get("line", 0) for s in sites) == [7, 10]
     assert len({s.get("stmtId", "") for s in sites}) == 2
@@ -89,7 +107,7 @@ def test_load_callees_deduplicates_a_repeated_callee(repeated_db):
     The JSON `callees` map is deduplicated. If this one is not, build_graph walks that
     callee once per row AND emits its per-call-site edges each time -- N*N edges.
     """
-    assert load_callees(repeated_db)[DOG_SPEAK] == [PRINTLN]
+    assert load_callees(repeated_db)[DOG_SPEAK] == [BARK]
 
 
 def test_load_method_lines_dog_speak_has_valid_range(db):
@@ -103,3 +121,47 @@ def test_load_method_lines_returns_dict_of_dicts(db):
     method_lines = load_method_lines(db)
     assert isinstance(method_lines, dict)
     assert all("lineStart" in v and "lineEnd" in v for v in method_lines.values())
+
+
+@pytest.fixture
+def library_db():
+    """A caller that invokes BOTH a project method (has a body) and a library method (does not).
+
+    buildcg's `callees` map is PROJECT-FILTERED: `projectSigs.contains(target)` keeps only
+    targets that are themselves project methods with bodies. The DuckDB backend read the raw
+    `invocation` table, which holds every target including JDK methods -- so the two backends
+    of the same tool disagreed about scope, and db-fw-calltree walked into java.lang.String.
+    Caught only by running both backends against real buildcg output.
+    """
+    conn = duckdb.connect(":memory:")
+    conn.execute(
+        "CREATE TABLE statement (stmt_id VARCHAR, method_sig VARCHAR, line INT)"
+    )
+    conn.execute(
+        "CREATE TABLE invocation (stmt_id VARCHAR, method_sig VARCHAR, target_sig VARCHAR)"
+    )
+    # Both DOG_SPEAK and the project callee have statements (i.e. bodies). PRINTLN does not.
+    project_callee = "<com.example.Dog: void bark()>"
+    conn.execute(
+        "INSERT INTO statement VALUES "
+        f"('{DOG_SPEAK}#s1', '{DOG_SPEAK}', 5), ('{project_callee}#s1', '{project_callee}', 9)"
+    )
+    conn.execute(
+        "INSERT INTO invocation VALUES "
+        f"('{DOG_SPEAK}#s1', '{DOG_SPEAK}', '{project_callee}'), "
+        f"('{DOG_SPEAK}#s1', '{DOG_SPEAK}', '{PRINTLN}')"
+    )
+    yield conn
+    conn.close()
+
+
+def test_load_callees_excludes_targets_with_no_body(library_db):
+    """A library target has no statements, so it is not a project method and is not a callee."""
+    assert load_callees(library_db)[DOG_SPEAK] == ["<com.example.Dog: void bark()>"]
+
+
+def test_load_callsites_still_records_library_call_sites(library_db):
+    """`callsites` is NOT project-filtered -- library targets belong there, and are what make
+    `filtered` leaves possible downstream. Only `callees` (which drives traversal) is filtered.
+    """
+    assert PRINTLN in load_callsites(library_db)[DOG_SPEAK]

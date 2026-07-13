@@ -83,9 +83,16 @@ setup() {
 
     # Sequential mode: full build + fixture setup.
 
-    # Compile fixture if needed
+    # Compile fixture if needed.
+    #
+    # --release is PINNED, and must be: SootUp's ASM cannot read class files newer than Java 21
+    # (major 65). A bare `javac` on a Java 25 toolchain emits major 69, and SootUp does not fail
+    # on it -- it logs a WARN and SILENTLY SKIPS the class. Every fixture class would vanish from
+    # the analysis and the suite would assert against an empty program. This went unnoticed only
+    # because the checked-out class files were stale artifacts of an older JDK, so this branch
+    # never ran.
     if [ ! -d "$CP/com/example/app" ]; then
-        javac -g -d "$CP" "$FIXTURE"/src/com/example/app/*.java
+        javac --release 21 -g -d "$CP" "$FIXTURE"/src/com/example/app/*.java
     fi
 
     # Build tools if needed (package phase populates bytecode-cli/target/dependency/)

@@ -341,9 +341,20 @@ class CfgIndexCommandIntegrationTest {
     assertEquals(List.of(9, 13), lines, "call-site lines must be the two distinct call sites");
   }
 
+  /**
+   * Every REACHABLE call site's line is a real line of its caller's blocks.
+   *
+   * <p>Restricted to children that carry a {@code callSiteStmtId}, and that restriction IS the
+   * assertion. An UNREACHABLE call site (statement in no block — the catch-and-rethrow in {@code
+   * UnreachableCallSiteFixture.relocalizeLike}) carries a genuine source line whose statement
+   * belongs to no block, so its line is legitimately absent from {@code blocks[].stmts[].line}.
+   *
+   * <p>Asserting this over ALL children would be asserting that unreachable code does not exist —
+   * which is precisely the assumption that hid this class of bug until a real corpus found it.
+   */
   @SuppressWarnings("unchecked")
   @Test
-  void everyCallSiteLineIsARealLineOfTheMethodBody() throws Exception {
+  void everyReachableCallSiteLineIsARealLineOfTheMethodBody() throws Exception {
     Path cfgOutput = outputDir.resolve("lines.json");
     assertEquals(0, runCfgIndex(cfgOutput));
 
@@ -362,6 +373,8 @@ class CfgIndexCommandIntegrationTest {
       for (Map<String, Object> child : children) {
         Integer csLine = (Integer) child.get("callSiteLine");
         if (csLine == null) continue;
+        // No stmtId => the statement is in no block => its line cannot be a block's line.
+        if (child.get("callSiteStmtId") == null) continue;
         assertTrue(
             bodyLines.contains(csLine),
             methodEntry.getKey()

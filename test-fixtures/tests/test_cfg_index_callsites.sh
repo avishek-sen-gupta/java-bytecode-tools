@@ -25,14 +25,21 @@ else
     fail "call sites are still collapsed" "expected >= 2 println children, got $N"
 fi
 
-# every callSiteLine must be a real line of its caller's body
+# Every REACHABLE call site's line must be a real line of its caller's blocks.
+#
+# Restricted to children that have a callSiteStmtId, and that restriction is the point: an
+# UNREACHABLE call site (statement in no block -- see test_unreachable_call_sites.sh) carries a
+# genuine source line whose statement appears in NO block, so its line is legitimately absent
+# from blocks[].stmts[].line. Asserting over ALL children instead would be asserting that
+# unreachable code does not exist -- which is the assumption that hid this whole class of bug.
 assert_json_contains "$OUT/cfg-index.json" \
     '.refIndex | to_entries | all(
         . as $e
         | ([$e.value.blocks[].stmts[].line] | unique) as $lines
-        | [$e.value.children[]? | select(.callSiteLine != null) | .callSiteLine]
+        | [$e.value.children[]? | select(.callSiteStmtId != null and .callSiteLine != null)
+           | .callSiteLine]
           | all(. as $l | $lines | index($l) != null))' \
-    "every callSiteLine is a real line of the caller"
+    "every REACHABLE callSiteLine is a real line of the caller's blocks"
 
 # Exactly one drilldown edge per child that has a callSiteStmtId, none for stmtId-less ones.
 # callSiteLine and callSiteStmtId are INDEPENDENT: a child may carry a callSiteStmtId with no

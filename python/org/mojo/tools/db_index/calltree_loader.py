@@ -7,18 +7,28 @@ from org.mojo.tools.calltree import CallSite
 
 
 def load_callees(db: duckdb.DuckDBPyConnection) -> dict[str, list[str]]:
-    """Return {caller_sig: [callee_sig, ...]} -- DISTINCT callees, one entry each.
+    """Return {caller_sig: [callee_sig, ...]} -- DISTINCT, PROJECT-ONLY callees.
 
-    `invocation` has one row per call SITE, so a callee invoked four times appears four
-    times. The JSON `callees` map is deduplicated and this must match it: callees drives
-    traversal (which methods to walk), while `callsites` drives the edges. Leave the
-    duplicates in and a callee is walked once per call site, and its per-call-site edges
-    are emitted on each walk -- N*N edges.
+    This must mirror buildcg's `callees` map exactly, because it is the same input to the same
+    `build_graph`. Two ways it did not:
+
+    DISTINCT: `invocation` has one row per call SITE, so a callee invoked four times appears
+    four times, while the JSON `callees` is deduplicated. `callees` drives TRAVERSAL (which
+    methods to walk); `callsites` drives the EDGES. Leave the duplicates in and a callee is
+    walked once per call site AND its per-call-site edges are emitted on each walk -- N*N edges.
+
+    PROJECT-ONLY: buildcg keeps a callee only when `projectSigs.contains(target)` -- a target
+    that is itself a project method WITH A BODY. `invocation` holds every target, including JDK
+    methods, so the DuckDB backend walked into java.lang.String while the JSON backend did not.
+    A method has a body iff it has statements, hence the EXISTS. `callsites` stays unfiltered:
+    library targets belong there, and are what make `filtered` leaves possible downstream.
     """
-    rows = db.execute(
-        "SELECT DISTINCT method_sig, target_sig FROM invocation "
-        "ORDER BY method_sig, target_sig"
-    ).fetchall()
+    rows = db.execute("""
+        SELECT DISTINCT i.method_sig, i.target_sig
+        FROM invocation i
+        WHERE EXISTS (SELECT 1 FROM statement s WHERE s.method_sig = i.target_sig)
+        ORDER BY i.method_sig, i.target_sig
+        """).fetchall()
     result: dict[str, list[str]] = defaultdict(list)
     for caller, callee in rows:
         result[caller].append(callee)

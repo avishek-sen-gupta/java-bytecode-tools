@@ -72,10 +72,13 @@ class CallGraphBuilderCallSitesTest {
 
   @Test
   void anAbsentLineIsNullNotZeroAndAnAbsentStmtIdIsNullNotEmptyString() {
-    // The fixture has no unreachable code and no line-less statements, so every call site here
-    // carries both. The point of this test is the CONTRACT: absence is null (an omitted JSON key),
-    // never the sentinels 0 and "". A sentinel that reads as a valid value is the same class of
-    // lie the (callee, line) identity was.
+    // The CONTRACT: absence is null (an omitted JSON key), never the sentinels 0 and "". A
+    // sentinel that reads as a valid value is the same class of lie the (callee, line) identity
+    // was -- "has no stmtId" and "is unreachable" are meant to be the same fact.
+    //
+    // UnreachableCallSiteFixture DOES contribute id-less call sites (see
+    // aCallSiteInUnreachableCodeHasNoStmtIdButKeepsItsLine); this asserts they arrive as NULL,
+    // not as "".
     for (var caller : result.callsites().entrySet()) {
       for (var e : caller.getValue().entrySet()) {
         for (CallGraphBuilder.CallSiteRef ref : e.getValue()) {
@@ -181,15 +184,51 @@ class CallGraphBuilderCallSitesTest {
         "...but the SAME line -- which is exactly why line was the wrong identity");
   }
 
+  private static final String UNREACHABLE_CALLER =
+      "<com.example.app.UnreachableCallSiteFixture: void relocalizeLike()>";
+
   @Test
-  void everyFixtureCallSiteCarriesAStmtId() {
-    // The fixture has no unreachable code, so EVERY call site must have an id. (On a real corpus
-    // a handful do not -- those are statements in unreachable code, which belong to no block.)
-    for (var caller : result.callsites().entrySet())
+  void everyReachableCallSiteCarriesAStmtId() {
+    // Every call site OUTSIDE the deliberately-unreachable fixture method is in a block, so it
+    // has an id. This used to assert it of EVERY call site, on the grounds that "the fixture has
+    // no unreachable code" -- an acknowledged, documented hole: the branch appeared only on real
+    // corpora (8 call sites on jdtcore, all in Main.relocalize). It is now a fixture.
+    for (var caller : result.callsites().entrySet()) {
+      if (caller.getKey().equals(UNREACHABLE_CALLER)) continue;
       for (var e : caller.getValue().entrySet())
         for (CallGraphBuilder.CallSiteRef ref : e.getValue())
-          assertFalse(
-              ref.stmtId().isEmpty(),
-              "fixture call site has no stmt id: " + caller.getKey() + " -> " + e.getKey());
+          assertNotNull(
+              ref.stmtId(),
+              "reachable call site has no stmt id: " + caller.getKey() + " -> " + e.getKey());
+    }
+  }
+
+  @Test
+  void aCallSiteInUnreachableCodeHasNoStmtIdButKeepsItsLine() {
+    // The catch-and-rethrow in UnreachableCallSiteFixture.relocalizeLike: SootUp's linearised
+    // statement list is a SUPERSET of its reachable block graph, so the handler's statements
+    // exist but belong to NO block. No block => no id => nowhere to hang a drilldown edge.
+    //
+    // "Has no stmtId" and "is unreachable" are THE SAME FACT -- which is exactly why the id must
+    // be null and not the sentinel "". The LINE is independent and is still real.
+    Map<String, List<CallGraphBuilder.CallSiteRef>> sites =
+        result.callsites().get(UNREACHABLE_CALLER);
+    assertNotNull(sites, "fixture method must have call sites: " + UNREACHABLE_CALLER);
+
+    List<CallGraphBuilder.CallSiteRef> idless =
+        sites.values().stream().flatMap(List::stream).filter(r -> r.stmtId() == null).toList();
+
+    assertTrue(
+        idless.size() >= 2,
+        "the catch handler's calls are in no block, so they must have no stmtId; got " + idless);
+    assertTrue(
+        idless.stream().allMatch(r -> r.line() != null && r.line() > 0),
+        "an unreachable call site still carries a REAL line -- line and stmtId are independent: "
+            + idless);
+
+    // ...and the try body's calls ARE reachable, so they DO have ids. Both cases in one method.
+    assertTrue(
+        sites.values().stream().flatMap(List::stream).anyMatch(r -> r.stmtId() != null),
+        "the try body's calls are reachable and must carry stmt ids");
   }
 }

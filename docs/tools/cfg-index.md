@@ -81,8 +81,9 @@ Extracts a `MethodCFG` for every project method without requiring an entry point
 - `edges[]` — `fromBlock`/`toBlock`, plus either `label` (branch edge, e.g. `T`/`F`) or `kind: "drilldown"` (edge into a call's own CFG)
 - `traps[]` — `handler` (handler block id), `type` (exception type), `coveredBlocks`, `handlerBlocks`
 - `children` with `ref: true` — project methods; their bodies are in `refIndex`. Include
-  `methodSignature`, `callSiteLine` (the source line of the call), and `callSiteStmtId` (the id of
-  the invoke statement, omitted when the statement is in unreachable code)
+  `methodSignature`, `callSiteLine` (the source line of the call, omitted when unknown), and
+  `callSiteStmtId` (the id of the invoke statement, omitted when the statement is in unreachable
+  code)
 - `children` with `filtered: true` — out-of-scope callees (library methods, outside prefix)
 - `children[]` has **one entry per invoke STATEMENT**, not one per `(callee, line)` pair and not
   one per distinct callee: if a method calls the same target from two different lines, the same
@@ -90,23 +91,29 @@ Extracts a `MethodCFG` for every project method without requiring an entry point
   `callSiteStmtId`. Two invokes of the same callee on the *same* source line (e.g. `foo(a);
   foo(b);` written on one line) **also** yield two children — they share `callSiteLine` but are
   distinguishable by `callSiteStmtId`, which is the `<method-signature>#sN` id `buildcg` records
-  for that same invoke statement in its `callsites` map (see buildcg.md). A call site with no line
-  info (synthetic, bridge, or compiler-generated code) still yields a child, but that child has no
-  `callSiteLine` (and so no `callSiteStmtId` either) and contributes no `drilldown` edge — there is
-  nowhere in the source to hang one. A call site whose line *is* known but falls in a source region
-  the block graph never reaches (e.g. a catch handler unreachable in the CFG) also yields a child
-  with a real `callSiteLine` but an empty `callSiteStmtId` and no `drilldown` edge: SootUp's
-  linearised statement list (what `buildcg` walks to find call sites) is a superset of its
-  reachable block graph (what `cfg-index` builds blocks from), so a call site can have a genuine
-  line whose statement lands in no block — "has no `callSiteStmtId`" and "is unreachable" are the
-  same fact. `cfg-index` counts these and logs a single summary line at the end of the run (`N call
-  sites had no block (unreachable code)`) rather than emitting one log line per occurrence. The
-  `drilldown` edge for a child that DOES have a block is always anchored on the block that
-  literally CONTAINS its `callSiteStmtId` — found by an exact statement-id lookup, never by
-  searching for the first block containing a matching line (which is unsound whenever several
+  for that same invoke statement in its `callsites` map (see buildcg.md).
+- `callSiteLine` and `callSiteStmtId` are **independent facts** about a call site — neither implies
+  the other:
+  - A call site with no line info (synthetic, bridge, or compiler-generated code) is still a
+    statement that lives in a real block, so it still gets a `callSiteStmtId` and a `drilldown`
+    edge; it simply has no `callSiteLine`.
+  - A call site whose statement is in NO block (unreachable code, e.g. a catch handler the block
+    graph never reaches) has no `callSiteStmtId` and no `drilldown` edge — there is nowhere honest
+    to hang one — but it may still carry a real `callSiteLine`. SootUp's linearised statement list
+    (what `buildcg` walks to find call sites) is a superset of its reachable block graph (what
+    `cfg-index` builds blocks from), so a call site can have a genuine line whose statement lands
+    in no block. "Has no `callSiteStmtId`" and "is unreachable" are the same fact: `StatementIdIndex`
+    only assigns ids while walking the reachable block graph.
+
+  `cfg-index` counts the unreachable case and logs a single summary line at the end of the run (`N
+  call sites had no block (unreachable code)`) rather than emitting one log line per occurrence.
+  The `drilldown` edge for a child that DOES have a `callSiteStmtId` is always anchored on the
+  block that literally CONTAINS that statement id — found by an exact statement-id lookup, never
+  by searching for the first block containing a matching line (which is unsound whenever several
   invokes share a line across different blocks, e.g. a for-each loop header's `iterator()`,
-  `hasNext()`, and `next()` calls). In short: **the number of `drilldown` edges is less than or
-  equal to the number of children with a `callSiteLine`**, not necessarily equal to it.
+  `hasNext()`, and `next()` calls). In short: **the number of `drilldown` edges is exactly equal to
+  the number of children with a `callSiteStmtId`** — not to the number with a `callSiteLine`, which
+  is a different, independent count.
 
 ## Examples
 

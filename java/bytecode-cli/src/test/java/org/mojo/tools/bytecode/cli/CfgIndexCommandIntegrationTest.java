@@ -376,53 +376,63 @@ class CfgIndexCommandIntegrationTest {
   }
 
   /**
-   * The general invariant is {@code drilldownEdges <= childrenWithLine}, NOT equality: SootUp's
-   * {@code getStmts()} (the linearised statement list, which is what buildcg walks) is a SUPERSET
-   * of {@code getBlocksSorted()} (the reachable block graph, which is what cfg-index builds blocks
-   * from). A call site whose line falls in unreachable code -- e.g. a catch handler the block graph
-   * never reaches -- still produces a child with a real {@code callSiteLine}, but there is no block
-   * to hang a drilldown edge off of, so it contributes a child without a matching edge. See
-   * real-corpus evidence: on jdtcore, <org.eclipse.jdt.internal.compiler.batch.Main: void
-   * relocalize()> has 19 statements but only 5 land in blocks.
+   * The invariant is exact equality: {@code drilldownEdges == childrenWithACallSiteStmtId}, NOT an
+   * inequality against {@code callSiteLine}.
    *
-   * <p>This fixture happens to have no unreachable code, so equality holds here too -- that
-   * narrower fact is pinned by the aggregate assertion below. Do not read the aggregate assertion
-   * as evidence that equality is the general rule.
+   * <p>{@code callSiteLine} and {@code callSiteStmtId} are independent facts about a call site:
+   *
+   * <ul>
+   *   <li><b>unreachable</b> -- the statement is in NO block (SootUp's {@code getStmts()}, the
+   *       linearised statement list that buildcg walks, is a SUPERSET of {@code getBlocksSorted()},
+   *       the reachable block graph that cfg-index builds blocks from). No block means no {@code
+   *       stmtId} (see {@code StatementIdIndex}, which only assigns ids while walking {@code
+   *       getBlocksSorted()}) and so no drilldown edge -- there is nowhere honest to hang one. It
+   *       may or may not still have a line. Real-corpus evidence: on jdtcore, {@code
+   *       <org.eclipse.jdt.internal.compiler.batch.Main: void relocalize()>} has 19 statements but
+   *       only 5 land in blocks.
+   *   <li><b>no line info</b> -- the statement IS in a block (synthetic/bridge/compiler-generated
+   *       code with no source line), so it has a {@code stmtId} and a drilldown edge is emitted,
+   *       even though {@code callSiteLine} is absent. On jdtcore this is 1,142 call sites.
+   * </ul>
+   *
+   * <p>So a child may carry a {@code callSiteStmtId} with no {@code callSiteLine}, or a {@code
+   * callSiteLine} with no {@code callSiteStmtId} -- neither implies the other. The only thing that
+   * determines whether a drilldown edge exists is {@code callSiteStmtId}, because that is what
+   * identifies the block.
    */
   @SuppressWarnings("unchecked")
   @Test
-  void drilldownEdgeCountAtMostChildrenWithACallSiteLine() throws Exception {
+  void drilldownEdgeCountEqualsChildrenWithACallSiteStmtId() throws Exception {
     Path cfgOutput = outputDir.resolve("drilldown.json");
     assertEquals(0, runCfgIndex(cfgOutput));
 
     Map<String, Map<String, Object>> refIndex = refIndexOf(cfgOutput);
 
-    long totalChildrenWithLine = 0;
+    long totalChildrenWithStmtId = 0;
     long totalDrilldownEdges = 0;
     for (Map.Entry<String, Map<String, Object>> methodEntry : refIndex.entrySet()) {
       Map<String, Object> methodCfg = methodEntry.getValue();
       List<Map<String, Object>> children = (List<Map<String, Object>>) methodCfg.get("children");
-      long childrenWithLine = children.stream().filter(c -> c.get("callSiteLine") != null).count();
+      long childrenWithStmtId =
+          children.stream().filter(c -> c.get("callSiteStmtId") != null).count();
 
       List<Map<String, Object>> edges = (List<Map<String, Object>>) methodCfg.get("edges");
       long drilldownEdges = edges.stream().filter(e -> "drilldown".equals(e.get("kind"))).count();
 
-      assertTrue(
-          drilldownEdges <= childrenWithLine,
+      assertEquals(
+          childrenWithStmtId,
+          drilldownEdges,
           methodEntry.getKey()
-              + ": drilldown edge count must not exceed number of children with a callSiteLine");
+              + ": drilldown edge count must equal number of children with a callSiteStmtId");
 
-      totalChildrenWithLine += childrenWithLine;
+      totalChildrenWithStmtId += childrenWithStmtId;
       totalDrilldownEdges += drilldownEdges;
     }
 
-    // On THIS fixture specifically there is no unreachable code, so the narrower equality holds
-    // in aggregate. This does not generalize -- see the class-level Javadoc above.
     assertEquals(
-        totalChildrenWithLine,
+        totalChildrenWithStmtId,
         totalDrilldownEdges,
-        "fixture has no unreachable code, so total drilldown edges must equal total children"
-            + " with a callSiteLine");
+        "total drilldown edges must equal total children with a callSiteStmtId");
   }
 
   @Test

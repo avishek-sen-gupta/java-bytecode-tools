@@ -300,9 +300,12 @@ def _method_cfg_from_db(
     # site regardless of classification, not just resolved ones. No dedup: a callee invoked
     # from two call sites (even the same target) yields two children.
     #
-    # A call site with no line (`line <= 0`: synthetic/bridge/compiler-generated) still yields a
-    # child, but gets no ref block and no drilldown edge -- we don't know where to hang them, and
-    # a fabricated location is worse than none. Mirrors ForwardTracer.buildMethodCFG exactly.
+    # The ref block and drilldown edge hang off the call site's BLOCK, which comes from its
+    # STATEMENT, not from its line. A call site with no line (`line <= 0`:
+    # synthetic/bridge/compiler-generated) is still perfectly placeable -- its statement is in a
+    # block -- so it still gets a ref block and a drilldown edge; only its `callSiteLine` is
+    # omitted. Only a statement in NO block has nowhere honest to hang them. Mirrors
+    # ForwardTracer.buildMethodCFG exactly.
     #
     # `invoke_kind = InvokeKind.DYNAMIC` (invokedynamic bootstrap calls, e.g. string
     # concatenation via StringConcatFactory) is excluded: SootUp's CHA algorithm, which produces
@@ -344,13 +347,21 @@ def _method_cfg_from_db(
                     {
                         "methodSignature": callee_sig,
                         ("ref" if is_ref else "filtered"): True,
-                        "callSiteLine": call_site_line,
-                        "callSiteStmtId": call_site_stmt_id,
+                        **(
+                            {"callSiteLine": call_site_line}
+                            if call_site_line > 0
+                            else {}
+                        ),
+                        **(
+                            {"callSiteStmtId": call_site_stmt_id}
+                            if call_site_stmt_id
+                            else {}
+                        ),
                     },
                 )
             )
 
-            if call_site_line <= 0:
+            if not call_block_id:
                 continue
 
             ref_block_id = f"R{ref_index}"

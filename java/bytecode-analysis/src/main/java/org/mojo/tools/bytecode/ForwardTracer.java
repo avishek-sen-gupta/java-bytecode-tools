@@ -112,13 +112,12 @@ public class ForwardTracer {
           buildChildNode(
               entry.signature(), entry.classification(), csLine, entry.callSiteStmtId()));
 
-      // A call site with no line info (synthetic/bridge/compiler-generated) gets a child -- it is
-      // really called -- but no ref block and no drilldown edge: we do not know where to hang them,
-      // and the old code hung them off the FIRST block, which was a fabricated location.
-      if (csLine <= 0) continue;
-
-      // A call site can legitimately have a real line whose STATEMENT is in no block: SootUp's
-      // getStmts() (the linearised statement list, which is what buildcg walks via
+      // The block comes from the STATEMENT (via its stmtId), not from the line. A call site with
+      // no line info (synthetic/bridge/compiler-generated) is still perfectly placeable -- we know
+      // exactly which block its statement is in -- so it still gets a ref block and a drilldown
+      // edge. Only a statement in NO block has nowhere honest to hang them:
+      //
+      // SootUp's getStmts() (the linearised statement list, which is what buildcg walks via
       // CallGraph.callsFrom()) is a SUPERSET of getBlocksSorted() (the reachable block graph,
       // which is what we build blocks from). Statements in unreachable code -- e.g. a catch
       // handler the block graph does not reach -- exist as call sites but belong to no block. On
@@ -127,10 +126,11 @@ public class ForwardTracer {
       // assigns ids while walking getBlocksSorted().
       //
       // Such a call site still gets a CHILD (it really is called) but no ref block and no
-      // drilldown edge -- we have nowhere honest to hang them. Do NOT turn this into a throw.
+      // drilldown edge -- we have nowhere honest to hang them. Do NOT turn this into a throw -- it
+      // is reachable, and a previous attempt to do so killed cfg-index on a real corpus.
       String srcBlock = stmtToBlock.get(entry.callSiteStmtId());
       if (srcBlock == null) {
-        noBlockForCallSiteLine.incrementAndGet();
+        noBlockForCallSite.incrementAndGet();
         continue;
       }
 
@@ -261,7 +261,7 @@ public class ForwardTracer {
         String.format("%.1f", (System.currentTimeMillis() - t1) / 1000.0),
         count,
         output);
-    long skipped = noBlockForCallSiteLine.get();
+    long skipped = noBlockForCallSite.get();
     if (skipped > 0) {
       log.info(
           "[cfg-index] {} call sites had no block (unreachable code); no drilldown edge emitted"
@@ -271,12 +271,12 @@ public class ForwardTracer {
   }
 
   /**
-   * Count of call sites whose line was not found in any block (unreachable code -- see the comment
-   * in {@link #buildMethodCFG}). Incremented concurrently from the {@code emitCfgIndex} thread
-   * pool, so this must be atomic; it is instance state, not static, so it resets per {@link
+   * Count of call sites whose statement was not found in any block (unreachable code -- see the
+   * comment in {@link #buildMethodCFG}). Incremented concurrently from the {@code emitCfgIndex}
+   * thread pool, so this must be atomic; it is instance state, not static, so it resets per {@link
    * ForwardTracer} instance/run.
    */
-  private final AtomicLong noBlockForCallSiteLine = new AtomicLong();
+  private final AtomicLong noBlockForCallSite = new AtomicLong();
 
   private final BytecodeTracer tracer;
   private final StmtAnalyzer stmtAnalyzer;

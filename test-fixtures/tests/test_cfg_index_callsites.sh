@@ -34,24 +34,27 @@ assert_json_contains "$OUT/cfg-index.json" \
           | all(. as $l | $lines | index($l) != null))' \
     "every callSiteLine is a real line of the caller"
 
-# At most one drilldown edge per child that has a line, none for line-less ones. This is
-# the general invariant: a call site whose line falls in unreachable code (SootUp's
+# Exactly one drilldown edge per child that has a callSiteStmtId, none for stmtId-less ones.
+# callSiteLine and callSiteStmtId are INDEPENDENT: a child may carry a callSiteStmtId with no
+# callSiteLine (synthetic/bridge statement that IS in a block -- the block is known, so a
+# drilldown edge is still emitted) or a callSiteLine with no callSiteStmtId (statement in NO
+# block -- unreachable code, e.g. a catch handler the block graph never reaches; SootUp's
 # getStmts(), which buildcg walks, is a superset of getBlocksSorted(), which cfg-index builds
-# blocks from) still gets a child with a callSiteLine but no block to hang a drilldown edge
-# off of. This fixture has no unreachable code, so equality happens to hold here too.
+# blocks from). Only callSiteStmtId determines whether a drilldown edge exists, because that is
+# what identifies the block.
 assert_json_contains "$OUT/cfg-index.json" \
     '.refIndex | to_entries | all(
-        ([.value.children[]? | select(.callSiteLine != null)] | length) as $withline
+        ([.value.children[]? | select(.callSiteStmtId != null)] | length) as $withstmtid
         | ([.value.edges[]? | select(.kind == "drilldown")] | length) as $dd
-        | $dd <= $withline)' \
-    "at most one drilldown edge per child with a line, none for line-less ones"
+        | $dd == $withstmtid)' \
+    "drilldown edge count equals number of children with a callSiteStmtId"
 
-# On this fixture specifically (no unreachable code) the counts match exactly, in aggregate.
+# Same invariant, in aggregate across the whole refIndex.
 assert_json_contains "$OUT/cfg-index.json" \
-    '([.refIndex[].children[]? | select(.callSiteLine != null)] | length) as $withline
+    '([.refIndex[].children[]? | select(.callSiteStmtId != null)] | length) as $withstmtid
       | ([.refIndex[].edges[]? | select(.kind == "drilldown")] | length) as $dd
-      | $withline == $dd' \
-    "fixture has no unreachable code: total drilldown edges equal total children with a line"
+      | $withstmtid == $dd' \
+    "total drilldown edges equal total children with a callSiteStmtId"
 
 # CallSiteFixture.sameLineTwice: two invokes of trim() on ONE line -- a call site is an invoke
 # STATEMENT, not a (callee, line) pair. Must yield TWO children, distinguishable only by

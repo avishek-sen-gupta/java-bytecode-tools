@@ -152,12 +152,11 @@ public class CallGraphBuilder {
         // `callsites` is NOT filtered -- library targets belong here, and are what make
         // `filtered` children (and their lines) possible downstream.
         Stmt st = call.getInvokableStmt();
-        int line = stmtAnalyzer.stmtLine(st);
-        if (line <= 0) continue;
+        int line = stmtAnalyzer.stmtLine(st); // 0 or negative when unknown -- KEEP the call site
         String stmtId = ids.globalId(st); // null when the stmt is in NO block (unreachable)
         callerSites
             .computeIfAbsent(target, k -> new ArrayList<>())
-            .add(new CallSiteRef(stmtId == null ? "" : stmtId, line));
+            .add(new CallSiteRef(stmtId == null ? "" : stmtId, Math.max(line, 0)));
       }
       if (!callees.isEmpty()) graph.put(caller, callees);
 

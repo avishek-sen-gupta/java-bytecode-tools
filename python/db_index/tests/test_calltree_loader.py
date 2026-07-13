@@ -35,15 +35,61 @@ def test_load_callees_returns_dict_of_lists(db):
 
 def test_load_callsites_dog_speak_println_has_line(db):
     callsites = load_callsites(db)
-    assert callsites[DOG_SPEAK][PRINTLN] > 0
+    assert callsites[DOG_SPEAK][PRINTLN][0].get("line", 0) > 0
 
 
-def test_load_callsites_returns_nested_dict_of_ints(db):
+def test_load_callsites_returns_one_entry_per_invoke_statement(db):
+    """The DuckDB `invocation` table is keyed on stmt_id -- a call site IS a statement.
+
+    `load_callsites` used to do MIN(line) GROUP BY (method_sig, target_sig), collapsing N
+    call sites into one line and discarding stmt_id entirely. That is the same collapse the
+    JSON path was fixed for; the DB had the right key all along.
+    """
     callsites = load_callsites(db)
-    assert isinstance(callsites, dict)
-    for caller, targets in callsites.items():
-        assert isinstance(targets, dict)
-        assert all(isinstance(line, int) for line in targets.values())
+    for targets in callsites.values():
+        for sites in targets.values():
+            assert isinstance(sites, list)
+            assert all(isinstance(s, dict) for s in sites)
+
+
+@pytest.fixture
+def repeated_db():
+    """Two invokes of the same callee from one caller -- what no fixture had, which is
+    exactly why the collapse went unnoticed."""
+    conn = duckdb.connect(":memory:")
+    conn.execute(
+        "CREATE TABLE statement (stmt_id VARCHAR, method_sig VARCHAR, line INT)"
+    )
+    conn.execute(
+        "CREATE TABLE invocation (stmt_id VARCHAR, method_sig VARCHAR, target_sig VARCHAR)"
+    )
+    conn.execute(
+        "INSERT INTO statement VALUES "
+        f"('{DOG_SPEAK}#s2', '{DOG_SPEAK}', 7), ('{DOG_SPEAK}#s5', '{DOG_SPEAK}', 10)"
+    )
+    conn.execute(
+        "INSERT INTO invocation VALUES "
+        f"('{DOG_SPEAK}#s2', '{DOG_SPEAK}', '{PRINTLN}'), "
+        f"('{DOG_SPEAK}#s5', '{DOG_SPEAK}', '{PRINTLN}')"
+    )
+    yield conn
+    conn.close()
+
+
+def test_two_invokes_of_one_callee_are_two_call_sites(repeated_db):
+    sites = load_callsites(repeated_db)[DOG_SPEAK][PRINTLN]
+    assert len(sites) == 2
+    assert sorted(s.get("line", 0) for s in sites) == [7, 10]
+    assert len({s.get("stmtId", "") for s in sites}) == 2
+
+
+def test_load_callees_deduplicates_a_repeated_callee(repeated_db):
+    """`invocation` has one row per call site, so a naive SELECT yields the callee twice.
+
+    The JSON `callees` map is deduplicated. If this one is not, build_graph walks that
+    callee once per row AND emits its per-call-site edges each time -- N*N edges.
+    """
+    assert load_callees(repeated_db)[DOG_SPEAK] == [PRINTLN]
 
 
 def test_load_method_lines_dog_speak_has_valid_range(db):

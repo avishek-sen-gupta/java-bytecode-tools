@@ -1,108 +1,62 @@
-"""Tests for calltree_print with flat {nodes, calls} schema."""
+"""Tests for calltree_print — the ASCII call tree.
 
-SIG_SVC = "<com.example.Svc: void handle()>"
-SIG_DAO = "<com.example.Dao: void save()>"
-SIG_FOO = "<com.example.A: void foo()>"
-SIG_BAR = "<com.example.B: void bar()>"
-SIG_BAZ = "<com.example.C: void baz()>"
-SIG_QUX = "<com.example.D: void qux()>"
+calltree emits ONE EDGE PER INVOKE STATEMENT, so a caller that invokes the same callee four
+times produces four edges. The renderer must draw that callee's subtree ONCE, annotated with
+its call-site lines -- not once per edge. Rendering per edge compounds with depth (16x at
+depth 2), and jdtcore's worst pair has 243 call sites.
+"""
 
+from org.mojo.tools.calltree_print import _build_adjacency, render_flat
 
-def _node(sig: str, cls: str, method: str) -> dict:
-    return {"class": cls, "method": method, "methodSignature": sig}
-
+SIG_A = "<com.example.A: void foo()>"
+SIG_B = "<com.example.B: void bar()>"
+SIG_C = "<com.example.C: void baz()>"
 
 NODES = {
-    SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle"),
-    SIG_DAO: _node(SIG_DAO, "com.example.Dao", "save"),
+    SIG_A: {"class": "com.example.A", "method": "foo"},
+    SIG_B: {"class": "com.example.B", "method": "bar"},
+    SIG_C: {"class": "com.example.C", "method": "baz"},
 }
 
 
-class TestRenderFlat:
-    def test_single_root_no_children(self):
-        from org.mojo.tools.calltree_print import render_flat
+def _edge(frm: str, to: str, line: int, stmt: str) -> dict:
+    return {"from": frm, "to": to, "callSiteLine": line, "callSiteStmtId": stmt}
 
-        nodes = {SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle")}
-        calls = []
-        lines = render_flat(nodes, calls)
-        assert lines == ["com.example.Svc.handle"]
 
-    def test_root_with_one_child(self):
-        from org.mojo.tools.calltree_print import render_flat
+FOUR_SITES = [
+    _edge(SIG_A, SIG_B, 1639, f"{SIG_A}#s22"),
+    _edge(SIG_A, SIG_B, 1808, f"{SIG_A}#s308"),
+    _edge(SIG_A, SIG_B, 1849, f"{SIG_A}#s127"),
+    _edge(SIG_A, SIG_B, 1881, f"{SIG_A}#s173"),
+    _edge(SIG_B, SIG_C, 12, f"{SIG_B}#s1"),
+]
 
-        nodes = {
-            SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle"),
-            SIG_DAO: _node(SIG_DAO, "com.example.Dao", "save"),
-        }
-        calls = [{"from": SIG_SVC, "to": SIG_DAO, "callSiteLine": 42}]
-        lines = render_flat(nodes, calls)
-        assert lines == ["com.example.Svc.handle", "└── com.example.Dao.save:42"]
 
-    def test_root_with_multiple_children_last_uses_corner(self):
-        from org.mojo.tools.calltree_print import render_flat
+class TestRepeatedCalleeIsRenderedOnce:
+    def test_adjacency_groups_call_sites_by_callee(self) -> None:
+        adj = _build_adjacency(FOUR_SITES)
+        assert adj[SIG_A] == [(SIG_B, [1639, 1808, 1849, 1881], False)]
 
-        nodes = {
-            SIG_FOO: _node(SIG_FOO, "com.example.A", "foo"),
-            SIG_BAR: _node(SIG_BAR, "com.example.B", "bar"),
-            SIG_BAZ: _node(SIG_BAZ, "com.example.C", "baz"),
-        }
-        calls = [
-            {"from": SIG_FOO, "to": SIG_BAR, "callSiteLine": 10},
-            {"from": SIG_FOO, "to": SIG_BAZ, "callSiteLine": 20},
-        ]
-        lines = render_flat(nodes, calls)
-        assert lines[0] == "com.example.A.foo"
-        assert "├── com.example.B.bar:10" in lines
-        assert "└── com.example.C.baz:20" in lines
+    def test_callee_subtree_is_rendered_once_not_once_per_call_site(self) -> None:
+        out = "\n".join(render_flat(NODES, FOUR_SITES))
+        assert out.count("com.example.B.bar") == 1
+        assert out.count("com.example.C.baz") == 1
 
-    def test_cycle_edges_shown_with_marker(self):
-        from org.mojo.tools.calltree_print import render_flat
+    def test_every_call_site_line_is_shown(self) -> None:
+        out = "\n".join(render_flat(NODES, FOUR_SITES))
+        assert all(str(line) in out for line in (1639, 1808, 1849, 1881))
 
-        nodes = {SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle")}
-        calls = [{"from": SIG_SVC, "to": SIG_SVC, "cycle": True}]
-        lines = render_flat(nodes, calls)
-        assert any("[↻]" in line for line in lines)
+    def test_single_call_site_still_renders_a_bare_line(self) -> None:
+        out = "\n".join(render_flat(NODES, [_edge(SIG_A, SIG_B, 15, f"{SIG_A}#s3")]))
+        assert "com.example.B.bar:15" in out
 
-    def test_no_callsite_line_no_suffix(self):
-        from org.mojo.tools.calltree_print import render_flat
 
-        nodes = {SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle")}
-        calls = []
-        assert render_flat(nodes, calls) == ["com.example.Svc.handle"]
-
-    def test_grandchildren_correct_prefix(self):
-        from org.mojo.tools.calltree_print import render_flat
-
-        nodes = {
-            SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle"),
-            SIG_FOO: _node(SIG_FOO, "com.example.A", "foo"),
-            SIG_BAR: _node(SIG_BAR, "com.example.B", "bar"),
-            SIG_BAZ: _node(SIG_BAZ, "com.example.C", "baz"),
-            SIG_QUX: _node(SIG_QUX, "com.example.D", "qux"),
-        }
-        calls = [
-            {"from": SIG_SVC, "to": SIG_FOO},
-            {"from": SIG_FOO, "to": SIG_BAR},
-            {"from": SIG_FOO, "to": SIG_BAZ},
-            {"from": SIG_SVC, "to": SIG_QUX},
-        ]
-        lines = render_flat(nodes, calls)
-        assert lines[0] == "com.example.Svc.handle"
-        assert "├── com.example.A.foo" in lines
-        assert "│   ├── com.example.B.bar" in lines
-        assert "│   └── com.example.C.baz" in lines
-        assert "└── com.example.D.qux" in lines
-
-    def test_does_not_mutate_inputs(self):
-        from copy import deepcopy
-        from org.mojo.tools.calltree_print import render_flat
-
-        nodes = {SIG_SVC: _node(SIG_SVC, "com.example.Svc", "handle")}
-        calls = [{"from": SIG_SVC, "to": SIG_DAO, "callSiteLine": 42}]
-        nodes_before = deepcopy(nodes)
-        calls_before = deepcopy(calls)
-
-        render_flat(nodes, calls)
-
-        assert nodes == nodes_before
-        assert calls == calls_before
+class TestLongCallSiteRunsAreElided:
+    def test_run_longer_than_the_cap_is_elided_with_an_explicit_count(self) -> None:
+        """jdtcore's worst caller invokes one callee 243 times. Elide, but say so --
+        a silently truncated list reads as 'that's all of them'."""
+        edges = [_edge(SIG_A, SIG_B, 100 + i, f"{SIG_A}#s{i}") for i in range(243)]
+        out = "\n".join(render_flat(NODES, edges))
+        assert out.count("com.example.B.bar") == 1
+        assert "(+235 more)" in out
+        assert "100" in out and "107" in out

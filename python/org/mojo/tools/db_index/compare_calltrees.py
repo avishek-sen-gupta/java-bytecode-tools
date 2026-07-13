@@ -16,6 +16,25 @@ import sys
 from pathlib import Path
 from typing import TypedDict
 
+EdgeKey = tuple[str, str, str]
+
+
+def edge_key(call: dict) -> EdgeKey:
+    """(caller, callee, call-site statement) -- the identity of a call EDGE.
+
+    (from, to) is NOT the identity. A caller may invoke the same callee from several
+    statements, and each is a distinct call site. Keyed on the pair alone, this tool cannot
+    see three of a pair's four call sites disappear -- which is precisely the divergence it
+    exists to catch.
+
+    An unreachable call site has no statement id; it keys on "" and stays comparable.
+    """
+    return (call["from"], call["to"], call.get("callSiteStmtId", ""))
+
+
+def edge_keys(calls: list[dict]) -> set[EdgeKey]:
+    return {edge_key(c) for c in calls}
+
 
 class _CalltreeResult(TypedDict):
     nodes: dict[str, object]
@@ -86,8 +105,8 @@ def main() -> None:
     only_fw = fw_nodes - db_nodes
     only_db = db_nodes - fw_nodes
 
-    fw_edges = {(c["from"], c["to"]) for c in fw_out["calls"]}
-    db_edges = {(c["from"], c["to"]) for c in db_out["calls"]}
+    fw_edges = edge_keys(fw_out["calls"])
+    db_edges = edge_keys(db_out["calls"])
     common_edges = fw_edges & db_edges
     only_fw_edges = fw_edges - db_edges
     only_db_edges = db_edges - fw_edges

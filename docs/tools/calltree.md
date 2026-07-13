@@ -35,7 +35,23 @@ Walks the call graph from a named entry point (forward) or toward a target metho
 ## Output Schema — flat `{nodes, calls, metadata}` graph
 
 `nodes` is a DICT keyed by method signature, not an array. Each edge in `calls` carries
-`edge_info` (always present, possibly empty) plus an optional `callSiteLine`.
+`edge_info` (always present, possibly empty) plus an optional `callSiteLine` and
+`callSiteStmtId`.
+
+**`calls` has one edge per invoke STATEMENT, not one per `(caller, callee)` pair.** A call site
+is an invoke statement, identified by `callSiteStmtId` — the same `<method-signature>#sN` id
+`buildcg` records in its `callsites` map and `cfg-index` puts on its children. If a method calls
+the same target from four statements, the same `from`/`to` pair appears **four times** in `calls`,
+each edge carrying its own `callSiteLine` and `callSiteStmtId`. Two invokes of one callee on the
+*same* source line are still two edges: they share a `callSiteLine` and differ in `callSiteStmtId`.
+
+`callSiteLine` and `callSiteStmtId` are **independent** — either may be absent. An unreachable
+statement has no id; a synthetic or bridge statement has no line.
+
+Consumers that need one row per `(caller, callee)` must group the edges themselves.
+`calltree-print` does this: it draws a repeated callee's subtree **once**, labelled with all of its
+call-site lines (`B.bar:1639,1808,1849,1881`), eliding long runs as `(+N more)`. Rendering one
+subtree per edge would redraw the whole subtree once per call site, compounding with depth.
 
 ```json
 {
@@ -84,7 +100,9 @@ Walks the call graph from a named entry point (forward) or toward a target metho
 - `calls[].filtered: true` — top-level flag on the edge; callee was out of scope (not matching
   `--pattern`) and was not expanded further
 - `calls[].cycle: true` — top-level flag on the edge; recursive call, not expanded further
-- `calls[].callSiteLine` — source line of the call site, when known
+- `calls[].callSiteLine` — source line of this call site, when known
+- `calls[].callSiteStmtId` — id of the invoke statement, when the statement is reachable. This is
+  the call site's identity: it is what distinguishes two invokes of the same callee
 
 ## Examples
 

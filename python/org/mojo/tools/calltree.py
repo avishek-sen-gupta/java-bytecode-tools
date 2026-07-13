@@ -15,8 +15,8 @@ import re
 import sys
 from collections.abc import Mapping
 from pathlib import Path
+from typing import TypedDict
 
-from org.mojo.tools.callsite_compat import first_line
 from org.mojo.tools.node_types import NodeType
 
 
@@ -54,6 +54,46 @@ def find_target_sig(cls: str, method: str, all_sigs: set[str]) -> str:
     return next((sig for sig in all_sigs if entry_re.match(sig)), "")
 
 
+class CallSite(TypedDict, total=False):
+    """One invoke statement. `line` and `stmtId` are independent -- either may be absent:
+    an unreachable statement has no id, a synthetic/bridge statement has no line."""
+
+    stmtId: str
+    line: int
+
+
+CallSites = Mapping[str, Mapping[str, list[CallSite]]]
+
+
+def call_sites_of(callsites: CallSites, caller: str, callee: str) -> list[CallSite]:
+    """The invoke statements by which `caller` calls `callee` -- one entry per call site.
+
+    A callee with no recorded call site still yields ONE (empty) site, so it still gets an
+    edge: this fixes edges, not reachability.
+    """
+    sites = callsites.get(caller, {}).get(callee, [])
+    if not isinstance(sites, list) or (sites and not isinstance(sites[0], dict)):
+        raise ValueError(
+            "callgraph.json predates the per-call-site schema (callsites must map each "
+            "callee to a LIST of {stmtId, line} objects, one per invoke statement). "
+            "Run buildcg again to rebuild it."
+        )
+    return list(sites) if sites else [{}]
+
+
+def _call_edge(caller_sig: str, sig: str, site: CallSite, **extra: bool) -> dict:
+    """One edge for one invoke statement. Line and stmtId are independent: either can be
+    absent (an unreachable statement has no id; a synthetic one has no line)."""
+    edge: dict = {"from": caller_sig, "to": sig, **extra, "edge_info": {}}
+    line = site.get("line", 0)
+    if line > 0:
+        edge["callSiteLine"] = line
+    stmt_id = site.get("stmtId", "")
+    if stmt_id:
+        edge["callSiteStmtId"] = stmt_id
+    return edge
+
+
 def build_graph(
     sig: str,
     cg: dict[str, list[str]],
@@ -62,13 +102,14 @@ def build_graph(
     visited: set[str],
     nodes: dict[str, dict],
     calls: list[dict],
-    callsites: Mapping[str, Mapping[str, int | list[int]]],
+    callsites: CallSites,
     method_lines: dict[str, dict],
     caller_sig: str,
     depth: int,
     stats: dict,
     max_depth: int = 0,
     scope_sigs: frozenset[str] = frozenset(),
+    call_site: CallSite = {},
 ) -> bool:
     """DFS from sig, populating nodes and calls in place.
 
@@ -84,31 +125,17 @@ def build_graph(
         in_scope = sig in scope_sigs
 
     if sig in on_path:
-        callsite_line = (
-            first_line(callsites.get(caller_sig, {}).get(sig, 0)) if caller_sig else 0
-        )
-        edge: dict = {"from": caller_sig, "to": sig, "cycle": True, "edge_info": {}}
-        if callsite_line > 0:
-            edge["callSiteLine"] = callsite_line
-        calls.append(edge)
+        calls.append(_call_edge(caller_sig, sig, call_site, cycle=True))
         print(f"[calltree] cycle detected at depth {depth}: {sig}", file=sys.stderr)
         return in_scope
 
     if not in_scope:
         if caller_sig:
-            callsite_line = first_line(callsites.get(caller_sig, {}).get(sig, 0))
-            edge = {"from": caller_sig, "to": sig, "filtered": True, "edge_info": {}}
-            if callsite_line > 0:
-                edge["callSiteLine"] = callsite_line
-            calls.append(edge)
+            calls.append(_call_edge(caller_sig, sig, call_site, filtered=True))
         return False
 
     if caller_sig:
-        callsite_line = first_line(callsites.get(caller_sig, {}).get(sig, 0))
-        edge = {"from": caller_sig, "to": sig, "edge_info": {}}
-        if callsite_line > 0:
-            edge["callSiteLine"] = callsite_line
-        calls.append(edge)
+        calls.append(_call_edge(caller_sig, sig, call_site))
 
     if sig in visited:
         return True
@@ -131,22 +158,24 @@ def build_graph(
 
     on_path.add(sig)
     for callee in cg.get(sig, []):
-        build_graph(
-            callee,
-            cg,
-            pat,
-            on_path,
-            visited,
-            nodes,
-            calls,
-            callsites,
-            method_lines,
-            sig,
-            depth + 1,
-            stats,
-            max_depth,
-            scope_sigs,
-        )
+        for site in call_sites_of(callsites, sig, callee):
+            build_graph(
+                callee,
+                cg,
+                pat,
+                on_path,
+                visited,
+                nodes,
+                calls,
+                callsites,
+                method_lines,
+                sig,
+                depth + 1,
+                stats,
+                max_depth,
+                scope_sigs,
+                site,
+            )
     on_path.remove(sig)
     return True
 
@@ -238,25 +267,26 @@ def enumerate_chains(
 
 def build_frames_graph(
     chains: list[list[str]],
-    callsites: Mapping[str, Mapping[str, int | list[int]]],
+    callsites: CallSites,
     method_lines: dict[str, dict],
 ) -> tuple[dict[str, dict], list[dict]]:
-    """Build flat nodes+calls from a list of [root, ..., target] sig chains."""
+    """Build flat nodes+calls from a list of [root, ..., target] sig chains.
+
+    One edge per invoke STATEMENT, so the dedup key is (caller, callee, stmtId): a chain
+    that passes through a caller which invokes the callee four times yields four edges.
+    """
     all_sigs = {sig for chain in chains for sig in chain}
     nodes: dict[str, dict] = {sig: _node_entry(sig, method_lines) for sig in all_sigs}
     calls: list[dict] = []
-    seen_edges: set[tuple[str, str]] = set()
+    seen_edges: set[tuple[str, str, str]] = set()
     for chain in chains:
-        for i in range(len(chain) - 1):
-            caller = chain[i]
-            callee = chain[i + 1]
-            if (caller, callee) not in seen_edges:
-                seen_edges.add((caller, callee))
-                callsite_line = first_line(callsites.get(caller, {}).get(callee, 0))
-                edge: dict = {"from": caller, "to": callee, "edge_info": {}}
-                if callsite_line > 0:
-                    edge["callSiteLine"] = callsite_line
-                calls.append(edge)
+        for caller, callee in zip(chain, chain[1:]):
+            for site in call_sites_of(callsites, caller, callee):
+                key = (caller, callee, site.get("stmtId", ""))
+                if key in seen_edges:
+                    continue
+                seen_edges.add(key)
+                calls.append(_call_edge(caller, callee, site))
     return nodes, calls
 
 
@@ -302,7 +332,7 @@ def main() -> None:
         cg_data: dict = json.load(f)
 
     cg: dict[str, list[str]] = cg_data.get("callees", cg_data)
-    callsites: dict[str, dict[str, int | list[int]]] = cg_data.get("callsites", {})
+    callsites: CallSites = cg_data.get("callsites", {})
     method_lines: dict[str, dict] = cg_data.get("methodLines", {})
     callee_sigs = {sig for callee_list in cg.values() for sig in callee_list}
     all_sigs: set[str] = set(cg.keys()) | callee_sigs | set(method_lines.keys())

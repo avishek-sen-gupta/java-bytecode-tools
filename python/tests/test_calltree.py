@@ -161,7 +161,7 @@ class TestBuildGraph:
             set(),
             nodes,
             calls,
-            {SIG_A: {SIG_B: 15}},
+            {SIG_A: {SIG_B: [{"stmtId": f"{SIG_A}#s3", "line": 15}]}},
             METHOD_LINES,
             "",
             0,
@@ -181,7 +181,7 @@ class TestBuildGraph:
             set(),
             nodes,
             calls,
-            {SIG_A: {SIG_B: 15}},
+            {SIG_A: {SIG_B: [{"stmtId": f"{SIG_A}#s3", "line": 15}]}},
             METHOD_LINES,
             "",
             0,
@@ -275,8 +275,8 @@ class TestBuildGraph:
     def test_does_not_mutate_inputs(self):
         from org.mojo.tools.calltree import build_graph
 
-        callsites_in = {SIG_A: {SIG_B: 15}}
-        orig_callsites = {SIG_A: {SIG_B: 15}}
+        callsites_in = {SIG_A: {SIG_B: [{"stmtId": f"{SIG_A}#s3", "line": 15}]}}
+        orig_callsites = {SIG_A: {SIG_B: [{"stmtId": f"{SIG_A}#s3", "line": 15}]}}
         method_lines_in = {SIG_A: {"line_start": 10, "line_end": 20}}
         orig_method_lines = {SIG_A: {"line_start": 10, "line_end": 20}}
         nodes, calls = {}, []
@@ -381,8 +381,11 @@ CALLEES = {
 }
 
 CALLSITES = {
-    SIG_MAIN: {SIG_SVC: 10, SIG_UTIL: 12},
-    SIG_SVC: {SIG_DAO: 35},
+    SIG_MAIN: {
+        SIG_SVC: [{"stmtId": f"{SIG_MAIN}#s2", "line": 10}],
+        SIG_UTIL: [{"stmtId": f"{SIG_MAIN}#s7", "line": 12}],
+    },
+    SIG_SVC: {SIG_DAO: [{"stmtId": f"{SIG_SVC}#s4", "line": 35}]},
 }
 
 
@@ -634,3 +637,142 @@ class TestBuildGraphScopeFilter:
         assert SIG_A in nodes
         assert SIG_B in nodes
         assert SIG_C in nodes
+
+
+def _site(sig: str, n: int, line: int) -> dict:
+    return {"stmtId": f"{sig}#s{n}", "line": line}
+
+
+class TestPerCallSiteEdges:
+    """A call site is an invoke STATEMENT. Four invokes of one callee are four edges.
+
+    calltree used to iterate `callees` -- a list deduplicated to one entry per
+    (caller, callee) pair -- so it could not emit more than one edge per pair no matter
+    what the line said. The call sites were in `callsites` the whole time; it iterated
+    the wrong map. Measured on jdtcore: 96,095 pairs vs 169,928 real call sites.
+    """
+
+    def test_four_invokes_of_one_callee_yield_four_edges(self):
+        from org.mojo.tools.calltree import build_graph
+
+        nodes, calls = {}, []
+        build_graph(
+            SIG_A,
+            _cg([(SIG_A, [SIG_B]), (SIG_B, [])]),
+            _pat("com.example"),
+            set(),
+            set(),
+            nodes,
+            calls,
+            {
+                SIG_A: {
+                    SIG_B: [
+                        _site(SIG_A, 22, 1639),
+                        _site(SIG_A, 308, 1808),
+                        _site(SIG_A, 127, 1849),
+                        _site(SIG_A, 173, 1881),
+                    ]
+                }
+            },
+            METHOD_LINES,
+            "",
+            0,
+            {"visited": 0, "max_depth": 0},
+        )
+        edges = [c for c in calls if c["from"] == SIG_A and c["to"] == SIG_B]
+        assert len(edges) == 4
+        assert sorted(e["callSiteLine"] for e in edges) == [1639, 1808, 1849, 1881]
+        assert len({e["callSiteStmtId"] for e in edges}) == 4
+
+    def test_each_edge_carries_its_own_statements_line_not_the_minimum(self):
+        """The assertion the collapsed model could not make."""
+        from org.mojo.tools.calltree import build_graph
+
+        nodes, calls = {}, []
+        build_graph(
+            SIG_A,
+            _cg([(SIG_A, [SIG_B]), (SIG_B, [])]),
+            _pat("com.example"),
+            set(),
+            set(),
+            nodes,
+            calls,
+            {SIG_A: {SIG_B: [_site(SIG_A, 22, 1639), _site(SIG_A, 308, 1808)]}},
+            METHOD_LINES,
+            "",
+            0,
+            {"visited": 0, "max_depth": 0},
+        )
+        by_stmt = {
+            c["callSiteStmtId"]: c["callSiteLine"] for c in calls if c["to"] == SIG_B
+        }
+        assert by_stmt == {f"{SIG_A}#s22": 1639, f"{SIG_A}#s308": 1808}
+
+    def test_repeated_callee_does_not_walk_its_subtree_more_than_once(self):
+        """Four edges must NOT mean four subtree walks. jdtcore's worst pair has 243
+        call sites; walking the subtree 243 times, compounding with depth, is a hang."""
+        from org.mojo.tools.calltree import build_graph
+
+        nodes, calls, stats = {}, [], {"visited": 0, "max_depth": 0}
+        build_graph(
+            SIG_A,
+            _cg([(SIG_A, [SIG_B]), (SIG_B, [SIG_C]), (SIG_C, [])]),
+            _pat("com.example"),
+            set(),
+            set(),
+            nodes,
+            calls,
+            {SIG_A: {SIG_B: [_site(SIG_A, i, 100 + i) for i in range(4)]}},
+            METHOD_LINES,
+            "",
+            0,
+            stats,
+        )
+        assert len([c for c in calls if c["to"] == SIG_B]) == 4
+        # B->C walked exactly once, not four times
+        assert len([c for c in calls if c["to"] == SIG_C]) == 1
+        assert stats["visited"] == 3
+
+    def test_callee_with_no_recorded_call_site_still_yields_one_edge(self):
+        """Reachability must not change. This fixes edges, not the call graph."""
+        from org.mojo.tools.calltree import build_graph
+
+        nodes, calls = {}, []
+        build_graph(
+            SIG_A,
+            _cg([(SIG_A, [SIG_B]), (SIG_B, [])]),
+            _pat("com.example"),
+            set(),
+            set(),
+            nodes,
+            calls,
+            {},
+            METHOD_LINES,
+            "",
+            0,
+            {"visited": 0, "max_depth": 0},
+        )
+        assert len([c for c in calls if c["to"] == SIG_B]) == 1
+        assert SIG_B in nodes
+
+    def test_unreachable_call_site_omits_stmt_id_but_still_emits_an_edge(self):
+        from org.mojo.tools.calltree import build_graph
+
+        nodes, calls = {}, []
+        build_graph(
+            SIG_A,
+            _cg([(SIG_A, [SIG_B]), (SIG_B, [])]),
+            _pat("com.example"),
+            set(),
+            set(),
+            nodes,
+            calls,
+            {SIG_A: {SIG_B: [{"line": 1066}]}},
+            METHOD_LINES,
+            "",
+            0,
+            {"visited": 0, "max_depth": 0},
+        )
+        edge = next(c for c in calls if c["to"] == SIG_B)
+        assert edge["callSiteLine"] == 1066
+        assert "callSiteStmtId" not in edge

@@ -7,6 +7,7 @@ import re
 import sys
 from pathlib import Path
 
+from org.mojo.tools.calltree import CallSites
 from org.mojo.tools.calltree import build_graph as _calltree_build_graph
 from org.mojo.tools.node_types import NodeType
 from org.mojo.tools.j2ee.jspmap.jsp_parser import ELAction, parse_jsps
@@ -159,7 +160,7 @@ def _graft_action(
     action: ELAction,
     bean_map: dict[str, BeanInfo],
     call_graph: dict[str, list[str]],
-    callsites: dict[str, dict[str, int | list[int]]],
+    callsites: CallSites,
     method_lines: dict[str, dict],
     pat: re.Pattern,
     nodes: dict[str, dict],
@@ -267,7 +268,7 @@ def run(
     log.info("Loading call graph from %s...", call_graph_path)
     cg_data: dict = json.loads(call_graph_path.read_text())
     call_graph: dict[str, list[str]] = cg_data.get("callees", cg_data)
-    callsites: dict[str, dict[str, int | list[int]]] = cg_data.get("callsites", {})
+    callsites: CallSites = cg_data.get("callsites", {})
     method_lines: dict[str, dict] = cg_data.get("methodLines", {})
     log.info("Call graph loaded: %d callers", len(call_graph))
 

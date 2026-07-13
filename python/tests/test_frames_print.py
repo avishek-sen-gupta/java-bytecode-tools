@@ -139,3 +139,49 @@ class TestFormatFrames:
         }
         result = format_frames(data)
         assert "com.example.App" in result
+
+
+class TestRepeatedCallSitesInAChain:
+    """calltree emits one edge per invoke STATEMENT, so a caller that invokes a callee four
+    times yields four A->B edges. `_callsite_for` used to return the FIRST match, so every
+    chain through that hop printed the same arbitrary line as though it were the only one.
+
+    The hop is annotated with every call-site line instead of enumerating one path per site:
+    a chain of 3 such hops would otherwise be 4x4x4 = 64 chains.
+    """
+
+    def test_hop_shows_every_call_site_line_not_just_the_first(self) -> None:
+        from org.mojo.tools.frames_print import _callsite_lines
+
+        a, b = "<com.example.A: void foo()>", "<com.example.B: void bar()>"
+        calls = [
+            {"from": a, "to": b, "callSiteLine": 1849, "callSiteStmtId": f"{a}#s127"},
+            {"from": a, "to": b, "callSiteLine": 1639, "callSiteStmtId": f"{a}#s22"},
+            {"from": a, "to": b, "callSiteLine": 1881, "callSiteStmtId": f"{a}#s173"},
+        ]
+        assert _callsite_lines(a, b, calls) == [1639, 1849, 1881]
+
+    def test_chain_renders_all_call_site_lines_for_a_repeated_hop(self) -> None:
+        from org.mojo.tools.frames_print import format_path
+
+        a, b = "<com.example.A: void foo()>", "<com.example.B: void bar()>"
+        nodes = {
+            a: {
+                "class": "com.example.A",
+                "method": "foo",
+                "lineStart": 1,
+                "lineEnd": 9,
+            },
+            b: {
+                "class": "com.example.B",
+                "method": "bar",
+                "lineStart": 1,
+                "lineEnd": 9,
+            },
+        }
+        calls = [
+            {"from": a, "to": b, "callSiteLine": 1639, "callSiteStmtId": f"{a}#s22"},
+            {"from": a, "to": b, "callSiteLine": 1808, "callSiteStmtId": f"{a}#s308"},
+        ]
+        out = format_path([a, b], nodes, calls, 0)
+        assert "@L1639,1808" in out

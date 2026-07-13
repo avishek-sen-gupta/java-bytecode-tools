@@ -69,14 +69,19 @@ def format_frame(node: dict) -> str:
     return f"{cls}.{method}  L{line_start}-{line_end}  ({line_count} lines)"
 
 
-def _callsite_for(caller: str, callee: str, calls: list[dict]) -> int:
-    return next(
-        (
-            c.get("callSiteLine", 0)
-            for c in calls
-            if c["from"] == caller and c["to"] == callee
-        ),
-        0,
+def _callsite_lines(caller: str, callee: str, calls: list[dict]) -> list[int]:
+    """Every line at which `caller` invokes `callee`.
+
+    calltree emits one edge per invoke STATEMENT, so this hop may have several. Taking the
+    first match would print one arbitrary line as though it were the only call site. The
+    chain is annotated with all of them rather than enumerated once per site: three such
+    hops would otherwise be 4x4x4 = 64 chains.
+    """
+    return sorted(
+        c.get("callSiteLine", 0)
+        for c in calls
+        if c["from"] == caller and c["to"] == callee
+        if c.get("callSiteLine", 0) > 0
     )
 
 
@@ -89,8 +94,9 @@ def format_path(
         if i == 0:
             callsite_str = ""
         else:
-            callsite = _callsite_for(path[i - 1], sig, calls)
-            callsite_str = f"@L{callsite}  " if callsite > 0 else ""
+            callsites = _callsite_lines(path[i - 1], sig, calls)
+            joined = ",".join(str(line) for line in callsites)
+            callsite_str = f"@L{joined}  " if callsites else ""
         prefix = _INDENT + (_BRANCH if i > 0 else "")
         extra_indent = _INDENT + _PIPE * (i - 1) if i > 1 else ""
         lines.append(f"{extra_indent}{prefix}{callsite_str}{format_frame(node)}")

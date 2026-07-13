@@ -72,7 +72,8 @@ class CfgIndexCommand extends BaseCommand {
 
       BytecodeTracer tracer = new BytecodeTracer(parent.classpath, parent.prefixes, callGraphFile);
       ForwardTracer forwardTracer = new ForwardTracer(tracer);
-      Function<String, List<String>> calleeProvider = forwardTracer.buildCalleeProvider();
+      Function<String, List<ForwardTracer.CallSite>> calleeProvider =
+          forwardTracer.buildCalleeProvider();
 
       if (isRooted()) {
         runRooted(tracer, forwardTracer, calleeProvider);
@@ -110,7 +111,7 @@ class CfgIndexCommand extends BaseCommand {
   private void runWholeProgram(
       BytecodeTracer tracer,
       ForwardTracer forwardTracer,
-      Function<String, List<String>> calleeProvider)
+      Function<String, List<ForwardTracer.CallSite>> calleeProvider)
       throws Exception {
     System.err.println("[cfg-index] Loading project classes...");
     Map<String, SootMethod> sigToMethod = indexProjectMethods(tracer);
@@ -121,7 +122,7 @@ class CfgIndexCommand extends BaseCommand {
   private void runRooted(
       BytecodeTracer tracer,
       ForwardTracer forwardTracer,
-      Function<String, List<String>> calleeProvider)
+      Function<String, List<ForwardTracer.CallSite>> calleeProvider)
       throws Exception {
     SootMethod root =
         fromMethod != null && !fromMethod.isBlank()

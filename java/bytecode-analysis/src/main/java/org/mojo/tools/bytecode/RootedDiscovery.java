@@ -19,10 +19,10 @@ public class RootedDiscovery {
   public record Discovered(DiscoveryResult discovery, Map<String, SootMethod> sigToMethod) {}
 
   private final CalleeClassifier classifier;
-  private final Function<String, List<String>> calleeProvider;
+  private final Function<String, List<ForwardTracer.CallSite>> calleeProvider;
 
   public RootedDiscovery(
-      CalleeClassifier classifier, Function<String, List<String>> calleeProvider) {
+      CalleeClassifier classifier, Function<String, List<ForwardTracer.CallSite>> calleeProvider) {
     this.classifier = classifier;
     this.calleeProvider = calleeProvider;
   }
@@ -53,12 +53,14 @@ public class RootedDiscovery {
       if (!visited.add(sig)) continue;
 
       List<DiscoveryResult.CalleeEntry> entries = new ArrayList<>();
-      for (String calleeSig : calleeProvider.apply(sig)) {
-        Optional<SootMethod> callee = classifier.resolve(calleeSig);
-        entries.add(new DiscoveryResult.CalleeEntry(calleeSig, classifier.classify(callee)));
-        if (callee.isPresent() && !visited.contains(calleeSig)) {
-          sigToMethod.put(calleeSig, callee.get());
-          stack.push(calleeSig);
+      for (ForwardTracer.CallSite site : calleeProvider.apply(sig)) {
+        Optional<SootMethod> callee = classifier.resolve(site.signature());
+        entries.add(
+            new DiscoveryResult.CalleeEntry(
+                site.signature(), classifier.classify(callee), site.line()));
+        if (callee.isPresent() && !visited.contains(site.signature())) {
+          sigToMethod.put(site.signature(), callee.get());
+          stack.push(site.signature());
         }
       }
       calleeMap.put(sig, entries);

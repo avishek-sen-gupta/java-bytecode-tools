@@ -3,6 +3,7 @@ package org.mojo.tools.bytecode;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Paths;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,9 +37,22 @@ class RootedDiscoveryTest {
     return m.get();
   }
 
-  /** A callee provider backed by a fixed map — lets us test graph shapes without bytecode. */
-  private Function<String, List<String>> providerOf(Map<String, List<String>> edges) {
+  /** A callee provider backed by fixed (signature, line) pairs. */
+  private Function<String, List<ForwardTracer.CallSite>> siteProviderOf(
+      Map<String, List<ForwardTracer.CallSite>> edges) {
     return sig -> edges.getOrDefault(sig, List.of());
+  }
+
+  /** Build a single-site provider for a simple caller -> [callees] map, each at line 1. */
+  private Function<String, List<ForwardTracer.CallSite>> providerOf(
+      Map<String, List<String>> edges) {
+    Map<String, List<ForwardTracer.CallSite>> sites = new LinkedHashMap<>();
+    edges.forEach(
+        (caller, callees) ->
+            sites.put(
+                caller,
+                callees.stream().map(callee -> new ForwardTracer.CallSite(callee, 1)).toList()));
+    return siteProviderOf(sites);
   }
 
   @Test
@@ -58,7 +72,7 @@ class RootedDiscoveryTest {
     assertTrue(found.discovery().normalMethods().contains(SERVICE));
     assertTrue(found.sigToMethod().containsKey(SERVICE), "callee must carry its SootMethod");
     assertEquals(
-        List.of(new DiscoveryResult.CalleeEntry(SERVICE, Classification.NORMAL)),
+        List.of(new DiscoveryResult.CalleeEntry(SERVICE, Classification.NORMAL, 1)),
         found.discovery().calleeMap().get(CONTROLLER));
   }
 
@@ -71,7 +85,7 @@ class RootedDiscoveryTest {
 
     assertEquals(java.util.Set.of(SERVICE), found.discovery().normalMethods());
     assertEquals(
-        List.of(new DiscoveryResult.CalleeEntry(lib, Classification.FILTERED)),
+        List.of(new DiscoveryResult.CalleeEntry(lib, Classification.FILTERED, 1)),
         found.discovery().calleeMap().get(SERVICE));
   }
 
@@ -84,7 +98,7 @@ class RootedDiscoveryTest {
     assertEquals(java.util.Set.of(SERVICE), found.discovery().normalMethods());
     // The back-edge is a plain ref, NOT a cycle -- see the CYCLE constraint in the plan header.
     assertEquals(
-        List.of(new DiscoveryResult.CalleeEntry(SERVICE, Classification.NORMAL)),
+        List.of(new DiscoveryResult.CalleeEntry(SERVICE, Classification.NORMAL, 1)),
         found.discovery().calleeMap().get(SERVICE));
   }
 
@@ -98,7 +112,7 @@ class RootedDiscoveryTest {
 
     assertEquals(java.util.Set.of(CONTROLLER, SERVICE), found.discovery().normalMethods());
     assertEquals(
-        List.of(new DiscoveryResult.CalleeEntry(CONTROLLER, Classification.NORMAL)),
+        List.of(new DiscoveryResult.CalleeEntry(CONTROLLER, Classification.NORMAL, 1)),
         found.discovery().calleeMap().get(SERVICE));
   }
 
@@ -144,13 +158,47 @@ class RootedDiscoveryTest {
     assertEquals(java.util.Set.of(root, a, b, c), found.discovery().normalMethods());
     assertEquals(1, java.util.Collections.frequency(found.sigToMethod().keySet(), c));
     assertEquals(
-        List.of(new DiscoveryResult.CalleeEntry(c, Classification.NORMAL)),
+        List.of(new DiscoveryResult.CalleeEntry(c, Classification.NORMAL, 1)),
         found.discovery().calleeMap().get(a),
         "A must list C as a NORMAL callee");
     assertEquals(
-        List.of(new DiscoveryResult.CalleeEntry(c, Classification.NORMAL)),
+        List.of(new DiscoveryResult.CalleeEntry(c, Classification.NORMAL, 1)),
         found.discovery().calleeMap().get(b),
         "B must list C as a NORMAL callee");
+  }
+
+  @Test
+  void aCalleeCalledFromTwoLinesYieldsTwoEntries() {
+    RootedDiscovery d =
+        new RootedDiscovery(
+            classifier(),
+            siteProviderOf(
+                Map.of(
+                    CONTROLLER,
+                    List.of(
+                        new ForwardTracer.CallSite(SERVICE, 10),
+                        new ForwardTracer.CallSite(SERVICE, 20)))));
+    RootedDiscovery.Discovered found = d.discoverFrom(CONTROLLER, method(CONTROLLER));
+
+    List<DiscoveryResult.CalleeEntry> entries = found.discovery().calleeMap().get(CONTROLLER);
+    assertEquals(2, entries.size(), "two call sites must yield two entries");
+    assertEquals(
+        List.of(10, 20), entries.stream().map(DiscoveryResult.CalleeEntry::callSiteLine).toList());
+    // ...but the method itself is discovered ONCE
+    assertEquals(java.util.Set.of(CONTROLLER, SERVICE), found.discovery().normalMethods());
+    assertEquals(1, found.sigToMethod().keySet().stream().filter(SERVICE::equals).count());
+  }
+
+  @Test
+  void calleeEntryCarriesTheLine() {
+    RootedDiscovery d =
+        new RootedDiscovery(
+            classifier(),
+            siteProviderOf(Map.of(CONTROLLER, List.of(new ForwardTracer.CallSite(SERVICE, 42)))));
+    RootedDiscovery.Discovered found = d.discoverFrom(CONTROLLER, method(CONTROLLER));
+    assertEquals(
+        List.of(new DiscoveryResult.CalleeEntry(SERVICE, Classification.NORMAL, 42)),
+        found.discovery().calleeMap().get(CONTROLLER));
   }
 
   @Test

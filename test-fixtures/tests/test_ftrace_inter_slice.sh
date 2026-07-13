@@ -45,8 +45,8 @@ assert_json_contains "$OUT/sliced-to.json" \
     "--to: trace root is ComplexService (trace root)"
 
 assert_json_contains "$OUT/sliced-to.json" \
-    '.trace.children | length == 1' \
-    "--to: one path reaches ExceptionService"
+    '.trace.children | length == 2' \
+    "--to: two call sites reach ExceptionService (entryMethod calls handleException twice)"
 
 assert_json_contains "$OUT/sliced-to.json" \
     '.trace.children[0] | .class == "com.example.app.ExceptionService"' \

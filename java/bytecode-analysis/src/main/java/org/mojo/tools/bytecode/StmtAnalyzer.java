@@ -2,7 +2,6 @@ package org.mojo.tools.bytecode;
 
 import java.util.*;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.mojo.tools.bytecode.output.SourceLine;
 import org.mojo.tools.bytecode.output.StmtDetail;
@@ -99,37 +98,5 @@ public final class StmtAnalyzer {
             : existing.calls();
     String branch = detail.branch() != null ? detail.branch() : existing.branch();
     return new SourceLine(existing.line(), newCalls, branch);
-  }
-
-  int findCallSiteLine(CallFrame caller, CallFrame callee) {
-    String calleeTarget = callee.className() + "." + callee.methodName();
-
-    // Exact match attempt
-    int line =
-        caller.sourceTrace().stream()
-            .flatMapToInt(
-                entry -> {
-                  if (entry.calls().stream().anyMatch(call -> call.equals(calleeTarget))) {
-                    return IntStream.of(entry.line());
-                  }
-                  return IntStream.empty();
-                })
-            .findFirst()
-            .orElse(-1);
-
-    if (line != -1) return line;
-
-    // Fallback: match by method name only (interface→impl dispatch)
-    return caller.sourceTrace().stream()
-        .flatMapToInt(
-            entry -> {
-              if (entry.calls().stream()
-                  .anyMatch(call -> call.endsWith("." + callee.methodName()))) {
-                return IntStream.of(entry.line());
-              }
-              return IntStream.empty();
-            })
-        .findFirst()
-        .orElse(-1);
   }
 }

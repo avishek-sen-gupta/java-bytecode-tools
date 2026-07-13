@@ -142,52 +142,6 @@ class StmtAnalyzerTest {
   }
 
   @Nested
-  class FindCallSiteLine {
-    @Test
-    void returnsLineOfExactCallTarget() {
-      SourceLine entry =
-          new SourceLine(42, List.of("com.example.app.OrderRepository.findById"), null);
-      CallFrame caller =
-          new CallFrame(
-              "com.example.app.OrderService",
-              "processOrder",
-              "<sig>",
-              40,
-              60,
-              List.of(entry),
-              List.of());
-      CallFrame callee =
-          new CallFrame(
-              "com.example.app.OrderRepository",
-              "findById",
-              "<sig2>",
-              10,
-              20,
-              List.of(),
-              List.of());
-
-      assertEquals(42, analyzer.findCallSiteLine(caller, callee));
-    }
-
-    @Test
-    void returnsNegativeOneWhenNoCallFound() {
-      CallFrame caller = new CallFrame("com.A", "m", "<s>", 1, 5, List.of(), List.of());
-      CallFrame callee = new CallFrame("com.B", "n", "<s>", 1, 5, List.of(), List.of());
-      assertEquals(-1, analyzer.findCallSiteLine(caller, callee));
-    }
-
-    @Test
-    void fallsBackToMethodNameSuffixMatch() {
-      SourceLine entry = new SourceLine(55, List.of("com.example.app.SomeImpl.process"), null);
-      CallFrame caller = new CallFrame("com.A", "m", "<s>", 50, 60, List.of(entry), List.of());
-      CallFrame callee =
-          new CallFrame("com.example.app.OtherImpl", "process", "<s>", 1, 5, List.of(), List.of());
-
-      assertEquals(55, analyzer.findCallSiteLine(caller, callee));
-    }
-  }
-
-  @Nested
   class TypedRecords {
     @Test
     void buildStmtDetails_returns_typed_records() {

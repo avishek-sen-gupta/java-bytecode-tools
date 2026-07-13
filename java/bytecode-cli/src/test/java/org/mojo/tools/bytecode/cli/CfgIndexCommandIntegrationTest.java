@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -309,6 +310,93 @@ class CfgIndexCommandIntegrationTest {
     Path out = outputDir.resolve("bad4.json");
     assertNotEquals(
         0, runCfgIndex(out, "--from", "com.example.app.NoSuchClass", "--from-method", "x"));
+  }
+
+  private static final String NESTED_EXCEPTION_SIG =
+      "<com.example.app.NestedExceptionService: void nestedHandle(int)>";
+
+  @SuppressWarnings("unchecked")
+  @Test
+  void callSiteCalledFromTwoLinesYieldsTwoChildrenWithDifferentLines() throws Exception {
+    Path cfgOutput = outputDir.resolve("nested.json");
+    assertEquals(0, runCfgIndex(cfgOutput));
+
+    Map<String, Map<String, Object>> refIndex = refIndexOf(cfgOutput);
+    Map<String, Object> methodCfg = refIndex.get(NESTED_EXCEPTION_SIG);
+    assertNotNull(methodCfg, "refIndex must contain " + NESTED_EXCEPTION_SIG);
+
+    List<Map<String, Object>> printlnChildren =
+        ((List<Map<String, Object>>) methodCfg.get("children"))
+            .stream().filter(c -> "println".equals(c.get("method"))).toList();
+
+    assertEquals(
+        2,
+        printlnChildren.size(),
+        "nestedHandle calls println from two distinct lines (9 and 13); expected two children,"
+            + " got: "
+            + printlnChildren);
+
+    List<Integer> lines =
+        printlnChildren.stream().map(c -> (Integer) c.get("callSiteLine")).sorted().toList();
+    assertEquals(List.of(9, 13), lines, "call-site lines must be the two distinct call sites");
+  }
+
+  @SuppressWarnings("unchecked")
+  @Test
+  void everyCallSiteLineIsARealLineOfTheMethodBody() throws Exception {
+    Path cfgOutput = outputDir.resolve("lines.json");
+    assertEquals(0, runCfgIndex(cfgOutput));
+
+    Map<String, Map<String, Object>> refIndex = refIndexOf(cfgOutput);
+
+    for (Map.Entry<String, Map<String, Object>> methodEntry : refIndex.entrySet()) {
+      Map<String, Object> methodCfg = methodEntry.getValue();
+      List<Map<String, Object>> blocks = (List<Map<String, Object>>) methodCfg.get("blocks");
+      Set<Integer> bodyLines =
+          blocks.stream()
+              .flatMap(b -> ((List<Map<String, Object>>) b.get("stmts")).stream())
+              .map(s -> (Integer) s.get("line"))
+              .collect(java.util.stream.Collectors.toSet());
+
+      List<Map<String, Object>> children = (List<Map<String, Object>>) methodCfg.get("children");
+      for (Map<String, Object> child : children) {
+        Integer csLine = (Integer) child.get("callSiteLine");
+        if (csLine == null) continue;
+        assertTrue(
+            bodyLines.contains(csLine),
+            methodEntry.getKey()
+                + ": callSiteLine "
+                + csLine
+                + " for child "
+                + child
+                + " is not a real line of the method body "
+                + bodyLines);
+      }
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  @Test
+  void drilldownEdgeCountEqualsChildrenWithACallSiteLine() throws Exception {
+    Path cfgOutput = outputDir.resolve("drilldown.json");
+    assertEquals(0, runCfgIndex(cfgOutput));
+
+    Map<String, Map<String, Object>> refIndex = refIndexOf(cfgOutput);
+
+    for (Map.Entry<String, Map<String, Object>> methodEntry : refIndex.entrySet()) {
+      Map<String, Object> methodCfg = methodEntry.getValue();
+      List<Map<String, Object>> children = (List<Map<String, Object>>) methodCfg.get("children");
+      long childrenWithLine = children.stream().filter(c -> c.get("callSiteLine") != null).count();
+
+      List<Map<String, Object>> edges = (List<Map<String, Object>>) methodCfg.get("edges");
+      long drilldownEdges = edges.stream().filter(e -> "drilldown".equals(e.get("kind"))).count();
+
+      assertEquals(
+          childrenWithLine,
+          drilldownEdges,
+          methodEntry.getKey()
+              + ": drilldown edge count must equal number of children with a callSiteLine");
+    }
   }
 
   @Test

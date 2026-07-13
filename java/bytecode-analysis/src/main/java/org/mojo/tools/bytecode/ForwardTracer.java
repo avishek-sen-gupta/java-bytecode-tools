@@ -1,6 +1,8 @@
 package org.mojo.tools.bytecode;
 
 import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -36,6 +38,9 @@ import sootup.core.types.ClassType;
 public class ForwardTracer {
 
   private static final Logger log = LoggerFactory.getLogger(ForwardTracer.class);
+
+  /** One invoke: the resolved callee, and the source line it is called from (0 if unknown). */
+  public record CallSite(String signature, int line) {}
 
   /**
    * Extract the fully qualified class name from a SootUp signature like {@code <com.example.Foo:
@@ -85,18 +90,6 @@ public class ForwardTracer {
   }
 
   /**
-   * Resolve the source line where a caller invokes a callee. Builds a lightweight CallFrame for the
-   * callee (no body needed) and delegates to {@link BytecodeTracer#findCallSiteLine}.
-   */
-  private int resolveCallSiteLine(CallFrame callerFrame, String calleeSig) {
-    String calleeClass = extractClassName(calleeSig);
-    String calleeMethod = extractMethodName(calleeSig);
-    CallFrame calleeFrame =
-        new CallFrame(calleeClass, calleeMethod, calleeSig, -1, -1, List.of(), List.of());
-    return tracer.getStmtAnalyzer().findCallSiteLine(callerFrame, calleeFrame);
-  }
-
-  /**
    * Pass 2 — Build a single method's CFG with ref children.
    *
    * <p>No recursion. Each callee becomes a ref/cycle/filtered leaf via {@link #buildChildNode}.
@@ -114,14 +107,20 @@ public class ForwardTracer {
     }
     List<CfgEdge> edges = new ArrayList<>(blockInfo.edges());
 
-    List<DiscoveryResult.CalleeEntry> callees = discovery.calleeMap().getOrDefault(sig, List.of());
+    List<DiscoveryResult.CalleeEntry> callSites =
+        discovery.calleeMap().getOrDefault(sig, List.of());
     List<CfgChild> children = new ArrayList<>();
-    for (int i = 0; i < callees.size(); i++) {
-      DiscoveryResult.CalleeEntry entry = callees.get(i);
-      int csLine = resolveCallSiteLine(frame, entry.signature());
+    int refCount = 0;
+    for (DiscoveryResult.CalleeEntry entry : callSites) {
+      int csLine = entry.callSiteLine();
       children.add(buildChildNode(entry.signature(), entry.classification(), csLine));
 
-      String refBlockId = "R" + i;
+      // A call site with no line info (synthetic/bridge/compiler-generated) gets a child -- it is
+      // really called -- but no ref block and no drilldown edge: we do not know where to hang them,
+      // and the old code hung them off the FIRST block, which was a fabricated location.
+      if (csLine <= 0) continue;
+
+      String refBlockId = "R" + refCount++;
       blocks.add(
           new RefBlock(
               refBlockId,
@@ -131,13 +130,8 @@ public class ForwardTracer {
               List.of()));
 
       String srcBlock = findBlockForLine(blocks, csLine);
-      edges.add(
-          new CfgEdge(
-              srcBlock.isEmpty() ? firstBlockId(blocks) : srcBlock,
-              refBlockId,
-              null,
-              "drilldown",
-              null));
+      if (srcBlock.isEmpty()) continue; // line not in any block: no honest source for the edge
+      edges.add(new CfgEdge(srcBlock, refBlockId, null, "drilldown", null));
     }
 
     return new MethodCfg(
@@ -157,7 +151,7 @@ public class ForwardTracer {
   /** Whole-program: every method with a body is indexed; every project callee is a ref leaf. */
   public void writeCfgIndex(
       Map<String, SootMethod> sigToMethod,
-      Function<String, List<String>> calleeProvider,
+      Function<String, List<CallSite>> calleeProvider,
       Path output)
       throws IOException {
     Set<String> knownSignatures = sigToMethod.keySet();
@@ -172,12 +166,13 @@ public class ForwardTracer {
                     sig ->
                         calleeProvider.apply(sig).stream()
                             .map(
-                                calleeSig ->
+                                site ->
                                     new DiscoveryResult.CalleeEntry(
-                                        calleeSig,
-                                        knownSignatures.contains(calleeSig)
+                                        site.signature(),
+                                        knownSignatures.contains(site.signature())
                                             ? Classification.NORMAL
-                                            : Classification.FILTERED))
+                                            : Classification.FILTERED,
+                                        site.line()))
                             .toList(),
                     (a, b) -> a,
                     LinkedHashMap::new));
@@ -276,35 +271,48 @@ public class ForwardTracer {
     this.stmtAnalyzer = stmtAnalyzer;
   }
 
-  Map<String, List<String>> loadForwardCallGraph() throws IOException {
-    if (tracer.getCallGraphCache() != null && Files.exists(tracer.getCallGraphCache())) {
-      log.info("Loading call graph from {}...", tracer.getCallGraphCache());
-      ObjectMapper cgMapper = new ObjectMapper();
-      @SuppressWarnings("unchecked")
-      Map<String, Object> raw = cgMapper.readValue(tracer.getCallGraphCache().toFile(), Map.class);
-      @SuppressWarnings("unchecked")
-      Map<String, List<String>> cached =
-          raw.containsKey("callees")
-              ? (Map<String, List<String>>) raw.get("callees")
-              : (Map<String, List<String>>) (Map<?, ?>) raw;
-      log.info("Loaded {} caller entries", cached.size());
-      return cached;
+  /** Both maps from callgraph.json. */
+  record CallGraphMaps(
+      Map<String, List<String>> callees, Map<String, Map<String, List<Integer>>> callsites) {}
+
+  CallGraphMaps loadCallGraphMaps() throws IOException {
+    Path cache = tracer.getCallGraphCache();
+    if (cache == null || !Files.exists(cache)) {
+      throw new RuntimeException("Call graph not found. Run `buildcg` first.");
     }
-    throw new RuntimeException("Call graph cache not found. Run `buildcg` first.");
+    log.info("Loading call graph from {}...", cache);
+    ObjectMapper m = new ObjectMapper();
+    JsonNode root = m.readTree(cache.toFile());
+    Map<String, List<String>> callees =
+        m.convertValue(root.get("callees"), new TypeReference<>() {});
+    Map<String, Map<String, List<Integer>>> callsites =
+        m.convertValue(root.get("callsites"), new TypeReference<>() {});
+    log.info("Loaded {} callers, {} with call sites", callees.size(), callsites.size());
+    return new CallGraphMaps(callees, callsites);
   }
 
   /**
-   * Build a callee-provider function from the call graph.
+   * One CallSite per invoke, read from the call graph's `callsites` map.
    *
-   * <p>The call graph is mandatory. There used to be an on-demand fallback that read declared
-   * invoke targets straight from bytecode, but a declared target is the STATIC type: an interface
-   * call resolved to the abstract declaring type, which has no body, was classified FILTERED, and
-   * the walk stopped dead at the abstraction boundary without entering the implementation. It did
-   * so silently, and on a DI-heavy codebase that means finding almost nothing.
+   * <p>Reads `callsites`, NOT `callees`. `callees` is project-filtered, so building from it would
+   * drop every library call -- and those must still appear as `filtered` children. `callsites`
+   * holds every target, project or not, each with its line list.
+   *
+   * <p>A callee present in `callees` but absent from `callsites` was only ever called from a
+   * statement with no line info; it still yields one CallSite, with line 0.
    */
-  public Function<String, List<String>> buildCalleeProvider() throws IOException {
-    Map<String, List<String>> cg = loadForwardCallGraph();
-    return sig -> cg.getOrDefault(sig, List.of());
+  public Function<String, List<CallSite>> buildCalleeProvider() throws IOException {
+    CallGraphMaps maps = loadCallGraphMaps();
+    return sig -> {
+      List<CallSite> out = new ArrayList<>();
+      Map<String, List<Integer>> sites = maps.callsites().getOrDefault(sig, Map.of());
+      sites.forEach((target, lines) -> lines.forEach(l -> out.add(new CallSite(target, l))));
+      // callees with no recorded line (line <= 0 statements) still need a child
+      for (String callee : maps.callees().getOrDefault(sig, List.of())) {
+        if (!sites.containsKey(callee)) out.add(new CallSite(callee, 0));
+      }
+      return out;
+    };
   }
 
   /** Mutable accumulator used while building trap data during block traversal. */

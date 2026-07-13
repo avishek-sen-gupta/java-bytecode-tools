@@ -315,6 +315,17 @@ def _method_cfg_from_db(
         [sig, InvokeKind.DYNAMIC],
     ).fetchall()
 
+    # Interface targets repeat across call sites (a target called from ten lines is still one
+    # distinct target), so resolve each distinct unresolved target_sig once per method rather than
+    # once per call site -- otherwise a target called from N lines fires N identical DuckDB queries.
+    unresolved_targets = {
+        target_sig for target_sig, _, _ in call_sites if target_sig not in known_sigs
+    }
+    resolved_impls_by_target = {
+        target_sig: _resolve_interface_impls(con, target_sig, known_sigs)
+        for target_sig in unresolved_targets
+    }
+
     children: list[MethodCFG] = []
     synth_blocks: list[RawBlock] = []
     synth_edges: list[RawBlockEdge] = []
@@ -323,7 +334,7 @@ def _method_cfg_from_db(
         resolved = (
             [target_sig]
             if target_sig in known_sigs
-            else _resolve_interface_impls(con, target_sig, known_sigs)
+            else resolved_impls_by_target[target_sig]
         )
         entries = [(t, True) for t in resolved] if resolved else [(target_sig, False)]
         for callee_sig, is_ref in entries:

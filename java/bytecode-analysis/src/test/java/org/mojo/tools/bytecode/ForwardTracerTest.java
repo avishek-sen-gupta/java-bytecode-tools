@@ -2,6 +2,9 @@ package org.mojo.tools.bytecode;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -10,6 +13,7 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mojo.tools.bytecode.output.BlockTrace;
 import org.mojo.tools.bytecode.output.CfgBlock;
 import org.mojo.tools.bytecode.output.CfgBlockLike;
@@ -450,6 +454,48 @@ class ForwardTracerTest {
       Set<String> result = tracer.fillCoverageGaps(covered, succMap, predMap, handlerEntries);
 
       assertTrue(result.containsAll(covered), "all originally covered blocks must remain");
+    }
+  }
+
+  @Nested
+  class LoadCallGraphMaps {
+
+    @TempDir Path tempDir;
+
+    private Path writeJson(String json) throws IOException {
+      Path file = tempDir.resolve("callgraph.json");
+      Files.writeString(file, json);
+      return file;
+    }
+
+    @Test
+    void throwsClearMessageWhenCallsitesKeyMissing() throws IOException {
+      Path cache = writeJson("{\"callees\": {}}");
+      RuntimeException ex =
+          assertThrows(RuntimeException.class, () -> tracer.loadCallGraphMaps(cache));
+      assertTrue(ex.getMessage().contains("predates the per-call-site schema"));
+      assertTrue(ex.getMessage().contains("buildcg"));
+    }
+
+    @Test
+    void throwsClearMessageWhenCallsitesIsScalarValued() throws IOException {
+      Path cache =
+          writeJson(
+              "{\"callees\": {}, \"callsites\": {\"<A: void a()>\": {\"<B: void b()>\": 42}}}");
+      RuntimeException ex =
+          assertThrows(RuntimeException.class, () -> tracer.loadCallGraphMaps(cache));
+      assertTrue(ex.getMessage().contains("predates the per-call-site schema"));
+    }
+
+    @Test
+    void loadsNormallyWhenCallsitesIsListValued() throws IOException {
+      Path cache =
+          writeJson(
+              "{\"callees\": {\"<A: void a()>\": [\"<B: void b()>\"]}, "
+                  + "\"callsites\": {\"<A: void a()>\": {\"<B: void b()>\": [10, 20]}}}");
+      ForwardTracer.CallGraphMaps maps = tracer.loadCallGraphMaps(cache);
+      assertEquals(List.of("<B: void b()>"), maps.callees().get("<A: void a()>"));
+      assertEquals(List.of(10, 20), maps.callsites().get("<A: void a()>").get("<B: void b()>"));
     }
   }
 }

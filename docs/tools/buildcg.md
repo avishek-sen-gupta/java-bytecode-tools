@@ -45,6 +45,13 @@ Compiled `.class` files on the classpath. No prior tool output required.
   **not** project-filtered — it also carries call sites whose target is a library method
   outside `--prefix`. buildcg's output (including `callsites`) is byte-identical across
   repeated runs on the same input.
+- **A call site is identified by `(callee, line)`, not by the invoke statement.** The line
+  list for each callee is a set, so two invokes of the *same* callee on the *same* source
+  line (e.g. `foo(); foo();` written on one line) collapse into a single recorded line, not
+  two. Two invokes of the same callee on two *different* lines still yield two entries, e.g.
+  `[10, 20]`. This is a deliberate consequence of keying call sites by line rather than by
+  invoke statement — there is no field in `callsites` (or in downstream schemas built from it)
+  that could distinguish two otherwise-identical invokes on the same line.
 - `methodLines` — map from method signature → `{lineStart, lineEnd}` source line range
 
 ## Examples

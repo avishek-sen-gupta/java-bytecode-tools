@@ -22,9 +22,12 @@ import sootup.java.core.JavaSootClass;
  * included as targets regardless of instantiation — correct for DI-heavy codebases where objects
  * are rarely created with {@code new}.
  *
- * <p>Step 1 runs CHA to produce the caller→callee graph. Step 2 scans method bodies in parallel to
- * extract callsite line numbers and per-method line ranges. Step 3 collapses compiler-generated
- * bridge methods out of both outputs.
+ * <p>Step 1 runs CHA to produce the caller→callee graph, extracting callsite line numbers directly
+ * from the same {@code CallGraph.Call} objects CHA returns. Step 2 scans method bodies in parallel
+ * to extract per-method source line ranges (and identify bridge methods) — it does NOT touch
+ * callsite lines; those come exclusively from Step 1, so both outputs are keyed off one signature
+ * space instead of two independently-walked ones. Step 3 collapses compiler-generated bridge
+ * methods out of both outputs.
  */
 public class CallGraphBuilder {
 
@@ -158,9 +161,11 @@ public class CallGraphBuilder {
   }
 
   /**
-   * Step 2: Parallel body scan over all project methods to extract callsite line numbers and
-   * per-method source line ranges. Also identifies bridge methods for Step 3. The concurrent map is
-   * converted to a deterministic LinkedHashMap with sorted keys at return time.
+   * Step 2: Parallel body scan over all project methods to extract per-method source line ranges.
+   * Also identifies bridge methods for Step 3. Does NOT extract callsite line numbers — those come
+   * from {@link #buildChaGraph}'s single walk over {@code CallGraph.Call} objects, so callee lines
+   * and method lines are never derived from two separate signature key spaces. The concurrent map
+   * is converted to a deterministic LinkedHashMap with sorted keys at return time.
    */
   private BodyExtras scanBodyExtras(List<JavaSootClass> projectClasses) {
     Map<String, MethodLineRange> methodLines = new ConcurrentHashMap<>();

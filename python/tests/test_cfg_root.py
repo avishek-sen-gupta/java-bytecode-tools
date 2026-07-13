@@ -481,6 +481,137 @@ def test_load_ref_index_from_db_children_filtered_for_external(db_path: Path) ->
 
 
 # ---------------------------------------------------------------------------
+# _resolve_interface_impls memoization — one resolution per distinct target per method
+# ---------------------------------------------------------------------------
+
+_IFACE_SIG = "<com.example.IFace: void foo()>"
+_IMPL_SIG = "<com.example.Impl: void foo()>"
+
+
+@pytest.fixture()
+def interface_call_site_db(tmp_path: Path) -> Path:
+    """Method A calls the same unresolved interface target from two different lines."""
+    path = tmp_path / "iface.duckdb"
+    con = duckdb.connect(str(path))
+    con.execute(CREATE_TABLES)
+
+    con.executemany(
+        "INSERT INTO method VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                _uid(),
+                _DB_SIG_A,
+                "com.example.A",
+                "alpha",
+                "void",
+                False,
+                False,
+                False,
+                "public",
+                "app",
+            ),
+            (
+                _uid(),
+                _IMPL_SIG,
+                "com.example.Impl",
+                "foo",
+                "void",
+                False,
+                False,
+                False,
+                "public",
+                "app",
+            ),
+        ],
+    )
+
+    con.executemany(
+        "INSERT INTO statement VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                _uid(),
+                f"{_DB_SIG_A}#s0",
+                _DB_SIG_A,
+                0,
+                10,
+                "JInvokeStmt",
+                "foo()",
+                "{}",
+                f"{_DB_SIG_A}#s0",
+            ),
+            (
+                _uid(),
+                f"{_DB_SIG_A}#s1",
+                _DB_SIG_A,
+                1,
+                20,
+                "JInvokeStmt",
+                "foo()",
+                "{}",
+                f"{_DB_SIG_A}#s1",
+            ),
+            (
+                _uid(),
+                f"{_IMPL_SIG}#s0",
+                _IMPL_SIG,
+                0,
+                5,
+                "JReturnVoidStmt",
+                "return",
+                "{}",
+                f"{_IMPL_SIG}#s0",
+            ),
+        ],
+    )
+
+    con.execute(
+        "INSERT INTO class_interface VALUES (?, ?, ?)",
+        (_uid(), "com.example.Impl", "com.example.IFace"),
+    )
+
+    # A invokes the interface method IFace.foo() from two different call sites (lines 10, 20).
+    con.executemany(
+        "INSERT INTO invocation VALUES (?, ?, ?, ?, ?)",
+        [
+            (_uid(), f"{_DB_SIG_A}#s0", _DB_SIG_A, "interface", _IFACE_SIG),
+            (_uid(), f"{_DB_SIG_A}#s1", _DB_SIG_A, "interface", _IFACE_SIG),
+        ],
+    )
+
+    con.close()
+    return path
+
+
+def test_resolve_interface_impls_memoized_per_target(
+    interface_call_site_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A target called from two call sites triggers one DuckDB resolution, not two."""
+    from org.mojo.tools import cfg_root
+
+    call_count = 0
+    original = cfg_root._resolve_interface_impls
+
+    def counting_resolve(
+        con: duckdb.DuckDBPyConnection, target_sig: str, known_sigs: object
+    ):
+        nonlocal call_count
+        call_count += 1
+        return original(con, target_sig, known_sigs)
+
+    monkeypatch.setattr(cfg_root, "_resolve_interface_impls", counting_resolve)
+
+    index = cfg_root.load_ref_index_from_db(interface_call_site_db)
+
+    assert call_count == 1
+    ref_sigs = [
+        c["methodSignature"] for c in index[_DB_SIG_A]["children"] if c.get("ref")
+    ]
+    assert ref_sigs == [_IMPL_SIG, _IMPL_SIG]
+    call_lines = [c["callSiteLine"] for c in index[_DB_SIG_A]["children"]]
+    assert call_lines == [10, 20]
+
+
+# ---------------------------------------------------------------------------
 # CLI mutual exclusion: --db and --input
 # ---------------------------------------------------------------------------
 

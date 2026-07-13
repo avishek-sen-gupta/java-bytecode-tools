@@ -116,7 +116,19 @@ public class ForwardTracer {
       if (csLine <= 0) continue;
 
       String srcBlock = findBlockForLine(blocks, csLine);
-      if (srcBlock.isEmpty()) continue; // line not in any block: no honest source for the edge
+      if (srcBlock.isEmpty()) {
+        // csLine always comes from a statement in THIS method's own body (see
+        // buildCalleeProvider / the DB call_sites query), so it must land in some block. If this
+        // ever fires, the "one drilldown edge per child with a line" invariant asserted by the
+        // docs, the E2E test, and drilldownEdgeCountEqualsChildrenWithACallSiteLine is already
+        // violated -- fail loudly rather than silently dropping the ref block and edge.
+        throw new IllegalStateException(
+            "No block found for call-site line "
+                + csLine
+                + " in method "
+                + sig
+                + " -- csLine should always be a line within this method's own body");
+      }
 
       String refBlockId = "R" + refCount++;
       blocks.add(
@@ -275,13 +287,36 @@ public class ForwardTracer {
     if (cache == null || !Files.exists(cache)) {
       throw new RuntimeException("Call graph not found. Run `buildcg` first.");
     }
+    return loadCallGraphMaps(cache);
+  }
+
+  /** Package-private overload taking the cache path directly, for unit-testing the JSON parsing. */
+  CallGraphMaps loadCallGraphMaps(Path cache) throws IOException {
     log.info("Loading call graph from {}...", cache);
     ObjectMapper m = new ObjectMapper();
     JsonNode root = m.readTree(cache.toFile());
     Map<String, List<String>> callees =
         m.convertValue(root.get("callees"), new TypeReference<>() {});
-    Map<String, Map<String, List<Integer>>> callsites =
-        m.convertValue(root.get("callsites"), new TypeReference<>() {});
+    JsonNode callsitesNode = root.get("callsites");
+    String rebuildMessage =
+        "callgraph.json predates the per-call-site schema (callsites must map each callee to a"
+            + " LIST of lines). Run `buildcg` again to rebuild it.";
+    if (callsitesNode == null || callsitesNode.isNull()) {
+      throw new RuntimeException(rebuildMessage);
+    }
+    boolean hasScalarCallsiteValue =
+        callsitesNode.properties().stream()
+            .flatMap(callerEntry -> callerEntry.getValue().properties().stream())
+            .anyMatch(calleeEntry -> !calleeEntry.getValue().isArray());
+    if (hasScalarCallsiteValue) {
+      throw new RuntimeException(rebuildMessage);
+    }
+    Map<String, Map<String, List<Integer>>> callsites;
+    try {
+      callsites = m.convertValue(callsitesNode, new TypeReference<>() {});
+    } catch (IllegalArgumentException e) {
+      throw new RuntimeException(rebuildMessage, e);
+    }
     log.info("Loaded {} callers, {} with call sites", callees.size(), callsites.size());
     return new CallGraphMaps(callees, callsites);
   }

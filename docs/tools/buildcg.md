@@ -26,7 +26,9 @@ Compiled `.class` files on the classpath. No prior tool output required.
   "callsites": {
     "<com.example.app.OrderController: void handleGet()>": {
       "<com.example.app.OrderService: void processOrder()>": [
-        {"stmtId": "<com.example.app.OrderController: void handleGet()>#s3", "line": 42}
+        {"stmtId": "<com.example.app.OrderController: void handleGet()>#s3", "line": 42},
+        {"stmtId": "<com.example.app.OrderController: void handleGet()>#s7"},
+        {"line": 1066}
       ]
     }
   },
@@ -44,19 +46,29 @@ Compiled `.class` files on the classpath. No prior tool output required.
   objects, **one per invoke statement**. Keyed by the same CHA-resolved target signature space as
   `callees`, but unlike `callees`, `callsites` is **not** project-filtered — it also carries call
   sites whose target is a library method outside `--prefix`. buildcg's output (including
-  `callsites`) is byte-identical across repeated runs on the same input: the list is sorted by
-  `(stmtId, line)`, not by line alone.
+  `callsites`) is byte-identical across repeated runs on the same input.
 - **A call site is an invoke statement, not a `(callee, line)` pair.** `stmtId` is the same
   `<method-signature>#sN` id `cfg-index` assigns to every statement (see cfg-index.md), and the
   same id the DuckDB `invocation` table already keys on. Two invokes of the *same* callee on the
   *same* source line (e.g. `foo(a); foo(b);` written on one line) are recorded as **two** entries
   sharing one `line` but with distinct `stmtId`s — not collapsed into one. Two invokes of the same
   callee on two *different* lines also yield two entries, each with its own `stmtId` and `line`.
-- `stmtId` is `""` when the invoke statement is in code the reachable block graph never reaches
-  (e.g. an unreached catch handler) — SootUp's linearised statement list is a superset of its
-  block graph, so such a statement has no block and therefore no id. `cfg-index` still records a
-  child for such a call site; it just cannot hang a drilldown edge off a block that doesn't exist
-  for it. See cfg-index.md.
+- `stmtId` and `line` are **independent**, and **either may be ABSENT — as an omitted key, never
+  as a sentinel**. There is no `"stmtId": ""` and no `"line": 0`; a value that reads as valid is
+  not a way of saying "missing". This matches `cfg-index`'s `children[]`, which omits
+  `callSiteStmtId` / `callSiteLine` the same way — one convention across the pipeline.
+  - **no `stmtId`** — the invoke statement is in code the reachable block graph never reaches
+    (e.g. an unreached catch handler). SootUp's linearised statement list is a superset of its
+    block graph, so such a statement has no block and therefore no id. It may still carry a real
+    `line`. `cfg-index` still records a child for it; it just cannot hang a drilldown edge off a
+    block that does not exist. 8 such call sites on jdtcore.
+  - **no `line`** — a synthetic, bridge, or compiler-generated statement with no source position.
+    It **is** in a block, so it still has a `stmtId` and still gets a drilldown edge; only the
+    line is unknown. 1,142 such call sites on jdtcore.
+- The call-site list is ordered by `(line, stmtId)`, nulls last. **This order is for readability
+  and carries no meaning.** Do not assume the first entry is the lowest line, or anything else
+  about position — a consumer that did exactly that produced 14,039 wrong line numbers on jdtcore
+  when the sort key changed underneath it.
 - `methodLines` — map from method signature → `{lineStart, lineEnd}` source line range
 
 ## Examples

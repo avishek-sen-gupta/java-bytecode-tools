@@ -86,4 +86,58 @@ class CallGraphJsonWriterTest {
 
     assertEquals(java.util.Set.of("callees", "callsites", "methodLines"), parsed.keySet());
   }
+
+  private CallGraphBuilder.CallGraphResult resultWithCallSite(CallGraphBuilder.CallSiteRef ref) {
+    Map<String, List<String>> graph = new LinkedHashMap<>();
+    graph.put(CALLER, List.of(CALLEE));
+    Map<String, Map<String, List<CallGraphBuilder.CallSiteRef>>> callsites = new LinkedHashMap<>();
+    callsites.put(CALLER, Map.of(CALLEE, List.of(ref)));
+    return new CallGraphBuilder.CallGraphResult(graph, callsites, new LinkedHashMap<>());
+  }
+
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> onlyCallSite(String json) throws IOException {
+    Map<?, ?> parsed = new ObjectMapper().readValue(json, Map.class);
+    Map<?, ?> byCaller = (Map<?, ?>) parsed.get("callsites");
+    Map<?, ?> byCallee = (Map<?, ?>) byCaller.get(CALLER);
+    return (Map<String, Object>) ((List<?>) byCallee.get(CALLEE)).get(0);
+  }
+
+  /**
+   * An absent line and an absent stmtId are ABSENT KEYS, not the sentinels "" and 0.
+   *
+   * <p>buildcg used to write {@code "stmtId": ""} for an unreachable call site and {@code "line":
+   * 0} for one with no source line, while cfg-index omitted those keys entirely — two conventions
+   * for one fact in a single pipeline. An empty string that reads as a valid stmtId is the same
+   * class of lie the (callee, line) identity was: "has no stmtId" and "is unreachable" are meant to
+   * be the same fact, and a sentinel destroys that.
+   */
+  @Test
+  void unreachableCallSiteOmitsStmtIdRatherThanWritingAnEmptyString() throws IOException {
+    String json = streamedJson(resultWithCallSite(new CallGraphBuilder.CallSiteRef(null, 1066)));
+    Map<String, Object> site = onlyCallSite(json);
+
+    assertFalse(
+        site.containsKey("stmtId"), "unreachable call site must OMIT stmtId, not emit \"\"");
+    assertEquals(1066, site.get("line"), "an unreachable statement can still have a real line");
+  }
+
+  @Test
+  void callSiteWithNoSourceLineOmitsLineRatherThanWritingZero() throws IOException {
+    String stmtId = "<com.example.Svc: void process()>#s8";
+    String json = streamedJson(resultWithCallSite(new CallGraphBuilder.CallSiteRef(stmtId, null)));
+    Map<String, Object> site = onlyCallSite(json);
+
+    assertFalse(site.containsKey("line"), "a line-less call site must OMIT line, not emit 0");
+    assertEquals(stmtId, site.get("stmtId"), "it is in a block, so it still has an id");
+  }
+
+  @Test
+  void ordinaryCallSiteCarriesBothKeys() throws IOException {
+    String stmtId = "<com.example.Svc: void process()>#s0";
+    String json = streamedJson(resultWithCallSite(new CallGraphBuilder.CallSiteRef(stmtId, 42)));
+    Map<String, Object> site = onlyCallSite(json);
+
+    assertEquals(Map.of("stmtId", stmtId, "line", 42), site);
+  }
 }

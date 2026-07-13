@@ -371,7 +371,17 @@ public class ForwardTracer {
           maps.callsites().getOrDefault(sig, Map.of());
       sites.forEach(
           (target, refs) ->
-              refs.forEach(ref -> out.add(new CallSite(target, ref.line(), ref.stmtId()))));
+              refs.forEach(
+                  ref ->
+                      // An absent line/stmtId is an ABSENT KEY on the wire (NON_NULL), so both
+                      // arrive as null. CallSite's internal 0/"" are what the rest of this class
+                      // already treats as "unknown"; the conversion happens here, at the boundary,
+                      // and nowhere else.
+                      out.add(
+                          new CallSite(
+                              target,
+                              ref.line() == null ? 0 : ref.line(),
+                              ref.stmtId() == null ? "" : ref.stmtId()))));
       // callees with no recorded line (line <= 0 statements) still need a child
       for (String callee : maps.callees().getOrDefault(sig, List.of())) {
         if (!sites.containsKey(callee)) out.add(new CallSite(callee, 0, ""));

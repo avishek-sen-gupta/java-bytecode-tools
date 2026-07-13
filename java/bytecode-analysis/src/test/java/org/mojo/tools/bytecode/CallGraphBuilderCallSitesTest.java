@@ -41,23 +41,47 @@ class CallGraphBuilderCallSitesTest {
   }
 
   @Test
-  void callSiteListsAreSortedByStmtIdAndNonEmpty() {
-    // Determinism now comes from sorting by stmtId (then line), NOT from a TreeSet<Integer> of
-    // lines -- that old sort key is exactly what collapsed two distinct call sites sharing a
-    // line into one. See buildIsDeterministic / keyOrderIsDeterministic for the byte-identical
-    // guarantee this replaces.
+  void callSiteListsAreSortedByLineThenStmtIdAndNonEmpty() {
+    // Sorted by (line, stmtId), NOT by stmtId string. Sorting by the id was a lexicographic sort
+    // in which "#s10" precedes "#s3", so the list was in NO meaningful order and its first entry
+    // was not the lowest line -- which is how first_line shipped 14,039 wrong line numbers
+    // (66c49d7). This fixture demonstrates it directly: #s10 is at line 10, #s3 at line 7.
+    //
+    // Both keys are nullable, hence nullsLast: an unreachable statement has no id, a synthetic
+    // one has no line.
+    //
+    // The order is for READABILITY. No consumer may depend on it for meaning -- that dependency
+    // is what broke. See buildIsDeterministic / keyOrderIsDeterministic for the byte-identical
+    // guarantee.
+    Comparator<CallGraphBuilder.CallSiteRef> expected =
+        Comparator.comparing(
+                CallGraphBuilder.CallSiteRef::line, Comparator.nullsLast(Comparator.naturalOrder()))
+            .thenComparing(
+                CallGraphBuilder.CallSiteRef::stmtId,
+                Comparator.nullsLast(Comparator.naturalOrder()));
     for (var caller : result.callsites().entrySet()) {
       for (var e : caller.getValue().entrySet()) {
         List<CallGraphBuilder.CallSiteRef> sites = e.getValue();
         assertFalse(sites.isEmpty(), "empty call-site list for " + e.getKey());
-        List<CallGraphBuilder.CallSiteRef> sorted =
-            sites.stream()
-                .sorted(
-                    Comparator.comparing(CallGraphBuilder.CallSiteRef::stmtId)
-                        .thenComparingInt(CallGraphBuilder.CallSiteRef::line))
-                .toList();
+        List<CallGraphBuilder.CallSiteRef> sorted = sites.stream().sorted(expected).toList();
         assertEquals(
-            sorted, sites, "call-site list must be sorted by (stmtId, line): " + e.getKey());
+            sorted, sites, "call-site list must be sorted by (line, stmtId): " + e.getKey());
+      }
+    }
+  }
+
+  @Test
+  void anAbsentLineIsNullNotZeroAndAnAbsentStmtIdIsNullNotEmptyString() {
+    // The fixture has no unreachable code and no line-less statements, so every call site here
+    // carries both. The point of this test is the CONTRACT: absence is null (an omitted JSON key),
+    // never the sentinels 0 and "". A sentinel that reads as a valid value is the same class of
+    // lie the (callee, line) identity was.
+    for (var caller : result.callsites().entrySet()) {
+      for (var e : caller.getValue().entrySet()) {
+        for (CallGraphBuilder.CallSiteRef ref : e.getValue()) {
+          assertNotEquals("", ref.stmtId(), "an absent stmtId must be null, never \"\"");
+          assertNotEquals(Integer.valueOf(0), ref.line(), "an absent line must be null, never 0");
+        }
       }
     }
   }

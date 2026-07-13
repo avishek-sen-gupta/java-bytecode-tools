@@ -1,5 +1,6 @@
 package org.mojo.tools.bytecode;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import java.util.*;
@@ -47,7 +48,21 @@ public class CallGraphBuilder {
   public record MethodLineRange(int lineStart, int lineEnd) {}
 
   /**
-   * One invoke: the statement it lives in, and its source line. stmtId is "" when unreachable.
+   * One invoke statement: the statement it lives in, and its source line.
+   *
+   * <p>{@code stmtId} and {@code line} are INDEPENDENT, and either may be absent. Absent means a
+   * NULL field, which {@code NON_NULL} turns into an OMITTED JSON key — never a sentinel. An
+   * empty-string stmtId reads as a valid id, and "has no stmtId" and "is unreachable" are meant to
+   * be the same fact; a sentinel that looks like a value destroys that. Both fields are boxed for
+   * exactly this reason: a primitive {@code int} cannot say "no line", which is why it used to say
+   * {@code 0} instead.
+   *
+   * <ul>
+   *   <li>no {@code stmtId} — the statement is in NO basic block (unreachable). It may still carry
+   *       a real line.
+   *   <li>no {@code line} — a synthetic or bridge statement with no source position. It IS in a
+   *       block, so it still has an id.
+   * </ul>
    *
    * <p>Pinned to camelCase regardless of the writer's ambient naming strategy (buildcg's JSON
    * writer runs under a snake_case {@code ObjectMapper}): the schema in docs/tools/buildcg.md and
@@ -55,7 +70,25 @@ public class CallGraphBuilder {
    * {@code {"stmtId": ..., "line": ...}} literally, matching {@code CfgChild}'s own pin.
    */
   @JsonNaming(PropertyNamingStrategies.LowerCamelCaseStrategy.class)
-  public record CallSiteRef(String stmtId, int line) {}
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record CallSiteRef(String stmtId, Integer line) {}
+
+  /**
+   * Deterministic order for a caller's call sites: ascending line, then statement id.
+   *
+   * <p>Both keys are nullable, hence {@code nullsLast} on each. Byte-identical buildcg output is an
+   * existing guarantee (d352963) and this must not regress it, so the order has to be TOTAL. It is,
+   * but for a subtle reason worth stating: two call sites can tie here only when both have no
+   * stmtId (unreachable) AND the same line — and such records are byte-identical, so whichever
+   * order they land in produces identical output.
+   *
+   * <p>This order is for READABILITY. No consumer may depend on it for meaning: a consumer that
+   * assumed "the first entry is the lowest line" is precisely how 14,039 wrong line numbers shipped
+   * (66c49d7), back when this sorted by stmtId string and '#s10' preceded '#s3'.
+   */
+  private static final Comparator<CallSiteRef> CALL_SITE_ORDER =
+      Comparator.comparing(CallSiteRef::line, Comparator.nullsLast(Comparator.naturalOrder()))
+          .thenComparing(CallSiteRef::stmtId, Comparator.nullsLast(Comparator.naturalOrder()));
 
   public record CallGraphResult(
       Map<String, List<String>> graph,
@@ -156,19 +189,13 @@ public class CallGraphBuilder {
         String stmtId = ids.globalId(st); // null when the stmt is in NO block (unreachable)
         callerSites
             .computeIfAbsent(target, k -> new ArrayList<>())
-            .add(new CallSiteRef(stmtId == null ? "" : stmtId, Math.max(line, 0)));
+            .add(new CallSiteRef(stmtId, line > 0 ? line : null));
       }
       if (!callees.isEmpty()) graph.put(caller, callees);
 
       // Deterministic order -- byte-identical buildcg output is an existing guarantee (d352963),
       // do NOT regress it. Sort the call-site list, and insert the callee keys in sorted order.
-      callerSites
-          .values()
-          .forEach(
-              l ->
-                  l.sort(
-                      Comparator.comparing(CallSiteRef::stmtId)
-                          .thenComparingInt(CallSiteRef::line)));
+      callerSites.values().forEach(l -> l.sort(CALL_SITE_ORDER));
       Map<String, List<CallSiteRef>> orderedSites = new LinkedHashMap<>();
       callerSites.keySet().stream()
           .sorted()
@@ -306,8 +333,7 @@ public class CallGraphBuilder {
           .forEach(
               k -> {
                 List<CallSiteRef> sorted = new ArrayList<>(redirected.get(k));
-                sorted.sort(
-                    Comparator.comparing(CallSiteRef::stmtId).thenComparingInt(CallSiteRef::line));
+                sorted.sort(CALL_SITE_ORDER);
                 out.put(k, List.copyOf(sorted));
               });
       if (!out.isEmpty()) result.put(callerSig, out);

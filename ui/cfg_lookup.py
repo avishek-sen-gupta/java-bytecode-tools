@@ -24,19 +24,41 @@ def parse_sig(sig: str) -> tuple[str, str]:
     return cls, method_name
 
 
+def _validate_shape(sites: object, callee_sig: str) -> list[dict]:
+    """A callsites value is a LIST of {stmtId, line} objects, one per invoke statement.
+
+    A pre-schema callgraph.json has bare ints here. Say so, the way the Java side does, rather
+    than dying with `TypeError: 'int' object is not subscriptable` twenty frames down.
+    """
+    if not isinstance(sites, list) or (sites and not isinstance(sites[0], dict)):
+        raise ValueError(
+            f"callgraph.json predates the per-call-site schema (callsites must map each callee "
+            f"to a LIST of {{stmtId, line}} objects, one per invoke statement; got {sites!r} for "
+            f"{callee_sig}). Run buildcg again to rebuild it."
+        )
+    return sites
+
+
 def load_callgraph_index(path: Path) -> dict[tuple[str, str, int], list[tuple[str, str]]]:
     """Build (caller_class, caller_method, line) → [(callee_class, callee_method)] index.
 
     `callsites` values are lists of {stmtId, line} call-site objects -- one per invoke statement,
     so two invokes of the same callee on one line are two distinct entries here too.
+
+    `line` and `stmtId` are independent and either may be ABSENT (an absent field is an absent
+    key, never a 0/"" sentinel). This index is keyed BY LINE, so a call site with no line has
+    nothing to be indexed by and is skipped -- filing it under line 0 would put 1,142 entries
+    (on jdtcore) at a line number that does not exist. A call site with no stmtId is unreachable
+    but may still carry a real line, and is indexed normally.
     """
     callsites = json.loads(path.read_text()).get("callsites", {})
     pairs = sorted(
         [
-            ((caller_cls, caller_method, line), parse_sig(callee_sig))
+            ((caller_cls, caller_method, site["line"]), parse_sig(callee_sig))
             for caller_sig, callee_lines in callsites.items()
             for callee_sig, sites in callee_lines.items()
-            for line in (s["line"] for s in sites)
+            for site in _validate_shape(sites, callee_sig)
+            if "line" in site
             for caller_cls, caller_method in (parse_sig(caller_sig),)
         ],
         key=lambda p: p[0],

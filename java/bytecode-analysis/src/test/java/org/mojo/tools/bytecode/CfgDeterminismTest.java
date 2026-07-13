@@ -99,19 +99,48 @@ class CfgDeterminismTest {
     }
   }
 
+  /**
+   * {@code CallFrame.sourceTrace} is the field that differed in every one of the 793 bad methods:
+   * {@link FrameBuilder#buildFrame} feeds {@code stmtAnalyzer.deduplicateToSourceLines(details)}
+   * from the statement list, and before this fix that list came from the unordered {@code
+   * StmtGraph.getNodes()}. This test builds a {@code CallFrame} from two independently-constructed
+   * {@code BytecodeTracer} instances (two independent {@code JavaView}s, i.e. two independent
+   * bytecode parses) and pins {@code sourceTrace} -- order included.
+   *
+   * <p>{@code SourceLine} carries only {@code line}, {@code calls} and {@code branch}, never raw
+   * Jimple text, so comparing it directly (rather than {@code CallFrame.stmtDetails}, whose {@code
+   * StmtDetail.jimple} field embeds non-deterministic synthetic local names) is safe and pins
+   * exactly what cfg-index emits.
+   */
   @Test
-  void frameSourceTraceIsStableAcrossIndependentViews() {
-    // The field that differed in every one of the 793 bad methods.
+  void buildFrameSourceTraceIsStableAcrossIndependentViews() {
     BytecodeTracer t1 = newTracer();
     BytecodeTracer t2 = newTracer();
-    ForwardTracer f1 = new ForwardTracer(t1);
-    ForwardTracer f2 = new ForwardTracer(t2);
-    for (SootMethod m : methodsOf(t1)) {
+    List<SootMethod> methods = methodsOf(t1);
+    assertFalse(methods.isEmpty(), "fixture must have methods, else this test proves nothing");
+    for (SootMethod m : methods) {
       String sig = m.getSignature().toString();
-      assertEquals(
-          f1.buildBlockTrace(t1.resolveMethod(sig)).blocks().toString(),
-          f2.buildBlockTrace(t2.resolveMethod(sig)).blocks().toString(),
-          "block trace must be identical for " + sig);
+      CallFrame f1 = t1.buildFrame(t1.resolveMethod(sig), sig);
+      CallFrame f2 = t2.buildFrame(t2.resolveMethod(sig), sig);
+      assertEquals(f1.sourceTrace(), f2.sourceTrace(), "sourceTrace must be identical for " + sig);
+    }
+  }
+
+  /**
+   * Same guard as above, for the second of the three fixed call sites: {@link
+   * FrameBuilder#buildFlatFrame}.
+   */
+  @Test
+  void buildFlatFrameSourceTraceIsStableAcrossIndependentViews() {
+    BytecodeTracer t1 = newTracer();
+    BytecodeTracer t2 = newTracer();
+    List<SootMethod> methods = methodsOf(t1);
+    assertFalse(methods.isEmpty(), "fixture must have methods, else this test proves nothing");
+    for (SootMethod m : methods) {
+      String sig = m.getSignature().toString();
+      CallFrame f1 = t1.buildFlatFrame(t1.resolveMethod(sig), sig);
+      CallFrame f2 = t2.buildFlatFrame(t2.resolveMethod(sig), sig);
+      assertEquals(f1.sourceTrace(), f2.sourceTrace(), "sourceTrace must be identical for " + sig);
     }
   }
 }

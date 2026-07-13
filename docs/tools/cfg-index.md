@@ -88,7 +88,16 @@ Extracts a `MethodCFG` for every project method without requiring an entry point
   single child — the underlying `buildcg` `callsites` map is keyed by `(callee, line)`, so it
   cannot distinguish them. A call site with no line info (synthetic, bridge, or
   compiler-generated code) still yields a child, but that child has no `callSiteLine` and
-  contributes no `drilldown` edge — there is nowhere in the source to hang one.
+  contributes no `drilldown` edge — there is nowhere in the source to hang one. A call site
+  whose line *is* known but falls in a source region the block graph never reaches (e.g. a
+  catch handler unreachable in the CFG) also yields a child with a real `callSiteLine` but no
+  `drilldown` edge: SootUp's linearised statement list (what `buildcg` walks to find call
+  sites) is a superset of its reachable block graph (what `cfg-index` builds blocks from), so a
+  call site can have a genuine line that lands in no block. `cfg-index` counts these and logs a
+  single summary line at the end of the run (`N call sites had no block (unreachable code)`)
+  rather than emitting one log line per occurrence. In short: **the number of `drilldown` edges
+  is less than or equal to the number of children with a `callSiteLine`**, not necessarily
+  equal to it.
 
 ## Examples
 

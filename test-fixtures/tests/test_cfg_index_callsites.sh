@@ -34,12 +34,23 @@ assert_json_contains "$OUT/cfg-index.json" \
           | all(. as $l | $lines | index($l) != null))' \
     "every callSiteLine is a real line of the caller"
 
-# one drilldown edge per child that has a line
+# At most one drilldown edge per child that has a line, none for line-less ones. This is
+# the general invariant: a call site whose line falls in unreachable code (SootUp's
+# getStmts(), which buildcg walks, is a superset of getBlocksSorted(), which cfg-index builds
+# blocks from) still gets a child with a callSiteLine but no block to hang a drilldown edge
+# off of. This fixture has no unreachable code, so equality happens to hold here too.
 assert_json_contains "$OUT/cfg-index.json" \
     '.refIndex | to_entries | all(
         ([.value.children[]? | select(.callSiteLine != null)] | length) as $withline
         | ([.value.edges[]? | select(.kind == "drilldown")] | length) as $dd
-        | $withline == $dd)' \
-    "one drilldown edge per child with a line, none for line-less ones"
+        | $dd <= $withline)' \
+    "at most one drilldown edge per child with a line, none for line-less ones"
+
+# On this fixture specifically (no unreachable code) the counts match exactly, in aggregate.
+assert_json_contains "$OUT/cfg-index.json" \
+    '([.refIndex[].children[]? | select(.callSiteLine != null)] | length) as $withline
+      | ([.refIndex[].edges[]? | select(.kind == "drilldown")] | length) as $dd
+      | $withline == $dd' \
+    "fixture has no unreachable code: total drilldown edges equal total children with a line"
 
 report

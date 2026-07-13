@@ -375,14 +375,30 @@ class CfgIndexCommandIntegrationTest {
     }
   }
 
+  /**
+   * The general invariant is {@code drilldownEdges <= childrenWithLine}, NOT equality: SootUp's
+   * {@code getStmts()} (the linearised statement list, which is what buildcg walks) is a SUPERSET
+   * of {@code getBlocksSorted()} (the reachable block graph, which is what cfg-index builds blocks
+   * from). A call site whose line falls in unreachable code -- e.g. a catch handler the block graph
+   * never reaches -- still produces a child with a real {@code callSiteLine}, but there is no block
+   * to hang a drilldown edge off of, so it contributes a child without a matching edge. See
+   * real-corpus evidence: on jdtcore, <org.eclipse.jdt.internal.compiler.batch.Main: void
+   * relocalize()> has 19 statements but only 5 land in blocks.
+   *
+   * <p>This fixture happens to have no unreachable code, so equality holds here too -- that
+   * narrower fact is pinned by the aggregate assertion below. Do not read the aggregate assertion
+   * as evidence that equality is the general rule.
+   */
   @SuppressWarnings("unchecked")
   @Test
-  void drilldownEdgeCountEqualsChildrenWithACallSiteLine() throws Exception {
+  void drilldownEdgeCountAtMostChildrenWithACallSiteLine() throws Exception {
     Path cfgOutput = outputDir.resolve("drilldown.json");
     assertEquals(0, runCfgIndex(cfgOutput));
 
     Map<String, Map<String, Object>> refIndex = refIndexOf(cfgOutput);
 
+    long totalChildrenWithLine = 0;
+    long totalDrilldownEdges = 0;
     for (Map.Entry<String, Map<String, Object>> methodEntry : refIndex.entrySet()) {
       Map<String, Object> methodCfg = methodEntry.getValue();
       List<Map<String, Object>> children = (List<Map<String, Object>>) methodCfg.get("children");
@@ -391,12 +407,22 @@ class CfgIndexCommandIntegrationTest {
       List<Map<String, Object>> edges = (List<Map<String, Object>>) methodCfg.get("edges");
       long drilldownEdges = edges.stream().filter(e -> "drilldown".equals(e.get("kind"))).count();
 
-      assertEquals(
-          childrenWithLine,
-          drilldownEdges,
+      assertTrue(
+          drilldownEdges <= childrenWithLine,
           methodEntry.getKey()
-              + ": drilldown edge count must equal number of children with a callSiteLine");
+              + ": drilldown edge count must not exceed number of children with a callSiteLine");
+
+      totalChildrenWithLine += childrenWithLine;
+      totalDrilldownEdges += drilldownEdges;
     }
+
+    // On THIS fixture specifically there is no unreachable code, so the narrower equality holds
+    // in aggregate. This does not generalize -- see the class-level Javadoc above.
+    assertEquals(
+        totalChildrenWithLine,
+        totalDrilldownEdges,
+        "fixture has no unreachable code, so total drilldown edges must equal total children"
+            + " with a callSiteLine");
   }
 
   @Test

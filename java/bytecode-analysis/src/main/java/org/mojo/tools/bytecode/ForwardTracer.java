@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.mojo.tools.bytecode.output.BlockTrace;
@@ -115,19 +116,19 @@ public class ForwardTracer {
       // and the old code hung them off the FIRST block, which was a fabricated location.
       if (csLine <= 0) continue;
 
+      // A call site can legitimately have a real line that is in no block: SootUp's getStmts()
+      // (the linearised statement list, which is what buildcg walks via CallGraph.callsFrom())
+      // is a SUPERSET of getBlocksSorted() (the reachable block graph, which is what we build
+      // blocks from). Statements in unreachable code -- e.g. a catch handler the block graph
+      // does not reach -- exist as call sites but belong to no block. On jdtcore this is real:
+      // Main.relocalize() has 19 statements but only 5 of them are in blocks.
+      //
+      // Such a call site still gets a CHILD (it really is called) but no ref block and no
+      // drilldown edge -- we have nowhere honest to hang them. Do NOT turn this into a throw.
       String srcBlock = findBlockForLine(blocks, csLine);
       if (srcBlock.isEmpty()) {
-        // csLine always comes from a statement in THIS method's own body (see
-        // buildCalleeProvider / the DB call_sites query), so it must land in some block. If this
-        // ever fires, the "one drilldown edge per child with a line" invariant asserted by the
-        // docs, the E2E test, and drilldownEdgeCountEqualsChildrenWithACallSiteLine is already
-        // violated -- fail loudly rather than silently dropping the ref block and edge.
-        throw new IllegalStateException(
-            "No block found for call-site line "
-                + csLine
-                + " in method "
-                + sig
-                + " -- csLine should always be a line within this method's own body");
+        noBlockForCallSiteLine.incrementAndGet();
+        continue;
       }
 
       String refBlockId = "R" + refCount++;
@@ -256,7 +257,22 @@ public class ForwardTracer {
         String.format("%.1f", (System.currentTimeMillis() - t1) / 1000.0),
         count,
         output);
+    long skipped = noBlockForCallSiteLine.get();
+    if (skipped > 0) {
+      log.info(
+          "[cfg-index] {} call sites had no block (unreachable code); no drilldown edge emitted"
+              + " for them",
+          skipped);
+    }
   }
+
+  /**
+   * Count of call sites whose line was not found in any block (unreachable code -- see the comment
+   * in {@link #buildMethodCFG}). Incremented concurrently from the {@code emitCfgIndex} thread
+   * pool, so this must be atomic; it is instance state, not static, so it resets per {@link
+   * ForwardTracer} instance/run.
+   */
+  private final AtomicLong noBlockForCallSiteLine = new AtomicLong();
 
   private final BytecodeTracer tracer;
   private final StmtAnalyzer stmtAnalyzer;

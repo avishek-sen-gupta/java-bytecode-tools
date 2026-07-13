@@ -149,7 +149,7 @@ public class BytecodeTracer {
     try {
       SootMethod method = resolveMethod(methodSig);
       if (!method.hasBody()) return List.of();
-      return method.getBody().getStmtGraph().getNodes().stream()
+      return method.getBody().getStmtGraph().getStmts().stream()
           .flatMap(stmt -> stmtAnalyzer.extractInvoke(stmt).stream())
           .map(invoke -> invoke.getMethodSignature().toString())
           .distinct()

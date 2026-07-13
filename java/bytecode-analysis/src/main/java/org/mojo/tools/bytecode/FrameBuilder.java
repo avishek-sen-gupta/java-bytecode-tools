@@ -22,7 +22,7 @@ class FrameBuilder {
   CallFrame buildFrame(SootMethod method, String sig) {
     String methodClass = method.getDeclaringClassType().getFullyQualifiedName();
     Body body = method.getBody();
-    List<Stmt> stmts = new ArrayList<>(body.getStmtGraph().getNodes());
+    List<Stmt> stmts = new ArrayList<>(body.getStmtGraph().getStmts());
     List<StmtDetail> details = stmtAnalyzer.buildStmtDetails(stmts);
     List<SourceLine> srcTrace = stmtAnalyzer.deduplicateToSourceLines(details);
     int minL = stmtAnalyzer.minLine(stmts);
@@ -34,7 +34,7 @@ class FrameBuilder {
   CallFrame buildFlatFrame(SootMethod method, String sig) {
     String methodClass = method.getDeclaringClassType().getFullyQualifiedName();
     Body body = method.getBody();
-    List<Stmt> stmts = new ArrayList<>(body.getStmtGraph().getNodes());
+    List<Stmt> stmts = new ArrayList<>(body.getStmtGraph().getStmts());
     int minL = stmtAnalyzer.minLine(stmts);
     int maxL = stmtAnalyzer.maxLine(stmts);
     List<SourceLine> callTrace =

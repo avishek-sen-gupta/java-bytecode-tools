@@ -105,7 +105,8 @@ public class BytecodeTracer {
   }
 
   // ------------------------------------------------------------------
-  // Delegating API for CallGraphBuilder and ForwardTracer
+  // Delegating API for CallGraphBuilder, ForwardTracer, and CfgIndexCommand's rooted-mode root
+  // resolution (--from/--from-method/--from-line)
   // ------------------------------------------------------------------
 
   public SootMethod resolveMethodByName(String className, String methodName) {

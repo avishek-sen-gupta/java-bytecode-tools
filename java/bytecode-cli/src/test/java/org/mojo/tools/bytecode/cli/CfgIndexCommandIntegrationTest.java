@@ -276,4 +276,12 @@ class CfgIndexCommandIntegrationTest {
     assertNotEquals(
         0, runCfgIndex(out, "--from", "com.example.app.NoSuchClass", "--from-method", "x"));
   }
+
+  @Test
+  void rootOutsidePrefixFails() {
+    // java.lang.String is resolvable on the classpath but outside --prefix com.example.app;
+    // succeeding here would silently violate the rooted/whole-program equivalence property.
+    Path out = outputDir.resolve("bad5.json");
+    assertNotEquals(0, runCfgIndex(out, "--from", "java.lang.String", "--from-method", "length"));
+  }
 }

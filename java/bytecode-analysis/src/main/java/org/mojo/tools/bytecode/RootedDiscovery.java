@@ -55,9 +55,7 @@ public class RootedDiscovery {
       List<DiscoveryResult.CalleeEntry> entries = new ArrayList<>();
       for (String calleeSig : calleeProvider.apply(sig)) {
         Optional<SootMethod> callee = classifier.resolve(calleeSig);
-        entries.add(
-            new DiscoveryResult.CalleeEntry(
-                calleeSig, callee.isPresent() ? Classification.NORMAL : Classification.FILTERED));
+        entries.add(new DiscoveryResult.CalleeEntry(calleeSig, classifier.classify(callee)));
         if (callee.isPresent() && !visited.contains(calleeSig)) {
           sigToMethod.put(calleeSig, callee.get());
           stack.push(calleeSig);

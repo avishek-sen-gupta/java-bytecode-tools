@@ -40,7 +40,7 @@ public class CalleeClassifier {
    * <p>An empty prefix list means no filter: whole-program cfg-index with no {@code --prefix}
    * indexes every class on the classpath, so the classifier must agree.
    */
-  boolean inProject(String sig) {
+  public boolean inProject(String sig) {
     String cls = declaringClass(sig);
     if (cls.isEmpty()) return false;
     if (projectPrefixes.isEmpty()) return true;
@@ -67,6 +67,16 @@ public class CalleeClassifier {
 
   /** NORMAL iff the callee is an in-project method with a body; FILTERED otherwise. */
   public Classification classify(String sig) {
-    return resolve(sig).isPresent() ? Classification.NORMAL : Classification.FILTERED;
+    return classify(resolve(sig));
+  }
+
+  /**
+   * Derive a {@link Classification} from an already-{@link #resolve(String)}d callee, without
+   * re-resolving. Callers that already hold the {@code Optional<SootMethod>} (e.g. {@link
+   * RootedDiscovery}, which needs the resolved method too) should use this overload instead of
+   * {@link #classify(String)} to avoid paying for the resolution twice.
+   */
+  public Classification classify(Optional<SootMethod> resolved) {
+    return resolved.isPresent() ? Classification.NORMAL : Classification.FILTERED;
   }
 }

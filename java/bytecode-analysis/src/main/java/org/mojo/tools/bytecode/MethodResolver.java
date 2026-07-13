@@ -1,5 +1,6 @@
 package org.mojo.tools.bytecode;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -122,10 +123,19 @@ class MethodResolver {
         .map(m -> (SootMethod) m);
   }
 
-  /** Find all methods in a class that contain the given line number. */
+  /**
+   * Find all methods in a class that contain the given line number.
+   *
+   * <p>Sorted by signature string before returning: {@code AbstractClass.getMethods()} returns an
+   * unordered {@code Set}, so without this sort {@code resolveByLine}'s {@code .get(0)} would pick
+   * a coin-flip winner among overlapping candidates (e.g. a lambda sharing lines with its enclosing
+   * method, or a constructor sharing lines with field initializers) -- reproducing the same
+   * nondeterminism bug family as the unordered {@code StmtGraph.getNodes()} fix. Do not remove.
+   */
   List<SootMethod> findMethodsContainingLine(JavaSootClass clazz, int line) {
     return clazz.getMethods().stream()
         .filter(method -> method.hasBody() && containsLine(method, line))
+        .sorted(Comparator.comparing(m -> m.getSignature().toString()))
         .collect(Collectors.toList());
   }
 

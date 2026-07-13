@@ -118,6 +118,41 @@ class RootedDiscoveryTest {
         anyCycle, "CYCLE must never be produced -- it would break rooted/whole equivalence");
   }
 
+  private static final String HANDLE_CHECK =
+      "<com.example.app.OrderController: java.lang.String handleCheck(int)>";
+  private static final String ORDER_EXISTS =
+      "<com.example.app.OrderService: boolean orderExists(int)>";
+
+  /**
+   * Diamond: root ({@code handleGet}) calls both A ({@code handleCheck}) and B ({@code
+   * processOrder}); both A and B call the same shared descendant C ({@code orderExists}). This is
+   * the one shape where push-before-visited DFS behaviour could theoretically double-discover or
+   * double-count a node reached via two independent parents.
+   */
+  @Test
+  void diamondSharedDescendantIsDiscoveredOnceViaBothParents() {
+    String root = CONTROLLER; // handleGet
+    String a = HANDLE_CHECK;
+    String b = SERVICE; // processOrder
+    String c = ORDER_EXISTS;
+
+    RootedDiscovery d =
+        new RootedDiscovery(
+            classifier(), providerOf(Map.of(root, List.of(a, b), a, List.of(c), b, List.of(c))));
+    RootedDiscovery.Discovered found = d.discoverFrom(root, method(root));
+
+    assertEquals(java.util.Set.of(root, a, b, c), found.discovery().normalMethods());
+    assertEquals(1, java.util.Collections.frequency(found.sigToMethod().keySet(), c));
+    assertEquals(
+        List.of(new DiscoveryResult.CalleeEntry(c, Classification.NORMAL)),
+        found.discovery().calleeMap().get(a),
+        "A must list C as a NORMAL callee");
+    assertEquals(
+        List.of(new DiscoveryResult.CalleeEntry(c, Classification.NORMAL)),
+        found.discovery().calleeMap().get(b),
+        "B must list C as a NORMAL callee");
+  }
+
   @Test
   void everyNormalCalleeIsAKeyInTheResult() {
     // The invariant cfg-root relies on: a ref:true child is always present in refIndex.

@@ -129,6 +129,14 @@ class CfgIndexCommand extends BaseCommand {
 
     CalleeClassifier classifier =
         new CalleeClassifier(tracer.getView(), tracer.getProjectPrefixes());
+    if (!classifier.inProject(rootSig)) {
+      throw new IllegalArgumentException(
+          "--from root "
+              + rootSig
+              + " is outside the active --prefix filter "
+              + tracer.getProjectPrefixes()
+              + "; a rooted index built from it would not be a subset of the whole-program index");
+    }
     RootedDiscovery discovery = new RootedDiscovery(classifier, calleeProvider);
     RootedDiscovery.Discovered found = discovery.discoverFrom(rootSig, root);
 

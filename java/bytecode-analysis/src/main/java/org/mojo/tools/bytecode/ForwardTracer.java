@@ -154,18 +154,6 @@ public class ForwardTracer {
         children);
   }
 
-  /**
-   * Build a full refIndex map for every method in {@code sigToMethod}.
-   *
-   * <p>No DFS, no entry-point filtering. Every method with a body becomes a top-level entry in the
-   * returned map. Callees found in {@code sigToMethod} are classified as NORMAL (ref leaves);
-   * callees not in {@code sigToMethod} are classified as FILTERED. No CYCLE classification is
-   * applied — cycle detection is deferred to downstream consumers.
-   *
-   * @param sigToMethod all project methods indexed by signature
-   * @param calleeProvider maps a signature to its list of callee signatures
-   * @return map from signature to MethodCFG suitable for the refIndex envelope
-   */
   /** Whole-program: every method with a body is indexed; every project callee is a ref leaf. */
   public void writeCfgIndex(
       Map<String, SootMethod> sigToMethod,

@@ -143,4 +143,50 @@ class CfgDeterminismTest {
       assertEquals(f1.sourceTrace(), f2.sourceTrace(), "sourceTrace must be identical for " + sig);
     }
   }
+
+  /**
+   * Regression test for the {@code --from-line} nondeterminism bug: {@code
+   * AbstractClass.getMethods()} returns an unordered {@code Set}, so {@link
+   * MethodResolver#findMethodsContainingLine} used to hand {@code resolveByLine}'s {@code .get(0)}
+   * an arbitrary winner whenever two methods of the same class both contained the queried line (a
+   * lambda sharing lines with its enclosing method, a constructor sharing lines with field
+   * initializers). This pins that {@code resolveByLine} returns the SAME method signature across
+   * two independently-constructed {@code BytecodeTracer} instances (two independent {@code
+   * JavaView}s), for every line of every fixture method that has at least one line.
+   */
+  @Test
+  void resolveByLineIsStableAcrossIndependentViews() {
+    BytecodeTracer t1 = newTracer();
+    BytecodeTracer t2 = newTracer();
+    StmtAnalyzer stmtAnalyzer = t1.getStmtAnalyzer();
+    List<SootMethod> methods = methodsOf(t1);
+    assertFalse(methods.isEmpty(), "fixture must have methods, else this test proves nothing");
+
+    int checked = 0;
+    for (SootMethod m : methods) {
+      String className = m.getDeclaringClassType().getFullyQualifiedName();
+      List<Integer> lines =
+          m.getBody().getStmtGraph().getStmts().stream()
+              .map(stmtAnalyzer::stmtLine)
+              .filter(l -> l > 0)
+              .distinct()
+              .toList();
+      for (int line : lines) {
+        SootMethod r1 = t1.resolveMethod(className, line);
+        SootMethod r2 = t2.resolveMethod(className, line);
+        assertEquals(
+            r1.getSignature().toString(),
+            r2.getSignature().toString(),
+            "resolveByLine("
+                + className
+                + ", "
+                + line
+                + ") must be stable across independent views");
+        checked++;
+      }
+    }
+    assertTrue(
+        checked > 0,
+        "fixture must expose at least one resolvable line, else this test proves nothing");
+  }
 }

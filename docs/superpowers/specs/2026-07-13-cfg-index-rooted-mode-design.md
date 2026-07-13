@@ -186,18 +186,21 @@ its callees — still proportional to the reachable set.
 
 ### Root resolution
 
-`MethodResolver` already has `resolveByName(class, method)` and `resolveByLine(class, line)`.
-`resolveByName` currently returns the first match, so it needs an ambiguity check.
+`MethodResolver.resolveByName(class, method)` and `resolveByLine(class, line)` already exist and
+**already implement the required behaviour**:
 
-- class not found -> fail
-- method not found -> fail
-- **method name overloaded -> fail**, listing every candidate's signature and declaration line, so
-  the user can re-run with `--from-line`. Do not silently pick the first overload.
+- class not found -> throws `Class not found: <fqcn>`
+- method not found -> throws `No method named '<name>' in <fqcn>`
+- **method name overloaded -> throws**, listing every candidate's signature and its start line, and
+  telling the user to `Use --from-line to disambiguate.` It does *not* silently pick the first
+  overload.
 - a callee that does not resolve -> **not an error**; it is a `FILTERED` leaf, exactly as today
 
-The overload trap is real: `java-src-cfg` silently took the first overload until it was fixed, and
-`cfg-ui` had to grow a disambiguation page. `cfg-root`'s `find_root_sig` still has the same
-silent-first-match behaviour — noted as a follow-up, out of scope here.
+So root resolution needs **no new logic** — only a public accessor, since
+`BytecodeTracer.resolveMethodByName` is currently package-private.
+
+(Two related silent-first-match bugs exist nearby and are **out of scope**: `resolveBySignature`
+uses `.findFirst()`, and `cfg-root`'s `find_root_sig` uses `next(...)`. Neither is on this path.)
 
 ## Note: what comes after `cfg-root` is optional
 

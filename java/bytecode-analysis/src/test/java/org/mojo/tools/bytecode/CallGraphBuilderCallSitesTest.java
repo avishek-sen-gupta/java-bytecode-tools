@@ -73,7 +73,52 @@ class CallGraphBuilderCallSitesTest {
     String cp = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
     BytecodeTracer t2 = new BytecodeTracer(cp, List.of("com.example.app"), null);
     CallGraphBuilder.CallGraphResult second = new CallGraphBuilder(t2).buildCallGraph();
-    assertEquals(result.callsites(), second.callsites(), "callsites must be reproducible");
-    assertEquals(result.graph(), second.graph(), "callees must be reproducible");
+    assertEquals(result.callsites(), second.callsites(), "callsites content must be reproducible");
+    assertEquals(result.graph(), second.graph(), "callees content must be reproducible");
+  }
+
+  @Test
+  void keyOrderIsDeterministic() {
+    // Ensures byte-identical output: top-level keys and inner callsites keys must be in
+    // sorted order.
+    String cp = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
+    BytecodeTracer t2 = new BytecodeTracer(cp, List.of("com.example.app"), null);
+    CallGraphBuilder.CallGraphResult second = new CallGraphBuilder(t2).buildCallGraph();
+
+    // Check graph key order.
+    List<String> firstGraphKeys = List.copyOf(result.graph().keySet());
+    List<String> secondGraphKeys = List.copyOf(second.graph().keySet());
+    assertEquals(
+        firstGraphKeys,
+        secondGraphKeys,
+        "graph keys must be in identical order across runs for byte-determinism");
+
+    // Check callsites outer key order.
+    List<String> firstCallsitesKeys = List.copyOf(result.callsites().keySet());
+    List<String> secondCallsitesKeys = List.copyOf(second.callsites().keySet());
+    assertEquals(
+        firstCallsitesKeys,
+        secondCallsitesKeys,
+        "callsites outer keys must be in identical order across runs");
+
+    // Check callsites inner key order for each caller.
+    for (String caller : firstCallsitesKeys) {
+      Map<String, List<Integer>> first = result.callsites().get(caller);
+      Map<String, List<Integer>> second_inner = second.callsites().get(caller);
+      List<String> firstInnerKeys = List.copyOf(first.keySet());
+      List<String> secondInnerKeys = List.copyOf(second_inner.keySet());
+      assertEquals(
+          firstInnerKeys,
+          secondInnerKeys,
+          "callsites inner keys for " + caller + " must be in identical order");
+    }
+
+    // Check methodLines key order.
+    List<String> firstMethodKeys = List.copyOf(result.methodLines().keySet());
+    List<String> secondMethodKeys = List.copyOf(second.methodLines().keySet());
+    assertEquals(
+        firstMethodKeys,
+        secondMethodKeys,
+        "methodLines keys must be in identical order across runs for byte-determinism");
   }
 }

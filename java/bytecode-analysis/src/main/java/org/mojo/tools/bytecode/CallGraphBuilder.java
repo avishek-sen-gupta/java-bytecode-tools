@@ -82,7 +82,8 @@ public class CallGraphBuilder {
    * cg.callsFrom(sig)} ONCE per caller to build both outputs from the same {@code CallGraph.Call}
    * objects: {@code graph} (project-filtered, drives reachability) and {@code callsites}
    * (unfiltered — library targets included — keyed by the SAME CHA-resolved signature used in
-   * {@code graph}, with every distinct call-site line recorded, sorted).
+   * {@code graph}, with every distinct call-site line recorded, sorted). Maps are populated in
+   * deterministic signature order to ensure byte-identical output across runs.
    */
   private ChaResult buildChaGraph(List<JavaSootClass> projectClasses) {
     Set<String> projectSigs =
@@ -112,8 +113,14 @@ public class CallGraphBuilder {
     Map<String, Map<String, TreeSet<Integer>>> sites = new LinkedHashMap<>();
     Map<String, List<String>> graph = new LinkedHashMap<>();
 
-    for (MethodSignature sig : cg.getMethodSignatures()) {
-      if (!projectSigs.contains(sig.toString())) continue;
+    // Iterate callers in sorted signature order for deterministic key ordering.
+    List<MethodSignature> sortedCallers =
+        cg.getMethodSignatures().stream()
+            .filter(sig -> projectSigs.contains(sig.toString()))
+            .sorted(Comparator.comparing(MethodSignature::toString))
+            .toList();
+
+    for (MethodSignature sig : sortedCallers) {
       String caller = sig.toString();
       List<String> callees = new ArrayList<>();
       for (CallGraph.Call call : cg.callsFrom(sig)) {
@@ -135,10 +142,15 @@ public class CallGraphBuilder {
     }
 
     Map<String, Map<String, List<Integer>>> callsites = new LinkedHashMap<>();
+    // Process all callers (not just graph's) and sort inner callees by signature.
+    // Since sortedCallers was iterated in order, sites keys are already sorted.
     sites.forEach(
         (caller, m) -> {
           Map<String, List<Integer>> inner = new LinkedHashMap<>();
-          m.forEach((target, lines) -> inner.put(target, List.copyOf(lines)));
+          // Process callees in sorted order for deterministic inner key ordering.
+          m.keySet().stream()
+              .sorted()
+              .forEach(target -> inner.put(target, List.copyOf(m.get(target))));
           callsites.put(caller, inner);
         });
 
@@ -147,7 +159,8 @@ public class CallGraphBuilder {
 
   /**
    * Step 2: Parallel body scan over all project methods to extract callsite line numbers and
-   * per-method source line ranges. Also identifies bridge methods for Step 3.
+   * per-method source line ranges. Also identifies bridge methods for Step 3. The concurrent map is
+   * converted to a deterministic LinkedHashMap with sorted keys at return time.
    */
   private BodyExtras scanBodyExtras(List<JavaSootClass> projectClasses) {
     Map<String, MethodLineRange> methodLines = new ConcurrentHashMap<>();
@@ -190,7 +203,14 @@ public class CallGraphBuilder {
     } finally {
       pool.shutdown();
     }
-    return new BodyExtras(methodLines, bridgeSigs);
+
+    // Convert concurrent map to deterministic LinkedHashMap with sorted keys.
+    Map<String, MethodLineRange> sortedMethodLines = new LinkedHashMap<>();
+    methodLines.keySet().stream()
+        .sorted()
+        .forEach(key -> sortedMethodLines.put(key, methodLines.get(key)));
+
+    return new BodyExtras(sortedMethodLines, bridgeSigs);
   }
 
   private String elapsedSecs(long startMs) {
@@ -229,7 +249,8 @@ public class CallGraphBuilder {
 
   /**
    * Redirects callsite entries whose callee is a bridge method to the real target(s), preserving
-   * the original callsite line number. Bridge caller entries are removed.
+   * the original callsite line number. Bridge caller entries are removed. Output is deterministic:
+   * callees are sorted by signature when populating the output map.
    */
   Map<String, Map<String, List<Integer>>> collapseCallsiteBridges(
       Map<String, Map<String, List<Integer>>> callsites,
@@ -254,8 +275,11 @@ public class CallGraphBuilder {
           redirected.computeIfAbsent(calleeSig, k -> new TreeSet<>()).addAll(lines);
         }
       }
+      // Populate output with sorted keys for deterministic ordering.
       Map<String, List<Integer>> out = new LinkedHashMap<>();
-      redirected.forEach((k, v) -> out.put(k, List.copyOf(v)));
+      redirected.keySet().stream()
+          .sorted()
+          .forEach(k -> out.put(k, List.copyOf(redirected.get(k))));
       if (!out.isEmpty()) result.put(callerSig, out);
     }
     return result;

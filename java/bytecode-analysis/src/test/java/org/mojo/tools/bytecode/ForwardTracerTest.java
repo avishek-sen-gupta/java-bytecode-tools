@@ -381,22 +381,6 @@ class ForwardTracerTest {
   }
 
   @Nested
-  class FirstBlockId {
-
-    @Test
-    void returnsFirstBlockId() {
-      List<CfgBlockLike> blocks =
-          List.of(new RegularBlock("B0", List.of()), new RegularBlock("B1", List.of()));
-      assertEquals("B0", ForwardTracer.firstBlockId(blocks));
-    }
-
-    @Test
-    void returnsEmptyStringForEmptyList() {
-      assertEquals("", ForwardTracer.firstBlockId(List.of()));
-    }
-  }
-
-  @Nested
   class FillCoverageGaps {
 
     // B0 → B1 → B2 where B1 and B2 are explicitly covered (try body),

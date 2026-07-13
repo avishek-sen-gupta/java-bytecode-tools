@@ -84,11 +84,6 @@ public class ForwardTracer {
         .orElse("");
   }
 
-  /** Return the ID of the first block, or {@code ""} if the list is empty. */
-  static String firstBlockId(List<CfgBlockLike> blocks) {
-    return blocks.isEmpty() ? "" : blocks.get(0).id();
-  }
-
   /**
    * Pass 2 — Build a single method's CFG with ref children.
    *
@@ -120,6 +115,9 @@ public class ForwardTracer {
       // and the old code hung them off the FIRST block, which was a fabricated location.
       if (csLine <= 0) continue;
 
+      String srcBlock = findBlockForLine(blocks, csLine);
+      if (srcBlock.isEmpty()) continue; // line not in any block: no honest source for the edge
+
       String refBlockId = "R" + refCount++;
       blocks.add(
           new RefBlock(
@@ -128,9 +126,6 @@ public class ForwardTracer {
               extractClassName(entry.signature()),
               extractMethodName(entry.signature()),
               List.of()));
-
-      String srcBlock = findBlockForLine(blocks, csLine);
-      if (srcBlock.isEmpty()) continue; // line not in any block: no honest source for the edge
       edges.add(new CfgEdge(srcBlock, refBlockId, null, "drilldown", null));
     }
 
@@ -300,6 +295,11 @@ public class ForwardTracer {
    *
    * <p>A callee present in `callees` but absent from `callsites` was only ever called from a
    * statement with no line info; it still yields one CallSite, with line 0.
+   *
+   * <p>Output is sorted by line ascending, so children/ref-blocks/drilldown-edges land in program
+   * order and R-index numbering matches the DB path (which orders by statement ordinal). Line-0
+   * (unknown) call sites sort LAST -- they are synthetic/bridge/compiler-generated and have no
+   * program-order position of their own.
    */
   public Function<String, List<CallSite>> buildCalleeProvider() throws IOException {
     CallGraphMaps maps = loadCallGraphMaps();
@@ -311,6 +311,7 @@ public class ForwardTracer {
       for (String callee : maps.callees().getOrDefault(sig, List.of())) {
         if (!sites.containsKey(callee)) out.add(new CallSite(callee, 0));
       }
+      out.sort(Comparator.comparingInt(cs -> cs.line() <= 0 ? Integer.MAX_VALUE : cs.line()));
       return out;
     };
   }

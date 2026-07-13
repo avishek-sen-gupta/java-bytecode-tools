@@ -24,6 +24,7 @@ from typing import cast
 
 import duckdb
 
+from org.mojo.tools.db_index.index_db import InvokeKind
 from org.mojo.tools.xtrace_types import (
     MethodCFG,
     RawBlock,
@@ -274,42 +275,6 @@ def _resolve_interface_impls(
     ]
 
 
-def _callees_ordered(
-    con: duckdb.DuckDBPyConnection, sig: str, known_sigs: frozenset[str]
-) -> list[tuple[str, str]]:
-    """Return one entry per in-scope call site, in invocation-ordinal order, as (target_sig, call_block_id).
-
-    The `invocation` table is keyed (stmt_id, target_sig) -- one row per call site, not per
-    distinct callee -- so a callee invoked from two statements in the same method yields two
-    entries here, matching the JSON call-graph's per-call-site `callsites` map. Callees present
-    directly in known_sigs are included as-is. For callees absent from known_sigs (e.g. interface
-    dispatch targets), CHA resolution via class_interface is attempted, which may expand one call
-    site into multiple resolved implementors. Library / out-of-scope callees that resolve to
-    nothing are omitted.
-
-    `invoke_kind = 'dynamic'` (invokedynamic, e.g. string-concatenation bootstrap calls to
-    `sootup.dummy.InvokeDynamic`) is excluded: SootUp's CHA algorithm -- which produces the JSON
-    call-graph's `callsites` map -- never treats these as calls, so including them here would
-    invent call sites the JSON side has no counterpart for.
-    """
-    rows = con.execute(
-        "SELECT i.target_sig, s.block_id FROM invocation i "
-        "JOIN statement s ON s.stmt_id = i.stmt_id "
-        "WHERE s.method_sig = ? AND i.invoke_kind != 'dynamic' ORDER BY s.ordinal",
-        [sig],
-    ).fetchall()
-    result = []
-    for target_sig, block_id in rows:
-        candidates = (
-            [target_sig]
-            if target_sig in known_sigs
-            else _resolve_interface_impls(con, target_sig, known_sigs)
-        )
-        for candidate in candidates:
-            result.append((candidate, block_id))
-    return result
-
-
 def _method_cfg_from_db(
     con: duckdb.DuckDBPyConnection, sig: str, known_sigs: frozenset[str]
 ) -> MethodCFG:
@@ -331,28 +296,30 @@ def _method_cfg_from_db(
     # One row per call site (the invocation table is keyed (stmt_id, target_sig)), in
     # invocation-ordinal order. For each call site: in-scope/CHA-resolvable targets become
     # ref=True children, out-of-scope targets become filtered=True. Every call site gets its
-    # own child AND its own synthetic drilldown block + edge, mirroring ForwardTracer's
-    # buildMethodCFG -- which adds a ref block for every call site regardless of
-    # classification, not just resolved ones. No dedup: a callee invoked from two call sites
-    # (even the same target) yields two children, two blocks, two edges.
+    # own child, mirroring ForwardTracer's buildMethodCFG -- which adds a child for every call
+    # site regardless of classification, not just resolved ones. No dedup: a callee invoked
+    # from two call sites (even the same target) yields two children.
     #
-    # `invoke_kind = 'dynamic'` (invokedynamic bootstrap calls, e.g. string concatenation) is
-    # excluded: SootUp's CHA algorithm, which produces the JSON call-graph's `callsites` map,
-    # never treats these as calls, so including them here would invent call sites with no
-    # counterpart on the JSON side. See `_callees_ordered` for the same exclusion.
+    # A call site with no line (`line <= 0`: synthetic/bridge/compiler-generated) still yields a
+    # child, but gets no ref block and no drilldown edge -- we don't know where to hang them, and
+    # a fabricated location is worse than none. Mirrors ForwardTracer.buildMethodCFG exactly.
+    #
+    # `invoke_kind = InvokeKind.DYNAMIC` (invokedynamic bootstrap calls, e.g. string
+    # concatenation via StringConcatFactory) is excluded: SootUp's CHA algorithm, which produces
+    # the JSON call-graph's `callsites` map, never treats these as calls, so including them here
+    # would invent call sites with no counterpart on the JSON side.
     call_sites = con.execute(
-        "SELECT i.target_sig, s.block_id FROM invocation i "
+        "SELECT i.target_sig, s.block_id, s.line FROM invocation i "
         "JOIN statement s ON s.stmt_id = i.stmt_id "
-        "WHERE s.method_sig = ? AND i.invoke_kind != 'dynamic' ORDER BY s.ordinal",
-        [sig],
+        "WHERE s.method_sig = ? AND i.invoke_kind != ? ORDER BY s.ordinal",
+        [sig, InvokeKind.DYNAMIC],
     ).fetchall()
 
     children: list[MethodCFG] = []
     synth_blocks: list[RawBlock] = []
     synth_edges: list[RawBlockEdge] = []
-    first_block_id = real_blocks[0]["id"] if real_blocks else ""
     ref_index = 0
-    for target_sig, call_block_id in call_sites:
+    for target_sig, call_block_id, call_site_line in call_sites:
         resolved = (
             [target_sig]
             if target_sig in known_sigs
@@ -366,10 +333,13 @@ def _method_cfg_from_db(
                     {
                         "methodSignature": callee_sig,
                         ("ref" if is_ref else "filtered"): True,
-                        "callSiteLine": 0,
+                        "callSiteLine": call_site_line,
                     },
                 )
             )
+
+            if call_site_line <= 0:
+                continue
 
             ref_block_id = f"R{ref_index}"
             ref_index += 1
@@ -390,7 +360,7 @@ def _method_cfg_from_db(
                 cast(
                     RawBlockEdge,
                     {
-                        "fromBlock": call_block_id or first_block_id,
+                        "fromBlock": call_block_id,
                         "toBlock": ref_block_id,
                         "kind": "drilldown",
                     },

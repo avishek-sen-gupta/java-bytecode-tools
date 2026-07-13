@@ -199,6 +199,44 @@ The overload trap is real: `java-src-cfg` silently took the first overload until
 `cfg-ui` had to grow a disambiguation page. `cfg-root`'s `find_root_sig` still has the same
 silent-first-match behaviour — noted as a follow-up, out of scope here.
 
+## Note: what comes after `cfg-root` is optional
+
+Rooted mode changes nothing downstream, but it is worth recording where the pipeline can stop,
+because the schemas invite a wrong assumption.
+
+`cfg-root` and `xtrace-slice` emit the **same** `{trace, refIndex}` envelope. `xtrace-slice` is a
+transform, not a schema change, and it does two separable jobs: `--expand-refs` (inline `ref`
+bodies) and slicing (`--from` / `--to`).
+
+`--expand-refs` **adds no information**. Every body it inlines is already in `cfg-root`'s
+`refIndex`, keyed by signature; expansion is a denormalisation that joins the flat map into the
+tree so a consumer need not follow pointers. It also duplicates: a method called from twenty sites
+is inlined twenty times, and cyclic expansion has to be actively avoided.
+
+```
+cfg-root envelope (refs NOT expanded):        after --expand-refs:
+  handleGet        blocks=2                     handleGet        blocks=2
+    processOrder   ref=true  blocks=0             processOrder   blocks=6
+                   ^ stub; body is in refIndex      findById     blocks=0
+                                                    transform    blocks=2
+```
+
+So whether `xtrace-slice` is required depends solely on the consumer:
+
+- **Consumers that walk `trace` expecting inline bodies need `--expand-refs`.** Verified:
+  `xtrace-semantic` runs on a raw `cfg-root` envelope but yields a degenerate graph, because a
+  `ref` stub has `blocks: []` and there is nothing to render. It walks the tree; it does not
+  resolve refs.
+- **Consumers that resolve `ref: true` against `refIndex` themselves do not.** `cfg-ui` already
+  works this way — hyperlink navigation, one method per page, no expansion.
+
+Two traps: slicing (`--from` / `--to`) *does* discard information and is not obtainable from the
+envelope for free; and `--expand-refs` used alone does not populate `sliceParams`, which
+`xtrace-src-flat-paths` requires.
+
+For the rooted use case, `cfg-index --from ... | cfg-root` already yields the complete reachable
+structure. Anything after that is a choice, not an obligation.
+
 ## Testing
 
 The correctness gate is one equivalence property:

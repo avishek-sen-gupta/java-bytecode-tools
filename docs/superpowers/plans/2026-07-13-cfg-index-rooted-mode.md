@@ -572,9 +572,15 @@ The result must read exactly like this (the emit body is today's code, moved ver
       throws IOException {
     int total = sigToMethod.size();
 
-    // Pre-load all method bodies in the main thread. SootUp's body-parsing path is synchronized
-    // inside JavaView, so loading bodies from worker threads serializes them anyway. Loading here
-    // first means the parallel phase is purely CPU-bound CFG analysis.
+    // Pre-load all method bodies in the main thread, so the parallel phase below is purely
+    // CPU-bound CFG analysis over already-built bodies.
+    //
+    // Keep this serial. A parallel pre-load was measured faster (17.0s -> 12.1s on a
+    // 15,165-method corpus) but produced output differing from the serial baseline in 10,679 of
+    // those methods. SootMethod.getBody() is an unsynchronised per-method memoised Supplier, so
+    // concurrent first-touch is not obviously safe, and whether the serial path is even
+    // deterministic run-to-run was never established. Do not parallelise this without settling
+    // that first.
     log.info("[cfg-index] Pre-loading {} method bodies...", total);
     long t0 = System.currentTimeMillis();
     sigToMethod.values().forEach(SootMethod::getBody);
@@ -626,7 +632,11 @@ The result must read exactly like this (the emit body is today's code, moved ver
   }
 ```
 
-> **Note:** the "synchronized inside JavaView" comment is preserved verbatim. It is questionable (see the spec's non-goals — a parallel pre-load produced differing output and the determinism question is unresolved), but this task is a pure refactor. Do not change it.
+> **Note:** the pre-load comment is **rewritten**, not preserved. The original claimed body parsing
+> is "synchronized inside JavaView"; `SootMethod.getBody()` is in fact an unsynchronised per-method
+> memoised `Supplier`, so that reason was wrong. The serial pre-load stays (parallelising it changed
+> output), but the comment now states what is actually known. This is the only intentional
+> non-mechanical change in this task — behaviour is unchanged.
 
 - [ ] **Step 3: Run the full suite to verify nothing changed**
 

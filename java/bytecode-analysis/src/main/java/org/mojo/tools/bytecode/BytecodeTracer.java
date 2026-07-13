@@ -52,6 +52,10 @@ public class BytecodeTracer {
     return classpath;
   }
 
+  public List<String> getProjectPrefixes() {
+    return projectPrefixes;
+  }
+
   private static JavaView buildView(String classpath) {
     List<AnalysisInputLocation> locations = new ArrayList<>();
     for (String path : classpath.split(":")) {
@@ -104,11 +108,11 @@ public class BytecodeTracer {
   // Delegating API for CallGraphBuilder and ForwardTracer
   // ------------------------------------------------------------------
 
-  SootMethod resolveMethodByName(String className, String methodName) {
+  public SootMethod resolveMethodByName(String className, String methodName) {
     return methodResolver.resolveByName(className, methodName);
   }
 
-  SootMethod resolveMethod(String className, int line) {
+  public SootMethod resolveMethod(String className, int line) {
     return methodResolver.resolveByLine(className, line);
   }
 

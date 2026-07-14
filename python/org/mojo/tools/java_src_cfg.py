@@ -484,6 +484,10 @@ def _build_stmts(
                 return []
             current = _join(exits, ctx)
         elif t in ("return_statement", "throw_statement"):
+            # Expand any branching subexpression FIRST: `return switch (o) {...}` and
+            # `return c ? a : b` carry real control flow, and this branch is dispatched
+            # BEFORE the fall-through `else` where the expansion otherwise happens.
+            current = _expand_value(stmt, current, ctx)
             _add_stmt(current, stmt, ctx)
             # Leaving the method unwinds every pending finally.
             _jump(current, _Target(), ctx)

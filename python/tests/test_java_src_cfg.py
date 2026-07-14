@@ -1978,6 +1978,58 @@ class TestMultipleSwitchExpressions:
         )
 
 
+class TestSwitchExpressionInReturn:
+    """`return switch (...)` gave 1 block, 0 edges, while the identical switch assigned to a local
+    gave 6 blocks. return_statement is dispatched BEFORE the fall-through branch that expands
+    subexpressions, so the expansion never ran. `return switch` is the idiomatic modern form.
+    """
+
+    SRC = """
+    class T {
+      String viaReturn(Object o) {
+        return switch (o) { case Integer i -> "i"; case String s -> "s"; default -> "d"; };
+      }
+      String viaLocal(Object o) {
+        String r = switch (o) { case Integer i -> "i"; case String s -> "s"; default -> "d"; };
+        return r;
+      }
+    }
+    """
+
+    def test_return_switch_is_expanded(self):
+        trace = _cfg(self.SRC, "viaReturn")
+        labels = [e.get("label", "") for e in trace["edges"]]
+        assert (
+            "case Integer i" in labels
+        ), f"return switch was not expanded: {trace['edges']}"
+        assert "case String s" in labels
+        assert "default" in labels
+
+    def test_return_switch_matches_the_local_declaration_form(self):
+        """Identical switch, two syntactic positions. They must produce the same branching."""
+        ret = _cfg(self.SRC, "viaReturn")
+        loc = _cfg(self.SRC, "viaLocal")
+        ret_labels = sorted(
+            e.get("label", "") for e in ret["edges"] if e.get("label", "")
+        )
+        loc_labels = sorted(
+            e.get("label", "") for e in loc["edges"] if e.get("label", "")
+        )
+        assert ret_labels == loc_labels, f"{ret_labels} != {loc_labels}"
+
+    def test_throw_switch_is_expanded(self):
+        src = """
+        class T {
+          void t(Object o) {
+            throw switch (o) { case Integer i -> new RuntimeException("i");
+                               default -> new IllegalStateException("d"); };
+          }
+        }
+        """
+        labels = [e.get("label", "") for e in _cfg(src, "t")["edges"]]
+        assert "case Integer i" in labels, f"throw switch was not expanded: {labels}"
+
+
 # ── build_method_cfg: deferred bodies must not be inlined ────────────────────
 
 

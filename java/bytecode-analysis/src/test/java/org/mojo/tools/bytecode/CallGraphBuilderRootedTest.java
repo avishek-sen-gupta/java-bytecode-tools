@@ -106,4 +106,66 @@ class CallGraphBuilderRootedTest {
     assertThrows(
         IllegalArgumentException.class, () -> b.buildCallGraph("<com.example.app.Nope: void x()>"));
   }
+
+  private static final String COV_ROOT =
+      "<com.example.app.CovService: java.lang.Object fetchItem(java.lang.String)>";
+  private static final String COV_REAL =
+      "<com.example.app.CovConcreteDao: java.lang.String lookup(java.lang.String)>";
+  private static final String COV_BRIDGE =
+      "<com.example.app.CovConcreteDao: java.lang.Object lookup(java.lang.String)>";
+
+  private CallGraphBuilder.CallGraphResult buildFrom(String rootSig) {
+    String cp = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
+    return new CallGraphBuilder(new BytecodeTracer(cp, List.of("com.example.app"), null))
+        .buildCallGraph(rootSig);
+  }
+
+  /**
+   * THE test for the body-scan restriction. Rooted at a caller that REACHES a bridge, the collapsed
+   * edge must still point at the REAL method. If restricting the body scan ever broke bridge
+   * detection, this edge would silently become lookup(Object).
+   */
+  @Test
+  void rootedBuildCollapsesABridgeItReaches() {
+    CallGraphBuilder.CallGraphResult r = buildFrom(COV_ROOT);
+    List<String> callees = r.graph().getOrDefault(COV_ROOT, List.of());
+
+    assertTrue(callees.contains(COV_REAL), "must point at the REAL method, got: " + callees);
+    assertFalse(callees.contains(COV_BRIDGE), "the BRIDGE must have been collapsed away");
+    assertFalse(r.graph().containsKey(COV_BRIDGE), "the bridge must not survive as a caller");
+  }
+
+  /** ...and identically to whole-program. */
+  @Test
+  void rootedBridgeCollapseMatchesWholeProgram() {
+    CallGraphBuilder.CallGraphResult r = buildFrom(COV_ROOT);
+    assertEquals(whole.graph().get(COV_ROOT), r.graph().get(COV_ROOT));
+  }
+
+  /**
+   * Every method in the rooted graph has a line range. Restricting the body scan must not drop a
+   * method the graph actually contains.
+   */
+  @Test
+  void everyMethodInTheRootedGraphHasALineRange() {
+    CallGraphBuilder.CallGraphResult r = buildFrom(COV_ROOT);
+    for (String caller : r.graph().keySet()) {
+      assertTrue(
+          r.methodLines().containsKey(caller),
+          "no line range for a caller in the graph: " + caller);
+    }
+  }
+
+  /** ...and it carries line ranges ONLY for methods it reached — not all 61 fixture methods. */
+  @Test
+  void rootedMethodLinesIsRestrictedToTheReachableSet() {
+    CallGraphBuilder.CallGraphResult r = buildFrom(COV_ROOT);
+    assertTrue(
+        r.methodLines().size() < whole.methodLines().size(),
+        "rooted methodLines ("
+            + r.methodLines().size()
+            + ") must be a strict subset of whole-program ("
+            + whole.methodLines().size()
+            + ")");
+  }
 }

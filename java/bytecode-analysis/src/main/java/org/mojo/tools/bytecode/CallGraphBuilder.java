@@ -123,7 +123,15 @@ public class CallGraphBuilder {
     log.info("[buildcg] Loaded {} classes.", projectClasses.size());
 
     ChaResult cha = buildChaGraph(projectClasses, rootSig);
-    BodyExtras extras = scanBodyExtras(projectClasses);
+
+    Set<String> lineRangeScope = new HashSet<>();
+    if (!rootSig.isEmpty()) {
+      lineRangeScope.add(rootSig);
+      lineRangeScope.addAll(cha.graph().keySet());
+      cha.graph().values().forEach(lineRangeScope::addAll);
+      lineRangeScope.addAll(cha.callsites().keySet());
+    }
+    BodyExtras extras = scanBodyExtras(projectClasses, lineRangeScope);
 
     log.info("[buildcg] Collapsing {} bridge method(s)...", extras.bridgeSigs().size());
     Map<String, List<String>> graph = collapseBridgeMethods(cha.graph(), extras.bridgeSigs());
@@ -236,13 +244,22 @@ public class CallGraphBuilder {
   }
 
   /**
-   * Step 2: Parallel body scan over all project methods to extract per-method source line ranges.
-   * Also identifies bridge methods for Step 3. Does NOT extract callsite line numbers — those come
-   * from {@link #buildChaGraph}'s single walk over {@code CallGraph.Call} objects, so callee lines
-   * and method lines are never derived from two separate signature key spaces. The concurrent map
-   * is converted to a deterministic LinkedHashMap with sorted keys at return time.
+   * Step 2: Parallel body scan over project methods to extract per-method source line ranges, and
+   * identify bridge methods for Step 3. Does NOT extract callsite line numbers — those come from
+   * {@link #buildChaGraph}'s single walk over {@code CallGraph.Call} objects, so callee lines and
+   * method lines are never derived from two separate signature key spaces. The concurrent map is
+   * converted to a deterministic LinkedHashMap with sorted keys at return time.
+   *
+   * <p>{@code lineRangeScope} restricts the EXPENSIVE part — {@code method.getBody()} — to the
+   * methods actually in the graph. An EMPTY scope means all methods (whole-program).
+   *
+   * <p>BRIDGE DETECTION IS ALWAYS WHOLE-PROGRAM. It reads a modifier flag, not a body, so it is
+   * free and cannot be affected by the scope. This matters: {@code collapseBridgeMethods} rewrites
+   * {@code Caller -> bridge -> real} into {@code Caller -> real}, and a reachable bridge missing
+   * from {@code bridgeSigs} would silently skip that collapse, leaving an edge to the bridge.
    */
-  private BodyExtras scanBodyExtras(List<JavaSootClass> projectClasses) {
+  private BodyExtras scanBodyExtras(
+      List<JavaSootClass> projectClasses, Set<String> lineRangeScope) {
     Map<String, MethodLineRange> methodLines = new ConcurrentHashMap<>();
     Set<String> bridgeSigs = ConcurrentHashMap.newKeySet();
 
@@ -256,6 +273,17 @@ public class CallGraphBuilder {
                             for (SootMethod method : cls.getMethods()) {
                               if (!method.hasBody()) continue;
                               String mSig = method.getSignature().toString();
+                              boolean isBridge = MethodModifier.isBridge(method.getModifiers());
+
+                              // Whole-program, always: a modifier flag, not a body.
+                              if (isBridge) {
+                                bridgeSigs.add(mSig);
+                              }
+
+                              // The expensive part: only for methods in scope.
+                              if (!lineRangeScope.isEmpty() && !lineRangeScope.contains(mSig)) {
+                                continue;
+                              }
                               Body body = method.getBody();
                               List<Stmt> stmts = new ArrayList<>(body.getStmtGraph().getNodes());
 
@@ -271,10 +299,7 @@ public class CallGraphBuilder {
                                       .filter(l -> l > 0)
                                       .max()
                                       .orElse(-1);
-                              boolean isBridge = MethodModifier.isBridge(method.getModifiers());
-                              if (isBridge) {
-                                bridgeSigs.add(mSig);
-                              } else if (minL > 0 && maxL > 0) {
+                              if (!isBridge && minL > 0 && maxL > 0) {
                                 methodLines.put(mSig, new MethodLineRange(minL, maxL));
                               }
                             }

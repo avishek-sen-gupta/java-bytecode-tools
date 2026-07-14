@@ -84,11 +84,86 @@ Classify before starting. This determines how much ceremony is needed.
 - Every new function or pass gets tests before implementation code.
 - Include immutability tests (`test_does_not_mutate_input`) for pure functions that take mutable arguments.
 - Concrete assertions — no `assert result is not None`. Assert specific values, shapes, fields.
+- **Assert behaviour, not shape.** `assert isinstance(line, int)` passes whether or not the value is
+  correct — and once written, it *locks the current behaviour in as the spec*. A test that encodes
+  wrong behaviour is worse than no test: it actively defends the bug.
+- **If you fix a behaviour and no existing test needs changing, you probably haven't changed it.**
+  Expect to invert or delete tests. A test you must weaken to make a fix pass is a **finding** —
+  stop and ask whether the test was asserting the bug.
+- **A fixture agrees with whatever shape you wrote into it.** It cannot reveal what it does not
+  contain. When a bug class is found, ask: *what would the fixture have needed to contain to catch
+  this?* — and add exactly that.
+- **Every tool must be exercised on real upstream output end-to-end, not only on fixtures.** A tool
+  tested solely against hand-written inputs is untested against reality.
 
 ### Architecture
 
 - Functional core, imperative shell.
 - Mutable state is permitted only in the imperative shell (I/O, file writes, subprocess calls). The functional core receives and returns immutable values.
+
+## Verification
+
+A passing test suite is not evidence. These rules exist because the suite has been fully green
+while the output was badly wrong.
+
+### A gate that cannot fail is not a gate
+
+**Before trusting a verification, prove it can fail.** Run it against known-bad input — the pre-fix
+commit, a deliberately corrupted record, a mutated field. A gate never observed failing is an
+unvalidated gate. If a check reports zero discrepancies, first confirm it reports non-zero on a
+defect you know is there.
+
+Gates that "passed" while checking nothing at all:
+
+- comparing a field by the wrong path, so every side was `None` → `None == None` → "400 roots identical"
+- a loop whose body never executed → `N = 0` → "0 failures, must be 0"
+- `cmp` on two files that were never created → reported "differ"
+- `jq -c` preserves key order, so an "array order" check was silently re-testing key order
+
+Each reported success or failure with total confidence. **A count of zero is a claim, and it must be
+earned.** Print the population size next to it: `0 bad / 169,920 checked` is a result; `0 bad` is not.
+
+### A gate must not share the code's assumption
+
+If the code keys on X and the gate keys on X, the gate confirms anything. A gate keyed on the
+identity is **blind by construction to every non-identity field**.
+
+Verify against an **independent source of truth** (e.g. SootUp's own call graph, not our
+serialisation of it), and compare **every field**, not just the identity being changed.
+
+> A gate comparing `(caller, target, line)` reported exact equality — 161,821 = 161,821 — while
+> 7,906 call sites were silently collapsing, because the code used that same broken identity.
+> Re-keying it on `stmtId` then made it blind to a corrupted `line` field: 14,039 wrong lines
+> shipped. The trap was rebuilt one axis over.
+
+### Enumerate what a representation guaranteed before replacing it
+
+When changing a data structure, **write down every property the old one provided and name what
+replaces each.** Not only the property you are fixing.
+
+> `TreeSet<Integer>` provided dedup, **sort-by-line**, *and* identity. It was replaced because the
+> identity was wrong; nobody asked what else it was silently guaranteeing. Three regressions
+> followed, each one a consumer depending on a property that had quietly disappeared.
+
+### Report severity honestly
+
+Distinguish, with evidence, between:
+
+- **actively wrong** — produces incorrect output now
+- **silently lossy** — drops data without erroring
+- **latent trap** — correct today, but only because every consumer happens to compensate
+- **cosmetic** — stale names, comments, types
+
+Do not inflate. "Two conventions for one fact" is a latent trap, not a live bug, if every consumer
+already handles both. Say so.
+
+### Before committing
+
+- **Run `git diff --cached --name-only` and read it.** Formatters and `git add -A` sweep in files
+  you never intended to touch.
+- **Never bypass the pre-commit hooks** (`--no-verify`). They run the full Java + Python + E2E
+  suite, plus pyright and the formatters. A breaking cross-language schema change therefore cannot
+  be split across commits — it must land as one commit.
 
 ## Talisman (Secret Detection)
 

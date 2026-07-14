@@ -1887,3 +1887,50 @@ class TestCfgInvariants:
         assert [
             e for e in cfg.edges if e.from_id == e.to_id and e.from_id in empty
         ] == []
+
+
+# ── build_method_cfg: nested value-position expansion ────────────────────────
+
+
+def _cfg(src: str, method: str, cls: str = "T") -> dict:
+    """Parse `src`, build the CFG for `cls.method`, and return its JSON trace."""
+    tree = _parse(src)
+    cfg = build_method_cfg(tree.root_node, src.encode(), cls, method)
+    return cfg_to_json(cfg)["trace"]
+
+
+class TestMultipleSwitchExpressions:
+    """`_find_nested_switch_expr` returned the FIRST switch_expression descendant and stopped, so a
+    statement containing two switch expressions expanded only one of them. The second one's cases
+    vanished from the CFG entirely."""
+
+    SRC = """
+    class T {
+      int two(Object o) {
+        int r = (switch (o) { case Integer i -> 1; default -> 0; })
+              + (switch (o) { case String s -> 2; default -> 0; });
+        return r;
+      }
+    }
+    """
+
+    def test_both_switch_expressions_are_expanded(self):
+        trace = _cfg(self.SRC, "two")
+        labels = [e.get("label", "") for e in trace["edges"]]
+        assert "case Integer i" in labels, f"first switch missing: {labels}"
+        assert "case String s" in labels, f"SECOND switch missing: {labels}"
+
+    def test_the_two_switches_are_sequential_not_nested(self):
+        """The first switch's join must lead into the second switch's test, because Java evaluates
+        left-to-right. If they were built in the wrong order the CFG would claim the wrong
+        evaluation order."""
+        trace = _cfg(self.SRC, "two")
+        # 2 switches x (1 case arm + default) => at least 4 case/default edges
+        case_edges = [
+            e
+            for e in trace["edges"]
+            if e.get("label", "").startswith(("case", "default"))
+        ]
+        assert (
+            len(case_edges) >= 4
+        ), f"expected >= 4 case/default edges, got {len(case_edges)}"

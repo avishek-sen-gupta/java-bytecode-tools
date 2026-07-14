@@ -254,15 +254,16 @@ def _can_throw(node: Node) -> bool:
     return any(_can_throw(c) for c in node.children)
 
 
-def _find_nested_switch_expr(node: Node) -> Node | None:
-    """Return the first switch_expression descendant, or None."""
-    for child in node.children:
-        if child.type == "switch_expression":
-            return child
-        found = _find_nested_switch_expr(child)
-        if found is not None:
-            return found
-    return None
+_SHORT_CIRCUIT_OPS = frozenset({"&&", "||"})
+
+
+def _paren_inner(node: Node) -> Node | None:
+    """The expression inside a `parenthesized_expression`.
+
+    It has NO named field, so this digs it out of `children`. Without this,
+    `(a && b) || c` would never see the `&&`.
+    """
+    return next((c for c in node.children if c.is_named), None)
 
 
 # ── Label resolution ──────────────────────────────────────────────────────────
@@ -398,6 +399,28 @@ def _join(exits: list[str], ctx: _BuildContext) -> str:
     return join
 
 
+def _expand_value(node: Node, entry: str, ctx: _BuildContext) -> str:
+    """Expand every branching subexpression of `node` that lives in VALUE position.
+
+    Returns the block where evaluation of `node` completes -- `entry` itself when there is
+    nothing to expand, so callers can use it unconditionally.
+
+    Children are walked in source order, which is Java's evaluation order: `f(a) + g(b)`
+    evaluates `f(a)` first, so its blocks must come first.
+    """
+    if node.type == "parenthesized_expression":
+        inner = _paren_inner(node)
+        return _expand_value(inner, entry, ctx) if inner is not None else entry
+
+    if node.type == "switch_expression":
+        return _join(_build_switch(node, entry, ctx), ctx)
+
+    current = entry
+    for child in node.children:
+        current = _expand_value(child, current, ctx)
+    return current
+
+
 def _build_stmts(
     stmts: list[Node],
     current: str,
@@ -463,15 +486,8 @@ def _build_stmts(
             _jump(current, _continue_target(stmt, ctx), ctx)
             return []
         else:
-            nested_sw = _find_nested_switch_expr(stmt)
-            if nested_sw is not None:
-                exits = _build_switch(nested_sw, current, ctx)
-                if not exits:
-                    return []
-                current = _join(exits, ctx)
-                _add_stmt(current, stmt, ctx)
-            else:
-                _add_stmt(current, stmt, ctx)
+            current = _expand_value(stmt, current, ctx)
+            _add_stmt(current, stmt, ctx)
     return [current]
 
 

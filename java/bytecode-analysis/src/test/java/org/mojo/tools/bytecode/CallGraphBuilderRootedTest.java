@@ -121,6 +121,103 @@ class CallGraphBuilderRootedTest {
   }
 
   /**
+   * Entry-point seeding at CallGraphBuilder.java:181 filters by EXACT SIGNATURE. Nothing in the
+   * fixture before OverloadFixture had an overloaded method, so that exactness was completely
+   * untested -- if the filter ever matched by NAME instead, seeding from one overload would pull in
+   * every sibling overload's reachable set too, and no existing test would notice. These tests
+   * exist to make that regression fail.
+   */
+  private static final String OVERLOAD_ROOT =
+      "<com.example.app.OverloadFixture: java.lang.String process(int)>";
+
+  private static final String OVERLOAD_SIBLING =
+      "<com.example.app.OverloadFixture: java.lang.String process(java.lang.String)>";
+  private static final String VIA_INT =
+      "<com.example.app.OverloadFixture: java.lang.String viaInt(int)>";
+  private static final String VIA_INT_DEEPER =
+      "<com.example.app.OverloadFixture: java.lang.String viaIntDeeper(int)>";
+  private static final String VIA_STRING =
+      "<com.example.app.OverloadFixture: java.lang.String viaString(java.lang.String)>";
+  private static final String VIA_STRING_DEEPER =
+      "<com.example.app.OverloadFixture: java.lang.String viaStringDeeper(java.lang.String)>";
+
+  private Set<String> reachableFrom(Map<String, List<String>> graph, String root) {
+    Set<String> seen = new HashSet<>();
+    Deque<String> stack = new ArrayDeque<>(List.of(root));
+    while (!stack.isEmpty()) {
+      String m = stack.pop();
+      if (!seen.add(m)) continue;
+      graph.getOrDefault(m, List.of()).forEach(stack::push);
+    }
+    return seen;
+  }
+
+  private Set<String> allNodes(Map<String, List<String>> graph) {
+    Set<String> nodes = new HashSet<>(graph.keySet());
+    graph.values().forEach(nodes::addAll);
+    return nodes;
+  }
+
+  /** Seeding from ONE overload must reach only that overload's chain, never the sibling's. */
+  @Test
+  void overloadedRootIsSeededBySignatureNotName() {
+    Set<String> reached = allNodes(buildFrom(OVERLOAD_ROOT).graph());
+
+    assertTrue(reached.contains(OVERLOAD_ROOT), "must contain the seeded overload itself");
+    assertTrue(reached.contains(VIA_INT), "must reach the seeded overload's own callee");
+    assertTrue(reached.contains(VIA_INT_DEEPER), "must reach two levels down");
+
+    assertFalse(reached.contains(OVERLOAD_SIBLING), "the SIBLING overload must NOT be seeded");
+    assertFalse(reached.contains(VIA_STRING), "the sibling's callee must be unreachable");
+    assertFalse(reached.contains(VIA_STRING_DEEPER), "nor its callee's callee");
+  }
+
+  /**
+   * The overloaded-root baseline: rooted == whole-program restricted to reachable, same as ROOT.
+   */
+  @Test
+  void overloadedRootedGraphEqualsWholeProgramRestrictedToTheReachableSet() {
+    CallGraphBuilder.CallGraphResult overloadRooted = buildFrom(OVERLOAD_ROOT);
+    Set<String> reach = reachableFrom(whole.graph(), OVERLOAD_ROOT);
+    Map<String, List<String>> expected =
+        whole.graph().entrySet().stream()
+            .filter(e -> reach.contains(e.getKey()))
+            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+
+    assertEquals(expected.keySet(), overloadRooted.graph().keySet(), "same callers");
+    for (String caller : expected.keySet()) {
+      assertEquals(
+          expected.get(caller), overloadRooted.graph().get(caller), "callees differ for " + caller);
+    }
+  }
+
+  /**
+   * THE point of this task: the rooted graph must differ from the whole-program graph by EXACTLY
+   * the sibling overload's subtree -- named explicitly. If seeding ever matched by NAME instead of
+   * signature, this set would come back empty (the sibling would be present in the rooted graph
+   * too), and this is the assertion that would fail.
+   */
+  @Test
+  void overloadedRootedGraphDiffersFromWholeProgramByExactlyTheSiblingsSubtree() {
+    Set<String> wholeFixtureMethods =
+        allNodes(whole.graph()).stream()
+            .filter(m -> m.contains("OverloadFixture"))
+            .collect(Collectors.toSet());
+    Set<String> rootedFixtureMethods =
+        allNodes(buildFrom(OVERLOAD_ROOT).graph()).stream()
+            .filter(m -> m.contains("OverloadFixture"))
+            .collect(Collectors.toSet());
+
+    Set<String> missing = new HashSet<>(wholeFixtureMethods);
+    missing.removeAll(rootedFixtureMethods);
+
+    assertEquals(
+        Set.of(OVERLOAD_SIBLING, VIA_STRING, VIA_STRING_DEEPER),
+        missing,
+        "rooted graph must be missing EXACTLY the sibling overload's subtree, got: " + missing);
+  }
+
+  /**
    * THE test for the body-scan restriction. Rooted at a caller that REACHES a bridge, the collapsed
    * edge must still point at the REAL method. If restricting the body scan ever broke bridge
    * detection, this edge would silently become lookup(Object).

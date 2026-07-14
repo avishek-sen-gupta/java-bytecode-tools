@@ -97,6 +97,51 @@ jq '.callees | to_entries[:5]' callgraph.json
 jq '.callsites["<com.example.app.OrderController: void handleGet()>"]' callgraph.json
 ```
 
+## Rooted mode (root-seeded CHA)
+
+With `--from`, buildcg seeds CHA from a single root instead of every non-abstract project method.
+CHA's cost tracks the **reachable set**, not the seed count, so this is dramatically cheaper — and
+the forward call tree is **identical** to whole-program (verified on jdtcore across 4 roots,
+4 → 70,162 edges: 0 missing, 0 extra).
+
+| root | reachable edges | whole-program CHA | root-seeded CHA |
+|---|---|---|---|
+| `ProblemReporter.computeSeverity` | 4 | 16,188 ms | **1 ms** |
+| `Main.configure` | 308 | 16,299 ms | **4 ms** |
+| `Main.main` | 70,162 | 16,687 ms | **1,414 ms** |
+
+```bash
+bytecode --prefix com.example. build/classes buildcg \
+    --from com.example.OrderService --from-method processOrder \
+    --output rooted-cg.json
+
+bytecode --prefix com.example. build/classes cfg-index \
+    --call-graph rooted-cg.json \
+    --from com.example.OrderService --from-method processOrder \
+    --cfg-output rooted.json
+```
+
+Loading the classpath is still required (~0.5 s): virtual dispatch resolution is only sound with a
+complete type hierarchy. Seeding CHA from *all methods* is what is unnecessary.
+
+### `seededFrom` — and what a rooted graph CANNOT do
+
+A rooted `callgraph.json` carries `"seededFrom": ["<sig>"]`. **An absent key means whole-program**,
+so every existing call graph stays valid.
+
+A root-seeded graph holds only what its seed root reaches. It has the same schema as a whole-program
+graph, so a consumer given the wrong question would return well-formed, plausible, **silently
+truncated** output. Consumers therefore **refuse**:
+
+- **`cfg-index --from Y`** against a graph seeded from X → error naming both roots.
+- **`calltree --to`** (backward queries) → error. They need a whole-program graph, and no
+  approximation is offered.
+
+The rule is that your root must appear **verbatim in `seededFrom`** — not merely be *reachable* in
+the graph. A method CHA explored but which has no callees is absent from `callees`, and so is a
+method CHA never explored: the two are indistinguishable in the output, so a reachability check
+would silently pass the second case. This is cheap to obey, because a rooted rebuild costs ~1 s.
+
 ## Notes
 
 - Rebuild whenever compiled classes change
@@ -109,15 +154,12 @@ jq '.callsites["<com.example.app.OrderController: void handleGet()>"]' callgraph
   extra across several roots). The classpath is still fully loaded either way — CHA resolves a
   virtual call by enumerating subtypes of the declared receiver type, so the type hierarchy has to
   be complete regardless of how many entry points are seeded.
-  - **CHA itself is dramatically cheaper when rooted** (on jdtcore, ~17.3s → ~1.1s for a root
-    reaching 161 methods / 914 raw edges), but total `buildcg` wall time is **not** proportionally
-    faster, because the per-method body scan (source line ranges, bridge detection) still walks
-    every project method regardless of the root, and — since it shares the same
-    `CachingTypeHierarchy` — loses the free cache warm-up that whole-program CHA gives it for
-    free. Measured on jdtcore: whole-program buildcg ~19s total, the same root rooted ~9-11s
-    total — roughly 2x, not the many-fold speedup CHA construction alone would suggest. `--from`
-    is still worth it whenever only a rooted answer is needed, but it is not a free 10x on total
-    `buildcg` wall time; only cfg-index queries that stay within the rooted subset benefit fully.
+  - **CHA itself is dramatically cheaper when rooted** (on jdtcore, ~17.3s → ~1.1s), and once the
+    per-method body scan (source line ranges, bridge detection) was also restricted to the
+    reachable set — rooted `methodLines` holds 52 entries against 15,165 whole-program — the
+    savings carry through to total `buildcg` wall time too: **~19.2s whole-program → ~1.9s
+    rooted** on jdtcore, not the ~2x this section previously (incorrectly) claimed. `--from` is
+    now a straightforward win whenever only a rooted answer is needed.
 - For very large classpaths (100,000+ classes), the default `-Xmx8g` heap may not be enough.
   Override it with `BYTECODE_JAVA_OPTS`, e.g.:
   ```bash

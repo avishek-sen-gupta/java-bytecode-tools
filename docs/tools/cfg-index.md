@@ -173,6 +173,13 @@ typically needs a tiny fraction of them: measured on a 15,165-method corpus, the
 of a large codebase"; whole-program mode is still right when you will query many roots, since its
 cost is amortised across all of them.
 
+`--from` here is independent of `--from` on [`buildcg`](buildcg.md#rooted-mode-root-seeded-cha):
+you may run whole-program `buildcg` and then query it with a rooted `cfg-index`, or feed
+`cfg-index` an already root-seeded `callgraph.json`. In the latter case, `--from` **must name the
+same root buildcg was seeded from** (verbatim, per `seededFrom`) — a different root is refused
+loudly rather than silently answered with a truncated index. See
+[buildcg's `seededFrom` section](buildcg.md#seededfrom--and-what-a-rooted-graph-cannot-do) for why.
+
 ## Notes
 
 - Required by: [`cfg-root`](cfg-root.md)

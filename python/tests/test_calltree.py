@@ -838,3 +838,41 @@ class TestSeededGraphGuard:
         cg = {"seededFrom": [SIG_A], "callees": {SIG_A: [SIG_B]}}
         with pytest.raises(ValueError, match="root-seeded"):
             assert_can_answer(cg, SIG_B)
+
+
+class TestAssertNotBackwardOnSeeded:
+    """`calltree --to-class/--to-method` (backward queries) walk the reverse call graph. A
+    root-seeded graph only holds what its seed root reached, so backward queries against it
+    would silently return truncated results. This must refuse loudly, and it is the one branch
+    of the guard main() wires up directly rather than through assert_can_answer."""
+
+    def test_backward_query_on_seeded_graph_raises(self) -> None:
+        import pytest
+        from org.mojo.tools.calltree import assert_not_backward_on_seeded
+
+        cg = {"seededFrom": [SIG_A], "callees": {}}
+        with pytest.raises(SystemExit, match="root-seeded"):
+            assert_not_backward_on_seeded(cg, wants_backward=True)
+
+    def test_backward_query_on_seeded_graph_names_the_seed_root(self) -> None:
+        import pytest
+        from org.mojo.tools.calltree import assert_not_backward_on_seeded
+
+        cg = {"seededFrom": [SIG_A], "callees": {}}
+        with pytest.raises(SystemExit) as e:
+            assert_not_backward_on_seeded(cg, wants_backward=True)
+        assert SIG_A in str(e.value)
+        assert "buildcg" in str(e.value)
+
+    def test_backward_query_on_whole_program_graph_does_not_raise(self) -> None:
+        from org.mojo.tools.calltree import assert_not_backward_on_seeded
+
+        assert_not_backward_on_seeded({"callees": {}}, wants_backward=True)
+
+    def test_forward_query_on_seeded_graph_does_not_raise(self) -> None:
+        """Forward-only queries are assert_can_answer's job, not this guard's -- a seeded
+        graph can always answer forward for its own root."""
+        from org.mojo.tools.calltree import assert_not_backward_on_seeded
+
+        cg = {"seededFrom": [SIG_A], "callees": {}}
+        assert_not_backward_on_seeded(cg, wants_backward=False)

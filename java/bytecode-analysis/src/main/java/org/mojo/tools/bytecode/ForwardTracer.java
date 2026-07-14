@@ -299,12 +299,51 @@ public class ForwardTracer {
   }
 
   /** Both maps from callgraph.json, plus the roots it was seeded from (empty = whole-program). */
-  public record CallGraphMaps(
+  record CallGraphMaps(
       Map<String, List<String>> callees,
       Map<String, Map<String, List<CallGraphBuilder.CallSiteRef>>> callsites,
       List<String> seededFrom) {}
 
-  public CallGraphMaps loadCallGraphMaps() throws IOException {
+  /**
+   * Memoised result of {@link #loadCallGraphMaps()}, populated on first use by {@link #maps()}.
+   * callgraph.json can be tens of MB on a real codebase, so every caller within one {@link
+   * ForwardTracer} instance -- {@link #buildCalleeProvider()} and {@link #assertCanAnswer} -- must
+   * share a single parse rather than each re-reading the file.
+   */
+  private CallGraphMaps cachedMaps;
+
+  private CallGraphMaps maps() throws IOException {
+    if (cachedMaps == null) {
+      cachedMaps = loadCallGraphMaps();
+    }
+    return cachedMaps;
+  }
+
+  /**
+   * Refuse to answer a query rooted at {@code rootSig} if this call graph was root-seeded from
+   * different root(s). Reuses the cached parse from {@link #maps()} -- does not re-read
+   * callgraph.json.
+   *
+   * <p>The rule is membership in {@code seededFrom}, NOT reachability: a method CHA explored but
+   * with no callees is absent from {@code callees}, and so is a method CHA never explored. The two
+   * are indistinguishable in the output, so a reachability check would silently pass the second
+   * case.
+   */
+  public void assertCanAnswer(String rootSig) throws IOException {
+    List<String> seededFrom = maps().seededFrom();
+    if (seededFrom.isEmpty() || seededFrom.contains(rootSig)) {
+      return;
+    }
+    throw new IllegalArgumentException(
+        "this call graph is root-seeded from\n  "
+            + String.join("\n  ", seededFrom)
+            + "\nIt cannot answer a query rooted at\n  "
+            + rootSig
+            + "\nRe-run buildcg with --from for that root, or without --from for a"
+            + " whole-program graph.");
+  }
+
+  CallGraphMaps loadCallGraphMaps() throws IOException {
     Path cache = tracer.getCallGraphCache();
     if (cache == null || !Files.exists(cache)) {
       throw new RuntimeException("Call graph not found. Run `buildcg` first.");
@@ -370,7 +409,7 @@ public class ForwardTracer {
    * program-order position of their own.
    */
   public Function<String, List<CallSite>> buildCalleeProvider() throws IOException {
-    CallGraphMaps maps = loadCallGraphMaps();
+    CallGraphMaps maps = maps();
     return sig -> {
       List<CallSite> out = new ArrayList<>();
       Map<String, List<CallGraphBuilder.CallSiteRef>> sites =

@@ -124,6 +124,24 @@ def assert_can_answer(cg_data: Mapping[str, object], root_sig: str) -> None:
     )
 
 
+def assert_not_backward_on_seeded(
+    cg_data: Mapping[str, object], wants_backward: bool
+) -> None:
+    """Backward queries need a whole-program graph: a root-seeded one only sees the callers
+    its seed root reached, so `who calls X` would return a truncated, plausible answer.
+    """
+    if not wants_backward:
+        return
+    roots = seeded_from(cg_data)
+    if not roots:
+        return
+    raise SystemExit(
+        "backward queries (--to-class/--to-method) need a whole-program call graph; "
+        "this one is root-seeded from " + ", ".join(roots) + ". "
+        "Re-run buildcg without --from."
+    )
+
+
 def build_graph(
     sig: str,
     cg: dict[str, list[str]],
@@ -369,12 +387,9 @@ def main() -> None:
 
     pat = re.compile("|".join(args.patterns or [".*"]))
 
-    if (args.to_cls or args.to_method) and seeded_from(cg_data):
-        raise SystemExit(
-            "backward queries (--to-class/--to-method) need a whole-program call graph; "
-            "this one is root-seeded from " + ", ".join(seeded_from(cg_data)) + ". "
-            "Re-run buildcg without --from."
-        )
+    assert_not_backward_on_seeded(
+        cg_data, wants_backward=bool(args.to_cls or args.to_method)
+    )
 
     if backward and not forward:
         # ── Backward-only ──────────────────────────────────────────────────────

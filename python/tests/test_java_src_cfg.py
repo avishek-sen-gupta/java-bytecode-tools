@@ -1922,15 +1922,131 @@ class TestMultipleSwitchExpressions:
 
     def test_the_two_switches_are_sequential_not_nested(self):
         """The first switch's join must lead into the second switch's test, because Java evaluates
-        left-to-right. If they were built in the wrong order the CFG would claim the wrong
-        evaluation order."""
+        left-to-right. If they were built in the wrong order, or the second switch were nested
+        inside the first, the second switch's cond block would not be reachable from the first
+        switch's arms -- it would hang instead off the method entry (wrong order) or off one of
+        the first switch's un-joined arm blocks (nesting)."""
         trace = _cfg(self.SRC, "two")
-        # 2 switches x (1 case arm + default) => at least 4 case/default edges
-        case_edges = [
-            e
-            for e in trace["edges"]
-            if e.get("label", "").startswith(("case", "default"))
-        ]
+
+        switch_cond_blocks = sorted(
+            (
+                b["id"]
+                for b in trace["blocks"]
+                if any(s["text"].startswith("switch ") for s in b["stmts"])
+            ),
+            key=lambda bid: int(bid[1:]),
+        )
         assert (
-            len(case_edges) >= 4
-        ), f"expected >= 4 case/default edges, got {len(case_edges)}"
+            len(switch_cond_blocks) == 2
+        ), f"expected 2 switches, got {switch_cond_blocks}"
+        first_cond, second_cond = switch_cond_blocks
+
+        # The method entry must not reach the second switch's cond block directly -- that would
+        # mean the two switches were built in parallel / reverse order rather than sequentially.
+        entry_block = trace["blocks"][0]["id"]
+        preds_of_second = {
+            e["fromBlock"] for e in trace["edges"] if e["toBlock"] == second_cond
+        }
+        assert entry_block not in preds_of_second, (
+            f"second switch's cond block {second_cond} is reachable directly from the method "
+            f"entry {entry_block} -- the switches were not built sequentially"
+        )
+
+        # Every arm of the first switch must eventually lead (via its join block) into the
+        # second switch's cond block.
+        first_arm_blocks = {
+            e["toBlock"]
+            for e in trace["edges"]
+            if e["fromBlock"] == first_cond
+            and e.get("label", "").startswith(("case", "default"))
+        }
+        frontier = set(first_arm_blocks)
+        visited: set[str] = set()
+        reached_second = False
+        while frontier and not reached_second:
+            block_id = frontier.pop()
+            if block_id in visited:
+                continue
+            visited.add(block_id)
+            outs = {e["toBlock"] for e in trace["edges"] if e["fromBlock"] == block_id}
+            if second_cond in outs:
+                reached_second = True
+            frontier |= outs - visited
+        assert reached_second, (
+            f"first switch's arms {first_arm_blocks} never lead into second switch's cond "
+            f"block {second_cond} -- the switches are not sequential"
+        )
+
+
+# ── build_method_cfg: deferred bodies must not be inlined ────────────────────
+
+
+class TestDeferredBodiesAreNotExpanded:
+    """A lambda body or an anonymous inner class body is DEFERRED -- it does not execute where
+    it appears; it runs later (if ever) when the lambda/object is invoked. Inlining a switch
+    expression from inside one of those bodies into the enclosing method's CFG asserts a branch
+    that does not happen at that point -- a false-path bug."""
+
+    LAMBDA_SRC = """
+    class T {
+      void t(java.util.List<String> xs) {
+        java.util.function.Supplier<Integer> f =
+            () -> switch (xs.size()) { case 1 -> 10; default -> 0; };
+        f(switch (xs.size()) { case 2 -> 20; default -> 0; }, () -> {
+          switch (xs.size()) { case 3 -> 30; default -> 0; }
+        });
+        done();
+      }
+    }
+    """
+
+    def test_switch_inside_lambda_body_produces_no_branch_edges(self):
+        trace = _cfg(self.LAMBDA_SRC, "t")
+        labels = [e.get("label", "") for e in trace["edges"]]
+        # The lambda-body switches ("case 1", "case 3") must not appear at all.
+        assert (
+            "case 1" not in labels
+        ), f"expression-lambda switch leaked into CFG: {labels}"
+        assert "case 3" not in labels, f"block-lambda switch leaked into CFG: {labels}"
+
+    def test_sibling_argument_of_a_lambda_is_still_expanded(self):
+        """A switch that is a REAL sibling argument next to a lambda (not inside its body) must
+        still be expanded -- only the deferred body is off-limits, not the whole call.
+        """
+        trace = _cfg(self.LAMBDA_SRC, "t")
+        labels = [e.get("label", "") for e in trace["edges"]]
+        assert (
+            "case 2" in labels
+        ), f"sibling-argument switch was wrongly pruned: {labels}"
+
+    ANON_CLASS_SRC = """
+    class T {
+      void make(Object o) {
+        Runnable ctorArg = new java.util.concurrent.atomic.AtomicReference<>(
+            switch (o) { case Integer i -> 1; default -> 0; }
+        )::get;
+        Runnable r = new Runnable() {
+          public void run() {
+            switch (o) { case String s -> 2; default -> 0; }
+          }
+        };
+        done();
+      }
+    }
+    """
+
+    def test_switch_inside_anonymous_class_body_produces_no_branch_edges(self):
+        trace = _cfg(self.ANON_CLASS_SRC, "make")
+        labels = [e.get("label", "") for e in trace["edges"]]
+        assert (
+            "case String s" not in labels
+        ), f"anon-class-body switch leaked into CFG: {labels}"
+
+    def test_constructor_argument_of_an_anonymous_class_is_still_expanded(self):
+        """A switch passed as a constructor ARGUMENT (not inside the anon class's body) must
+        still be expanded."""
+        trace = _cfg(self.ANON_CLASS_SRC, "make")
+        labels = [e.get("label", "") for e in trace["edges"]]
+        assert (
+            "case Integer i" in labels
+        ), f"constructor-argument switch was wrongly pruned: {labels}"

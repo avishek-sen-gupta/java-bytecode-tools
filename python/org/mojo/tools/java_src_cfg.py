@@ -415,8 +415,19 @@ def _expand_value(node: Node, entry: str, ctx: _BuildContext) -> str:
     if node.type == "switch_expression":
         return _join(_build_switch(node, entry, ctx), ctx)
 
+    if node.type == "lambda_expression":
+        # A lambda's body is DEFERRED -- it runs when the lambda is invoked, not where it
+        # appears, possibly zero or many times. Inlining it here would assert a branch that
+        # does not happen at this point in the method's CFG.
+        return entry
+
     current = entry
     for child in node.children:
+        if node.type == "object_creation_expression" and child.type == "class_body":
+            # An anonymous inner class body is likewise DEFERRED -- its methods run only when
+            # invoked later. Constructor arguments (the other children) are NOT deferred and
+            # must still be walked.
+            continue
         current = _expand_value(child, current, ctx)
     return current
 

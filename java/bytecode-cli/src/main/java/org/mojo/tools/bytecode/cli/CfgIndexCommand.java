@@ -11,6 +11,7 @@ import org.mojo.tools.bytecode.CalleeClassifier;
 import org.mojo.tools.bytecode.ForwardTracer;
 import org.mojo.tools.bytecode.RootedDiscovery;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 import sootup.core.model.SootMethod;
 
@@ -45,29 +46,12 @@ class CfgIndexCommand extends BaseCommand {
   @Option(names = "--cfg-output", required = true, description = "Write CFG index JSON here")
   Path cfgOutput;
 
-  @Option(
-      names = "--from",
-      description =
-          "Entry-point class (FQCN). When omitted, the whole program is indexed."
-              + " Requires exactly one of --from-method or --from-line.")
-  String fromClass;
-
-  @Option(
-      names = "--from-method",
-      description = "Entry-point method name. Requires --from. Exclusive with --from-line.")
-  String fromMethod;
-
-  @Option(
-      names = "--from-line",
-      description =
-          "Any source line within the entry-point method. Requires --from."
-              + " Exclusive with --from-method.")
-  Integer fromLine;
+  @Mixin RootOptions root;
 
   @Override
   public void run() {
     try {
-      validateRootOptions();
+      root.validate();
       long startMs = System.currentTimeMillis();
 
       BytecodeTracer tracer = new BytecodeTracer(parent.classpath, parent.prefixes, callGraphFile);
@@ -75,7 +59,7 @@ class CfgIndexCommand extends BaseCommand {
       Function<String, List<ForwardTracer.CallSite>> calleeProvider =
           forwardTracer.buildCalleeProvider();
 
-      if (isRooted()) {
+      if (root.isRooted()) {
         runRooted(tracer, forwardTracer, calleeProvider);
       } else {
         runWholeProgram(tracer, forwardTracer, calleeProvider);
@@ -86,25 +70,6 @@ class CfgIndexCommand extends BaseCommand {
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());
       throw new RuntimeException(e.getMessage(), e);
-    }
-  }
-
-  private boolean isRooted() {
-    return fromClass != null && !fromClass.isBlank();
-  }
-
-  private void validateRootOptions() {
-    if (!isRooted()) {
-      if (fromMethod != null || fromLine != null) {
-        throw new IllegalArgumentException("--from-method and --from-line require --from");
-      }
-      return;
-    }
-    boolean hasMethod = fromMethod != null && !fromMethod.isBlank();
-    boolean hasLine = fromLine != null;
-    if (hasMethod == hasLine) {
-      throw new IllegalArgumentException(
-          "--from requires exactly one of --from-method or --from-line");
     }
   }
 
@@ -124,11 +89,8 @@ class CfgIndexCommand extends BaseCommand {
       ForwardTracer forwardTracer,
       Function<String, List<ForwardTracer.CallSite>> calleeProvider)
       throws Exception {
-    SootMethod root =
-        fromMethod != null && !fromMethod.isBlank()
-            ? tracer.resolveMethodByName(fromClass, fromMethod)
-            : tracer.resolveMethod(fromClass, fromLine);
-    String rootSig = root.getSignature().toString();
+    SootMethod rootMethod = root.resolve(tracer);
+    String rootSig = rootMethod.getSignature().toString();
     System.err.println("[cfg-index] Root: " + rootSig);
 
     forwardTracer.assertCanAnswer(rootSig);
@@ -144,7 +106,7 @@ class CfgIndexCommand extends BaseCommand {
               + "; a rooted index built from it would not be a subset of the whole-program index");
     }
     RootedDiscovery discovery = new RootedDiscovery(classifier, calleeProvider);
-    RootedDiscovery.Discovered found = discovery.discoverFrom(rootSig, root);
+    RootedDiscovery.Discovered found = discovery.discoverFrom(rootSig, rootMethod);
 
     System.err.println(
         "[cfg-index] Reachable from root: " + found.sigToMethod().size() + " methods");

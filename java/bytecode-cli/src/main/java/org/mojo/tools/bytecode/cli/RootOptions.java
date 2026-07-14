@@ -1,0 +1,54 @@
+package org.mojo.tools.bytecode.cli;
+
+import org.mojo.tools.bytecode.BytecodeTracer;
+import picocli.CommandLine.Option;
+import sootup.core.model.SootMethod;
+
+/** The --from/--from-method/--from-line entry-point options, shared by buildcg and cfg-index. */
+public class RootOptions {
+
+  @Option(
+      names = "--from",
+      description =
+          "Entry-point class (FQCN). When omitted, the whole program is used."
+              + " Requires exactly one of --from-method or --from-line.")
+  String fromClass;
+
+  @Option(
+      names = "--from-method",
+      description = "Entry-point method name. Requires --from. Exclusive with --from-line.")
+  String fromMethod;
+
+  @Option(
+      names = "--from-line",
+      description =
+          "Any source line within the entry-point method. Requires --from."
+              + " Exclusive with --from-method.")
+  Integer fromLine;
+
+  public boolean isRooted() {
+    return fromClass != null && !fromClass.isBlank();
+  }
+
+  public void validate() {
+    if (!isRooted()) {
+      if (fromMethod != null || fromLine != null) {
+        throw new IllegalArgumentException("--from-method and --from-line require --from");
+      }
+      return;
+    }
+    boolean hasMethod = fromMethod != null && !fromMethod.isBlank();
+    boolean hasLine = fromLine != null;
+    if (hasMethod == hasLine) {
+      throw new IllegalArgumentException(
+          "--from requires exactly one of --from-method or --from-line");
+    }
+  }
+
+  /** Resolve the root to a SootMethod. Only call when {@link #isRooted()}. */
+  public SootMethod resolve(BytecodeTracer tracer) {
+    return fromMethod != null && !fromMethod.isBlank()
+        ? tracer.resolveMethodByName(fromClass, fromMethod)
+        : tracer.resolveMethod(fromClass, fromLine);
+  }
+}

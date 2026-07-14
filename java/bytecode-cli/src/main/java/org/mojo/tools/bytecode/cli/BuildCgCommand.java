@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import org.mojo.tools.bytecode.CallGraphBuilder;
 import org.mojo.tools.bytecode.cli.output.CallGraphJsonWriter;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 
 @Command(
@@ -18,6 +19,12 @@ import picocli.CommandLine.Option;
       "Output: JSON map of caller signature → list of callee signatures.",
       "  {\"<Class: ReturnType method(Args)>\": [\"<callee-sig>\", ...], ...}",
       "",
+      "Without --from: whole-program. With --from: CHA is seeded from just that root,",
+      "  producing an identical forward tree restricted to what it can reach -- much",
+      "  cheaper on a large codebase. The output records which root(s) it was seeded",
+      "  from so downstream consumers (cfg-index, xtrace) can refuse queries it can't",
+      "  answer.",
+      "",
       "The output file is consumed by xtrace (--call-graph) and frames (--call-graph).",
       "Build it once and reuse; rebuild only when classes change."
     })
@@ -26,11 +33,16 @@ class BuildCgCommand extends BaseCommand {
   @Option(names = "--output", description = "Write JSON to file instead of stdout")
   Path output;
 
+  @Mixin RootOptions root;
+
   @Override
   public void run() {
     try {
+      root.validate();
       var tracer = createTracer();
-      CallGraphBuilder.CallGraphResult result = new CallGraphBuilder(tracer).buildCallGraph();
+      String rootSig = root.isRooted() ? root.resolve(tracer).getSignature().toString() : "";
+      CallGraphBuilder.CallGraphResult result =
+          new CallGraphBuilder(tracer).buildCallGraph(rootSig);
       CallGraphJsonWriter writer = new CallGraphJsonWriter();
       if (output != null) {
         Path parentDir = output.getParent();

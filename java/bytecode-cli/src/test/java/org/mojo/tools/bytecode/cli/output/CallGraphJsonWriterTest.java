@@ -41,7 +41,7 @@ class CallGraphJsonWriterTest {
     Map<String, CallGraphBuilder.MethodLineRange> methodLines = new LinkedHashMap<>();
     methodLines.put(CALLER, new CallGraphBuilder.MethodLineRange(10, 20));
 
-    return new CallGraphBuilder.CallGraphResult(graph, callsites, methodLines);
+    return new CallGraphBuilder.CallGraphResult(graph, callsites, methodLines, List.of());
   }
 
   // Mirrors BaseCommand.mapper's configuration exactly, since BuildCgCommand streams through
@@ -92,7 +92,7 @@ class CallGraphJsonWriterTest {
     graph.put(CALLER, List.of(CALLEE));
     Map<String, Map<String, List<CallGraphBuilder.CallSiteRef>>> callsites = new LinkedHashMap<>();
     callsites.put(CALLER, Map.of(CALLEE, List.of(ref)));
-    return new CallGraphBuilder.CallGraphResult(graph, callsites, new LinkedHashMap<>());
+    return new CallGraphBuilder.CallGraphResult(graph, callsites, new LinkedHashMap<>(), List.of());
   }
 
   @SuppressWarnings("unchecked")

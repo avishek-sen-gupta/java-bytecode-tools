@@ -18,6 +18,12 @@ public class CallGraphJsonWriter {
   public void write(JsonGenerator gen, CallGraphBuilder.CallGraphResult result) throws IOException {
     gen.writeStartObject();
 
+    if (!result.seededFrom().isEmpty()) {
+      gen.writeArrayFieldStart("seededFrom");
+      for (String s : result.seededFrom()) gen.writeString(s);
+      gen.writeEndArray();
+    }
+
     gen.writeObjectFieldStart("callees");
     for (Map.Entry<String, List<String>> entry : result.graph().entrySet()) {
       gen.writeObjectField(entry.getKey(), entry.getValue());

@@ -93,7 +93,8 @@ public class CallGraphBuilder {
   public record CallGraphResult(
       Map<String, List<String>> graph,
       Map<String, Map<String, List<CallSiteRef>>> callsites,
-      Map<String, MethodLineRange> methodLines) {}
+      Map<String, MethodLineRange> methodLines,
+      List<String> seededFrom) {}
 
   private record BodyExtras(Map<String, MethodLineRange> methodLines, Set<String> bridgeSigs) {}
 
@@ -101,12 +102,27 @@ public class CallGraphBuilder {
       Map<String, List<String>> graph, Map<String, Map<String, List<CallSiteRef>>> callsites) {}
 
   public CallGraphResult buildCallGraph() {
+    return buildCallGraph("");
+  }
+
+  /**
+   * Build the call graph, optionally seeding CHA from a single root.
+   *
+   * <p>An EMPTY rootSig means whole-program: CHA is seeded from every non-abstract project method.
+   * A non-empty rootSig seeds CHA from that method alone — CHA's cost tracks the REACHABLE SET, not
+   * the seed count, so this is dramatically faster on a large codebase and produces an IDENTICAL
+   * forward tree, restricted to what is reachable from the root.
+   *
+   * <p>The result is only valid for the roots it was seeded from. That fact is recorded in {@code
+   * seededFrom} so consumers can refuse queries the graph cannot answer.
+   */
+  public CallGraphResult buildCallGraph(String rootSig) {
     long totalStart = System.currentTimeMillis();
     log.info("[buildcg] Loading project classes...");
     List<JavaSootClass> projectClasses = tracer.getProjectClasses();
     log.info("[buildcg] Loaded {} classes.", projectClasses.size());
 
-    ChaResult cha = buildChaGraph(projectClasses);
+    ChaResult cha = buildChaGraph(projectClasses, rootSig);
     BodyExtras extras = scanBodyExtras(projectClasses);
 
     log.info("[buildcg] Collapsing {} bridge method(s)...", extras.bridgeSigs().size());
@@ -123,7 +139,8 @@ public class CallGraphBuilder {
     return new CallGraphResult(
         graph,
         Collections.unmodifiableMap(callsites),
-        Collections.unmodifiableMap(extras.methodLines()));
+        Collections.unmodifiableMap(extras.methodLines()),
+        rootSig.isEmpty() ? List.of() : List.of(rootSig));
   }
 
   /**
@@ -134,7 +151,7 @@ public class CallGraphBuilder {
    * {@code graph}, with every distinct call-site line recorded, sorted). Maps are populated in
    * deterministic signature order to ensure byte-identical output across runs.
    */
-  private ChaResult buildChaGraph(List<JavaSootClass> projectClasses) {
+  private ChaResult buildChaGraph(List<JavaSootClass> projectClasses, String rootSig) {
     Set<String> projectSigs =
         projectClasses.stream()
             .flatMap(c -> c.getMethods().stream())
@@ -142,14 +159,26 @@ public class CallGraphBuilder {
             .map(m -> m.getSignature().toString())
             .collect(Collectors.toSet());
 
-    List<MethodSignature> entryPoints =
+    List<MethodSignature> allProjectMethods =
         projectClasses.stream()
             .flatMap(c -> c.getMethods().stream())
             .filter(m -> m.hasBody() && !m.isAbstract())
             .map(SootMethod::getSignature)
             .collect(Collectors.toList());
 
-    log.info("[buildcg] Running CHA with {} entry points...", entryPoints.size());
+    List<MethodSignature> entryPoints;
+    if (rootSig.isEmpty()) {
+      entryPoints = allProjectMethods;
+    } else {
+      entryPoints = allProjectMethods.stream().filter(s -> s.toString().equals(rootSig)).toList();
+      if (entryPoints.isEmpty()) {
+        throw new IllegalArgumentException(
+            "--from root not found among project methods with bodies: " + rootSig);
+      }
+      log.info("[buildcg] Root-seeded CHA from: {}", rootSig);
+    }
+
+    log.info("[buildcg] Running CHA with {} entry point(s)...", entryPoints.size());
     CallGraph cg = new ClassHierarchyAnalysisAlgorithm(tracer.getView()).initialize(entryPoints);
     if (tracer.getView().getTypeHierarchy() instanceof CachingTypeHierarchy caching) {
       caching.logFinalProgress();

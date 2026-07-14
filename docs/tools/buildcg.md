@@ -9,6 +9,9 @@ Scans all project classes matching the prefix, extracts invoke statements, and r
 | Option | Required | Description |
 |--------|----------|-------------|
 | `--output <file>` | no | Write JSON to file instead of stdout |
+| `--from <FQCN>` | no | Entry-point class. When omitted, CHA is seeded from every non-abstract project method (whole-program). Requires exactly one of `--from-method` or `--from-line`. |
+| `--from-method <name>` | no | Entry-point method name. Requires `--from`. Exclusive with `--from-line`. |
+| `--from-line <n>` | no | Any source line within the entry-point method. Requires `--from`. Exclusive with `--from-method`. |
 
 ## Input
 
@@ -18,6 +21,7 @@ Compiled `.class` files on the classpath. No prior tool output required.
 
 ```json
 {
+  "seededFrom": ["<com.example.app.OrderController: void handleGet()>"],
   "callees": {
     "<com.example.app.OrderController: void handleGet()>": [
       "<com.example.app.OrderService: void processOrder()>"
@@ -41,6 +45,12 @@ Compiled `.class` files on the classpath. No prior tool output required.
 }
 ```
 
+- `seededFrom` — **present only when `--from` was used**; the list of root signature(s) CHA was
+  seeded from (currently always exactly one root). **Absent means whole-program** — omitted rather
+  than an empty array, so that whole-program output stays byte-identical to before this field
+  existed. A rooted graph is only valid for queries rooted at (or reachable through) an entry in
+  `seededFrom`; `cfg-index --from` refuses any other root against it rather than silently returning
+  an empty index.
 - `callees` — map from caller signature to list of callee signatures
 - `callsites` — map from caller signature → callee signature → a sorted list of `{stmtId, line}`
   objects, **one per invoke statement**. Keyed by the same CHA-resolved target signature space as
@@ -91,9 +101,23 @@ jq '.callsites["<com.example.app.OrderController: void handleGet()>"]' callgraph
 
 - Rebuild whenever compiled classes change
 - Required by: [cfg-index](cfg-index.md), [calltree](calltree.md), [jspmap](jspmap.md)
-- Runs SootUp's whole-program CHA (Class Hierarchy Analysis), seeded from every non-abstract
-  project method — CHA precision over RTA is intentional for DI-heavy codebases; see
-  `docs/superpowers/specs/2026-05-26-rta-callgraph-design.md`
+- Runs SootUp's CHA (Class Hierarchy Analysis) — CHA precision over RTA is intentional for
+  DI-heavy codebases; see `docs/superpowers/specs/2026-05-26-rta-callgraph-design.md`. Without
+  `--from`, it's seeded from every non-abstract project method (whole-program); with `--from`,
+  it's seeded from that one root instead, which produces a forward call tree identical to
+  whole-program restricted to what's reachable from the root (verified on jdtcore: 0 missing, 0
+  extra across several roots). The classpath is still fully loaded either way — CHA resolves a
+  virtual call by enumerating subtypes of the declared receiver type, so the type hierarchy has to
+  be complete regardless of how many entry points are seeded.
+  - **CHA itself is dramatically cheaper when rooted** (on jdtcore, ~17.3s → ~1.1s for a root
+    reaching 161 methods / 914 raw edges), but total `buildcg` wall time is **not** proportionally
+    faster, because the per-method body scan (source line ranges, bridge detection) still walks
+    every project method regardless of the root, and — since it shares the same
+    `CachingTypeHierarchy` — loses the free cache warm-up that whole-program CHA gives it for
+    free. Measured on jdtcore: whole-program buildcg ~19s total, the same root rooted ~9-11s
+    total — roughly 2x, not the many-fold speedup CHA construction alone would suggest. `--from`
+    is still worth it whenever only a rooted answer is needed, but it is not a free 10x on total
+    `buildcg` wall time; only cfg-index queries that stay within the rooted subset benefit fully.
 - For very large classpaths (100,000+ classes), the default `-Xmx8g` heap may not be enough.
   Override it with `BYTECODE_JAVA_OPTS`, e.g.:
   ```bash

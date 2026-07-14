@@ -168,4 +168,39 @@ class CallGraphBuilderRootedTest {
             + whole.methodLines().size()
             + ")");
   }
+
+  /**
+   * Bridge detection is SCOPE-INDEPENDENT. It reads a modifier flag, not a body, so restricting the
+   * body scan cannot shrink bridgeSigs.
+   *
+   * <p>THIS is the test with discriminating power: the rooted-graph bridge tests cannot fail for
+   * this regression, because lineRangeScope is derived from the same graph collapseBridgeMethods
+   * consumes -- so any bridge observable in the output is necessarily already in scope. This test
+   * passes a scope that DELIBERATELY EXCLUDES the bridge, and still demands it be detected. Move
+   * bridgeSigs.add() behind the scope check and this test fails.
+   */
+  @Test
+  void bridgeDetectionIsIndependentOfTheBodyScanScope() {
+    String cp = Paths.get("../../test-fixtures/classes").toAbsolutePath().toString();
+    BytecodeTracer tracer = new BytecodeTracer(cp, List.of("com.example.app"), null);
+    CallGraphBuilder builder = new CallGraphBuilder(tracer);
+    var projectClasses = tracer.getProjectClasses();
+
+    CallGraphBuilder.BodyExtras wholeProgramExtras =
+        builder.scanBodyExtras(projectClasses, Set.of());
+
+    // A deliberately unrelated, non-empty scope that does NOT contain the bridge signature.
+    Set<String> scopeExcludingBridge = Set.of("<some.other.Method: void x()>");
+    CallGraphBuilder.BodyExtras restrictedScopeExtras =
+        builder.scanBodyExtras(projectClasses, scopeExcludingBridge);
+
+    assertFalse(wholeProgramExtras.bridgeSigs().isEmpty(), "fixture must contain a bridge");
+    assertTrue(
+        restrictedScopeExtras.bridgeSigs().contains(COV_BRIDGE),
+        "bridge must be detected even when excluded from the body-scan scope");
+    assertEquals(
+        wholeProgramExtras.bridgeSigs(),
+        restrictedScopeExtras.bridgeSigs(),
+        "bridgeSigs must be IDENTICAL regardless of lineRangeScope");
+  }
 }

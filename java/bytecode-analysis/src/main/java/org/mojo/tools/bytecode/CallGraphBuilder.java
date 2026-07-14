@@ -96,7 +96,7 @@ public class CallGraphBuilder {
       Map<String, MethodLineRange> methodLines,
       List<String> seededFrom) {}
 
-  private record BodyExtras(Map<String, MethodLineRange> methodLines, Set<String> bridgeSigs) {}
+  record BodyExtras(Map<String, MethodLineRange> methodLines, Set<String> bridgeSigs) {}
 
   private record ChaResult(
       Map<String, List<String>> graph, Map<String, Map<String, List<CallSiteRef>>> callsites) {}
@@ -258,8 +258,7 @@ public class CallGraphBuilder {
    * {@code Caller -> bridge -> real} into {@code Caller -> real}, and a reachable bridge missing
    * from {@code bridgeSigs} would silently skip that collapse, leaving an edge to the bridge.
    */
-  private BodyExtras scanBodyExtras(
-      List<JavaSootClass> projectClasses, Set<String> lineRangeScope) {
+  BodyExtras scanBodyExtras(List<JavaSootClass> projectClasses, Set<String> lineRangeScope) {
     Map<String, MethodLineRange> methodLines = new ConcurrentHashMap<>();
     Set<String> bridgeSigs = ConcurrentHashMap.newKeySet();
 

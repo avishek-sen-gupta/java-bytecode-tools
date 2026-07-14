@@ -92,3 +92,14 @@ uv --directory python run compare-calltrees \
   --pattern 'com\.example' \
   --max-depth 5
 ```
+
+---
+
+## Not affected by `buildcg` rooted mode
+
+`build-index` reads bytecode straight from the classpath — it never reads `callgraph.json` — so
+`build-index-db`, `index-sanity-check`, and `db-fw-calltree` are structurally immune to
+[`buildcg`'s root-seeded CHA](buildcg.md#rooted-mode-root-seeded-cha): there is nothing for a
+rooted graph to truncate. `compare-calltrees` is the one exception in that it also takes
+`--callgraph`, but only for the JSON-based half of the diff; see
+[calltree.md](calltree.md#root-seeded-call-graphs) for what happens if that graph is rooted.

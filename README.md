@@ -109,6 +109,37 @@ built in). It can be combined with other classpath entries: `scripts/bytecode.sh
 Note: JARs provided by the servlet container itself (e.g. Tomcat's shared `lib/`
 directory) are outside the WAR and won't be visible to the analysis.
 
+### Rooted mode (single entry point)
+
+`buildcg` was always seeded from every non-abstract project method (whole-program CHA). It can
+also be seeded from a single root:
+
+```bash
+scripts/bytecode.sh --prefix com.example. "$CP" buildcg \
+  --from com.example.app.OrderService --from-method processOrder \
+  --output rooted-callgraph.json
+```
+
+CHA's cost tracks the size of the *reachable set*, not the number of seeds, so restricting the
+seed to one root is dramatically cheaper — measured on the jdtcore corpus, rooted at
+`Main.configure`: 19.4s whole-program vs. 1.93s rooted (~10x), with the reachable call graph
+itself shrinking from 10,798 callers / 15,165 methods to 35 callers / 52 methods. The forward call
+tree from that root is identical to what whole-program `buildcg` would produce, restricted to
+what the root reaches. The classpath is still fully loaded in both modes (~0.5s) — CHA resolves a
+virtual call by enumerating subtypes of the *declared* receiver type, so the type hierarchy must
+be complete regardless of how many entry points are seeded; only the seeding is cheaper.
+
+Use rooted mode when you have one entry point of interest in a large codebase. Stay with
+whole-program mode when you need many roots (its cost amortizes across all of them) or any
+backward query (rooted graphs cannot answer "who calls X").
+
+A rooted `callgraph.json` carries `"seededFrom": ["<sig>"]`; this key is absent for whole-program
+output, so every pre-existing call graph stays valid. Because a rooted graph has the same schema
+as a whole-program one but answers fewer questions, downstream tools (`cfg-index`, `calltree`,
+`jspmap`, `cfg-ui`) refuse queries a rooted graph cannot answer soundly, rather than silently
+returning a truncated result. See [docs/tools/buildcg.md](docs/tools/buildcg.md#seededfrom--and-what-a-rooted-graph-cannot-do)
+for the full rule and which tool refuses what.
+
 ### Large codebases
 
 `buildcg` resolves every class on the classpath (not just classes matching `--prefix`) before

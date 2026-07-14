@@ -102,14 +102,20 @@ jq '.callsites["<com.example.app.OrderController: void handleGet()>"]' callgraph
 
 With `--from`, buildcg seeds CHA from a single root instead of every non-abstract project method.
 CHA's cost tracks the **reachable set**, not the seed count, so this is dramatically cheaper — and
-the forward call tree is **identical** to whole-program (verified on jdtcore across 4 roots,
-4 → 70,162 edges: 0 missing, 0 extra).
+the forward call tree is **identical** to whole-program restricted to what the root reaches
+(verified independently on jdtcore: 0 missing, 0 extra, 0 differing callee lists, 0 differing call
+sites).
 
-| root | reachable edges | whole-program CHA | root-seeded CHA |
+Measured on jdtcore, rooted at `Main.configure`:
+
+| | whole-program | rooted | ratio |
 |---|---|---|---|
-| `ProblemReporter.computeSeverity` | 4 | 16,188 ms | **1 ms** |
-| `Main.configure` | 308 | 16,299 ms | **4 ms** |
-| `Main.main` | 70,162 | 16,687 ms | **1,414 ms** |
+| `buildcg` wall time | 19.4s | 1.93s | ~10x |
+| CHA construction alone | 17.3s | 1.1s | — |
+| `callees` (callers) | 10,798 | 35 | — |
+| `methodLines` (methods) | 15,165 | 52 | — |
+
+The classpath load itself (~0.5s) is unchanged either way — see below.
 
 ```bash
 bytecode --prefix com.example. build/classes buildcg \
@@ -162,12 +168,13 @@ would silently pass the second case. This is cheap to obey, because a rooted reb
   extra across several roots). The classpath is still fully loaded either way — CHA resolves a
   virtual call by enumerating subtypes of the declared receiver type, so the type hierarchy has to
   be complete regardless of how many entry points are seeded.
-  - **CHA itself is dramatically cheaper when rooted** (on jdtcore, ~17.3s → ~1.1s), and once the
+  - **CHA itself is dramatically cheaper when rooted** (on jdtcore, 17.3s → 1.1s), and once the
     per-method body scan (source line ranges, bridge detection) was also restricted to the
     reachable set — rooted `methodLines` holds 52 entries against 15,165 whole-program — the
-    savings carry through to total `buildcg` wall time too: **~19.2s whole-program → ~1.9s
-    rooted** on jdtcore, not the ~2x this section previously (incorrectly) claimed. `--from` is
-    now a straightforward win whenever only a rooted answer is needed.
+    savings carry through to total `buildcg` wall time too: **19.4s whole-program → 1.93s
+    rooted** (~10x) on jdtcore, not the ~2x this section previously (incorrectly) claimed, from
+    before the body-scan restriction landed. `--from` is now a straightforward win whenever only a
+    rooted answer is needed.
 - For very large classpaths (100,000+ classes), the default `-Xmx8g` heap may not be enough.
   Override it with `BYTECODE_JAVA_OPTS`, e.g.:
   ```bash

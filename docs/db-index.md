@@ -19,6 +19,15 @@ db-fw-calltree               ──► {nodes, calls, metadata} JSON (same schem
 compare-calltrees            ──► diff summary: calltree vs db-fw-calltree
 ```
 
+`build-index` reads bytecode directly from the classpath (`--input`) — it never reads
+`callgraph.json`. This whole pipeline (`build-index` → `build-index-db` → `index-sanity-check` /
+`db-fw-calltree` / `compare-calltrees`) is therefore structurally independent of `buildcg`'s
+[rooted mode](tools/buildcg.md#rooted-mode-root-seeded-cha): there is no `callgraph.json` input
+for a root-seeded graph to silently truncate. `compare-calltrees` does take a `--callgraph` flag,
+but only to diff against `calltree`'s JSON-based traversal — feeding it a rooted graph there
+produces the same refusal `calltree` would give (see [calltree.md](tools/calltree.md#root-seeded-call-graphs)),
+it just doesn't affect the DuckDB side of the comparison.
+
 The convenience script `scripts/build-index.sh` runs steps 1–3 end to end.
 
 ---

@@ -5,10 +5,13 @@ import json
 import logging
 import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 from org.mojo.tools.calltree import CallSites
+from org.mojo.tools.calltree import assert_can_answer
 from org.mojo.tools.calltree import build_graph as _calltree_build_graph
+from org.mojo.tools.calltree import seeded_from
 from org.mojo.tools.node_types import NodeType
 from org.mojo.tools.j2ee.jspmap.jsp_parser import ELAction, parse_jsps
 from org.mojo.tools.j2ee.jspmap.protocols import BeanInfo
@@ -127,6 +130,31 @@ def _entry_sigs_for(
     return direct_sigs, getter_sigs
 
 
+def _assert_resolvable_on_seeded(
+    cg_data: Mapping[str, object], action: ELAction, bean: BeanInfo
+) -> None:
+    """`_entry_sigs_for` found NEITHER a direct action method NOR a getter for this EL binding.
+
+    On a whole-program graph that is a real absence -- a typo, or the bean genuinely has no such
+    member -- and jspmap has always silently omitted the edge for it. On a ROOT-SEEDED graph the
+    absence is ambiguous: `_entry_sigs_for` only ever finds signatures that are KEYS in
+    `call_graph`, and a rooted graph's keys are exactly its seed root's reachable set -- so
+    "genuinely absent" and "never reached by the seed" produce the identical empty result. Refuse
+    rather than silently guess, the same rule assert_can_answer applies when a candidate sig IS
+    found but is not in `seededFrom`.
+    """
+    roots = seeded_from(cg_data)
+    if not roots:
+        return
+    raise ValueError(
+        f"jspmap could not resolve '{bean.fqcn}.{action.member}' (bound from {action.jsp}) "
+        "against this call graph.\nThis call graph is root-seeded from\n  "
+        + "\n  ".join(roots)
+        + "\nIt may not include this entry point. Re-run buildcg with --from for that root, "
+        "or without --from for a whole-program graph."
+    )
+
+
 def _jsp_node_key(jsp: str) -> str:
     return f"jsp:/{jsp}"
 
@@ -162,6 +190,7 @@ def _graft_action(
     call_graph: dict[str, list[str]],
     callsites: CallSites,
     method_lines: dict[str, dict],
+    cg_data: Mapping[str, object],
     pat: re.Pattern,
     nodes: dict[str, dict],
     calls: list[dict],
@@ -187,6 +216,9 @@ def _graft_action(
 
     direct_sigs, getter_sigs = _entry_sigs_for(action, call_graph, bean.fqcn)
 
+    if not direct_sigs and not getter_sigs:
+        _assert_resolvable_on_seeded(cg_data, action, bean)
+
     # Getter sigs are property bindings — record the edge but don't traverse the calltree.
     for sig in getter_sigs:
         if sig not in nodes:
@@ -196,6 +228,11 @@ def _graft_action(
         )
 
     for sig in direct_sigs:
+        # jspmap's entry points come from JSP EL expressions, not from --from on the graph
+        # itself. A root-seeded graph only holds what its seed root reached: refuse loudly,
+        # naming the offending entry point, rather than walking a graph that cannot answer it
+        # and returning a well-formed, silently truncated result.
+        assert_can_answer(cg_data, sig)
         calls.append(
             {"from": source_key, "to": sig, "edge_info": {"edge_type": "method_call"}}
         )
@@ -298,6 +335,7 @@ def run(
             call_graph,
             callsites,
             method_lines,
+            cg_data,
             pat,
             nodes,
             calls,
@@ -365,15 +403,19 @@ def main() -> None:
     args = parser.parse_args()
 
     exts = [e.strip() for e in args.extensions.split(",")]
-    result = run(
-        jsps=args.jsp_dir,
-        call_graph_path=args.call_graph,
-        bean_registry=args.bean_registry,
-        pattern=args.pattern,
-        extensions=exts,
-        jsp_filter=args.jsp_filter,
-        recurse=args.recurse,
-    )
+    try:
+        result = run(
+            jsps=args.jsp_dir,
+            call_graph_path=args.call_graph,
+            bean_registry=args.bean_registry,
+            pattern=args.pattern,
+            extensions=exts,
+            jsp_filter=args.jsp_filter,
+            recurse=args.recurse,
+        )
+    except ValueError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
 
     out_json = json.dumps(result, indent=2)
     if args.output:

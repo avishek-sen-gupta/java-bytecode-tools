@@ -48,9 +48,10 @@ Compiled `.class` files on the classpath. No prior tool output required.
 - `seededFrom` — **present only when `--from` was used**; the list of root signature(s) CHA was
   seeded from (currently always exactly one root). **Absent means whole-program** — omitted rather
   than an empty array, so that whole-program output stays byte-identical to before this field
-  existed. A rooted graph is only valid for queries rooted at (or reachable through) an entry in
-  `seededFrom`; `cfg-index --from` refuses any other root against it rather than silently returning
-  an empty index.
+  existed. A rooted graph is only valid for queries rooted at an entry in `seededFrom` --
+  verbatim membership, not reachability; see "and what a rooted graph CANNOT do" below.
+  `cfg-index --from` refuses any other root against it rather than silently returning an empty
+  index.
 - `callees` — map from caller signature to list of callee signatures
 - `callsites` — map from caller signature → callee signature → a sorted list of `{stmtId, line}`
   objects, **one per invoke statement**. Keyed by the same CHA-resolved target signature space as
@@ -134,8 +135,15 @@ graph, so a consumer given the wrong question would return well-formed, plausibl
 truncated** output. Consumers therefore **refuse**:
 
 - **`cfg-index --from Y`** against a graph seeded from X → error naming both roots.
+- **`cfg-index`** with no `--from` (whole-program mode) against any root-seeded graph → error.
+  There is no single root that would make "every method" a sound question.
+- **`calltree --from`** against a root not in `seededFrom` → error naming both roots.
 - **`calltree --to`** (backward queries) → error. They need a whole-program graph, and no
   approximation is offered.
+- **`jspmap`** → error naming the first EL-derived entry point not in `seededFrom`. jspmap's roots
+  come from JSP EL expressions, so a rooted graph almost never covers all of them.
+- **`cfg-ui`** (`cfg_lookup.load_callgraph_index`) → error at startup. cfg-ui is inherently a
+  whole-program browser: any class, any method.
 
 The rule is that your root must appear **verbatim in `seededFrom`** — not merely be *reachable* in
 the graph. A method CHA explored but which has no callees is absent from `callees`, and so is a

@@ -87,6 +87,30 @@ class CallGraphJsonWriterTest {
     assertEquals(java.util.Set.of("callees", "callsites", "methodLines"), parsed.keySet());
   }
 
+  /**
+   * {@code seededFrom} is written by hand via {@code gen.writeArrayFieldStart("seededFrom")},
+   * bypassing {@code BaseCommand.mapper}'s SNAKE_CASE naming strategy entirely (as do the other
+   * top-level keys here, all hand-written rather than POJO-serialized). This camelCase key is the
+   * exact string every reader (Java's {@code ForwardTracer}, Python's {@code calltree.seeded_from})
+   * greps the JSON for; the empty-array case is exercised by {@link
+   * #writesTopLevelFieldNamesMatchingSchema}, so this pins the non-empty case too.
+   */
+  @Test
+  void writesSeededFromWhenPresent() throws IOException {
+    Map<String, List<String>> graph = new LinkedHashMap<>();
+    graph.put(CALLER, List.of(CALLEE));
+    CallGraphBuilder.CallGraphResult result =
+        new CallGraphBuilder.CallGraphResult(
+            graph, new LinkedHashMap<>(), new LinkedHashMap<>(), List.of(CALLER));
+
+    String json = streamedJson(result);
+    ObjectMapper om = new ObjectMapper();
+    Map<?, ?> parsed = om.readValue(json, Map.class);
+
+    assertTrue(parsed.containsKey("seededFrom"), "must carry the camelCase key seededFrom");
+    assertEquals(List.of(CALLER), parsed.get("seededFrom"));
+  }
+
   private CallGraphBuilder.CallGraphResult resultWithCallSite(CallGraphBuilder.CallSiteRef ref) {
     Map<String, List<String>> graph = new LinkedHashMap<>();
     graph.put(CALLER, List.of(CALLEE));

@@ -1,5 +1,6 @@
 """Tests for calltree.py — merged forward/backward call graph traversal."""
 
+import json
 import re
 
 SIG_A = "<com.example.A: void foo()>"
@@ -876,3 +877,216 @@ class TestAssertNotBackwardOnSeeded:
 
         cg = {"seededFrom": [SIG_A], "callees": {}}
         assert_not_backward_on_seeded(cg, wants_backward=False)
+
+
+class TestMainWiresTheSeededGraphGuard:
+    """Every guard test above calls assert_can_answer / assert_not_backward_on_seeded DIRECTLY.
+    Nothing here exercises calltree.main() itself -- so deleting the call site in main() would
+    leave every one of those tests green. These tests invoke main() (via monkeypatched argv) and
+    prove the CLI actually refuses, closing that gap.
+    """
+
+    def _write_cg(self, tmp_path, cg_data: dict):
+        path = tmp_path / "callgraph.json"
+        path.write_text(json.dumps(cg_data))
+        return path
+
+    def test_main_forward_refuses_a_seeded_graph_for_the_wrong_root(
+        self, tmp_path, monkeypatch, capsys
+    ) -> None:
+        """SIG_B is present in the graph (as a callee of SIG_A) but the graph was seeded from
+        SIG_A, not SIG_B -- the rare 'reachable but not seeded' case assert_can_answer exists for.
+        """
+        import pytest
+        from org.mojo.tools.calltree import main
+
+        cg = self._write_cg(
+            tmp_path,
+            {"seededFrom": [SIG_A], "callees": {SIG_A: [SIG_B]}, "callsites": {}},
+        )
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "calltree",
+                "--callgraph",
+                str(cg),
+                "--from-class",
+                "com.example.B",
+                "--from-method",
+                "bar",
+            ],
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code != 0
+        err = capsys.readouterr().err
+        assert "root-seeded" in err
+        assert SIG_A in err and SIG_B in err
+
+    def test_main_backward_refuses_a_seeded_graph(
+        self, tmp_path, monkeypatch, capsys
+    ) -> None:
+        import pytest
+        from org.mojo.tools.calltree import main
+
+        cg = self._write_cg(
+            tmp_path,
+            {"seededFrom": [SIG_A], "callees": {SIG_A: [SIG_B]}, "callsites": {}},
+        )
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "calltree",
+                "--callgraph",
+                str(cg),
+                "--to-class",
+                "com.example.B",
+                "--to-method",
+                "bar",
+            ],
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        # assert_not_backward_on_seeded raises SystemExit(message) directly rather than
+        # printing -- Python only prints a SystemExit's message when it propagates
+        # uncaught to the interpreter, which pytest.raises intercepts before that happens.
+        assert "root-seeded" in str(exc_info.value)
+
+    def test_main_forward_accepts_a_seeded_graph_for_its_own_root(
+        self, tmp_path, monkeypatch, capsys
+    ) -> None:
+        """Guards must not break today's use: querying the seed root itself still works."""
+        from org.mojo.tools.calltree import main
+
+        cg = self._write_cg(
+            tmp_path,
+            {"seededFrom": [SIG_A], "callees": {SIG_A: [SIG_B]}, "callsites": {}},
+        )
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "calltree",
+                "--callgraph",
+                str(cg),
+                "--from-class",
+                "com.example.A",
+                "--from-method",
+                "foo",
+            ],
+        )
+        main()
+        out = json.loads(capsys.readouterr().out)
+        assert SIG_A in out["nodes"]
+
+
+class TestNotFoundMisdiagnosisOnASeededGraph:
+    """A query for a root NOT IN THE GRAPH AT ALL, on a root-seeded graph, used to give
+    'method not found' -- as if the method didn't exist -- when the real reason is that a
+    root-seeded graph never held it in the first place. The method genuinely exists; the GRAPH
+    doesn't have it. This must name the seeded-graph cause, not just claim absence.
+    """
+
+    def test_main_forward_not_found_on_seeded_graph_mentions_seeding(
+        self, tmp_path, monkeypatch, capsys
+    ) -> None:
+        import pytest
+        from org.mojo.tools.calltree import main
+
+        cg = tmp_path / "callgraph.json"
+        cg.write_text(
+            json.dumps({"seededFrom": [SIG_A], "callees": {SIG_A: []}, "callsites": {}})
+        )
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "calltree",
+                "--callgraph",
+                str(cg),
+                "--from-class",
+                "com.example.NeverSeeded",
+                "--from-method",
+                "handleException",
+            ],
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code != 0
+        err = capsys.readouterr().err
+        assert "root-seeded" in err, (
+            "on a seeded graph, a not-found root should be diagnosed as possibly "
+            f"outside the seed, not merely 'not found': {err}"
+        )
+        assert SIG_A in err
+
+    def test_main_forward_not_found_on_whole_program_graph_stays_plain(
+        self, tmp_path, monkeypatch, capsys
+    ) -> None:
+        """No seededFrom => whole-program => a not-found root really doesn't exist. Keep the
+        plain 'not found' message; do not invent a seeding explanation that isn't true.
+        """
+        import pytest
+        from org.mojo.tools.calltree import main
+
+        cg = tmp_path / "callgraph.json"
+        cg.write_text(json.dumps({"callees": {SIG_A: []}, "callsites": {}}))
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "calltree",
+                "--callgraph",
+                str(cg),
+                "--from-class",
+                "com.example.NeverSeeded",
+                "--from-method",
+                "handleException",
+            ],
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code != 0
+        err = capsys.readouterr().err
+        assert "not found" in err
+        assert "root-seeded" not in err
+
+
+class TestMainReportsAStaleSchemaConsistently:
+    """call_sites_of raises a bare ValueError on a pre-per-call-site-schema callgraph.json.
+    Before main() wrapped the whole query in try/except ValueError, this reached the user as a
+    raw Python traceback -- unlike every other calltree CLI error, which prints 'ERROR: ...' and
+    exits 1."""
+
+    def test_stale_schema_prints_error_and_exits_nonzero_not_a_traceback(
+        self, tmp_path, monkeypatch, capsys
+    ) -> None:
+        import pytest
+        from org.mojo.tools.calltree import main
+
+        cg = tmp_path / "callgraph.json"
+        cg.write_text(
+            json.dumps(
+                {
+                    "callees": {SIG_A: [SIG_B]},
+                    # OLD schema: bare ints, not {stmtId, line} objects.
+                    "callsites": {SIG_A: {SIG_B: [10, 20]}},
+                }
+            )
+        )
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "calltree",
+                "--callgraph",
+                str(cg),
+                "--from-class",
+                "com.example.A",
+                "--from-method",
+                "foo",
+            ],
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code != 0
+        err = capsys.readouterr().err
+        assert "ERROR: " in err
+        assert "predates the per-call-site schema" in err
+        assert "Traceback" not in err

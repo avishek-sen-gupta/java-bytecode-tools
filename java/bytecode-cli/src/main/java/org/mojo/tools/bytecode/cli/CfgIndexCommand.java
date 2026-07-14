@@ -78,6 +78,8 @@ class CfgIndexCommand extends BaseCommand {
       ForwardTracer forwardTracer,
       Function<String, List<ForwardTracer.CallSite>> calleeProvider)
       throws Exception {
+    forwardTracer.assertWholeProgram();
+
     System.err.println("[cfg-index] Loading project classes...");
     Map<String, SootMethod> sigToMethod = indexProjectMethods(tracer);
     System.err.println("[cfg-index] Found " + sigToMethod.size() + " methods with bodies");

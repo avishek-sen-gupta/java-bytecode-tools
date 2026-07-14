@@ -170,6 +170,16 @@ uv --directory python run jspmap \
   --output admin-orders.json
 ```
 
+### Root-seeded call graphs
+
+See [`buildcg`](buildcg.md#rooted-mode-root-seeded-cha) for what `--from`/`seededFrom` mean.
+jspmap's entry points come from JSP EL expressions (`bean.method`), each resolved to a Java
+signature at grafting time. `jspmap` refuses to graft an EL action whose resolved entry point is
+not in `seededFrom`, naming the offending entry point, rather than silently walking a call graph
+that cannot answer for it. In practice this means `--call-graph` almost always needs to be a
+whole-program graph (no `--from`) for `jspmap` — a rooted graph would have to have been seeded
+from every one of the JSPs' resolved entry points to be usable, which is rarely the case.
+
 ---
 
 ## Full J2EE Pipeline Example

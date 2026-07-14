@@ -180,6 +180,13 @@ same root buildcg was seeded from** (verbatim, per `seededFrom`) — a different
 loudly rather than silently answered with a truncated index. See
 [buildcg's `seededFrom` section](buildcg.md#seededfrom--and-what-a-rooted-graph-cannot-do) for why.
 
+Whole-program `cfg-index` (no `--from`) is likewise refused against a root-seeded
+`callgraph.json`, for the same reason: there is no single root whose membership in `seededFrom`
+would make "every method" a sound question. Before this guard, whole-program `cfg-index` indexed
+every method from bytecode but took call edges from the rooted graph — a full-size,
+whole-program-shaped index with the call edges for everything outside the seed root's reach
+silently deleted.
+
 ## Notes
 
 - Required by: [`cfg-root`](cfg-root.md)

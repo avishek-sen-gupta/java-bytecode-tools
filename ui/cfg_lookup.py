@@ -8,6 +8,7 @@ from pathlib import Path
 import tree_sitter_java as tsjava
 from tree_sitter import Language, Parser
 
+from org.mojo.tools.calltree import seeded_from
 from org.mojo.tools.java_src_cfg import find_method_overload_lines as _overload_lines
 
 _JAVA_LANGUAGE = Language(tsjava.language())
@@ -39,6 +40,22 @@ def _validate_shape(sites: object, callee_sig: str) -> list[dict]:
     return sites
 
 
+def _assert_whole_program(data: dict) -> None:
+    """cfg-ui is inherently a whole-program browser: any class, any method, any drilldown link.
+    A root-seeded call graph only holds what its seed root reached -- every method outside that
+    reachable set would render with zero call candidates and zero drilldown links, silently.
+    Refuse outright, the way _validate_shape refuses a pre-schema file above.
+    """
+    roots = seeded_from(data)
+    if not roots:
+        return
+    raise ValueError(
+        "cfg-ui needs a whole-program call graph; this one is root-seeded from "
+        + ", ".join(roots)
+        + ". Re-run buildcg without --from."
+    )
+
+
 def load_callgraph_index(path: Path) -> dict[tuple[str, str, int], list[tuple[str, str]]]:
     """Build (caller_class, caller_method, line) → [(callee_class, callee_method)] index.
 
@@ -51,7 +68,9 @@ def load_callgraph_index(path: Path) -> dict[tuple[str, str, int], list[tuple[st
     (on jdtcore) at a line number that does not exist. A call site with no stmtId is unreachable
     but may still carry a real line, and is indexed normally.
     """
-    callsites = json.loads(path.read_text()).get("callsites", {})
+    data = json.loads(path.read_text())
+    _assert_whole_program(data)
+    callsites = data.get("callsites", {})
     pairs = sorted(
         [
             ((caller_cls, caller_method, site["line"]), parse_sig(callee_sig))

@@ -1,6 +1,7 @@
 """Integration tests for jspmap CLI — flat {nodes, calls, metadata} schema."""
 
 import json
+import re
 
 import pytest
 
@@ -317,3 +318,168 @@ class TestNoRegistry:
                 jsps=workspace["jsp_dir"],
                 call_graph_path=workspace["cg"],
             )
+
+
+class TestSeededGraphGuard:
+    """jspmap's entry points come from JSP EL expressions (bean.method), resolved to Java
+    signatures via the call graph. A root-seeded callgraph.json only holds what its seed root
+    reached -- for a rooted graph to answer jspmap, every EL-derived entry point would have to be
+    in seededFrom, which is vanishingly unlikely. Before this guard, jspmap walked a seeded graph
+    unchecked and produced a well-formed, SILENTLY TRUNCATED flat graph.
+    """
+
+    def test_run_refuses_when_el_entry_is_not_in_seeded_from(self, workspace, tmp_path):
+        cg = tmp_path / "seeded-cg.json"
+        cg.write_text(
+            json.dumps(
+                {
+                    "seededFrom": ["<com.example.other.Unrelated: void go()>"],
+                    "callees": CALL_GRAPH,
+                    "callsites": {},
+                }
+            )
+        )
+        with pytest.raises(ValueError, match="root-seeded"):
+            run(
+                jsps=workspace["jsp_dir"],
+                bean_registry=workspace["registry"],
+                call_graph_path=cg,
+            )
+
+    def test_run_refusal_names_the_offending_entry_point(self, workspace, tmp_path):
+        cg = tmp_path / "seeded-cg.json"
+        cg.write_text(
+            json.dumps(
+                {
+                    "seededFrom": ["<com.example.other.Unrelated: void go()>"],
+                    "callees": CALL_GRAPH,
+                    "callsites": {},
+                }
+            )
+        )
+        with pytest.raises(ValueError, match=re.escape(ENTRY_SIG)):
+            run(
+                jsps=workspace["jsp_dir"],
+                bean_registry=workspace["registry"],
+                call_graph_path=cg,
+            )
+
+    def test_run_accepts_a_seeded_graph_when_the_el_entry_is_the_seed_root(
+        self, workspace, tmp_path
+    ):
+        cg = tmp_path / "seeded-cg.json"
+        cg.write_text(
+            json.dumps(
+                {"seededFrom": [ENTRY_SIG], "callees": CALL_GRAPH, "callsites": {}}
+            )
+        )
+        result = run(
+            jsps=workspace["jsp_dir"],
+            bean_registry=workspace["registry"],
+            call_graph_path=cg,
+        )
+        assert ENTRY_SIG in result["nodes"]
+
+    def test_run_accepts_a_whole_program_graph(self, workspace):
+        """No seededFrom => whole-program => guards must not break today's use."""
+        result = run(
+            jsps=workspace["jsp_dir"],
+            bean_registry=workspace["registry"],
+            call_graph_path=workspace["cg"],
+        )
+        assert ENTRY_SIG in result["nodes"]
+
+    def test_run_refuses_when_el_entry_is_ABSENT_from_a_rooted_graphs_keys(
+        self, workspace, tmp_path
+    ):
+        """The deeper trap: on a genuinely rooted graph, ENTRY_SIG is not merely 'present but
+        unauthorized' -- it is not a key in `callees` AT ALL, because CHA never reached it from
+        the seed root. _entry_sigs_for's name-pattern search then finds NOTHING (not a direct
+        sig, not a getter sig), so the loop that calls assert_can_answer never runs -- and
+        without a separate check, jspmap would silently emit only the JSP/EL nodes, omitting the
+        entire Java-side subtree, with NO error. This is indistinguishable from 'this bean
+        method genuinely doesn't exist', which is why it must refuse instead of guessing.
+        """
+        cg = tmp_path / "rooted-cg.json"
+        cg.write_text(
+            json.dumps(
+                {
+                    "seededFrom": ["<com.example.other.Unrelated: void go()>"],
+                    # ENTRY_SIG is NOT a key here -- simulates a graph rooted elsewhere that
+                    # never reached OrderAction.submit.
+                    "callees": {"<com.example.other.Unrelated: void go()>": []},
+                    "callsites": {},
+                }
+            )
+        )
+        with pytest.raises(ValueError, match="root-seeded"):
+            run(
+                jsps=workspace["jsp_dir"],
+                bean_registry=workspace["registry"],
+                call_graph_path=cg,
+            )
+
+    def test_getter_only_binding_is_not_flagged_as_ambiguous(self, tmp_path):
+        """A getter-only EL binding (#{bean.status} with no direct action method of that name)
+        is a normal, valid state on ANY graph -- it must NOT be treated as the same ambiguity as
+        a fully-unresolved direct action method."""
+        registry = {
+            "beans": {
+                "orderAction": {
+                    "fqcn": "com.example.web.OrderAction",
+                    "scope": "session",
+                    "framework": "jsf",
+                    "wiring": {},
+                    "metadata": {"entry_points": []},
+                }
+            }
+        }
+        getter_sig = "<com.example.web.OrderAction: java.lang.String getStatus()>"
+        cg = {"seededFrom": [getter_sig], "callees": {getter_sig: []}, "callsites": {}}
+        jsp = tmp_path / "page.jsp"
+        jsp.write_text('<h:outputText value="#{orderAction.status}"/>')
+        reg_file = tmp_path / "registry.json"
+        reg_file.write_text(json.dumps(registry))
+        cg_file = tmp_path / "cg.json"
+        cg_file.write_text(json.dumps(cg))
+        result = run(jsps=tmp_path, bean_registry=reg_file, call_graph_path=cg_file)
+        assert getter_sig in result["nodes"]
+
+
+class TestMainWiresTheSeededGraphGuard:
+    """Nothing above exercises jspmap.main() itself -- these invoke main() via monkeypatched
+    argv to prove the CLI actually refuses, loudly, rather than silently truncating."""
+
+    def test_main_refuses_a_seeded_graph_missing_the_el_entry(
+        self, workspace, tmp_path, monkeypatch, capsys
+    ):
+        from org.mojo.tools.j2ee.jspmap.jspmap import main
+
+        cg = tmp_path / "seeded-cg.json"
+        cg.write_text(
+            json.dumps(
+                {
+                    "seededFrom": ["<com.example.other.Unrelated: void go()>"],
+                    "callees": CALL_GRAPH,
+                    "callsites": {},
+                }
+            )
+        )
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "jspmap",
+                "--jsp-dir",
+                str(workspace["jsp_dir"]),
+                "--beans",
+                str(workspace["registry"]),
+                "--call-graph",
+                str(cg),
+            ],
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code != 0
+        err = capsys.readouterr().err
+        assert "ERROR: " in err
+        assert "root-seeded" in err

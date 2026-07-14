@@ -387,6 +387,55 @@ def main() -> None:
 
     pat = re.compile("|".join(args.patterns or [".*"]))
 
+    try:
+        output = _run_query(
+            args, cg_data, cg, callsites, method_lines, all_sigs, pat, forward, backward
+        )
+    except ValueError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    if args.output:
+        args.output.write_text(json.dumps(output, indent=2) + "\n")
+    else:
+        json.dump(output, sys.stdout, indent=2)
+        print()
+
+
+def _not_found_message(cls: str, method: str, cg_data: Mapping[str, object]) -> str:
+    """The plain 'not found' message, unless the graph is root-seeded -- in which case the
+    common misuse is querying a root the seed never reached, not a typo'd class/method. The
+    method genuinely exists; the GRAPH doesn't have it. Say so, or the user hunts for a typo
+    that isn't there."""
+    plain = f"ERROR: method '{method}' not found in '{cls}'"
+    roots = seeded_from(cg_data)
+    if not roots:
+        return plain
+    return (
+        f"{plain} in this call graph.\n"
+        "This call graph is root-seeded from\n  "
+        + "\n  ".join(roots)
+        + "\nIt may not include your target method. Re-run buildcg with --from for that "
+        "root, or without --from for a whole-program graph."
+    )
+
+
+def _run_query(
+    args: argparse.Namespace,
+    cg_data: Mapping[str, object],
+    cg: dict[str, list[str]],
+    callsites: CallSites,
+    method_lines: dict[str, dict],
+    all_sigs: set[str],
+    pat: re.Pattern,
+    forward: bool,
+    backward: bool,
+) -> dict:
+    """Run the forward, backward, or bidirectional query and return the flat output graph.
+
+    Raises ValueError for a seeded-graph refusal (assert_can_answer); exits directly (via
+    sys.exit) for a not-found target, matching every other calltree CLI error.
+    """
     assert_not_backward_on_seeded(
         cg_data, wants_backward=bool(args.to_cls or args.to_method)
     )
@@ -397,7 +446,7 @@ def main() -> None:
         target_sig = find_target_sig(args.to_cls, args.to_method, all_sigs)
         if not target_sig:
             print(
-                f"ERROR: method '{args.to_method}' not found in '{args.to_cls}'",
+                _not_found_message(args.to_cls, args.to_method, cg_data),
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -427,7 +476,7 @@ def main() -> None:
         entry_sig = find_target_sig(args.from_cls, args.from_method, all_sigs)
         if not entry_sig:
             print(
-                f"ERROR: method '{args.from_method}' not found in '{args.from_cls}'",
+                _not_found_message(args.from_cls, args.from_method, cg_data),
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -439,7 +488,7 @@ def main() -> None:
             target_sig = find_target_sig(args.to_cls, args.to_method, all_sigs)
             if not target_sig:
                 print(
-                    f"ERROR: method '{args.to_method}' not found in '{args.to_cls}'",
+                    _not_found_message(args.to_cls, args.to_method, cg_data),
                     file=sys.stderr,
                 )
                 sys.exit(1)
@@ -500,12 +549,7 @@ def main() -> None:
                 "root": entry_sig,
             }
 
-    output = {"nodes": nodes, "calls": calls, "metadata": metadata}
-    if args.output:
-        args.output.write_text(json.dumps(output, indent=2) + "\n")
-    else:
-        json.dump(output, sys.stdout, indent=2)
-        print()
+    return {"nodes": nodes, "calls": calls, "metadata": metadata}
 
 
 if __name__ == "__main__":

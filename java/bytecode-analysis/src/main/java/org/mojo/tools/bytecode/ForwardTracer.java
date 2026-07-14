@@ -343,6 +343,24 @@ public class ForwardTracer {
             + " whole-program graph.");
   }
 
+  /**
+   * Refuse a whole-program query (no {@code --from}) against a root-seeded call graph. A
+   * root-seeded graph holds only what its seed root(s) reached: it CANNOT be treated as a
+   * whole-program graph under any root, because there is no single root whose membership in {@code
+   * seededFrom} would make that sound. Reuses the cached parse from {@link #maps()}.
+   */
+  public void assertWholeProgram() throws IOException {
+    List<String> seededFrom = maps().seededFrom();
+    if (seededFrom.isEmpty()) {
+      return;
+    }
+    throw new IllegalArgumentException(
+        "this call graph is root-seeded from\n  "
+            + String.join("\n  ", seededFrom)
+            + "\nIt cannot answer a whole-program query.\n"
+            + "Re-run buildcg without --from for a whole-program graph.");
+  }
+
   CallGraphMaps loadCallGraphMaps() throws IOException {
     Path cache = tracer.getCallGraphCache();
     if (cache == null || !Files.exists(cache)) {

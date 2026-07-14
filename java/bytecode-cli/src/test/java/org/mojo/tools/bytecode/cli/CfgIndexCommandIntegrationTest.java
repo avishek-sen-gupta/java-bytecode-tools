@@ -636,4 +636,45 @@ class CfgIndexCommandIntegrationTest {
             CONTROLLER_CLASS,
             CONTROLLER_METHOD));
   }
+
+  /**
+   * A whole-program query (no {@code --from}) is UNANSWERABLE by a root-seeded graph: there is no
+   * single root whose membership in {@code seededFrom} would make "every method" a sound question.
+   * Before this guard, {@code runWholeProgram} indexed every method from bytecode but took call
+   * edges from the rooted graph -- a full-size, whole-program-shaped index with the call edges for
+   * everything outside the seed root's reach silently deleted.
+   */
+  @Test
+  void wholeProgramCfgIndexRefusesARootSeededGraph() throws Exception {
+    Path rootedCg = outputDir.resolve("rooted-for-whole.json");
+    int buildExit =
+        new CommandLine(new CLI())
+            .execute(
+                "--prefix",
+                "com.example.app",
+                fixtureClasses().toString(),
+                "buildcg",
+                "--from",
+                CONTROLLER_CLASS,
+                "--from-method",
+                CONTROLLER_METHOD,
+                "--output",
+                rootedCg.toString());
+    assertEquals(0, buildExit, "buildcg --from must succeed before this test can run");
+
+    ByteArrayOutputStream captured = new ByteArrayOutputStream();
+    PrintStream originalErr = System.err;
+    int exit;
+    try {
+      System.setErr(new PrintStream(captured));
+      exit = runCfgIndex(rootedCg, outputDir.resolve("should-not-exist.json"));
+    } finally {
+      System.setErr(originalErr);
+    }
+    String stderr = captured.toString();
+
+    assertNotEquals(0, exit, "whole-program cfg-index (no --from) must refuse a root-seeded graph");
+    assertTrue(stderr.contains("root-seeded"), stderr);
+    assertTrue(stderr.contains("whole-program"), "must say what it cannot do: " + stderr);
+  }
 }

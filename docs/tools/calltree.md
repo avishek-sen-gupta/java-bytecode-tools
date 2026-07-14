@@ -151,3 +151,21 @@ uv --directory python run calltree \
 
 - Output feeds: [`calltree-print`](calltree-print.md), [`calltree-to-dot`](calltree-to-dot.md), [`frames-print`](frames-print.md), [`ddg-inter-cfg`](ddg-inter-cfg.md), [`ast-emit`](ast-emit.md)
 - Do not pipe `calltree` output through `xtrace-semantic` — that pipeline is for CFG-level (`cfg-root`) output
+
+## Root-seeded call graphs
+
+See [`buildcg`](buildcg.md#rooted-mode-root-seeded-cha) for what `--from`/`seededFrom` mean. A
+root-seeded `callgraph.json` holds only what its seed root reached, so `calltree` refuses queries
+it cannot answer rather than silently returning a truncated result:
+
+- **`--from-class`/`--from-method`** naming a root not in `seededFrom` → refused, naming both the
+  graph's seed root(s) and the requested root.
+- **`--to-class`/`--to-method`** (backward queries, including bidirectional) → always refused
+  against a root-seeded graph. Backward search walks the reverse graph, which a root-seeded graph
+  cannot answer soundly for any root.
+- Querying a method that is not in the graph at all — the common case when the graph is
+  root-seeded and the method simply wasn't reached — is diagnosed as such (naming the seed
+  root(s)), not reported as a plain "not found" that sends you hunting for a typo.
+
+A whole-program graph (no `seededFrom` key) answers any query, exactly as before this guard
+existed.

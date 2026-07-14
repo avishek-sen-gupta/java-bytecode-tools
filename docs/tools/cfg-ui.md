@@ -58,3 +58,8 @@ http://localhost:8080/cfg?class=com.example.Foo&method=bar
 
 - Uses [`java-src-cfg`](java-src-cfg.md) internally to build CFGs from source files
 - Call graph is optional but required for interface dispatch link resolution
+- `--call-graph` MUST be a whole-program graph (no `--from`/`seededFrom` — see
+  [`buildcg`](buildcg.md#rooted-mode-root-seeded-cha)). cfg-ui is inherently a whole-program
+  browser: any class, any method, any drilldown link. Handed a root-seeded graph, the server
+  refuses to start rather than silently rendering every method outside the seed root's reach with
+  zero call candidates and zero drilldown links.

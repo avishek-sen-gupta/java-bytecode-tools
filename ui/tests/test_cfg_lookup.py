@@ -6,6 +6,7 @@ indexed by: it must be skipped, not filed under line 0.
 """
 
 import json
+import re
 import pytest
 from pathlib import Path
 
@@ -72,3 +73,35 @@ class TestStaleFile:
         path = _write(tmp_path, {CALLER: {CALLEE: [10, 20]}})
         with pytest.raises(ValueError, match="predates the per-call-site schema"):
             load_callgraph_index(path)
+
+
+class TestSeededGraphGuard:
+    """cfg-ui is inherently a whole-program browser: any class, any method, any drilldown link.
+    A root-seeded callgraph.json only holds what its seed root reached -- handed one, every
+    method outside that reachable set would render with zero call candidates and zero drilldown
+    links, silently. load_callgraph_index must refuse outright, the same way it already refuses
+    a pre-schema file (_validate_shape above).
+    """
+
+    def _write_seeded(self, tmp_path: Path, seeded_from: list[str]) -> Path:
+        p = tmp_path / "cg.json"
+        p.write_text(
+            json.dumps({"seededFrom": seeded_from, "callsites": {CALLER: {CALLEE: []}}})
+        )
+        return p
+
+    def test_root_seeded_callgraph_is_refused(self, tmp_path: Path) -> None:
+        path = self._write_seeded(tmp_path, [CALLER])
+        with pytest.raises(ValueError, match="root-seeded"):
+            load_callgraph_index(path)
+
+    def test_refusal_names_the_seed_root(self, tmp_path: Path) -> None:
+        path = self._write_seeded(tmp_path, [CALLER])
+        with pytest.raises(ValueError, match=re.escape(CALLER)):
+            load_callgraph_index(path)
+
+    def test_whole_program_callgraph_is_accepted(self, tmp_path: Path) -> None:
+        """No seededFrom => whole-program => guards must not break today's use."""
+        path = _write(tmp_path, {CALLER: {CALLEE: [{"line": 15}]}})
+        index = load_callgraph_index(path)
+        assert index[("com.example.A", "foo", 15)] == [("com.example.B", "bar")]

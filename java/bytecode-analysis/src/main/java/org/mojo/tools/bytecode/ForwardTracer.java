@@ -298,12 +298,13 @@ public class ForwardTracer {
     this.stmtAnalyzer = stmtAnalyzer;
   }
 
-  /** Both maps from callgraph.json. */
-  record CallGraphMaps(
+  /** Both maps from callgraph.json, plus the roots it was seeded from (empty = whole-program). */
+  public record CallGraphMaps(
       Map<String, List<String>> callees,
-      Map<String, Map<String, List<CallGraphBuilder.CallSiteRef>>> callsites) {}
+      Map<String, Map<String, List<CallGraphBuilder.CallSiteRef>>> callsites,
+      List<String> seededFrom) {}
 
-  CallGraphMaps loadCallGraphMaps() throws IOException {
+  public CallGraphMaps loadCallGraphMaps() throws IOException {
     Path cache = tracer.getCallGraphCache();
     if (cache == null || !Files.exists(cache)) {
       throw new RuntimeException("Call graph not found. Run `buildcg` first.");
@@ -344,8 +345,13 @@ public class ForwardTracer {
     } catch (IllegalArgumentException e) {
       throw new RuntimeException(rebuildMessage, e);
     }
+    JsonNode seededNode = root.get("seededFrom");
+    List<String> seededFrom = new ArrayList<>();
+    if (seededNode != null && seededNode.isArray()) {
+      seededNode.forEach(n -> seededFrom.add(n.asText()));
+    }
     log.info("Loaded {} callers, {} with call sites", callees.size(), callsites.size());
-    return new CallGraphMaps(callees, callsites);
+    return new CallGraphMaps(callees, callsites, seededFrom);
   }
 
   /**

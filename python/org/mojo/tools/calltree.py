@@ -94,6 +94,36 @@ def _call_edge(caller_sig: str, sig: str, site: CallSite, **extra: bool) -> dict
     return edge
 
 
+def seeded_from(cg_data: Mapping[str, object]) -> list[str]:
+    """The roots this call graph's CHA was seeded from. EMPTY means whole-program.
+
+    Absent key = whole-program, so every pre-existing callgraph.json stays valid.
+    """
+    roots = cg_data.get("seededFrom", [])
+    return list(roots) if isinstance(roots, list) else []
+
+
+def assert_can_answer(cg_data: Mapping[str, object], root_sig: str) -> None:
+    """Refuse a query this call graph cannot answer.
+
+    A root-seeded graph holds only what its seed roots reach. Asking it about any other root
+    returns well-formed, plausible, SILENTLY TRUNCATED output. Refuse loudly instead.
+
+    The rule is membership in `seededFrom`, NOT reachability: a method CHA explored but which
+    has no callees is absent from `callees`, and so is a method CHA never explored -- the two
+    are indistinguishable in the output, so a reachability check silently passes the second.
+    """
+    roots = seeded_from(cg_data)
+    if not roots or root_sig in roots:
+        return
+    raise ValueError(
+        "this call graph is root-seeded from\n  "
+        + "\n  ".join(roots)
+        + f"\nIt cannot answer a query rooted at\n  {root_sig}\n"
+        "Re-run buildcg with --from for that root, or without --from for a whole-program graph."
+    )
+
+
 def build_graph(
     sig: str,
     cg: dict[str, list[str]],
@@ -339,6 +369,13 @@ def main() -> None:
 
     pat = re.compile("|".join(args.patterns or [".*"]))
 
+    if (args.to_cls or args.to_method) and seeded_from(cg_data):
+        raise SystemExit(
+            "backward queries (--to-class/--to-method) need a whole-program call graph; "
+            "this one is root-seeded from " + ", ".join(seeded_from(cg_data)) + ". "
+            "Re-run buildcg without --from."
+        )
+
     if backward and not forward:
         # ── Backward-only ──────────────────────────────────────────────────────
         max_depth = args.max_depth if args.max_depth > 0 else 20
@@ -379,6 +416,7 @@ def main() -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
+        assert_can_answer(cg_data, entry_sig)
 
         scope_sigs: frozenset[str] = frozenset()
         if backward:

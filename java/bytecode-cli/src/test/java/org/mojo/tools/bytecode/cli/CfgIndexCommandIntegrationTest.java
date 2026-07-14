@@ -3,6 +3,9 @@ package org.mojo.tools.bytecode.cli;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
@@ -541,5 +544,96 @@ class CfgIndexCommandIntegrationTest {
                 + e.getKey());
       }
     }
+  }
+
+  private int runCfgIndexRooted(
+      Path callGraph, Path cfgOutput, String fromClass, String fromMethod) {
+    return new CommandLine(new CLI())
+        .execute(
+            "--prefix",
+            "com.example.app",
+            fixtureClasses().toString(),
+            "cfg-index",
+            "--call-graph",
+            callGraph.toString(),
+            "--cfg-output",
+            cfgOutput.toString(),
+            "--from",
+            fromClass,
+            "--from-method",
+            fromMethod);
+  }
+
+  /**
+   * A root-seeded call graph must be REFUSED for a root it was not seeded from — loudly, not by
+   * silently returning an empty index. The distinction is the entire point of the guard: a
+   * truncated-but-well-formed index is indistinguishable from a correct one.
+   *
+   * <p>picocli's {@code execute()} never rethrows a business-logic exception to the caller (see
+   * {@code CommandLine.execute(String...)}): it always routes it through the default execution
+   * exception handler, which prints the exception and returns a non-zero exit code. So the guard is
+   * observed here via a non-zero exit code plus the printed message, not via {@code assertThrows}.
+   */
+  @Test
+  void cfgIndexRefusesASeededGraphForADifferentRoot() throws Exception {
+    Path seeded = outputDir.resolve("seeded-cg.json");
+    Files.writeString(
+        seeded,
+        """
+        {
+          "seededFrom": ["%s"],
+          "callees": {}, "callsites": {}, "methodLines": {}
+        }
+        """
+            .formatted(ORDER_SERVICE_SIG));
+
+    ByteArrayOutputStream captured = new ByteArrayOutputStream();
+    PrintStream originalErr = System.err;
+    int exit;
+    try {
+      System.setErr(new PrintStream(captured));
+      exit =
+          runCfgIndexRooted(
+              seeded, outputDir.resolve("out.json"), CONTROLLER_CLASS, CONTROLLER_METHOD);
+    } finally {
+      System.setErr(originalErr);
+    }
+    String stderr = captured.toString();
+
+    assertNotEquals(0, exit, "cfg-index must refuse a query the seeded graph cannot answer");
+    assertTrue(stderr.contains("root-seeded"), stderr);
+    assertTrue(stderr.contains("processOrder"), "must name the graph's seed root: " + stderr);
+    assertTrue(stderr.contains("buildcg"), "must say how to fix it: " + stderr);
+  }
+
+  @Test
+  void cfgIndexAcceptsASeededGraphForItsOwnRoot() throws Exception {
+    // Same seed root as the query root: allowed. (Empty maps => empty index, but NO throw.)
+    Path seeded = outputDir.resolve("seeded-own.json");
+    Files.writeString(
+        seeded,
+        """
+        {
+          "seededFrom": ["%s"],
+          "callees": {}, "callsites": {}, "methodLines": {}
+        }
+        """
+            .formatted(ORDER_SERVICE_SIG));
+    assertEquals(
+        0,
+        runCfgIndexRooted(
+            seeded, outputDir.resolve("own.json"), "com.example.app.OrderService", "processOrder"));
+  }
+
+  @Test
+  void cfgIndexAcceptsAWholeProgramGraphForAnyRoot() throws Exception {
+    // No seededFrom => whole-program => any root is fair game. Guards must not break today's use.
+    assertEquals(
+        0,
+        runCfgIndexRooted(
+            resolveCallGraph(),
+            outputDir.resolve("whole.json"),
+            CONTROLLER_CLASS,
+            CONTROLLER_METHOD));
   }
 }

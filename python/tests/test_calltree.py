@@ -776,3 +776,65 @@ class TestPerCallSiteEdges:
         edge = next(c for c in calls if c["to"] == SIG_B)
         assert edge["callSiteLine"] == 1066
         assert "callSiteStmtId" not in edge
+
+
+class TestSeededGraphGuard:
+    """A root-seeded callgraph.json has the SAME schema as a whole-program one but answers
+    FEWER questions. Fed a query it cannot answer, it would return well-formed, plausible,
+    SILENTLY TRUNCATED output -- the exact trap that got the optional --call-graph fallback
+    deleted (33a95a7). It must fail loudly instead.
+
+    The rule is 'root must appear VERBATIM in seededFrom', not 'root must be reachable'.
+    A method CHA explored but which has no callees is absent from `callees` -- and so is a
+    method CHA never explored. The two are indistinguishable in the output, so a reachability
+    check would silently pass the second case.
+    """
+
+    def test_absent_seeded_from_means_whole_program(self) -> None:
+        from org.mojo.tools.calltree import seeded_from
+
+        assert seeded_from({"callees": {}}) == []
+
+    def test_seeded_from_is_read(self) -> None:
+        from org.mojo.tools.calltree import seeded_from
+
+        assert seeded_from({"seededFrom": [SIG_A], "callees": {}}) == [SIG_A]
+
+    def test_whole_program_graph_answers_any_root(self) -> None:
+        from org.mojo.tools.calltree import assert_can_answer
+
+        assert_can_answer({"callees": {}}, SIG_B)  # must not raise
+
+    def test_seeded_graph_answers_its_own_root(self) -> None:
+        from org.mojo.tools.calltree import assert_can_answer
+
+        assert_can_answer(
+            {"seededFrom": [SIG_A], "callees": {}}, SIG_A
+        )  # must not raise
+
+    def test_seeded_graph_REFUSES_a_different_root(self) -> None:
+        import pytest
+        from org.mojo.tools.calltree import assert_can_answer
+
+        with pytest.raises(ValueError, match="root-seeded"):
+            assert_can_answer({"seededFrom": [SIG_A], "callees": {}}, SIG_B)
+
+    def test_refusal_names_both_roots_and_the_fix(self) -> None:
+        import pytest
+        from org.mojo.tools.calltree import assert_can_answer
+
+        with pytest.raises(ValueError) as e:
+            assert_can_answer({"seededFrom": [SIG_A], "callees": {}}, SIG_B)
+        msg = str(e.value)
+        assert SIG_A in msg and SIG_B in msg and "buildcg" in msg
+
+    def test_a_root_that_is_merely_REACHABLE_is_still_refused(self) -> None:
+        """The unsound rule this guard deliberately rejects. SIG_B is reachable from SIG_A,
+        but the graph was not seeded from SIG_B, so it cannot be trusted to hold SIG_B's
+        full callee set."""
+        import pytest
+        from org.mojo.tools.calltree import assert_can_answer
+
+        cg = {"seededFrom": [SIG_A], "callees": {SIG_A: [SIG_B]}}
+        with pytest.raises(ValueError, match="root-seeded"):
+            assert_can_answer(cg, SIG_B)

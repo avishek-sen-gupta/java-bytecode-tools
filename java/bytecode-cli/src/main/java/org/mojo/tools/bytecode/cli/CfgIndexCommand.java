@@ -76,7 +76,8 @@ class CfgIndexCommand extends BaseCommand {
           forwardTracer.buildCalleeProvider();
 
       if (isRooted()) {
-        runRooted(tracer, forwardTracer, calleeProvider);
+        ForwardTracer.CallGraphMaps maps = forwardTracer.loadCallGraphMaps();
+        runRooted(tracer, forwardTracer, calleeProvider, maps);
       } else {
         runWholeProgram(tracer, forwardTracer, calleeProvider);
       }
@@ -122,7 +123,8 @@ class CfgIndexCommand extends BaseCommand {
   private void runRooted(
       BytecodeTracer tracer,
       ForwardTracer forwardTracer,
-      Function<String, List<ForwardTracer.CallSite>> calleeProvider)
+      Function<String, List<ForwardTracer.CallSite>> calleeProvider,
+      ForwardTracer.CallGraphMaps maps)
       throws Exception {
     SootMethod root =
         fromMethod != null && !fromMethod.isBlank()
@@ -130,6 +132,17 @@ class CfgIndexCommand extends BaseCommand {
             : tracer.resolveMethod(fromClass, fromLine);
     String rootSig = root.getSignature().toString();
     System.err.println("[cfg-index] Root: " + rootSig);
+
+    List<String> seededFrom = maps.seededFrom();
+    if (!seededFrom.isEmpty() && !seededFrom.contains(rootSig)) {
+      throw new IllegalArgumentException(
+          "this call graph is root-seeded from\n  "
+              + String.join("\n  ", seededFrom)
+              + "\nIt cannot answer a query rooted at\n  "
+              + rootSig
+              + "\nRe-run buildcg with --from for that root, or without --from for a"
+              + " whole-program graph.");
+    }
 
     CalleeClassifier classifier =
         new CalleeClassifier(tracer.getView(), tracer.getProjectPrefixes());

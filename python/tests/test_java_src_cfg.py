@@ -2567,6 +2567,28 @@ class TestShortCircuitWithNestedBranchOnRHS:
                 "b(n)" in txt and "c(n)" in txt
             ), f"block {bid} claims b(n) and c(n) BOTH run: {txt!r}"
 
+    def test_three_levels_of_nesting_no_block_holds_two_operands(self):
+        """The elision must bottom out correctly at arbitrary depth: `_branching_spans`
+        elides the whole nested subtree as one `...`, while each inner short-circuit elides
+        one level further in. No block, at any level, may hold two of the four operands.
+        """
+        src = """
+        class T {
+          boolean t(int n) { boolean r = a(n) && (b(n) || (c(n) && d(n))); return r; }
+          boolean a(int n) { return n > 0; }
+          boolean b(int n) { return n < 9; }
+          boolean c(int n) { return n < 3; }
+          boolean d(int n) { return n < 1; }
+        }
+        """
+        trace = _cfg(src, "t")
+        operands = ("a(n)", "b(n)", "c(n)", "d(n)")
+        for bid, txt in _trace_texts(trace).items():
+            present = [o for o in operands if o in txt]
+            assert (
+                len(present) < 2
+            ), f"block {bid} holds multiple operands {present}: {txt!r}"
+
     def test_nested_rhs_still_branches_and_join_is_elided(self):
         """The fix must not suppress the nested `||`'s own expansion -- only its text
         re-echo. b()/c() must still be on separate blocks that rejoin, and the

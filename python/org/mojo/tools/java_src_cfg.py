@@ -1245,7 +1245,8 @@ def main() -> None:
         "--class",
         required=True,
         dest="class_name",
-        help="Simple or fully-qualified class name",
+        help="Simple name matches by trailing segments; a fully-qualified name must match "
+        "the source's declared package and nesting.",
     )
     parser.add_argument(
         "--method",

@@ -88,12 +88,16 @@ def test_interface_method_returns_no_cfg_page(tmp_path):
     _make_source(tmp_path, "com.example.Foo")
     configure(tmp_path, [])
 
-    with patch.object(cfg_server, "run_java_src_cfg", side_effect=RuntimeError("java-src-cfg failed")):
+    with patch.object(
+        cfg_server,
+        "run_java_src_cfg",
+        side_effect=RuntimeError("java-src-cfg failed for com.example.Foo.abstractMethod"),
+    ):
         client = TestClient(app)
         response = client.get("/cfg?class=com.example.Foo&method=abstractMethod")
 
     assert response.status_code == 200
-    assert "No CFG available" in response.text
+    assert "java-src-cfg failed for com.example.Foo.abstractMethod" in response.text
 
 
 def test_interface_method_shows_concrete_impls(tmp_path):
@@ -108,6 +112,28 @@ def test_interface_method_shows_concrete_impls(tmp_path):
     assert response.status_code == 200
     assert "com.example.FooImpl" in response.text
     assert "/cfg?class=com.example.FooImpl" in response.text
+
+
+def test_bad_line_shows_real_error_not_hardcoded_reason(tmp_path):
+    """A --line that matches no declaration is a distinct failure from 'no body' (interface /
+    abstract method); the page must show the real java-src-cfg error, not the hardcoded
+    'interface or abstract method' string that used to cover every RuntimeError."""
+    src = tmp_path / "com" / "example" / "Foo.java"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    src.write_text(
+        "package com.example;\n"
+        "class Foo {\n"
+        "    void bar() { return; }\n"
+        "}\n"
+    )
+    configure(tmp_path, [])
+
+    client = TestClient(app)
+    response = client.get("/cfg?class=com.example.Foo&method=bar&line=999")
+
+    assert response.status_code == 200
+    assert "No com.example.Foo.bar declaration starts at line 999" in response.text
+    assert "interface or abstract method" not in response.text
 
 
 def test_render_svg_failure_returns_500(tmp_path):

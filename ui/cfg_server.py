@@ -63,8 +63,8 @@ def dot_endpoint(
 
     try:
         cfg_data = run_java_src_cfg(source_file, cls, method, line)
-    except RuntimeError:
-        return HTMLResponse(content=no_cfg_page(cls, method, "No CFG available (interface or abstract method)."))
+    except RuntimeError as e:
+        return HTMLResponse(content=no_cfg_page(cls, method, str(e)))
 
     symbols = run_symbol_types(source_root, cls, jars)
     calls = extract_calls(symbols, method)
@@ -99,10 +99,10 @@ def cfg_endpoint(
 
     try:
         cfg_data = run_java_src_cfg(source_file, cls, method, line)
-    except RuntimeError:
+    except RuntimeError as e:
         cg_index = _config.get("callgraph_index", {})
         impls = find_concrete_implementations(cg_index, method)
-        return HTMLResponse(content=no_cfg_page(cls, method, "No CFG available (interface or abstract method).", impls))
+        return HTMLResponse(content=no_cfg_page(cls, method, str(e), impls))
 
     symbols = run_symbol_types(source_root, cls, jars)
     calls = extract_calls(symbols, method)

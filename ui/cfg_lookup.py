@@ -153,7 +153,9 @@ def run_java_src_cfg(source_file: Path, cls: str, method: str, line: int = 0) ->
     except FileNotFoundError:
         raise RuntimeError("java-src-cfg not found — is bytecode-tools installed in this venv?")
     if result.returncode != 0:
-        raise RuntimeError(f"java-src-cfg failed for {cls}.{method}")
+        stderr_lines = [line for line in result.stderr.strip().splitlines() if line]
+        detail = f": {stderr_lines[-1]}" if stderr_lines else ""
+        raise RuntimeError(f"java-src-cfg failed for {cls}.{method}{detail}")
     return json.loads(result.stdout)
 
 

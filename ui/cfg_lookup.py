@@ -98,7 +98,10 @@ def cg_by_line(callgraph_index: dict, cls: str, method: str) -> dict[int, list[t
 
 
 def find_source_file(source_root: Path, cls: str) -> Path:
-    suffix = cls.replace(".", "/") + ".java"
+    # A nested class (com.example.Outer$Inner) lives in its TOP-LEVEL class's file
+    # (Outer.java), not Outer$Inner.java. Strip at the first `$`.
+    top_level = cls.split("$", 1)[0]
+    suffix = top_level.replace(".", "/") + ".java"
     matches = [p for p in source_root.rglob("*.java") if p.as_posix().endswith(suffix)]
     if not matches:
         raise FileNotFoundError(f"Source not found for class: {cls}")
@@ -138,7 +141,7 @@ def find_overload_lines(source_file: Path, cls: str, method: str) -> list[int]:
     """Return sorted declaration start lines for all overloads of method in source_file."""
     source = source_file.read_bytes()
     tree = Parser(_JAVA_LANGUAGE).parse(source)
-    return _overload_lines(tree.root_node, method)
+    return _overload_lines(tree.root_node, method, cls)
 
 
 def run_java_src_cfg(source_file: Path, cls: str, method: str, line: int = 0) -> dict:

@@ -105,3 +105,34 @@ class TestSeededGraphGuard:
         path = _write(tmp_path, {CALLER: {CALLEE: [{"line": 15}]}})
         index = load_callgraph_index(path)
         assert index[("com.example.A", "foo", 15)] == [("com.example.B", "bar")]
+
+
+class TestNestedClassSourceLookup:
+    def test_nested_class_resolves_to_top_level_file(self, tmp_path):
+        from pathlib import Path
+        from cfg_lookup import find_source_file
+
+        pkg = tmp_path / "com" / "example"
+        pkg.mkdir(parents=True)
+        (pkg / "Outer.java").write_text("package com.example; class Outer { static class Inner {} }")
+        found = find_source_file(tmp_path, "com.example.Outer$Inner")
+        assert found.name == "Outer.java"
+
+    def test_plain_class_still_resolves(self, tmp_path):
+        from pathlib import Path
+        from cfg_lookup import find_source_file
+
+        pkg = tmp_path / "com" / "example"
+        pkg.mkdir(parents=True)
+        (pkg / "Outer.java").write_text("package com.example; class Outer {}")
+        assert find_source_file(tmp_path, "com.example.Outer").name == "Outer.java"
+
+
+class TestOverloadLinesForwardsClass:
+    def test_overload_picker_is_scoped_to_the_requested_class(self, tmp_path):
+        from cfg_lookup import find_overload_lines
+
+        f = tmp_path / "Outer.java"
+        f.write_text("class Outer { Outer(){} static class Inner { Inner(){} } }")
+        # Inner has exactly one constructor; the picker must not also list Outer's.
+        assert len(find_overload_lines(f, "Outer.Inner", "<init>")) == 1

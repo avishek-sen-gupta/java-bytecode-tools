@@ -225,7 +225,7 @@ def _first_line(raw: str) -> str:
 
 def _branching_spans(node: Node) -> list[tuple[int, int]]:
     """Byte spans of `node`'s top-level branching subexpressions (ternary /
-    switch-expression), in source order.
+    switch-expression / short-circuit `&&`/`||`), in source order.
 
     Stops descending once it finds one -- a nested ternary inside an arm is
     covered by the outer span, so it does not need its own entry. Does not
@@ -236,6 +236,9 @@ def _branching_spans(node: Node) -> list[tuple[int, int]]:
 
     def walk(n: Node) -> None:
         if n.type in ("ternary_expression", "switch_expression"):
+            spans.append((n.start_byte, n.end_byte))
+            return
+        if n.type == "binary_expression" and _op_text(n) in _SHORT_CIRCUIT_OPS:
             spans.append((n.start_byte, n.end_byte))
             return
         if n.type == "lambda_expression":
@@ -491,6 +494,28 @@ def _build_condition(
             _build_condition(inner, entry, true_target, false_target, ctx)
             return
 
+    if node.type == "unary_expression" and _op_text(node) == "!":
+        operand = node.child_by_field_name("operand")
+        if operand is not None:
+            # Negation just swaps the outcomes. No block of its own.
+            _build_condition(operand, entry, false_target, true_target, ctx)
+            return
+
+    if node.type == "binary_expression" and _op_text(node) in _SHORT_CIRCUIT_OPS:
+        left = node.child_by_field_name("left")
+        right = node.child_by_field_name("right")
+        assert left is not None and right is not None
+        rhs = ctx.builder.reserve_block()
+        if _op_text(node) == "&&":
+            # a FALSE short-circuits STRAIGHT to false_target: no value is materialised
+            # and no redundant test block is emitted. This is the shape javac produces.
+            _build_condition(left, entry, rhs, false_target, ctx)
+        else:  # ||
+            _build_condition(left, entry, true_target, rhs, ctx)
+        ctx.builder.register_block(rhs)
+        _build_condition(right, rhs, true_target, false_target, ctx)
+        return
+
     test = _expand_value(node, entry, ctx)
     _emit_wrapper(entry, test, node, ctx)
     ctx.builder.add_edge(test, true_target, "T")
@@ -522,6 +547,46 @@ def _expand_ternary(node: Node, entry: str, ctx: _BuildContext) -> str:
     return _join([t_end, f_end], ctx)
 
 
+def _op_text(node: Node) -> str:
+    """The operator of a binary/unary expression.
+
+    `binary_expression` covers EVERY binary operator: `a > b` and `a && b` are the same node
+    type. Only the operator text tells them apart.
+    """
+    op = node.child_by_field_name("operator")
+    return op.text.decode() if op is not None and op.text is not None else ""
+
+
+def _expand_short_circuit(node: Node, entry: str, ctx: _BuildContext) -> str:
+    """`a && b` / `a || b` in VALUE position -- a diamond whose skip edge is the point.
+
+    For `&&`: a TRUE -> evaluate b; a FALSE -> SKIP b, straight to the join.
+    For `||`: mirrored.
+
+    The edge that SKIPS the right-hand side is exactly the fact being recorded: b may not
+    run. Collapsing both operands into one block asserted that it always does.
+    """
+    left = node.child_by_field_name("left")
+    right = node.child_by_field_name("right")
+    assert left is not None and right is not None
+
+    rhs = ctx.builder.reserve_block()
+    join = ctx.builder.reserve_block()
+
+    if _op_text(node) == "&&":
+        _build_condition(left, entry, rhs, join, ctx)  # F skips the rhs
+    else:  # ||
+        _build_condition(left, entry, join, rhs, ctx)  # T skips the rhs
+
+    ctx.builder.register_block(rhs)
+    rhs_end = _expand_value(right, rhs, ctx)
+    _add_stmt(rhs_end, right, ctx)
+    ctx.builder.add_edge(rhs_end, join)
+
+    ctx.builder.register_block(join)
+    return join
+
+
 def _expand_value(node: Node, entry: str, ctx: _BuildContext) -> str:
     """Expand every branching subexpression of `node` that lives in VALUE position.
 
@@ -540,6 +605,9 @@ def _expand_value(node: Node, entry: str, ctx: _BuildContext) -> str:
 
     if node.type == "ternary_expression":
         return _expand_ternary(node, entry, ctx)
+
+    if node.type == "binary_expression" and _op_text(node) in _SHORT_CIRCUIT_OPS:
+        return _expand_short_circuit(node, entry, ctx)
 
     if node.type == "lambda_expression":
         # A lambda's body is DEFERRED -- it runs when the lambda is invoked, not where it

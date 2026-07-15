@@ -10,7 +10,12 @@ from org.mojo.tools.java_src_cfg import (
     CfgBlock,
     CfgEdge,
     MethodCfg,
+    _BuildContext,
     _Builder,
+    _block_children,
+    _build_condition,
+    _build_stmts,
+    _body_stmts,
     _find_all_methods,
     _find_method,
     _stmt_text,
@@ -2327,3 +2332,184 @@ class TestTernaryInAssignmentAndExpressionStatements:
         trace = _cfg(src, "t")
         all_text = " ".join(_trace_texts(trace).values())
         assert "x = 1" in all_text
+
+
+# ── build_method_cfg: && / || short-circuit ──────────────────────────────────
+
+
+def _cfg_via_direct_condition(src: str, method: str, cls: str = "T") -> dict:
+    """Build a CFG for an `if` statement's then/else bodies, wiring the condition
+    through `_build_condition` directly.
+
+    `_build_if` does not call `_build_condition` yet (that wiring is Task 5), so
+    exercising the fused condition-position shape requires driving
+    `_build_condition` explicitly rather than going through `build_method_cfg`.
+    """
+    tree = _parse(src)
+    method_node = _find_method(tree.root_node, method)
+    assert method_node is not None
+    body = method_node.child_by_field_name("body")
+    assert body is not None
+    if_stmt = next(c for c in _block_children(body) if c.type == "if_statement")
+    cond = if_stmt.child_by_field_name("condition")
+    consequence = if_stmt.child_by_field_name("consequence")
+    alternative = if_stmt.child_by_field_name("alternative")
+    assert cond is not None and consequence is not None and alternative is not None
+
+    builder = _Builder()
+    entry = builder.new_block()
+    ctx = _BuildContext(builder=builder, source=src.encode())
+
+    t_blk = builder.reserve_block()
+    f_blk = builder.reserve_block()
+    _build_condition(cond, entry, t_blk, f_blk, ctx)
+
+    builder.register_block(t_blk)
+    _build_stmts(_body_stmts(consequence), t_blk, ctx)
+
+    builder.register_block(f_blk)
+    _build_stmts(_body_stmts(alternative), f_blk, ctx)
+
+    return cfg_to_json(builder.to_cfg(cls, method))["trace"]
+
+
+class TestShortCircuit:
+    """In `a() && b()`, b() runs only if a() is true. Both sat in one block, so the CFG claimed
+    b() always runs -- the same class of FALSE-path bug as the ternary."""
+
+    def test_value_position_has_an_edge_that_SKIPS_the_rhs(self):
+        src = """
+        class T {
+          boolean t(int n) { boolean r = a(n) && b(n); return r; }
+          boolean a(int n) { return n > 0; } boolean b(int n) { return n < 9; }
+        }
+        """
+        trace = _cfg(src, "t")
+        a_blk = _trace_block_with(trace, "a(n)")
+        b_blk = _trace_block_with(trace, "b(n)")
+        assert (
+            a_blk != b_blk
+        ), "a() and b() must not share a block -- b() is conditional"
+        # the F edge from a() must go somewhere that is NOT b(): it skips it.
+        f_targets = {
+            e["toBlock"]
+            for e in trace["edges"]
+            if e["fromBlock"] == a_blk and e.get("label") == "F"
+        }
+        assert f_targets, f"a() must have an F edge: {trace['edges']}"
+        assert (
+            b_blk not in f_targets
+        ), "the F edge must SKIP b() -- that is the short-circuit"
+
+    def test_or_skips_the_rhs_when_the_lhs_is_true(self):
+        src = """
+        class T {
+          boolean t(int n) { boolean r = a(n) || b(n); return r; }
+          boolean a(int n) { return n > 0; } boolean b(int n) { return n < 9; }
+        }
+        """
+        trace = _cfg(src, "t")
+        a_blk = _trace_block_with(trace, "a(n)")
+        b_blk = _trace_block_with(trace, "b(n)")
+        t_targets = {
+            e["toBlock"]
+            for e in trace["edges"]
+            if e["fromBlock"] == a_blk and e.get("label") == "T"
+        }
+        assert (
+            t_targets and b_blk not in t_targets
+        ), "|| must SKIP the rhs when the lhs is true"
+
+    def test_condition_position_is_FUSED_not_value_then_test(self):
+        """`if (a && b)` -> a --T--> b --T--> then ; a --F--> else ; b --F--> else.
+        No extra 'test the materialised value' block."""
+        src = """
+        class T {
+          void t(int n) { if (a(n) && b(n)) { x(); } else { y(); } }
+          boolean a(int n) { return n > 0; } boolean b(int n) { return n < 9; }
+          void x() {} void y() {}
+        }
+        """
+        trace = _cfg_via_direct_condition(src, "t")
+        a_blk = _trace_block_with(trace, "a(n)")
+        b_blk = _trace_block_with(trace, "b(n)")
+        x_blk = _trace_block_with(trace, "x()")
+        y_blk = _trace_block_with(trace, "y()")
+
+        a_t = {
+            e["toBlock"]
+            for e in trace["edges"]
+            if e["fromBlock"] == a_blk and e.get("label") == "T"
+        }
+        a_f = {
+            e["toBlock"]
+            for e in trace["edges"]
+            if e["fromBlock"] == a_blk and e.get("label") == "F"
+        }
+        b_t = {
+            e["toBlock"]
+            for e in trace["edges"]
+            if e["fromBlock"] == b_blk and e.get("label") == "T"
+        }
+        b_f = {
+            e["toBlock"]
+            for e in trace["edges"]
+            if e["fromBlock"] == b_blk and e.get("label") == "F"
+        }
+
+        assert a_t == {b_blk}, f"a TRUE must go to b: {a_t}"
+        assert a_f == {y_blk}, f"a FALSE must go straight to the else: {a_f}"
+        assert b_t == {x_blk}, f"b TRUE must go to the then: {b_t}"
+        assert b_f == {y_blk}, f"b FALSE must go to the else: {b_f}"
+
+    def test_negation_swaps_the_targets(self):
+        src = """
+        class T {
+          void t(int n) { if (!a(n)) { x(); } else { y(); } }
+          boolean a(int n) { return n > 0; } void x() {} void y() {}
+        }
+        """
+        trace = _cfg_via_direct_condition(src, "t")
+        a_blk = _trace_block_with(trace, "a(n)")
+        x_blk = _trace_block_with(trace, "x()")
+        a_t = {
+            e["toBlock"]
+            for e in trace["edges"]
+            if e["fromBlock"] == a_blk and e.get("label") == "T"
+        }
+        assert x_blk not in a_t, "!a: a being TRUE must NOT reach the then-branch"
+
+    def test_parenthesised_short_circuit_is_still_seen(self):
+        """parenthesized_expression has no named field. Fail to unwrap it and the && is invisible."""
+        src = """
+        class T {
+          boolean t(int n) { boolean r = (a(n) && b(n)) || c(n); return r; }
+          boolean a(int n) { return true; } boolean b(int n) { return true; }
+          boolean c(int n) { return true; }
+        }
+        """
+        trace = _cfg(src, "t")
+        assert _trace_block_with(trace, "a(n)") != _trace_block_with(
+            trace, "b(n)"
+        ), "&& inside parens was missed"
+
+    def test_join_does_not_restate_both_operands(self):
+        """`boolean r = a(n) && b(n);` now branches, so the enclosing statement's echo on the
+        join block must elide the `&&` -- not restate both operands, which would repeat the
+        exact false-path bug this task exists to fix, just moved onto the wrapper text.
+        """
+        src = """
+        class T {
+          boolean t(int n) { boolean r = a(n) && b(n); return r; }
+          boolean a(int n) { return n > 0; } boolean b(int n) { return n < 9; }
+        }
+        """
+        trace = _cfg(src, "t")
+        texts = _trace_texts(trace)
+        join_bid = next(
+            bid for bid, txt in texts.items() if "boolean r" in txt and "=" in txt
+        )
+        assert (
+            "a(n)" not in texts[join_bid] and "b(n)" not in texts[join_bid]
+        ), f"join restates both operands: {texts[join_bid]!r}"
+        assert "..." in texts[join_bid]

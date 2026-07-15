@@ -191,13 +191,35 @@ _CLASS_LIKE = frozenset(
 )
 
 
-def _class_chain(node: Node) -> list[str]:
-    """The simple names of `node`'s enclosing classes, outermost-first.
+def _package_segments(root: Node) -> list[str]:
+    """The file's package as dotted segments, e.g. `["com","example","app"]`.
 
-    `["Outer", "Inner"]` for a method/constructor in `Outer.Inner`. A method inside an
-    ANONYMOUS class (`new Runnable(){ void run(){} }`) is not addressable by a class name; its
-    chain carries the empty-string sentinel `""`, which `_class_matches` can never match --
-    walking UP from a method, an `object_creation_expression` ancestor always means such a body.
+    The `package_declaration` is a CHILD of the root `program` (a sibling of the top-level
+    classes), not an ancestor -- so it is found by scanning the root's children, not by walking
+    `.parent`. A file with no package declaration yields `[]`.
+    """
+    pkg = next((c for c in root.children if c.type == "package_declaration"), None)
+    if pkg is None:
+        return []
+    name_node = next(
+        (c for c in pkg.children if c.type in ("scoped_identifier", "identifier")),
+        None,
+    )
+    if name_node is None or not name_node.text:
+        return []
+    return name_node.text.decode().split(".")
+
+
+def _class_chain(node: Node) -> list[str]:
+    """The file's package segments followed by the simple names of `node`'s enclosing
+    classes, outermost-first.
+
+    `["com","example","Outer","Inner"]` for a method/constructor in `com.example.Outer.Inner`.
+    A method inside an ANONYMOUS class (`new Runnable(){ void run(){} }`) is not addressable by
+    a class name; its chain carries the empty-string sentinel `""`, which `_class_matches` can
+    never match -- walking UP from a method, an `object_creation_expression` ancestor always
+    means such a body. That walk breaks before reaching the root, so no package is prepended;
+    the `""` sentinel already makes the chain unmatchable regardless.
     """
     chain: list[str] = []
     parent = node.parent
@@ -206,12 +228,14 @@ def _class_chain(node: Node) -> list[str]:
             chain.insert(
                 0, ""
             )  # anonymous boundary: unaddressable, nothing above can name it
-            break
+            return chain
         if parent.type in _CLASS_LIKE:
             name_node = parent.child_by_field_name("name")
             chain.insert(
                 0, name_node.text.decode() if name_node and name_node.text else ""
             )
+        if parent.type == "program" or parent.parent is None:
+            return _package_segments(parent) + chain
         parent = parent.parent
     return chain
 
@@ -219,19 +243,16 @@ def _class_chain(node: Node) -> list[str]:
 def _class_matches(requested: str, chain: list[str]) -> bool:
     """True iff `chain`'s tail equals `requested`'s simple-name tail.
 
-    Separator-agnostic (`.` == `$`) and package-agnostic: `Outer$Inner`, `Outer.Inner`, and a
-    bare `Inner` all match `["Outer","Inner"]`; `Outer` matches `["Outer"]` but not
-    `["Outer","Inner"]`. The `""` anonymous sentinel matches nothing (a real class name is never
-    empty).
+    Separator-agnostic (`.` == `$`), exact-suffix: `chain` includes the file's package, so a
+    NESTED class's chain (`["com","example","Outer","Inner"]`) and an unrelated TOP-LEVEL class
+    sharing its simple name (`["com","example","Inner"]`) are distinguishable -- `Outer.Inner`
+    matches only the former. The `""` anonymous sentinel matches nothing (a real class name is
+    never empty).
     """
     if "" in chain:
         return False
     wanted = [seg for seg in requested.replace("$", ".").split(".") if seg]
-    if not wanted or not chain:
-        return False
-    if len(wanted) >= len(chain):
-        return wanted[-len(chain) :] == chain
-    return chain[-len(wanted) :] == wanted
+    return 0 < len(wanted) <= len(chain) and chain[-len(wanted) :] == wanted
 
 
 def _find_all_methods(root: Node, method_name: str, class_name: str = "") -> list[Node]:

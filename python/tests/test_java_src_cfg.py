@@ -2899,11 +2899,25 @@ class TestClassMatches:
         assert _class_matches("Outer$Inner", ["Outer", "Inner"])
         assert _class_matches("Outer.Inner", ["Outer", "Inner"])
 
-    def test_package_is_ignored(self):
+    def test_package_inclusive_chain_matches_by_exact_suffix(self):
+        """`chain` now includes the file's package (see TestClassChainPackage). A bare, dotted,
+        `$`-separated, or fully-qualified request all match by exact suffix; a request for the
+        ENCLOSING class does not match the nested one."""
         from org.mojo.tools.java_src_cfg import _class_matches
 
-        assert _class_matches("com.example.Outer$Inner", ["Outer", "Inner"])
-        assert _class_matches("com.example.Outer", ["Outer"])
+        chain = ["com", "example", "Outer", "Inner"]
+        assert _class_matches("Inner", chain)
+        assert _class_matches("Outer.Inner", chain)
+        assert _class_matches("Outer$Inner", chain)
+        assert _class_matches("com.example.Outer$Inner", chain)
+        assert not _class_matches("Outer", chain)
+
+    def test_nested_request_does_not_match_unrelated_top_level_class(self):
+        """THE BUG: a request for the NESTED `Outer.Inner` must not match an unrelated
+        TOP-LEVEL `Inner` that merely shares the innermost simple name."""
+        from org.mojo.tools.java_src_cfg import _class_matches
+
+        assert not _class_matches("Outer.Inner", ["com", "example", "Inner"])
 
     def test_anonymous_sentinel_never_matches(self):
         from org.mojo.tools.java_src_cfg import _class_matches
@@ -2947,3 +2961,108 @@ class TestFindAllMethodsScoped:
 
         ms = _find_all_methods(self._root(), "run", "Inner")
         assert len(ms) == 1 and _class_chain(ms[0]) == ["Outer", "Inner"]
+
+
+class TestClassChainPackage:
+    """`_class_chain` prepends the file's package segments (a `package_declaration` child of
+    the root `program`), driven through real parsed source rather than hand-built chains.
+    """
+
+    def _root(self, src: str):
+        import tree_sitter_java as tsjava
+        from tree_sitter import Language, Parser
+
+        return Parser(Language(tsjava.language())).parse(src.encode()).root_node
+
+    def test_no_package_declaration_keeps_class_only_chain(self):
+        from org.mojo.tools.java_src_cfg import _class_chain
+
+        root = self._root("class Outer { static class Inner { Inner(){} } }")
+        stack = [root]
+        ctor = None
+        while stack:
+            n = stack.pop()
+            if n.type == "constructor_declaration":
+                ctor = n
+                break
+            stack.extend(n.children)
+        assert ctor is not None
+        assert _class_chain(ctor) == ["Outer", "Inner"]
+
+    def test_package_declaration_is_prepended_to_nested_class_chain(self):
+        from org.mojo.tools.java_src_cfg import _class_chain
+
+        root = self._root(
+            "package com.example.app;"
+            " class Outer { static class Inner { Inner(){} } }"
+        )
+        stack = [root]
+        ctor = None
+        while stack:
+            n = stack.pop()
+            if n.type == "constructor_declaration":
+                ctor = n
+                break
+            stack.extend(n.children)
+        assert ctor is not None
+        assert _class_chain(ctor) == ["com", "example", "app", "Outer", "Inner"]
+
+    def test_package_declaration_is_prepended_to_top_level_class_chain(self):
+        from org.mojo.tools.java_src_cfg import _class_chain
+
+        root = self._root("package com.example.app; class Inner { Inner(){} }")
+        stack = [root]
+        ctor = None
+        while stack:
+            n = stack.pop()
+            if n.type == "constructor_declaration":
+                ctor = n
+                break
+            stack.extend(n.children)
+        assert ctor is not None
+        assert _class_chain(ctor) == ["com", "example", "app", "Inner"]
+
+
+class TestNestedVsTopLevelSameSimpleName:
+    """Regression for the soundness bug in `_class_matches`'s original symmetric-tail
+    comparison: a single package with a NESTED `Outer.Inner` and an unrelated TOP-LEVEL
+    `Inner`, each with a distinguishable constructor body. A request for the qualified
+    `Outer.Inner` must pin exactly the nested one -- under the old (buggy) code this returned
+    BOTH constructors.
+    """
+
+    SRC = """
+    package com.example.app;
+    class Outer {
+      static class Inner { Inner() { innerNested(); } }
+    }
+    class Inner { Inner() { innerTopLevel(); } }
+    """
+
+    def _root(self):
+        import tree_sitter_java as tsjava
+        from tree_sitter import Language, Parser
+
+        return Parser(Language(tsjava.language())).parse(self.SRC.encode()).root_node
+
+    def test_qualified_request_pins_exactly_the_nested_class(self):
+        from org.mojo.tools.java_src_cfg import _find_all_methods
+
+        matches = _find_all_methods(self._root(), "<init>", "Outer.Inner")
+        assert len(matches) == 1
+        assert b"innerNested" in matches[0].text
+
+    def test_qualified_request_excludes_the_unrelated_top_level_class(self):
+        from org.mojo.tools.java_src_cfg import _find_all_methods
+
+        matches = _find_all_methods(self._root(), "<init>", "Outer.Inner")
+        bodies = [m.text for m in matches]
+        assert not any(b"innerTopLevel" in b for b in bodies)
+
+    def test_bare_name_ambiguity_is_the_accepted_tradeoff(self):
+        """Bare `Inner` matches BOTH by the innermost-suffix rule -- this ambiguity is
+        accepted; only the qualified form disambiguates."""
+        from org.mojo.tools.java_src_cfg import _find_all_methods
+
+        matches = _find_all_methods(self._root(), "<init>", "Inner")
+        assert len(matches) == 2

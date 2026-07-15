@@ -180,22 +180,83 @@ class _Builder:
 # ── Tree-sitter helpers ───────────────────────────────────────────────────────
 
 
-def _find_all_methods(root: Node, method_name: str) -> list[Node]:
-    """DFS search for all method_declarations with the given name.
+# Class-like declarations that contribute a name to a method's enclosing chain.
+_CLASS_LIKE = frozenset(
+    {
+        "class_declaration",
+        "record_declaration",
+        "enum_declaration",
+        "interface_declaration",
+    }
+)
 
-    When method_name is '<init>' (JVM constructor name), matches all
-    constructor_declaration nodes regardless of their class name.
+
+def _class_chain(node: Node) -> list[str]:
+    """The simple names of `node`'s enclosing classes, outermost-first.
+
+    `["Outer", "Inner"]` for a method/constructor in `Outer.Inner`. A method inside an
+    ANONYMOUS class (`new Runnable(){ void run(){} }`) is not addressable by a class name; its
+    chain carries the empty-string sentinel `""`, which `_class_matches` can never match --
+    walking UP from a method, an `object_creation_expression` ancestor always means such a body.
+    """
+    chain: list[str] = []
+    parent = node.parent
+    while parent is not None:
+        if parent.type == "object_creation_expression":
+            chain.insert(
+                0, ""
+            )  # anonymous boundary: unaddressable, nothing above can name it
+            break
+        if parent.type in _CLASS_LIKE:
+            name_node = parent.child_by_field_name("name")
+            chain.insert(
+                0, name_node.text.decode() if name_node and name_node.text else ""
+            )
+        parent = parent.parent
+    return chain
+
+
+def _class_matches(requested: str, chain: list[str]) -> bool:
+    """True iff `chain`'s tail equals `requested`'s simple-name tail.
+
+    Separator-agnostic (`.` == `$`) and package-agnostic: `Outer$Inner`, `Outer.Inner`, and a
+    bare `Inner` all match `["Outer","Inner"]`; `Outer` matches `["Outer"]` but not
+    `["Outer","Inner"]`. The `""` anonymous sentinel matches nothing (a real class name is never
+    empty).
+    """
+    if "" in chain:
+        return False
+    wanted = [seg for seg in requested.replace("$", ".").split(".") if seg]
+    if not wanted or not chain:
+        return False
+    if len(wanted) >= len(chain):
+        return wanted[-len(chain) :] == chain
+    return chain[-len(wanted) :] == wanted
+
+
+def _find_all_methods(root: Node, method_name: str, class_name: str = "") -> list[Node]:
+    """DFS for all method/constructor declarations named method_name.
+
+    `<init>` matches constructor_declaration nodes; otherwise matches method_declaration by name.
+    When class_name is non-empty, a match is kept only if its enclosing-class chain matches it
+    (see _class_matches); class_name="" keeps every match (unscoped -- the default preserves
+    every existing caller).
     """
     results = []
     for child in root.children:
+        matched = False
         if method_name == "<init>":
             if child.type == "constructor_declaration":
-                results.append(child)
+                matched = True
         elif child.type == "method_declaration":
             name_node = child.child_by_field_name("name")
             if name_node and name_node.text and name_node.text.decode() == method_name:
-                results.append(child)
-        results.extend(_find_all_methods(child, method_name))
+                matched = True
+        if matched and (
+            not class_name or _class_matches(class_name, _class_chain(child))
+        ):
+            results.append(child)
+        results.extend(_find_all_methods(child, method_name, class_name))
     return results
 
 

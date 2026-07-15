@@ -2827,3 +2827,123 @@ class TestDoWhileLoopConditionIsReEvaluated:
         assert cond_start in _trace_succs(
             trace, cont
         ), f"continue must re-enter the condition at {cond_start}, not {_trace_succs(trace, cont)}"
+
+
+class TestClassChain:
+    def _root(self, src: str):
+        import tree_sitter_java as tsjava
+        from tree_sitter import Language, Parser
+
+        return Parser(Language(tsjava.language())).parse(src.encode()).root_node
+
+    def _ctor(self, root, inner_name: str):
+        """The constructor_declaration whose enclosing class simple-name is inner_name."""
+        from org.mojo.tools.java_src_cfg import _class_chain
+
+        stack = [root]
+        while stack:
+            n = stack.pop()
+            if n.type == "constructor_declaration" and _class_chain(n)[-1:] == [
+                inner_name
+            ]:
+                return n
+            stack.extend(n.children)
+        raise AssertionError(f"no ctor with innermost class {inner_name}")
+
+    def test_top_level_class_chain(self):
+        from org.mojo.tools.java_src_cfg import _class_chain
+
+        root = self._root("class Outer { Outer(){} }")
+        assert _class_chain(self._ctor(root, "Outer")) == ["Outer"]
+
+    def test_nested_class_chain_is_outermost_first(self):
+        from org.mojo.tools.java_src_cfg import _class_chain
+
+        root = self._root("class Outer { static class Inner { Inner(){} } }")
+        assert _class_chain(self._ctor(root, "Inner")) == ["Outer", "Inner"]
+
+    def test_method_in_anonymous_class_has_the_unmatchable_sentinel(self):
+        """A method inside `new Runnable(){...}` must NOT inherit the enclosing class's chain,
+        or it would falsely match that class. The chain carries the "" sentinel."""
+        from org.mojo.tools.java_src_cfg import _class_chain
+
+        root = self._root(
+            "class Outer { void m(){ Runnable r = new Runnable(){ public void run(){} }; } }"
+        )
+        stack = [root]
+        run = None
+        while stack:
+            n = stack.pop()
+            if n.type == "method_declaration":
+                nm = n.child_by_field_name("name")
+                if nm and nm.text and nm.text.decode() == "run":
+                    run = n
+                    break
+            stack.extend(n.children)
+        assert run is not None
+        assert "" in _class_chain(
+            run
+        ), "anonymous-class method must carry the unmatchable sentinel"
+
+
+class TestClassMatches:
+    def test_bare_simple_name_matches_innermost(self):
+        from org.mojo.tools.java_src_cfg import _class_matches
+
+        assert _class_matches("Inner", ["Outer", "Inner"])
+        assert not _class_matches("Outer", ["Outer", "Inner"])
+
+    def test_dollar_and_dot_are_equivalent(self):
+        from org.mojo.tools.java_src_cfg import _class_matches
+
+        assert _class_matches("Outer$Inner", ["Outer", "Inner"])
+        assert _class_matches("Outer.Inner", ["Outer", "Inner"])
+
+    def test_package_is_ignored(self):
+        from org.mojo.tools.java_src_cfg import _class_matches
+
+        assert _class_matches("com.example.Outer$Inner", ["Outer", "Inner"])
+        assert _class_matches("com.example.Outer", ["Outer"])
+
+    def test_anonymous_sentinel_never_matches(self):
+        from org.mojo.tools.java_src_cfg import _class_matches
+
+        assert not _class_matches("Outer", ["Outer", ""])
+        assert not _class_matches("", ["Outer", ""])
+
+
+class TestFindAllMethodsScoped:
+    SRC = """
+    class Outer {
+      Outer() { outerInit(); }
+      void run() { outerRun(); }
+      static class Inner {
+        Inner() { innerInit(); }
+        void run() { innerRun(); }
+      }
+    }
+    """
+
+    def _root(self):
+        import tree_sitter_java as tsjava
+        from tree_sitter import Language, Parser
+
+        return Parser(Language(tsjava.language())).parse(self.SRC.encode()).root_node
+
+    def test_unscoped_returns_all_same_name(self):
+        from org.mojo.tools.java_src_cfg import _find_all_methods
+
+        assert len(_find_all_methods(self._root(), "<init>")) == 2  # both ctors
+        assert len(_find_all_methods(self._root(), "run")) == 2
+
+    def test_scoped_to_outer(self):
+        from org.mojo.tools.java_src_cfg import _find_all_methods, _class_chain
+
+        ms = _find_all_methods(self._root(), "<init>", "Outer")
+        assert len(ms) == 1 and _class_chain(ms[0]) == ["Outer"]
+
+    def test_scoped_to_inner(self):
+        from org.mojo.tools.java_src_cfg import _find_all_methods, _class_chain
+
+        ms = _find_all_methods(self._root(), "run", "Inner")
+        assert len(ms) == 1 and _class_chain(ms[0]) == ["Outer", "Inner"]

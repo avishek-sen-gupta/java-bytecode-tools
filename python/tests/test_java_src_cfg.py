@@ -2513,3 +2513,105 @@ class TestShortCircuit:
             "a(n)" not in texts[join_bid] and "b(n)" not in texts[join_bid]
         ), f"join restates both operands: {texts[join_bid]!r}"
         assert "..." in texts[join_bid]
+
+
+class TestShortCircuitWithNestedBranchOnRHS:
+    """`_expand_short_circuit`'s RHS completion used `_add_stmt` unconditionally instead
+    of `_emit_wrapper`, so when the RHS was ITSELF a branching expression (a nested
+    short-circuit or ternary), its full text got restated on a single block -- the same
+    false-path bug `_emit_wrapper` exists to prevent, reintroduced one level down.
+    """
+
+    def test_nested_or_inside_and_rhs_is_not_collapsed(self):
+        src = """
+        class T {
+          boolean t(int n) { boolean r = a(n) && (b(n) || c(n)); return r; }
+          boolean a(int n) { return n > 0; }
+          boolean b(int n) { return n < 9; }
+          boolean c(int n) { return n < 3; }
+        }
+        """
+        trace = _cfg(src, "t")
+        for bid, txt in _trace_texts(trace).items():
+            assert not (
+                "b(n)" in txt and "c(n)" in txt
+            ), f"block {bid} claims b(n) and c(n) BOTH run: {txt!r}"
+
+    def test_nested_and_inside_or_rhs_is_not_collapsed(self):
+        src = """
+        class T {
+          boolean t(int n) { boolean r = a(n) || (b(n) && c(n)); return r; }
+          boolean a(int n) { return n > 0; }
+          boolean b(int n) { return n < 9; }
+          boolean c(int n) { return n < 3; }
+        }
+        """
+        trace = _cfg(src, "t")
+        for bid, txt in _trace_texts(trace).items():
+            assert not (
+                "b(n)" in txt and "c(n)" in txt
+            ), f"block {bid} claims b(n) and c(n) BOTH run: {txt!r}"
+
+    def test_nested_ternary_inside_and_rhs_is_not_collapsed(self):
+        src = """
+        class T {
+          boolean t(int n) { boolean r = a(n) && (n > 0 ? b(n) : c(n)); return r; }
+          boolean a(int n) { return n > 0; }
+          boolean b(int n) { return n < 9; }
+          boolean c(int n) { return n < 3; }
+        }
+        """
+        trace = _cfg(src, "t")
+        for bid, txt in _trace_texts(trace).items():
+            assert not (
+                "b(n)" in txt and "c(n)" in txt
+            ), f"block {bid} claims b(n) and c(n) BOTH run: {txt!r}"
+
+    def test_nested_rhs_still_branches_and_join_is_elided(self):
+        """The fix must not suppress the nested `||`'s own expansion -- only its text
+        re-echo. b()/c() must still be on separate blocks that rejoin, and the
+        `a(n) && (...)` join wrapper must show the elided form, not both operands."""
+        src = """
+        class T {
+          boolean t(int n) { boolean r = a(n) && (b(n) || c(n)); return r; }
+          boolean a(int n) { return n > 0; }
+          boolean b(int n) { return n < 9; }
+          boolean c(int n) { return n < 3; }
+        }
+        """
+        trace = _cfg(src, "t")
+        b_blk = _trace_block_with(trace, "b(n)")
+        c_blk = _trace_block_with(trace, "c(n)")
+        assert b_blk != c_blk, "the nested || must still branch into separate blocks"
+        # b(n) TRUE must still SKIP c(n) -- the short-circuit itself must still work,
+        # not just have its text suppressed.
+        t_targets = {
+            e["toBlock"]
+            for e in trace["edges"]
+            if e["fromBlock"] == b_blk and e.get("label") == "T"
+        }
+        assert (
+            t_targets and c_blk not in t_targets
+        ), "the nested ||'s T edge must still SKIP c(n)"
+
+        texts = _trace_texts(trace)
+        join_bid = next(
+            bid for bid, txt in texts.items() if "boolean r" in txt and "=" in txt
+        )
+        assert (
+            "b(n)" not in texts[join_bid] and "c(n)" not in texts[join_bid]
+        ), f"join restates the nested operands: {texts[join_bid]!r}"
+        assert "..." in texts[join_bid]
+
+    def test_plain_non_branching_rhs_still_shows_its_text(self):
+        """A non-branching RHS did not branch, so `_emit_wrapper` must add its full
+        text -- this must keep working after the fix."""
+        src = """
+        class T {
+          boolean t(int n) { boolean r = a(n) && b(n); return r; }
+          boolean a(int n) { return n > 0; } boolean b(int n) { return n < 9; }
+        }
+        """
+        trace = _cfg(src, "t")
+        all_text = " ".join(_trace_texts(trace).values())
+        assert "b(n)" in all_text, f"non-branching rhs text vanished: {all_text!r}"

@@ -580,7 +580,7 @@ def _expand_short_circuit(node: Node, entry: str, ctx: _BuildContext) -> str:
 
     ctx.builder.register_block(rhs)
     rhs_end = _expand_value(right, rhs, ctx)
-    _add_stmt(rhs_end, right, ctx)
+    _emit_wrapper(rhs, rhs_end, right, ctx)
     ctx.builder.add_edge(rhs_end, join)
 
     ctx.builder.register_block(join)

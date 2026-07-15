@@ -217,6 +217,80 @@ def _stmt_text(node: Node, source: bytes) -> str:
     return first[:_TEXT_LIMIT] if len(first) > _TEXT_LIMIT else first
 
 
+def _first_line(raw: str) -> str:
+    """First line of a string, truncated to _TEXT_LIMIT chars."""
+    first = raw.split("\n")[0].strip()
+    return first[:_TEXT_LIMIT] if len(first) > _TEXT_LIMIT else first
+
+
+def _branching_spans(node: Node) -> list[tuple[int, int]]:
+    """Byte spans of `node`'s top-level branching subexpressions (ternary /
+    switch-expression), in source order.
+
+    Stops descending once it finds one -- a nested ternary inside an arm is
+    covered by the outer span, so it does not need its own entry. Does not
+    descend into a `lambda_expression` body or an anonymous `class_body`: both
+    are DEFERRED (see `_expand_value`), so nothing inside them branched *here*.
+    """
+    spans: list[tuple[int, int]] = []
+
+    def walk(n: Node) -> None:
+        if n.type in ("ternary_expression", "switch_expression"):
+            spans.append((n.start_byte, n.end_byte))
+            return
+        if n.type == "lambda_expression":
+            return
+        for child in n.children:
+            if n.type == "object_creation_expression" and child.type == "class_body":
+                continue
+            walk(child)
+
+    walk(node)
+    return spans
+
+
+def _elided_stmt_text(node: Node, source: bytes) -> str:
+    """`node`'s text with each branching subexpression replaced by `...`.
+
+    Used for the wrapper text placed on a join block: the arms already carry
+    their own calls on their own blocks, so the wrapper only needs to show the
+    surrounding statement (call target, assignment LHS) -- not restate which
+    arm ran.
+    """
+    spans = _branching_spans(node)
+    if not spans:
+        return _stmt_text(node, source)
+    pieces: list[bytes] = []
+    pos = node.start_byte
+    for start, end in spans:
+        pieces.append(source[pos:start])
+        pieces.append(b"...")
+        pos = end
+    pieces.append(source[pos : node.end_byte])
+    return _first_line(b"".join(pieces).decode("utf-8", errors="replace"))
+
+
+def _emit_wrapper(before: str, after: str, node: Node, ctx: _BuildContext) -> None:
+    """Attach `node`'s text to wherever control lands after expanding its value.
+
+    No branching happened: `after` is still the block `node` entered on
+    (`before == after`), so `node`'s own text is safe there in full.
+
+    Branching happened: `after` is a join block downstream of the arms.
+    Echoing the full text there would restate every arm's call on one block --
+    the false-path bug this guard exists to prevent. Instead the wrapper is
+    attached with its branching subexpression(s) elided to `...`, so e.g.
+    `foo(n>0?pos():neg())` becomes `foo(...)` on the join while `pos()` and
+    `neg()` stay on their own (already-built) blocks. This still surfaces real
+    content -- the call target / assignment LHS -- that would otherwise vanish
+    entirely.
+    """
+    if after == before:
+        _add_stmt(after, node, ctx)
+        return
+    _add_stmt(after, node, ctx, _elided_stmt_text(node, ctx.source))
+
+
 def _block_children(node: Node) -> list[Node]:
     """Direct statement children of a block node."""
     return [c for c in node.children if c.type in _STMT_TYPES]
@@ -418,12 +492,7 @@ def _build_condition(
             return
 
     test = _expand_value(node, entry, ctx)
-    if test == entry:
-        # No branching happened -- `test` is still the block `node` entered on, so it is
-        # safe to echo `node`'s own text onto it. When branching DID happen (e.g. `node`
-        # is itself a ternary), `test` is a join block downstream of its arms: re-echoing
-        # `node`'s full source text there would restate every arm's call on one block.
-        _add_stmt(test, node, ctx)
+    _emit_wrapper(entry, test, node, ctx)
     ctx.builder.add_edge(test, true_target, "T")
     ctx.builder.add_edge(test, false_target, "F")
 
@@ -444,13 +513,11 @@ def _expand_ternary(node: Node, entry: str, ctx: _BuildContext) -> str:
 
     ctx.builder.register_block(t_blk)
     t_end = _expand_value(cons, t_blk, ctx)
-    if t_end == t_blk:
-        _add_stmt(t_end, cons, ctx)
+    _emit_wrapper(t_blk, t_end, cons, ctx)
 
     ctx.builder.register_block(f_blk)
     f_end = _expand_value(alt, f_blk, ctx)
-    if f_end == f_blk:
-        _add_stmt(f_end, alt, ctx)
+    _emit_wrapper(f_blk, f_end, alt, ctx)
 
     return _join([t_end, f_end], ctx)
 
@@ -548,14 +615,7 @@ def _build_stmts(
             # BEFORE the fall-through `else` where the expansion otherwise happens.
             before = current
             current = _expand_value(stmt, current, ctx)
-            if current == before:
-                # No branching happened -- `current` is still the block the statement
-                # entered on, so it is safe to echo the statement's own text onto it.
-                # When branching DID happen, `current` is a join block downstream of the
-                # arms: re-echoing the full statement's source text there would restate
-                # every arm's call on one block, the exact false-path bug this dispatch
-                # exists to prevent for `switch`/ternary values.
-                _add_stmt(current, stmt, ctx)
+            _emit_wrapper(before, current, stmt, ctx)
             # Leaving the method unwinds every pending finally.
             _jump(current, _Target(), ctx)
             return []
@@ -570,14 +630,7 @@ def _build_stmts(
         else:
             before = current
             current = _expand_value(stmt, current, ctx)
-            if current == before:
-                # No branching happened -- `current` is still the block the statement
-                # entered on, so it is safe to echo the statement's own text onto it.
-                # When branching DID happen, `current` is a join block downstream of the
-                # arms: re-echoing the full statement's source text there would restate
-                # every arm's call on one block, the exact false-path bug this dispatch
-                # exists to prevent for `switch`/ternary values.
-                _add_stmt(current, stmt, ctx)
+            _emit_wrapper(before, current, stmt, ctx)
     return [current]
 
 

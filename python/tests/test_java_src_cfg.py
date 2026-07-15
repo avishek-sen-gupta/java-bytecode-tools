@@ -2278,11 +2278,12 @@ class TestTernaryInAssignmentAndExpressionStatements:
         ), "arms must rejoin at one block"
 
     def test_assignment_target_is_not_lost(self):
-        """Suppressing the echo must not delete the assignment itself -- `String r` (or the
-        `use(r)` follow-on) must still appear SOMEWHERE in the CFG's text."""
+        """Suppressing the echo must not delete the assignment itself: the join block
+        (where the arms rejoin) must carry the declarator `String r`, with the
+        branching ternary elided -- not silently dropped altogether."""
         trace = _cfg(self.ASSIGN_SRC, "t")
         all_text = " ".join(_trace_texts(trace).values())
-        assert "r" in all_text and "use(r)" in all_text
+        assert "String r" in all_text, f"assignment target vanished: {all_text!r}"
 
     def test_call_expression_ternary_arms_are_NOT_in_the_same_block(self):
         trace = _cfg(self.CALL_SRC, "t")
@@ -2298,6 +2299,22 @@ class TestTernaryInAssignmentAndExpressionStatements:
         assert (
             _trace_succs(trace, pos_b) == _trace_succs(trace, neg_b) != set()
         ), "arms must rejoin at one block"
+
+    def test_call_expression_wrapper_is_not_lost(self):
+        """The call `foo(...)` itself -- not just its ternary argument's arms -- must
+        show up in the CFG. It belongs on the join block, with the ternary elided."""
+        trace = _cfg(self.CALL_SRC, "t")
+        all_text = " ".join(_trace_texts(trace).values())
+        assert "foo(" in all_text, f"call wrapper vanished: {all_text!r}"
+
+    def test_call_expression_wrapper_elides_the_ternary_on_the_join(self):
+        """The join block shows `foo(...)`, not `foo(pos())`/`foo(neg())` -- the
+        ternary argument is elided so the join does not restate either arm."""
+        trace = _cfg(self.CALL_SRC, "t")
+        texts = _trace_texts(trace)
+        join_bid = next(bid for bid, txt in texts.items() if "foo(" in txt)
+        assert "pos()" not in texts[join_bid] and "neg()" not in texts[join_bid]
+        assert "..." in texts[join_bid]
 
     def test_plain_non_branching_statement_keeps_its_text(self):
         """Sanity: the guard must only suppress the echo when branching actually

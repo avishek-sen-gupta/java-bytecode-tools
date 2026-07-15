@@ -568,8 +568,16 @@ def _build_stmts(
             _jump(current, _continue_target(stmt, ctx), ctx)
             return []
         else:
+            before = current
             current = _expand_value(stmt, current, ctx)
-            _add_stmt(current, stmt, ctx)
+            if current == before:
+                # No branching happened -- `current` is still the block the statement
+                # entered on, so it is safe to echo the statement's own text onto it.
+                # When branching DID happen, `current` is a join block downstream of the
+                # arms: re-echoing the full statement's source text there would restate
+                # every arm's call on one block, the exact false-path bug this dispatch
+                # exists to prevent for `switch`/ternary values.
+                _add_stmt(current, stmt, ctx)
     return [current]
 
 

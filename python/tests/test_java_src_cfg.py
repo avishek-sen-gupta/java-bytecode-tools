@@ -2217,3 +2217,96 @@ class TestTernary:
             assert not (
                 "a()" in txt and "b()" in txt
             ), f"nested arms collapsed in {bid}: {txt!r}"
+
+
+class TestTernaryInAssignmentAndExpressionStatements:
+    """Task 3 guarded the statement-echo re-write at three sites, all reached via
+    `return`/`throw`. The generic `else` branch of `_build_stmts` -- the path taken by
+    `local_variable_declaration` and `expression_statement`, i.e. the MOST common ternary
+    shapes (`String r = c ? a : b;`, `foo(c ? a : b);`) -- still echoed the full statement
+    text onto the join block, unguarded. That re-introduces the exact false-path bug for
+    every assignment/expression-statement ternary.
+    """
+
+    ASSIGN_SRC = """
+    class T {
+      void t(int n) { String r = n > 0 ? pos() : neg(); use(r); }
+      String pos() { return "p"; }
+      String neg() { return "n"; }
+      void use(String s) {}
+    }
+    """
+
+    CALL_SRC = """
+    class T {
+      void t(int n) { foo(n > 0 ? pos() : neg()); }
+      String pos() { return "p"; }
+      String neg() { return "n"; }
+      void foo(String s) {}
+    }
+    """
+
+    def test_assignment_ternary_arms_are_NOT_in_the_same_block(self):
+        trace = _cfg(self.ASSIGN_SRC, "t")
+        for bid, txt in _trace_texts(trace).items():
+            assert not (
+                "pos()" in txt and "neg()" in txt
+            ), f"block {bid} claims pos() and neg() BOTH run: {txt!r}"
+
+    def test_assignment_ternary_arms_are_on_opposite_branches_and_rejoin(self):
+        trace = _cfg(self.ASSIGN_SRC, "t")
+        cond = _trace_block_with(trace, "n > 0")
+        t_edge = [
+            e
+            for e in trace["edges"]
+            if e["fromBlock"] == cond and e.get("label") == "T"
+        ]
+        f_edge = [
+            e
+            for e in trace["edges"]
+            if e["fromBlock"] == cond and e.get("label") == "F"
+        ]
+        assert (
+            len(t_edge) == 1 and len(f_edge) == 1
+        ), f"condition must branch T/F: {trace['edges']}"
+        assert "pos()" in _trace_texts(trace)[t_edge[0]["toBlock"]]
+        assert "neg()" in _trace_texts(trace)[f_edge[0]["toBlock"]]
+        pos_b = _trace_block_with(trace, "pos()")
+        neg_b = _trace_block_with(trace, "neg()")
+        assert (
+            _trace_succs(trace, pos_b) == _trace_succs(trace, neg_b) != set()
+        ), "arms must rejoin at one block"
+
+    def test_assignment_target_is_not_lost(self):
+        """Suppressing the echo must not delete the assignment itself -- `String r` (or the
+        `use(r)` follow-on) must still appear SOMEWHERE in the CFG's text."""
+        trace = _cfg(self.ASSIGN_SRC, "t")
+        all_text = " ".join(_trace_texts(trace).values())
+        assert "r" in all_text and "use(r)" in all_text
+
+    def test_call_expression_ternary_arms_are_NOT_in_the_same_block(self):
+        trace = _cfg(self.CALL_SRC, "t")
+        for bid, txt in _trace_texts(trace).items():
+            assert not (
+                "pos()" in txt and "neg()" in txt
+            ), f"block {bid} claims pos() and neg() BOTH run: {txt!r}"
+
+    def test_call_expression_ternary_arms_rejoin(self):
+        trace = _cfg(self.CALL_SRC, "t")
+        pos_b = _trace_block_with(trace, "pos()")
+        neg_b = _trace_block_with(trace, "neg()")
+        assert (
+            _trace_succs(trace, pos_b) == _trace_succs(trace, neg_b) != set()
+        ), "arms must rejoin at one block"
+
+    def test_plain_non_branching_statement_keeps_its_text(self):
+        """Sanity: the guard must only suppress the echo when branching actually
+        happened. A plain assignment with no ternary must still show up in the CFG."""
+        src = """
+        class T {
+          void t() { int x = 1; }
+        }
+        """
+        trace = _cfg(src, "t")
+        all_text = " ".join(_trace_texts(trace).values())
+        assert "x = 1" in all_text

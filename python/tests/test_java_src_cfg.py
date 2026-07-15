@@ -3167,6 +3167,13 @@ class TestBuildMethodCfgAmbiguityFailsLoud:
         body = [s["text"] for b in self._build(4)["blocks"] for s in b["stmts"]]
         assert body == ["viaStr();"]
 
+    def test_line_hint_matching_no_declaration_raises(self):
+        import pytest
+
+        # Neither overload starts at line 99 (they start at lines 3 and 4).
+        with pytest.raises(ValueError, match="99"):
+            self._build(99)
+
 
 class TestOverloadLinesScoped:
     def test_overload_lines_are_scoped_to_the_class(self):

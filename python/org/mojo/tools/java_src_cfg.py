@@ -1256,7 +1256,8 @@ def main() -> None:
         "--line",
         type=int,
         default=0,
-        help="Declaration start line to select a specific overload (default: first match)",
+        help="Select the declaration starting at this line; without it, an unambiguous "
+        "method is built and an overloaded one errors asking for --line",
     )
     parser.add_argument(
         "--output", type=Path, default=None, help="Output JSON file (default: stdout)"

@@ -964,14 +964,11 @@ class TestBuildMethodCfgWithLineHint:
         assert any("count" in t for t in stmts)
         assert not any("log" in t for t in stmts)
 
-    def test_no_line_hint_uses_first_overload(self):
+    def test_no_line_hint_on_real_overloads_raises(self):
+        # Superseded by the fail-loud policy: silently picking the first overload hid bugs.
         tree = _parse(_OVERLOADED_SRC)
-        cfg = build_method_cfg(
-            tree.root_node, _OVERLOADED_SRC.encode(), "Svc", "process"
-        )
-        stmts = [s["text"] for b in cfg.blocks for s in b.stmts]
-        # First overload is "process(String s)" with log(s)
-        assert any("log" in t for t in stmts)
+        with pytest.raises(ValueError, match="ambiguous"):
+            build_method_cfg(tree.root_node, _OVERLOADED_SRC.encode(), "Svc", "process")
 
 
 # ── labeled statements ────────────────────────────────────────────────────────
@@ -3066,3 +3063,120 @@ class TestNestedVsTopLevelSameSimpleName:
 
         matches = _find_all_methods(self._root(), "<init>", "Inner")
         assert len(matches) == 2
+
+
+class TestBuildMethodCfgIsClassScoped:
+    """The headline bug: build_method_cfg ignored class_name for SELECTION (used it only as a
+    label), so it built the first same-named declaration in the file. These assert it now builds
+    the REQUESTED class's declaration."""
+
+    SRC = """
+    class Outer {
+      Outer() { outerInit(); }
+      void run() { outerRun(); }
+      static class Inner {
+        Inner() { innerInit(); }
+        void run() { innerRun(); }
+      }
+    }
+    """
+
+    def _cfg(self, cls, method):
+        import tree_sitter_java as tsjava
+        from tree_sitter import Language, Parser
+        from org.mojo.tools.java_src_cfg import build_method_cfg, cfg_to_json
+
+        src = self.SRC.encode()
+        root = Parser(Language(tsjava.language())).parse(src).root_node
+        return cfg_to_json(build_method_cfg(root, src, cls, method))["trace"]
+
+    def _body(self, trace):
+        return [s["text"] for b in trace["blocks"] for s in b["stmts"]]
+
+    def test_outer_constructor(self):
+        assert self._body(self._cfg("Outer", "<init>")) == ["outerInit();"]
+
+    def test_inner_constructor_is_not_the_outer_one(self):
+        # THE bug: this returned outerInit() before.
+        assert self._body(self._cfg("Inner", "<init>")) == ["innerInit();"]
+
+    def test_qualified_inner_constructor(self):
+        assert self._body(self._cfg("Outer.Inner", "<init>")) == ["innerInit();"]
+
+    def test_outer_and_inner_run_are_distinct(self):
+        assert self._body(self._cfg("Outer", "run")) == ["outerRun();"]
+        assert self._body(self._cfg("Inner", "run")) == ["innerRun();"]
+
+    def test_sibling_top_level_classes(self):
+        import tree_sitter_java as tsjava
+        from tree_sitter import Language, Parser
+        from org.mojo.tools.java_src_cfg import build_method_cfg, cfg_to_json
+
+        src = b"class A { void foo(){ aWork(); } } class B { void foo(){ bWork(); } }"
+        root = Parser(Language(tsjava.language())).parse(src).root_node
+        a = cfg_to_json(build_method_cfg(root, src, "A", "foo"))["trace"]
+        b = cfg_to_json(build_method_cfg(root, src, "B", "foo"))["trace"]
+        atext = [s["text"] for blk in a["blocks"] for s in blk["stmts"]]
+        btext = [s["text"] for blk in b["blocks"] for s in blk["stmts"]]
+        assert atext == ["aWork();"] and btext == ["bWork();"]
+
+    def test_unknown_class_raises(self):
+        import pytest
+
+        with pytest.raises(ValueError, match="not found"):
+            self._cfg("Nope", "<init>")
+
+
+class TestBuildMethodCfgAmbiguityFailsLoud:
+    """Real overloads in ONE class with no --line must FAIL LOUD, not silently pick the first."""
+
+    SRC = """
+    class Foo {
+      void process(int n) { viaInt(); }
+      void process(String s) { viaStr(); }
+    }
+    """
+
+    def _build(self, line_hint=0):
+        import tree_sitter_java as tsjava
+        from tree_sitter import Language, Parser
+        from org.mojo.tools.java_src_cfg import build_method_cfg, cfg_to_json
+
+        src = self.SRC.encode()
+        root = Parser(Language(tsjava.language())).parse(src).root_node
+        return cfg_to_json(build_method_cfg(root, src, "Foo", "process", line_hint))[
+            "trace"
+        ]
+
+    def test_ambiguous_without_line_raises_naming_both_lines(self):
+        import pytest
+
+        with pytest.raises(ValueError) as e:
+            self._build()
+        msg = str(e.value)
+        # both overload declaration lines are named, and the fix is stated
+        assert "--line" in msg
+        assert msg.count(":") >= 1  # names candidate lines; exact format checked below
+        assert (
+            "3" in msg and "4" in msg
+        )  # process(int) @ line 3, process(String) @ line 4
+
+    def test_line_hint_selects_the_right_overload(self):
+        body = [s["text"] for b in self._build(3)["blocks"] for s in b["stmts"]]
+        assert body == ["viaInt();"]
+        body = [s["text"] for b in self._build(4)["blocks"] for s in b["stmts"]]
+        assert body == ["viaStr();"]
+
+
+class TestOverloadLinesScoped:
+    def test_overload_lines_are_scoped_to_the_class(self):
+        import tree_sitter_java as tsjava
+        from tree_sitter import Language, Parser
+        from org.mojo.tools.java_src_cfg import find_method_overload_lines
+
+        src = b"class Outer { Outer(){} static class Inner { Inner(){} } }"
+        root = Parser(Language(tsjava.language())).parse(src).root_node
+        # Unscoped: both constructor lines.
+        assert len(find_method_overload_lines(root, "<init>")) == 2
+        # Scoped to Inner: only Inner's constructor line.
+        assert len(find_method_overload_lines(root, "<init>", "Inner")) == 1

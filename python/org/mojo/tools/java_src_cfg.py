@@ -281,15 +281,19 @@ def _find_all_methods(root: Node, method_name: str, class_name: str = "") -> lis
     return results
 
 
-def _find_method(root: Node, method_name: str) -> Node | None:
-    """DFS search for the first method_declaration with the given name."""
-    matches = _find_all_methods(root, method_name)
+def _find_method(root: Node, method_name: str, class_name: str = "") -> Node | None:
+    """DFS for the first method/constructor named method_name (test-only helper)."""
+    matches = _find_all_methods(root, method_name, class_name)
     return matches[0] if matches else None
 
 
-def find_method_overload_lines(root: Node, method_name: str) -> list[int]:
-    """Return sorted declaration start lines for all overloads of method_name."""
-    return sorted(m.start_point[0] + 1 for m in _find_all_methods(root, method_name))
+def find_method_overload_lines(
+    root: Node, method_name: str, class_name: str = ""
+) -> list[int]:
+    """Sorted declaration start lines for all overloads of class_name.method_name."""
+    return sorted(
+        m.start_point[0] + 1 for m in _find_all_methods(root, method_name, class_name)
+    )
 
 
 def _stmt_text(node: Node, source: bytes) -> str:
@@ -1167,20 +1171,32 @@ def _build_synchronized(node: Node, entry: str, ctx: _BuildContext) -> list[str]
 def build_method_cfg(
     root: Node, source: bytes, class_name: str, method_name: str, line_hint: int = 0
 ) -> MethodCfg:
-    """Build an intraprocedural CFG for the named method.
+    """Build an intraprocedural CFG for class_name.method_name.
 
-    When multiple overloads exist and line_hint > 0, selects the overload whose
-    declaration starts at that line. Falls back to the first overload if no match.
+    Selection is scoped to class_name (see _class_matches): a same-named method in a different
+    class -- nested, sibling, anonymous -- is not a candidate. With multiple candidates remaining
+    (real overloads) and no line_hint, raises rather than silently picking the first: a plausible
+    wrong CFG is worse than an error. line_hint selects the declaration at that line precisely.
     """
-    matches = _find_all_methods(root, method_name)
+    matches = _find_all_methods(root, method_name, class_name)
     if not matches:
-        raise ValueError(f"Method not found: {method_name}")
+        raise ValueError(f"Method not found: {class_name}.{method_name}")
     if line_hint > 0:
         method_node = next(
-            (m for m in matches if m.start_point[0] + 1 == line_hint), matches[0]
+            (m for m in matches if m.start_point[0] + 1 == line_hint), None
         )
-    else:
+        if method_node is None:
+            raise ValueError(
+                f"No {class_name}.{method_name} declaration starts at line {line_hint}"
+            )
+    elif len(matches) == 1:
         method_node = matches[0]
+    else:
+        lines = ", ".join(f"line {m.start_point[0] + 1}" for m in matches)
+        raise ValueError(
+            f"{class_name}.{method_name} is ambiguous: candidates at {lines}; "
+            f"pass --line <n> to select one"
+        )
     body = method_node.child_by_field_name("body")
     assert body is not None, f"Method {method_name} has no body"
     builder = _Builder()
@@ -1231,7 +1247,11 @@ def main() -> None:
         dest="class_name",
         help="Simple or fully-qualified class name",
     )
-    parser.add_argument("--method", required=True, help="Method name (first match)")
+    parser.add_argument(
+        "--method",
+        required=True,
+        help="Method name; scoped to --class. If overloaded, pass --line to disambiguate.",
+    )
     parser.add_argument(
         "--line",
         type=int,

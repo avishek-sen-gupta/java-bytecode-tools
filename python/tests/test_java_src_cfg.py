@@ -2029,6 +2029,35 @@ class TestSwitchExpressionInReturn:
         labels = [e.get("label", "") for e in _cfg(src, "t")["edges"]]
         assert "case Integer i" in labels, f"throw switch was not expanded: {labels}"
 
+    def test_return_switch_inside_try_finally_runs_the_finally_exactly_once(self):
+        """The `_jump` that unwinds pending finallys now fires from the switch's JOIN block, not
+        the entry block. This pins the interaction: the switch must still expand, and the finally
+        must appear exactly ONCE -- not once per switch arm, and not dropped. Regression guard for
+        the block the jump fires FROM having moved."""
+        src = """
+        class T {
+          String t(Object o) {
+            try {
+              return switch (o) { case Integer i -> "i"; default -> "d"; };
+            } finally {
+              cleanup();
+            }
+          }
+          void cleanup() {}
+        }
+        """
+        trace = _cfg(src, "t")
+        labels = [e.get("label", "") for e in trace["edges"]]
+        assert "case Integer i" in labels, f"switch not expanded inside try: {labels}"
+        finally_blocks = [
+            b["id"]
+            for b in trace["blocks"]
+            if any("cleanup()" in s["text"] for s in b["stmts"])
+        ]
+        assert (
+            len(finally_blocks) == 1
+        ), f"finally must appear exactly once, not per switch arm; got {finally_blocks}"
+
 
 # ── build_method_cfg: deferred bodies must not be inlined ────────────────────
 

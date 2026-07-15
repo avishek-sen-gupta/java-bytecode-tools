@@ -705,23 +705,20 @@ def _build_stmts(
 def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     cond = node.child_by_field_name("condition")
     assert cond is not None, "if_statement must have condition"
-    cond_block = ctx.builder.new_block()
-    ctx.builder.add_edge(entry, cond_block)
-    _add_stmt(cond_block, cond, ctx)
 
-    t_block = ctx.builder.new_block()
-    ctx.builder.add_edge(cond_block, t_block, "T")
+    t_block = ctx.builder.reserve_block()
+    f_block = ctx.builder.reserve_block()
+    # The condition may itself branch (`a && b`, a ternary, a switch expression). This emits
+    # its blocks and wires the T/F outcomes to the reserved targets.
+    _build_condition(cond, entry, t_block, f_block, ctx)
+
+    ctx.builder.register_block(t_block)
     consequence = node.child_by_field_name("consequence")
     assert consequence is not None, "if_statement must have consequence"
-    t_exits = _build_stmts(
-        _body_stmts(consequence),
-        t_block,
-        ctx,
-    )
+    t_exits = _build_stmts(_body_stmts(consequence), t_block, ctx)
 
+    ctx.builder.register_block(f_block)
     alternative = node.child_by_field_name("alternative")
-    f_block = ctx.builder.new_block()
-    ctx.builder.add_edge(cond_block, f_block, "F")
     if alternative is None:
         return t_exits + [f_block]
     alt_stmts = _body_stmts(alternative)
@@ -733,17 +730,20 @@ def _build_while(
     node: Node, entry: str, ctx: _BuildContext, label: str = ""
 ) -> list[str]:
     after = ctx.builder.reserve_block()  # reserve before body so break_target is valid
+    body_block = ctx.builder.reserve_block()
+
+    # `header` is the FIRST block of the condition's expansion, and it stays the target of the
+    # back edge and of `continue`. A loop condition is re-evaluated EVERY iteration: if the
+    # expansion were hoisted before `header`, the CFG would say it runs once. That graph is
+    # well-formed and WRONG.
     header = ctx.builder.new_block()
     ctx.builder.add_edge(entry, header)
 
     cond = node.child_by_field_name("condition")
     assert cond is not None, "while_statement must have condition"
-    _add_stmt(header, cond, ctx)
+    _build_condition(cond, header, body_block, after, ctx)
 
-    body_block = ctx.builder.new_block()
-    ctx.builder.add_edge(header, body_block, "T")
-    ctx.builder.add_edge(header, after, "F")
-
+    ctx.builder.register_block(body_block)
     body = node.child_by_field_name("body")
     assert body is not None, "while_statement must have body"
     brk, cont = _Target(after, ctx.finally_stack), _Target(header, ctx.finally_stack)
@@ -764,20 +764,27 @@ def _build_for(
     node: Node, entry: str, ctx: _BuildContext, label: str = ""
 ) -> list[str]:
     after = ctx.builder.reserve_block()  # reserve before body so break_target is valid
+    body_block = ctx.builder.reserve_block()
+
+    # `header` is the FIRST block of the condition's expansion (see `_build_while` for why: a
+    # loop condition is re-evaluated EVERY iteration, so its expansion must live INSIDE the loop,
+    # not before the header). A `for(;;)` with no condition -- or an `enhanced_for_statement`,
+    # which has none -- keeps the plain unconditional edge into the body.
     header = ctx.builder.new_block()
     ctx.builder.add_edge(entry, header)
 
     cond = node.child_by_field_name("condition")
     if cond is not None:
-        _add_stmt(header, cond, ctx)
+        _build_condition(cond, header, body_block, after, ctx)
     else:
-        # enhanced_for: use the whole node first line as header label
+        # enhanced_for: use the whole node first line as header label. There is no boolean to
+        # evaluate (hasNext() is implicit), so both edges are unconditional -- same shape as
+        # before this change, just no _build_condition involved.
         _add_stmt(header, node, ctx)
+        ctx.builder.add_edge(header, body_block, "T")
+        ctx.builder.add_edge(header, after, "F")
 
-    body_block = ctx.builder.new_block()
-    ctx.builder.add_edge(header, body_block, "T")
-    ctx.builder.add_edge(header, after, "F")
-
+    ctx.builder.register_block(body_block)
     for_body = node.child_by_field_name("body")
     assert for_body is not None, "for_statement must have body"
     brk, cont = _Target(after, ctx.finally_stack), _Target(header, ctx.finally_stack)
@@ -928,12 +935,13 @@ def _build_do_while(
     ctx.builder.register_block(cond_block)
     cond = node.child_by_field_name("condition")
     assert cond is not None, "do_statement must have condition"
-    _add_stmt(cond_block, cond, ctx)
+    # `cond_block` is the FIRST block of the condition's expansion, and stays the re-entry
+    # point for both the body's fall-through and `continue` -- the condition is re-evaluated
+    # every iteration, so its expansion must sit INSIDE the loop, not after it.
+    _build_condition(cond, cond_block, body_block, after, ctx)
 
     for ex in body_exits:
-        ctx.builder.add_edge(ex, cond_block)
-    ctx.builder.add_edge(cond_block, body_block, "T")  # back edge to body
-    ctx.builder.add_edge(cond_block, after, "F")
+        ctx.builder.add_edge(ex, cond_block)  # re-enter at the START of the condition
 
     ctx.builder.register_block(after)
     return [after]

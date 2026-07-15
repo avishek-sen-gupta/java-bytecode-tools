@@ -2637,3 +2637,80 @@ class TestShortCircuitWithNestedBranchOnRHS:
         trace = _cfg(src, "t")
         all_text = " ".join(_trace_texts(trace).values())
         assert "b(n)" in all_text, f"non-branching rhs text vanished: {all_text!r}"
+
+
+# ── build_method_cfg: if/while/for/do-while conditions wired through _build_condition ──
+
+
+class TestConditionsWithBranchingExpressions:
+    def test_switch_expression_in_an_if_condition_is_expanded(self):
+        src = """
+        class T {
+          void t(Object o) { if (switch (o) { case Integer i -> true; default -> false; }) { x(); } }
+          void x() {}
+        }
+        """
+        labels = [e.get("label", "") for e in _cfg(src, "t")["edges"]]
+        assert (
+            "case Integer i" in labels
+        ), f"switch in an if-condition was not expanded: {labels}"
+
+    def test_ternary_in_an_if_condition_is_expanded(self):
+        src = """
+        class T {
+          void t(int n) { if (n > 0 ? a() : b()) { x(); } }
+          boolean a() { return true; } boolean b() { return false; } void x() {}
+        }
+        """
+        trace = _cfg(src, "t")
+        assert _trace_block_with(trace, "a()") != _trace_block_with(
+            trace, "b()"
+        ), "ternary arms collapsed"
+
+
+class TestLoopConditionIsReEvaluated:
+    """THE TRAP. A loop condition runs EVERY iteration. Hoist its expansion before the header and
+    the CFG says it runs once -- well-formed, renders fine, silently WRONG.
+
+    Asserting merely that 'the ternary produced blocks' PASSES on the broken CFG. These tests
+    assert the BACK EDGE's target, which is the only thing that distinguishes the two.
+    """
+
+    SRC = """
+    class T {
+      void t(int n) { while (n > 0 ? a() : b()) { body(); } }
+      boolean a() { return true; } boolean b() { return false; } void body() {}
+    }
+    """
+
+    def test_the_ternary_in_the_condition_is_expanded(self):
+        trace = _cfg(self.SRC, "t")
+        assert _trace_block_with(trace, "a()") != _trace_block_with(
+            trace, "b()"
+        ), "arms collapsed"
+
+    def test_the_back_edge_targets_the_START_of_the_condition_expansion(self):
+        """The body must loop back to where the condition BEGINS being evaluated -- i.e. to the
+        block holding `n > 0` -- not to a later block inside the expansion. Otherwise the ternary
+        is evaluated once and the CFG lies about every iteration after the first."""
+        trace = _cfg(self.SRC, "t")
+        body = _trace_block_with(trace, "body()")
+        cond_start = _trace_block_with(trace, "n > 0")
+        assert cond_start in _trace_succs(trace, body), (
+            f"back edge from body must target the condition's FIRST block {cond_start}; "
+            f"it goes to {_trace_succs(trace, body)}"
+        )
+
+    def test_continue_also_targets_the_start_of_the_condition(self):
+        src = """
+        class T {
+          void t(int n) { while (n > 0 ? a() : b()) { if (n == 1) { continue; } body(); } }
+          boolean a() { return true; } boolean b() { return false; } void body() {}
+        }
+        """
+        trace = _cfg(src, "t")
+        cont = _trace_block_with(trace, "continue;")
+        cond_start = _trace_block_with(trace, "n > 0")
+        assert cond_start in _trace_succs(
+            trace, cont
+        ), f"continue must re-enter the condition at {cond_start}, not {_trace_succs(trace, cont)}"

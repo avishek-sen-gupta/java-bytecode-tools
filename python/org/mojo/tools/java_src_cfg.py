@@ -399,6 +399,62 @@ def _join(exits: list[str], ctx: _BuildContext) -> str:
     return join
 
 
+def _build_condition(
+    node: Node, entry: str, true_target: str, false_target: str, ctx: _BuildContext
+) -> None:
+    """Build `node` as a CONDITION: wire its true outcome to `true_target` and its false
+    outcome to `false_target`.
+
+    `true_target` and `false_target` must already be RESERVED by the caller (they are
+    typically registered after the condition's blocks, to keep block order readable).
+
+    Leaf form: expand any branching subexpression the condition itself contains (so
+    `if (c ? a : b)` becomes a diamond, then a test on its result), then emit the test.
+    """
+    if node.type == "parenthesized_expression":
+        inner = _paren_inner(node)
+        if inner is not None:
+            _build_condition(inner, entry, true_target, false_target, ctx)
+            return
+
+    test = _expand_value(node, entry, ctx)
+    if test == entry:
+        # No branching happened -- `test` is still the block `node` entered on, so it is
+        # safe to echo `node`'s own text onto it. When branching DID happen (e.g. `node`
+        # is itself a ternary), `test` is a join block downstream of its arms: re-echoing
+        # `node`'s full source text there would restate every arm's call on one block.
+        _add_stmt(test, node, ctx)
+    ctx.builder.add_edge(test, true_target, "T")
+    ctx.builder.add_edge(test, false_target, "F")
+
+
+def _expand_ternary(node: Node, entry: str, ctx: _BuildContext) -> str:
+    """`c ? a : b` -- a diamond. The two arms are on OPPOSITE branches and rejoin.
+
+    Collapsing them into one block is what made the CFG assert that both arms run.
+    """
+    cond = node.child_by_field_name("condition")
+    cons = node.child_by_field_name("consequence")
+    alt = node.child_by_field_name("alternative")
+    assert cond is not None and cons is not None and alt is not None
+
+    t_blk = ctx.builder.reserve_block()
+    f_blk = ctx.builder.reserve_block()
+    _build_condition(cond, entry, t_blk, f_blk, ctx)
+
+    ctx.builder.register_block(t_blk)
+    t_end = _expand_value(cons, t_blk, ctx)
+    if t_end == t_blk:
+        _add_stmt(t_end, cons, ctx)
+
+    ctx.builder.register_block(f_blk)
+    f_end = _expand_value(alt, f_blk, ctx)
+    if f_end == f_blk:
+        _add_stmt(f_end, alt, ctx)
+
+    return _join([t_end, f_end], ctx)
+
+
 def _expand_value(node: Node, entry: str, ctx: _BuildContext) -> str:
     """Expand every branching subexpression of `node` that lives in VALUE position.
 
@@ -414,6 +470,9 @@ def _expand_value(node: Node, entry: str, ctx: _BuildContext) -> str:
 
     if node.type == "switch_expression":
         return _join(_build_switch(node, entry, ctx), ctx)
+
+    if node.type == "ternary_expression":
+        return _expand_ternary(node, entry, ctx)
 
     if node.type == "lambda_expression":
         # A lambda's body is DEFERRED -- it runs when the lambda is invoked, not where it
@@ -487,8 +546,16 @@ def _build_stmts(
             # Expand any branching subexpression FIRST: `return switch (o) {...}` and
             # `return c ? a : b` carry real control flow, and this branch is dispatched
             # BEFORE the fall-through `else` where the expansion otherwise happens.
+            before = current
             current = _expand_value(stmt, current, ctx)
-            _add_stmt(current, stmt, ctx)
+            if current == before:
+                # No branching happened -- `current` is still the block the statement
+                # entered on, so it is safe to echo the statement's own text onto it.
+                # When branching DID happen, `current` is a join block downstream of the
+                # arms: re-echoing the full statement's source text there would restate
+                # every arm's call on one block, the exact false-path bug this dispatch
+                # exists to prevent for `switch`/ternary values.
+                _add_stmt(current, stmt, ctx)
             # Leaving the method unwinds every pending finally.
             _jump(current, _Target(), ctx)
             return []

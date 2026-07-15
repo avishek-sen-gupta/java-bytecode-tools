@@ -2131,3 +2131,89 @@ class TestDeferredBodiesAreNotExpanded:
         assert (
             "case Integer i" in labels
         ), f"constructor-argument switch was wrongly pruned: {labels}"
+
+
+# ── build_method_cfg: ternary expressions ────────────────────────────────────
+
+
+def _trace_texts(trace: dict) -> dict[str, str]:
+    """Map block id -> concatenated text of all its statements.
+
+    Named distinctly from the existing `_texts`/`_block_with`/`_succs` helpers above
+    (defined earlier in this file), which operate on a `MethodCfg` object rather than
+    the JSON trace dict `_cfg()` returns here -- same names, different shapes.
+    """
+    return {b["id"]: " ".join(s["text"] for s in b["stmts"]) for b in trace["blocks"]}
+
+
+def _trace_block_with(trace: dict, needle: str) -> str:
+    """The id of the (first) block whose text contains `needle`."""
+    texts = _trace_texts(trace)
+    return next(bid for bid, txt in texts.items() if needle in txt)
+
+
+def _trace_succs(trace: dict, block_id: str) -> set[str]:
+    """Successor block ids of `block_id`."""
+    return {e["toBlock"] for e in trace["edges"] if e["fromBlock"] == block_id}
+
+
+class TestTernary:
+    """`return n > 0 ? pos() : neg();` put BOTH pos() and neg() in one block -- the CFG asserted a
+    path that does not exist. This is not a missing edge (a smaller CFG); it is a FALSE one.
+    """
+
+    SRC = """
+    class T {
+      String t(int n) { return n > 0 ? pos() : neg(); }
+      String pos() { return "p"; }
+      String neg() { return "n"; }
+    }
+    """
+
+    def test_the_two_arms_are_NOT_in_the_same_block(self):
+        """THE bug, stated directly. If any single block holds both calls, the CFG is lying."""
+        trace = _cfg(self.SRC, "t")
+        for bid, txt in _trace_texts(trace).items():
+            assert not (
+                "pos()" in txt and "neg()" in txt
+            ), f"block {bid} claims pos() and neg() BOTH run: {txt!r}"
+
+    def test_the_arms_are_on_opposite_branches_of_the_condition(self):
+        trace = _cfg(self.SRC, "t")
+        cond = _trace_block_with(trace, "n > 0")
+        t_edge = [
+            e
+            for e in trace["edges"]
+            if e["fromBlock"] == cond and e.get("label") == "T"
+        ]
+        f_edge = [
+            e
+            for e in trace["edges"]
+            if e["fromBlock"] == cond and e.get("label") == "F"
+        ]
+        assert (
+            len(t_edge) == 1 and len(f_edge) == 1
+        ), f"condition must branch T/F: {trace['edges']}"
+        assert "pos()" in _trace_texts(trace)[t_edge[0]["toBlock"]]
+        assert "neg()" in _trace_texts(trace)[f_edge[0]["toBlock"]]
+
+    def test_both_arms_rejoin(self):
+        trace = _cfg(self.SRC, "t")
+        pos_b = _trace_block_with(trace, "pos()")
+        neg_b = _trace_block_with(trace, "neg()")
+        assert (
+            _trace_succs(trace, pos_b) == _trace_succs(trace, neg_b) != set()
+        ), "arms must rejoin at one block"
+
+    def test_nested_ternary_in_an_arm(self):
+        src = """
+        class T {
+          String t(int n) { return n > 0 ? (n > 5 ? a() : b()) : c(); }
+          String a() { return "a"; } String b() { return "b"; } String c() { return "c"; }
+        }
+        """
+        trace = _cfg(src, "t")
+        for bid, txt in _trace_texts(trace).items():
+            assert not (
+                "a()" in txt and "b()" in txt
+            ), f"nested arms collapsed in {bid}: {txt!r}"

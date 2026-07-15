@@ -35,7 +35,7 @@ scripts/bytecode.sh build-index \
   --output-dir /tmp/index-tsv
 
 # Then load into DuckDB
-uv --directory python run build-index-db \
+uv run --project python build-index-db \
   --tsv-dir /tmp/index-tsv \
   --db /tmp/program.duckdb
 ```

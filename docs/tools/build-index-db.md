@@ -10,7 +10,7 @@ See [docs/db-index.md](../db-index.md) for the full flag reference, schema, and 
 
 Loads the 19 TSV files produced by `build-index` into a DuckDB database.
 
-**Invocation:** `uv --directory python run build-index-db [options]`
+**Invocation:** `uv run --project python build-index-db [options]`
 
 | Option | Required | Description |
 |--------|----------|-------------|
@@ -18,7 +18,7 @@ Loads the 19 TSV files produced by `build-index` into a DuckDB database.
 | `--db <file>` | yes | Output DuckDB database path |
 
 ```bash
-uv --directory python run build-index-db \
+uv run --project python build-index-db \
   --tsv-dir /tmp/index-tsv \
   --db /tmp/program.duckdb
 ```
@@ -29,14 +29,14 @@ uv --directory python run build-index-db \
 
 Prints row counts for key tables — quick validation that the load succeeded.
 
-**Invocation:** `uv --directory python run index-sanity-check [options]`
+**Invocation:** `uv run --project python index-sanity-check [options]`
 
 | Option | Required | Description |
 |--------|----------|-------------|
 | `--db <file>` | yes | DuckDB database path |
 
 ```bash
-uv --directory python run index-sanity-check --db /tmp/program.duckdb
+uv run --project python index-sanity-check --db /tmp/program.duckdb
 ```
 
 ---
@@ -45,7 +45,7 @@ uv --directory python run index-sanity-check --db /tmp/program.duckdb
 
 DB-backed forward call tree. Emits the same `{nodes, calls, metadata}` flat graph schema as [`calltree`](calltree.md) but queries DuckDB instead of the JSON call graph. Use this for large codebases where the JSON call graph traversal is too slow.
 
-**Invocation:** `uv --directory python run db-fw-calltree [options]`
+**Invocation:** `uv run --project python db-fw-calltree [options]`
 
 | Option | Required | Description |
 |--------|----------|-------------|
@@ -57,7 +57,7 @@ DB-backed forward call tree. Emits the same `{nodes, calls, metadata}` flat grap
 | `--output <file>`, `-o` | no | Write flat graph JSON to file (writes stdout if omitted) |
 
 ```bash
-uv --directory python run db-fw-calltree \
+uv run --project python db-fw-calltree \
   --db /tmp/program.duckdb \
   --class com.example.app.OrderService \
   --method processOrder \
@@ -72,7 +72,7 @@ uv --directory python run db-fw-calltree \
 
 Runs both `calltree` (JSON-based) and `db-fw-calltree` (DuckDB-based) and prints a node/edge diff. Useful for validating that the DB index matches the JSON call graph.
 
-**Invocation:** `uv --directory python run compare-calltrees [options]`
+**Invocation:** `uv run --project python compare-calltrees [options]`
 
 | Option | Required | Description |
 |--------|----------|-------------|
@@ -84,7 +84,7 @@ Runs both `calltree` (JSON-based) and `db-fw-calltree` (DuckDB-based) and prints
 | `--max-depth <n>` | no | Stop both DFS traversals at this depth (default: `0`, meaning unlimited) |
 
 ```bash
-uv --directory python run compare-calltrees \
+uv run --project python compare-calltrees \
   --callgraph callgraph.json \
   --db /tmp/program.duckdb \
   --class com.example.app.OrderService \

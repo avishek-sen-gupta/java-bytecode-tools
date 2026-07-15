@@ -2,7 +2,7 @@
 
 Renders a data dependency slice produced by [`ddg-slice`](ddg-slice.md) as an ASCII tree, DOT graph, or SVG. SVG output uses method clusters and colored edges (LOCAL=black, PARAM=blue, RETURN=green, HEAP=orange).
 
-**Invocation:** `uv --directory python run ddg-format [options]`
+**Invocation:** `uv run --project python ddg-format [options]`
 
 ## Options
 
@@ -48,18 +48,18 @@ root and its subtree is printed one after another, not merged into a single tree
 
 ```bash
 # ASCII tree
-uv --directory python run ddg-format --ascii --input slice.json
+uv run --project python ddg-format --ascii --input slice.json
 
 # SVG
-uv --directory python run ddg-format --svg --input slice.json -o slice.svg
+uv run --project python ddg-format --svg --input slice.json -o slice.svg
 
 # Raw DOT
-uv --directory python run ddg-format --dot --input slice.json
+uv run --project python ddg-format --dot --input slice.json
 
 # Piped from ddg-slice
 scripts/bytecode.sh --prefix com.example. test-fixtures/classes ddg-slice \
   --input ddg-artifact.json \
   --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
   --local-var "orderId" \
-  | uv --directory python run ddg-format --ascii
+  | uv run --project python ddg-format --ascii
 ```

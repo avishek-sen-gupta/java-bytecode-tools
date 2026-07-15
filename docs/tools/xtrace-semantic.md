@@ -2,7 +2,7 @@
 
 Merges duplicate source-line statements, assigns exception clusters, and emits a graph-friendly representation of the sliced CFG with method clusters, per-line nodes, diamond branch nodes, T/F edges, and red cross-cluster edges linking call sites to callee entries.
 
-**Invocation:** `uv --directory python run xtrace-semantic [options]`
+**Invocation:** `uv run --project python xtrace-semantic [options]`
 
 ## Options
 
@@ -119,11 +119,11 @@ there is no `call`/`assign` distinction and no green/beige styling.
 ## Examples
 
 ```bash
-uv --directory python run xtrace-semantic --input slice.json --output semantic.json
+uv run --project python xtrace-semantic --input slice.json --output semantic.json
 
 # Piped
-uv --directory python run xtrace-slice --expand-refs --input forward.json \
-  | uv --directory python run xtrace-semantic \
+uv run --project python xtrace-slice --expand-refs --input forward.json \
+  | uv run --project python xtrace-semantic \
   > semantic.json
 
 # Inspect top-level keys

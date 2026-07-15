@@ -2,7 +2,7 @@
 
 Renders a flat `{nodes, calls, metadata}` call tree graph to DOT, SVG, or PNG. Works with forward call trees, backward call trees, and `jspmap` output — all share the same flat graph schema.
 
-**Invocation:** `uv --directory python run calltree-to-dot [options]`
+**Invocation:** `uv run --project python calltree-to-dot [options]`
 
 ## Options
 
@@ -24,33 +24,33 @@ Renders a flat `{nodes, calls, metadata}` call tree graph to DOT, SVG, or PNG. W
 
 ```bash
 # SVG
-uv --directory python run calltree-to-dot --input calltree.json --svg --output calltree.svg
+uv run --project python calltree-to-dot --input calltree.json --svg --output calltree.svg
 
 # PNG
-uv --directory python run calltree-to-dot --input calltree.json --png --output calltree.png
+uv run --project python calltree-to-dot --input calltree.json --png --output calltree.png
 
 # DOT
-uv --directory python run calltree-to-dot --input calltree.json --output calltree.dot
+uv run --project python calltree-to-dot --input calltree.json --output calltree.dot
 
 # Piped from calltree
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph callgraph.json \
   --from-class com.example.app.OrderService \
   --from-method processOrder \
   --pattern 'com\.example' \
-  | uv --directory python run calltree-to-dot --svg -o calltree.svg
+  | uv run --project python calltree-to-dot --svg -o calltree.svg
 
 # Backward call tree
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph callgraph.json \
   --to-class com.example.app.JdbcOrderRepository \
   --to-method findById \
-  | uv --directory python run calltree-to-dot --svg --output backward.svg
+  | uv run --project python calltree-to-dot --svg --output backward.svg
 
 # JSP map
-uv --directory python run jspmap \
+uv run --project python jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
   --jsp-dir /path/to/jsps \
-  | uv --directory python run calltree-to-dot --svg --output jspmap.svg
+  | uv run --project python calltree-to-dot --svg --output jspmap.svg
 ```

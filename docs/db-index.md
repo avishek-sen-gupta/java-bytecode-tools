@@ -88,7 +88,7 @@ java -Xmx4g \
 ## Step 2 — Load into DuckDB (`build-index-db`)
 
 ```bash
-uv --directory python run build-index-db \
+uv run --project python build-index-db \
   --tsv-dir <output-tsv-dir> \
   --db <path/to/output.duckdb>
 ```
@@ -100,7 +100,7 @@ Drops existing tables, recreates the schema, and loads all 19 TSV files sequenti
 ## Step 3 — Validate (`index-sanity-check`)
 
 ```bash
-uv --directory python run index-sanity-check --db <path/to/output.duckdb>
+uv run --project python index-sanity-check --db <path/to/output.duckdb>
 ```
 
 Prints row counts for key tables to stdout. Non-zero counts confirm the load succeeded.
@@ -127,7 +127,7 @@ Outputs to `output/index.duckdb` and `output/tsv/`.
 Replaces `calltree` for large codebases where loading the full JSON call graph is slow. Reads the call graph directly from the DuckDB index. Produces identical `{nodes, calls, metadata}` output.
 
 ```bash
-uv --directory python run db-fw-calltree \
+uv run --project python db-fw-calltree \
   --db <path/to/index.duckdb> \
   --class <FQCN> \
   --method <method-name> \
@@ -156,7 +156,7 @@ Output schema is identical to `calltree`: `{nodes, calls, metadata}`.
 Runs both `calltree` (JSON call graph) and `db-fw-calltree` (DuckDB) on the same entry point and prints a node/edge diff. Useful for validating that the DB index matches the call graph.
 
 ```bash
-uv --directory python run compare-calltrees \
+uv run --project python compare-calltrees \
   --callgraph <callgraph.json> \
   --db <index.duckdb> \
   --class <FQCN> \

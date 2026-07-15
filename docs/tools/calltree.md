@@ -2,7 +2,7 @@
 
 Walks the call graph from a named entry point (forward) or toward a target method (backward) and emits a flat `{nodes, calls, metadata}` graph. Method nodes and caller→callee edges only — no CFG blocks.
 
-**Invocation:** `uv --directory python run calltree [options]`
+**Invocation:** `uv run --project python calltree [options]`
 
 ## Options
 
@@ -108,7 +108,7 @@ subtree per edge would redraw the whole subtree once per call site, compounding 
 
 ```bash
 # Forward call tree
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph callgraph.json \
   --from-class com.example.app.OrderService \
   --from-method processOrder \
@@ -116,14 +116,14 @@ uv --directory python run calltree \
   > calltree.json
 
 # Backward trace (all callers reaching a target)
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph callgraph.json \
   --to-class com.example.app.JdbcOrderRepository \
   --to-method findById \
   > backward.json
 
 # Bidirectional (from entry to target)
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph callgraph.json \
   --from-class com.example.app.OrderController \
   --from-method handleGet \
@@ -131,20 +131,20 @@ uv --directory python run calltree \
   --to-method findById
 
 # Pipe to ASCII print
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph callgraph.json \
   --from-class com.example.app.OrderService \
   --from-method processOrder \
   --pattern 'com\.example' \
-  | uv --directory python run calltree-print
+  | uv run --project python calltree-print
 
 # Pipe to SVG
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph callgraph.json \
   --from-class com.example.app.OrderService \
   --from-method processOrder \
   --pattern 'com\.example' \
-  | uv --directory python run calltree-to-dot --svg -o calltree.svg
+  | uv run --project python calltree-to-dot --svg -o calltree.svg
 ```
 
 ## Notes

@@ -169,18 +169,18 @@ merges the results with `merge-beans`. It exists so the two-step "parse each con
 pattern doesn't have to be repeated inline at every call site (see the diagram's `psc_web` /
 `psc_srv` subgraphs). Because it shells out to `parse-spring-beans` and `merge-beans` by their
 bare command names internally, it requires those console scripts to already be on `PATH` — i.e.
-an activated `python` venv — rather than going through `uv --directory python run`.
+an activated `python` venv — rather than going through `uv run --project python`.
 
 ## Composition Example
 
 The commands below follow [`docs/tools/jspmap.md`](tools/jspmap.md)'s convention and are invoked
-via `uv --directory python run <tool>`. The one exception is `parse-spring-configs.sh` itself
+via `uv run --project python <tool>`. The one exception is `parse-spring-configs.sh` itself
 (see above): since it internally calls `parse-spring-beans`/`merge-beans` as bare commands, running
 it — and therefore this whole example — requires an activated venv (e.g. `source
 python/.venv/bin/activate`) so those commands resolve on `PATH`.
 
 ```bash
-UV="uv --directory python run"
+UV="uv run --project python"
 
 # 0. Get config paths from web.xml
 FACES_CFG=$($UV parse-web-xml --web-xml ClientWar/WEB-INF/web.xml --faces)

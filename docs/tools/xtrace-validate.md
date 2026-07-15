@@ -2,7 +2,7 @@
 
 Validates semantic graph output produced by [`xtrace-semantic`](xtrace-semantic.md). Exits non-zero if validation fails.
 
-**Invocation:** `uv --directory python run xtrace-validate [options]`
+**Invocation:** `uv run --project python xtrace-validate [options]`
 
 ## Options
 
@@ -23,10 +23,10 @@ for its side effect (a non-zero exit / stderr violations on failure), without al
 flowing to the next stage:
 
 ```bash
-uv --directory python run xtrace-slice --expand-refs --input forward.json \
-  | uv --directory python run xtrace-semantic \
-  | uv --directory python run xtrace-validate \
-  | uv --directory python run xtrace-semantic-to-dot --output trace.svg
+uv run --project python xtrace-slice --expand-refs --input forward.json \
+  | uv run --project python xtrace-semantic \
+  | uv run --project python xtrace-validate \
+  | uv run --project python xtrace-semantic-to-dot --output trace.svg
 ```
 
 Violations are logged to stderr, one per line, in the form:
@@ -48,10 +48,10 @@ omit the `:node_id` suffix and print as `[kind] method — message`.
 ## Examples
 
 ```bash
-uv --directory python run xtrace-validate --input semantic.json
+uv run --project python xtrace-validate --input semantic.json
 
 # Piped
-uv --directory python run xtrace-slice --expand-refs --input forward.json \
-  | uv --directory python run xtrace-semantic \
-  | uv --directory python run xtrace-validate
+uv run --project python xtrace-slice --expand-refs --input forward.json \
+  | uv run --project python xtrace-semantic \
+  | uv run --project python xtrace-validate
 ```

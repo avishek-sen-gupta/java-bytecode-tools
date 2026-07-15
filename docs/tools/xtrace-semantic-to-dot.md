@@ -2,7 +2,7 @@
 
 Renders a semantic CFG graph to DOT, SVG, or PNG. Produces one subgraph cluster per method, per-line nodes colored by `NodeKind` (white=plain, light-blue diamond=branch, red dashed=cycle, grey dashed=ref, yellow dashed=extern), T/F edge labels (green=T, red=F), and red/bold drilldown edges linking call-site nodes to callee entry nodes (including across method-cluster boundaries).
 
-**Invocation:** `uv --directory python run xtrace-semantic-to-dot [options]`
+**Invocation:** `uv run --project python xtrace-semantic-to-dot [options]`
 
 ## Options
 
@@ -50,22 +50,22 @@ the cluster has member nodes).
 
 ```bash
 # Write SVG
-uv --directory python run xtrace-semantic-to-dot --input semantic.json --output trace.svg
+uv run --project python xtrace-semantic-to-dot --input semantic.json --output trace.svg
 
 # Write PNG
-uv --directory python run xtrace-semantic-to-dot --input semantic.json --output trace.png
+uv run --project python xtrace-semantic-to-dot --input semantic.json --output trace.png
 
 # Write DOT
-uv --directory python run xtrace-semantic-to-dot --input semantic.json --output trace.dot
+uv run --project python xtrace-semantic-to-dot --input semantic.json --output trace.dot
 
 # Orthogonal edges
-uv --directory python run xtrace-semantic-to-dot \
+uv run --project python xtrace-semantic-to-dot \
   --input semantic.json \
   --output trace.svg \
   --splines ortho
 
 # Piped from semantic generation
-uv --directory python run xtrace-slice --expand-refs --input forward.json \
-  | uv --directory python run xtrace-semantic \
-  | uv --directory python run xtrace-semantic-to-dot --output trace.svg
+uv run --project python xtrace-slice --expand-refs --input forward.json \
+  | uv run --project python xtrace-semantic \
+  | uv run --project python xtrace-semantic-to-dot --output trace.svg
 ```

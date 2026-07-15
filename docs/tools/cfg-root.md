@@ -2,7 +2,7 @@
 
 Picks a root method from a [`cfg-index`](cfg-index.md) flat dump, performs reachability analysis (DFS following `ref: true` children), and produces the standard `{ trace, refIndex }` envelope consumed by [`xtrace-slice`](xtrace-slice.md).
 
-**Invocation:** `uv --directory python run cfg-root [options]`
+**Invocation:** `uv run --project python cfg-root [options]`
 
 ## Options
 
@@ -81,21 +81,21 @@ One of two sources, selected by which option is passed:
 
 ```bash
 # By method name
-uv --directory python run cfg-root \
+uv run --project python cfg-root \
   --input cfg-index.json \
   --from com.example.app.OrderService \
   --from-method processOrder \
   --output forward.json
 
 # By source line (use dump to find it; required when the name is overloaded)
-uv --directory python run cfg-root \
+uv run --project python cfg-root \
   --input cfg-index.json \
   --from com.example.app.OrderService \
   --from-line 17 \
   --output forward.json
 
 # From a DuckDB index instead of cfg-index JSON
-uv --directory python run cfg-root \
+uv run --project python cfg-root \
   --db program.duckdb \
   --from com.example.app.OrderService \
   --from-method processOrder \

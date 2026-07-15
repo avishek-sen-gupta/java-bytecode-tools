@@ -11,7 +11,7 @@ See [docs/j2ee-pipeline.md](../j2ee-pipeline.md) for the full dependency diagram
 Parses `faces-config.xml` → JSF managed beans in UnifiedBeans format (fqcn, scope, entry-point metadata).
 
 ```bash
-uv --directory python run parse-faces-config \
+uv run --project python parse-faces-config \
   --faces-config /path/to/faces-config.xml \
   --ctags ctags.json \    # optional
   > jsf-beans.json
@@ -24,7 +24,7 @@ uv --directory python run parse-faces-config \
 Parses `faces-config.xml` → navigation rules `{from, outcome, to_view}`.
 
 ```bash
-uv --directory python run parse-jsf-navigation \
+uv run --project python parse-jsf-navigation \
   --faces-config /path/to/faces-config.xml \
   > nav-rules.json
 ```
@@ -36,7 +36,7 @@ uv --directory python run parse-jsf-navigation \
 Parses `applicationContext_*.xml` (following `<import>`) → UnifiedBeans with explicit wiring from `<property ref>`.
 
 ```bash
-uv --directory python run parse-spring-beans \
+uv run --project python parse-spring-beans \
   --config /path/to/applicationContext.xml \
   > spring-beans.json
 ```
@@ -48,7 +48,7 @@ uv --directory python run parse-spring-beans \
 Filters spring-beans to `HttpInvokerProxyFactoryBean` entries → URL tails + service interfaces.
 
 ```bash
-uv --directory python run extract-http-invokers \
+uv run --project python extract-http-invokers \
   --beans spring-beans.json \
   > proxies.json
 ```
@@ -60,7 +60,7 @@ uv --directory python run extract-http-invokers \
 Parses `remoting-servlet.xml` → URL tail → service interface + implementation ref.
 
 ```bash
-uv --directory python run parse-remoting-config \
+uv run --project python parse-remoting-config \
   --remoting-config /path/to/remoting-servlet.xml \
   > endpoints.json
 ```
@@ -72,7 +72,7 @@ uv --directory python run parse-remoting-config \
 Joins client-side HttpInvoker proxies with server-side remoting endpoints on URL tail.
 
 ```bash
-uv --directory python run bridge-cross-war \
+uv run --project python bridge-cross-war \
   --proxies proxies.json \
   --endpoints endpoints.json \
   > bridges.json
@@ -85,7 +85,7 @@ uv --directory python run bridge-cross-war \
 Scans Spring bean source files for `getBean("literal")` calls (tree-sitter AST, no regex) → UnifiedBeans with implicit wiring.
 
 ```bash
-uv --directory python run scan-getbean \
+uv run --project python scan-getbean \
   --beans spring-beans.json \
   --source-root /path/to/src \
   > spring-beans-wired.json
@@ -98,7 +98,7 @@ uv --directory python run scan-getbean \
 Merges multiple UnifiedBeans inputs (JSF + Spring) with JSF-first conflict resolution.
 
 ```bash
-uv --directory python run merge-beans \
+uv run --project python merge-beans \
   --jsf jsf-beans.json \
   --spring spring-beans-wired.json \
   --output unified-beans.json
@@ -113,7 +113,7 @@ Multiple `--spring` flags are accepted.
 Extracts `faces-config.xml` or Spring config paths declared in `web.xml`.
 
 ```bash
-uv --directory python run parse-web-xml \
+uv run --project python parse-web-xml \
   --web-xml /path/to/web.xml \
   --spring    # extract Spring config paths
 ```
@@ -124,7 +124,7 @@ uv --directory python run parse-web-xml \
 
 Maps JSP EL actions through the call graph using a UnifiedBeans registry. Emits the same flat `{nodes, calls, metadata}` schema as [`calltree`](calltree.md).
 
-**Invocation:** `uv --directory python run jspmap [options]`
+**Invocation:** `uv run --project python jspmap [options]`
 
 ### Options
 
@@ -143,25 +143,25 @@ Maps JSP EL actions through the call graph using a UnifiedBeans registry. Emits 
 
 ```bash
 # Basic (piped from merge-beans)
-uv --directory python run merge-beans \
+uv run --project python merge-beans \
   --jsf jsf-beans.json \
   --spring spring-beans.json \
-  | uv --directory python run jspmap \
+  | uv run --project python jspmap \
       --jsp-dir /path/to/jsps \
       --beans - \
       --call-graph callgraph.json \
-      | uv --directory python run calltree-print
+      | uv run --project python calltree-print
 
 # With pattern and rendering
-uv --directory python run jspmap \
+uv run --project python jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
   --jsp-dir /path/to/jsps \
   --pattern '^com\.example\.' \
-  | uv --directory python run calltree-to-dot --svg --output jspmap.svg
+  | uv run --project python calltree-to-dot --svg --output jspmap.svg
 
 # Single JSP with includes
-uv --directory python run jspmap \
+uv run --project python jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
   --jsp-dir /path/to/jsps \
@@ -189,31 +189,31 @@ WEB=ClientWar/WEB-INF
 APP=ServerWar/WEB-INF
 
 # Entry points: JSF managed beans
-uv --directory python run parse-faces-config \
+uv run --project python parse-faces-config \
   --faces-config $WEB/faces-config.xml > jsf-beans.json
 
 # Cross-WAR bridge
-uv --directory python run parse-spring-beans \
+uv run --project python parse-spring-beans \
   --config $WEB/applicationContext.xml > spring-beans-web.json
-uv --directory python run extract-http-invokers \
+uv run --project python extract-http-invokers \
   --beans spring-beans-web.json > proxies.json
-uv --directory python run parse-remoting-config \
+uv run --project python parse-remoting-config \
   --remoting-config $APP/remoting-servlet.xml > endpoints.json
-uv --directory python run bridge-cross-war \
+uv run --project python bridge-cross-war \
   --proxies proxies.json --endpoints endpoints.json > bridges.json
 
 # Merge and scan for implicit wiring
-uv --directory python run merge-beans \
+uv run --project python merge-beans \
   --jsf jsf-beans.json --spring spring-beans-web.json > merged.json
-uv --directory python run scan-getbean \
+uv run --project python scan-getbean \
   --beans merged.json --source-root ClientWar/src > scanned.json
-uv --directory python run merge-beans \
+uv run --project python merge-beans \
   --spring merged.json --spring scanned.json > unified-beans.json
 
 # Map JSP actions through the call graph
-uv --directory python run jspmap \
+uv run --project python jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
   --jsp-dir ClientWar/WebContent \
-  | uv --directory python run calltree-to-dot --svg --output jspmap.svg
+  | uv run --project python calltree-to-dot --svg --output jspmap.svg
 ```

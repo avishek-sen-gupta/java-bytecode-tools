@@ -115,7 +115,7 @@ scripts/bytecode.sh --prefix com.example. test-fixtures/classes ddg-slice \
   --output slice.json
 
 # Full piped pipeline
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph callgraph.json \
   --from-class com.example.app.OrderController \
   --from-method handleGet \

@@ -2,7 +2,7 @@
 
 Executes a sequence of Prolog micro-passes that transform and lift the Prolog fact base produced by [`prolog-emit`](prolog-emit.md). Each pass is a `.pl` module in `prolog/passes/` exporting `run_pass/0`.
 
-**Invocation:** `uv --directory python run prolog-runner [options]`
+**Invocation:** `uv run --project python prolog-runner [options]`
 
 ## Status: only `type-simplify` is implemented today
 
@@ -59,13 +59,13 @@ actually implemented):
 
 ```bash
 # Run the only implemented pass
-uv --directory python run prolog-runner \
+uv run --project python prolog-runner \
   --input prolog/test-fixtures/type_simplify_input.pl \
   --output transformed.pl \
   --passes type-simplify
 
 # Keep intermediates for debugging
-uv --directory python run prolog-runner \
+uv run --project python prolog-runner \
   --input prolog/test-fixtures/type_simplify_input.pl \
   --output transformed.pl \
   --passes type-simplify \

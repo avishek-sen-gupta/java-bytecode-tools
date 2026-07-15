@@ -2,7 +2,7 @@
 
 Enumerates all source-to-sink execution paths through a sliced CFG, producing source-enriched step sequences with branch outcome indicators. Inlines child method steps at call sites for interprocedural paths.
 
-**Invocation:** `uv --directory python run xtrace-src-flat-paths [options]`
+**Invocation:** `uv run --project python xtrace-src-flat-paths [options]`
 
 ## Options
 
@@ -64,16 +64,16 @@ on when `sliceParams` is populated (only when `--from`/`--to` are supplied — a
 ## Examples
 
 ```bash
-uv --directory python run xtrace-src-flat-paths \
+uv run --project python xtrace-src-flat-paths \
   --source-root /path/to/project \
   --input sliced.json \
   --output paths.json
 
 # Piped from xtrace-slice
-uv --directory python run xtrace-slice --expand-refs \
+uv run --project python xtrace-slice --expand-refs \
   --to com.example.app.JdbcOrderRepository \
   --input forward.json \
-  | uv --directory python run xtrace-src-flat-paths \
+  | uv run --project python xtrace-src-flat-paths \
       --source-root /path/to/project \
       --output paths.json
 

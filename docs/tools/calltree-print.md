@@ -2,7 +2,7 @@
 
 Renders a flat `{nodes, calls, metadata}` call tree graph as an ASCII tree.
 
-**Invocation:** `uv --directory python run calltree-print [options]`
+**Invocation:** `uv run --project python calltree-print [options]`
 
 ## Options
 
@@ -17,13 +17,13 @@ Renders a flat `{nodes, calls, metadata}` call tree graph as an ASCII tree.
 ## Examples
 
 ```bash
-uv --directory python run calltree-print --input calltree.json
+uv run --project python calltree-print --input calltree.json
 
 # Piped from calltree
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph callgraph.json \
   --from-class com.example.app.OrderService \
   --from-method processOrder \
   --pattern 'com\.example' \
-  | uv --directory python run calltree-print
+  | uv run --project python calltree-print
 ```

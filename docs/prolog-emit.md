@@ -45,7 +45,7 @@ bytecode (.class)
 
 ### Step 0: Set up variables
 
-`uv --directory python run <tool>` runs the tool with its **current working directory set to
+`uv run --project python <tool>` runs the tool with its **current working directory set to
 `python/`**, not wherever you invoked it from. If you pass relative filenames, they resolve
 against `python/`, not against your shell's cwd — and Java-tool commands (`scripts/bytecode.sh`)
 do *not* change directory, so a relative output path from one step can silently land somewhere
@@ -81,12 +81,12 @@ the `ref: true` leaves in that envelope with their full method bodies.
 scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
   cfg-index --call-graph "$OUT/callgraph.json" --cfg-output "$OUT/cfg-index.json"
 
-uv --directory python run cfg-root \
+uv run --project python cfg-root \
   --input "$OUT/cfg-index.json" \
   --from "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
   --output "$OUT/forward.json"
 
-uv --directory python run xtrace-slice --expand-refs \
+uv run --project python xtrace-slice --expand-refs \
   --input "$OUT/forward.json" --output "$OUT/expanded.json"
 ```
 
@@ -98,7 +98,7 @@ uv --directory python run xtrace-slice --expand-refs \
 enriches it with per-method data dependency graphs and CFG edges.
 
 ```bash
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph "$OUT/callgraph.json" \
   --from-class "$ENTRY_CLASS" \
   --from-method "$ENTRY_METHOD" \
@@ -112,7 +112,7 @@ scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
 Or piped:
 
 ```bash
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph "$OUT/callgraph.json" \
   --from-class "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
   --pattern "${PREFIX%.}" \
@@ -127,7 +127,7 @@ uv --directory python run calltree \
 Step 2.
 
 ```bash
-uv --directory python run ast-emit \
+uv run --project python ast-emit \
   --calltree "$OUT/calltree.json" \
   --source-dir /path/to/source \
   --output "$OUT/ast.json"
@@ -136,7 +136,7 @@ uv --directory python run ast-emit \
 ### Step 4: Emit Prolog facts
 
 ```bash
-uv --directory python run prolog-emit \
+uv run --project python prolog-emit \
   --cfg "$OUT/expanded.json" \
   --ddg "$OUT/ddg-artifact.json" \
   --ast "$OUT/ast.json" \
@@ -171,7 +171,7 @@ swipl -g "consult('$OUT/facts.pl'), data_flows(EP, M, FS, M, TS, Kind), \
 this writing only the `type-simplify` pass is implemented — see that doc for current status.
 
 ```bash
-uv --directory python run prolog-runner \
+uv run --project python prolog-runner \
   --input "$OUT/facts.pl" --output "$OUT/transformed.pl" --passes type-simplify
 ```
 
@@ -192,15 +192,15 @@ scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
 scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
   cfg-index --call-graph "$OUT/callgraph.json" --cfg-output "$OUT/cfg-index.json"
 
-uv --directory python run cfg-root \
+uv run --project python cfg-root \
   --input "$OUT/cfg-index.json" \
   --from "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
   --output "$OUT/forward.json"
 
-uv --directory python run xtrace-slice --expand-refs \
+uv run --project python xtrace-slice --expand-refs \
   --input "$OUT/forward.json" --output "$OUT/expanded.json"
 
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph "$OUT/callgraph.json" \
   --from-class "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
   --pattern 'com\.example' \
@@ -210,12 +210,12 @@ cat "$OUT/calltree.json" \
   | scripts/bytecode.sh --prefix "$PREFIX" "$CP" ddg-inter-cfg \
   > "$OUT/ddg-artifact.json"
 
-uv --directory python run ast-emit \
+uv run --project python ast-emit \
   --calltree "$OUT/calltree.json" \
   --source-dir /path/to/source \
   --output "$OUT/ast.json"
 
-uv --directory python run prolog-emit \
+uv run --project python prolog-emit \
   --cfg "$OUT/expanded.json" --ddg "$OUT/ddg-artifact.json" --ast "$OUT/ast.json" \
   --output "$OUT/facts.pl"
 

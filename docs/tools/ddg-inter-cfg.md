@@ -142,7 +142,7 @@ Existing artifacts on disk must be regenerated after upgrading.
 
 ```bash
 # Piped from calltree
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph callgraph.json \
   --from-class com.example.app.OrderService \
   --from-method processOrder \
@@ -151,7 +151,7 @@ uv --directory python run calltree \
   > ddg-artifact.json
 
 # With heap edges
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph callgraph.json \
   --from-class com.example.app.OrderService \
   --from-method processOrder \

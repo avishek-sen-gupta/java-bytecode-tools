@@ -2,7 +2,7 @@
 
 Extracts AST facts from Java source files for the methods in a `calltree` flat graph. Used as input to [`prolog-emit`](prolog-emit.md).
 
-**Invocation:** `uv --directory python run ast-emit [options]`
+**Invocation:** `uv run --project python ast-emit [options]`
 
 ## Options
 
@@ -97,13 +97,13 @@ object carries a flat tree-sitter `nodes` list (with `parent`/`children` links) 
 
 ```bash
 # Auto-discover source roots
-uv --directory python run ast-emit \
+uv run --project python ast-emit \
   --source-root /path/to/project \
   --calltree expanded.json \
   --output ast.json
 
 # Explicit source directories (multi-module)
-uv --directory python run ast-emit \
+uv run --project python ast-emit \
   --source-dir src/main/java \
   --source-dir module-b/src/main/java \
   --calltree expanded.json \

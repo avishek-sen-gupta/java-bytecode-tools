@@ -91,7 +91,7 @@ flowchart LR
 | `symbol-types` | [tools/symbol-types.md](tools/symbol-types.md) |
 | `call-target-repetition` | [tools/call-target-repetition.md](tools/call-target-repetition.md) |
 
-### Python (`uv --directory python run <tool>`)
+### Python (`uv run --project python <tool>`)
 
 #### CFG pipeline
 

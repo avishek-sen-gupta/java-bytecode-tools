@@ -2,7 +2,7 @@
 
 Builds an intraprocedural CFG from a Java source file using tree-sitter. Handles all major control flow constructs without requiring compiled bytecode.
 
-**Invocation:** `uv --directory python run java-src-cfg [options]`
+**Invocation:** `uv run --project python java-src-cfg [options]`
 
 ## Supported Constructs
 
@@ -68,7 +68,7 @@ Block `id`s are uppercase (`B0`, `B1`, ...). Edge keys are `fromBlock`/`toBlock`
 ## Examples
 
 ```bash
-uv --directory python run java-src-cfg \
+uv run --project python java-src-cfg \
   --source-file src/main/java/com/example/app/OrderService.java \
   --class com.example.app.OrderService \
   --method processOrder \
@@ -76,7 +76,7 @@ uv --directory python run java-src-cfg \
 
 # Disambiguate an overloaded method by its declaration line
 # (OverloadedService has process(int) at line 5 and process(String) at line 9)
-uv --directory python run java-src-cfg \
+uv run --project python java-src-cfg \
   --source-file src/main/java/com/example/app/OverloadedService.java \
   --class com.example.app.OverloadedService \
   --method process \

@@ -2,7 +2,7 @@
 
 Pretty-prints the backward call chains emitted by `calltree` in backward mode.
 
-**Invocation:** `uv --directory python run frames-print [options]`
+**Invocation:** `uv run --project python frames-print [options]`
 
 ## Options
 
@@ -45,15 +45,15 @@ the call graph didn't resolve a specific call-site line for that edge.
 ## Examples
 
 ```bash
-uv --directory python run frames-print --input backward.json
+uv run --project python frames-print --input backward.json
 
 # Write to file
-uv --directory python run frames-print --input backward.json --output backward.txt
+uv run --project python frames-print --input backward.json --output backward.txt
 
 # Piped from calltree backward mode
-uv --directory python run calltree \
+uv run --project python calltree \
   --callgraph callgraph.json \
   --to-class com.example.app.JdbcOrderRepository \
   --to-method findById \
-  | uv --directory python run frames-print
+  | uv run --project python frames-print
 ```

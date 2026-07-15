@@ -2,7 +2,7 @@
 
 Adds a `source` field to every semantic graph node containing the collapsed single-line text of the Java statement at that node's source line (truncated to 120 characters). Useful for producing human-readable graph output without a separate source lookup step.
 
-**Invocation:** `uv --directory python run xtrace-source-enrich [options]`
+**Invocation:** `uv run --project python xtrace-source-enrich [options]`
 
 ## Options
 
@@ -53,20 +53,20 @@ Progress is logged to stderr at DEBUG level: `[parsed]` per file loaded, `[not-f
 
 ```bash
 # Standard Maven multi-module project
-uv --directory python run xtrace-source-enrich \
+uv run --project python xtrace-source-enrich \
   --input semantic.json \
   --output semantic-enriched.json \
   --source-root /path/to/project
 
 # Non-standard layout (src/ directly, not src/main/java)
-uv --directory python run xtrace-source-enrich \
+uv run --project python xtrace-source-enrich \
   --input semantic.json \
   --output semantic-enriched.json \
   --source-root /path/to/project \
   --source-pattern "*/src"
 
 # Explicit source dirs (multi-module)
-uv --directory python run xtrace-source-enrich \
+uv run --project python xtrace-source-enrich \
   --input semantic.json \
   --output semantic-enriched.json \
   --source-dir /path/to/module-a/src/main/java \

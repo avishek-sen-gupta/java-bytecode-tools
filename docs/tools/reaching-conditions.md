@@ -8,7 +8,7 @@ This is a Python tool, not a Java CLI subcommand — it consumes a `xtrace-slice
 artifact plus a DuckDB program-model index (from [`build-index`](build-index.md) +
 [`build-index-db`](build-index-db.md)) instead of running against bytecode directly.
 
-**Invocation:** `uv --directory python run reaching-conditions --cfg <file> --db <file> [options]`
+**Invocation:** `uv run --project python reaching-conditions --cfg <file> --db <file> [options]`
 
 ## Options
 
@@ -73,7 +73,7 @@ line number).
 ```bash
 # Build the program-model index once
 scripts/bytecode.sh build-index --input test-fixtures/classes --output-dir /tmp/index-tsv
-uv --directory python run build-index-db --tsv-dir /tmp/index-tsv --db /tmp/program.duckdb
+uv run --project python build-index-db --tsv-dir /tmp/index-tsv --db /tmp/program.duckdb
 
 # Build the whole-program call graph and cfg-index
 scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
@@ -82,19 +82,19 @@ scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
 
 # Root the trace at processOrder, then intraprocedural-slice from
 # its entry (line 17) to the sink line (23) — --from and --to are the same class
-uv --directory python run cfg-root \
+uv run --project python cfg-root \
   --input cfg-index.json \
   --from com.example.app.OrderService --from-method processOrder \
   --output forward.json
 
-uv --directory python run xtrace-slice \
+uv run --project python xtrace-slice \
   --input forward.json \
   --from com.example.app.OrderService --from-line 17 \
   --to com.example.app.OrderService --to-line 23 \
   --output slice.json
 
 # Enumerate reaching conditions
-uv --directory python run reaching-conditions \
+uv run --project python reaching-conditions \
   --cfg slice.json \
   --db /tmp/program.duckdb \
   --output conditions.json

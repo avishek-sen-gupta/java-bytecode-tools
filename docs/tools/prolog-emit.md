@@ -2,7 +2,7 @@
 
 Converts CFG, DDG, and AST analysis into a self-contained Prolog/Datalog fact base queryable with SWI-Prolog. Full fact vocabulary and design rationale: [docs/prolog-emit.md](../prolog-emit.md).
 
-**Invocation:** `uv --directory python run prolog-emit [options]`
+**Invocation:** `uv run --project python prolog-emit [options]`
 
 ## Options
 
@@ -28,7 +28,7 @@ A `.pl` file of Prolog facts using short IDs (`m1`, `c1`, `f1`) from a decompose
 ## Examples
 
 ```bash
-uv --directory python run prolog-emit \
+uv run --project python prolog-emit \
   --cfg expanded.json \
   --ddg ddg-artifact.json \
   --ast ast.json \

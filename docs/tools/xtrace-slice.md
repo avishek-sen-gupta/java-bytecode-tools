@@ -2,7 +2,7 @@
 
 Consolidates ref expansion, interprocedural slicing, and intraprocedural slicing into a single command. Operations execute in this order: `--expand-refs` → navigate to `--from` subtree → prune/slice to `--to`.
 
-**Invocation:** `uv --directory python run xtrace-slice [options]`
+**Invocation:** `uv run --project python xtrace-slice [options]`
 
 ## Options
 
@@ -69,21 +69,21 @@ that downstream tool; add `--to`/`--from` (even a broad one) to produce `slicePa
 
 ```bash
 # Expand refs only
-uv --directory python run xtrace-slice --expand-refs --input forward.json --output expanded.json
+uv run --project python xtrace-slice --expand-refs --input forward.json --output expanded.json
 
 # Interprocedural slice: paths reaching a class
-uv --directory python run xtrace-slice \
+uv run --project python xtrace-slice \
   --input forward.json \
   --to com.example.app.JdbcOrderRepository \
   --output slice.json
 
 # Expand refs + interprocedural slice in one step
-uv --directory python run xtrace-slice --expand-refs \
+uv run --project python xtrace-slice --expand-refs \
   --to com.example.app.JdbcOrderRepository \
   --input forward.json --output slice.json
 
 # Intraprocedural slice (same class, between two lines)
-uv --directory python run xtrace-slice \
+uv run --project python xtrace-slice \
   --input forward.json \
   --from com.example.app.OrderService \
   --to com.example.app.OrderService \
@@ -91,11 +91,11 @@ uv --directory python run xtrace-slice \
   --output intra.json
 
 # Full pipeline piped
-uv --directory python run xtrace-slice --expand-refs \
+uv run --project python xtrace-slice --expand-refs \
   --to com.example.app.JdbcOrderRepository \
   --input forward.json \
-  | uv --directory python run xtrace-semantic \
-  | uv --directory python run xtrace-semantic-to-dot --output trace.svg
+  | uv run --project python xtrace-semantic \
+  | uv run --project python xtrace-semantic-to-dot --output trace.svg
 ```
 
 ## Notes

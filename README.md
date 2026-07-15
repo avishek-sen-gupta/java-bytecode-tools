@@ -68,7 +68,7 @@ scripts/bytecode.sh [--prefix <package-prefix>]... <classpath> <subcommand> [opt
 
 - `--prefix` limits analysis to classes whose name starts with the given prefix; repeatable — a class is included if it matches any given prefix
 - Java commands write JSON to stdout; use `--output <file>` to write a file
-- Python tools: `uv --directory python run <tool>`; read stdin when `--input` is omitted, write stdout when `--output` is omitted
+- Python tools: `uv run --project python <tool>`; read stdin when `--input` is omitted, write stdout when `--output` is omitted. `--project python` tells `uv` where the project lives **without changing the working directory**, so relative `--input`/`--output` paths resolve against the directory you run from — the same place the Java tools write their output. (Do **not** use `uv --directory python run`: `--directory` *cd*s into `python/` first, so a relative `--input callgraph.json` would be looked up under `python/` and not found.) All examples below assume you run from the repository root.
 
 ## Quick Start
 
@@ -83,15 +83,15 @@ scripts/bytecode.sh --prefix com.example. "$CP" buildcg --output callgraph.json
 # Build whole-program CFG index, root at entry point, slice and render
 scripts/bytecode.sh --prefix com.example. "$CP" \
   cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
-uv --directory python run cfg-root \
+uv run --project python cfg-root \
   --input cfg-index.json \
   --from com.example.app.OrderService --from-method processOrder \
   --output forward.json
-uv --directory python run xtrace-slice --expand-refs \
+uv run --project python xtrace-slice --expand-refs \
   --to com.example.app.JdbcOrderRepository \
   --input forward.json \
-  | uv --directory python run xtrace-semantic \
-  | uv --directory python run xtrace-semantic-to-dot --output trace.svg
+  | uv run --project python xtrace-semantic \
+  | uv run --project python xtrace-semantic-to-dot --output trace.svg
 ```
 
 ### Analyzing a WAR file
@@ -245,7 +245,7 @@ Or individually:
 
 ```bash
 cd java && mvn test -q
-uv --directory python run pytest tests/ -q
+uv run --project python pytest tests/ -q
 bash test-fixtures/run-e2e.sh
 ```
 

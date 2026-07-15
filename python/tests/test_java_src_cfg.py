@@ -2714,3 +2714,116 @@ class TestLoopConditionIsReEvaluated:
         assert cond_start in _trace_succs(
             trace, cont
         ), f"continue must re-enter the condition at {cond_start}, not {_trace_succs(trace, cont)}"
+
+
+class TestForLoopConditionIsReEvaluated:
+    """THE SAME TRAP as `TestLoopConditionIsReEvaluated`, for `for`. `_build_for` got the same
+    header-first-block fix as `_build_while` (see its comment: 'a loop condition is re-evaluated
+    EVERY iteration'), but nothing asserted the back edge's target for `for` -- every existing
+    `for` test uses a plain condition (`i < n`), so a future hoist of the `for` condition's
+    expansion before `header` would pass the whole suite silently.
+
+    `_build_for` builds no separate 'update' block: `i++` is not modelled as its own block, and
+    the body's exit edges go directly to `header` (confirmed by inspecting the builder's output
+    for the SRC below). So the back edge here is body -> header, exactly like `while`.
+    """
+
+    SRC = """
+    class T {
+      void t(int n) { for (int i = 0; n > 0 ? a() : b(); i++) { body(); } }
+      boolean a() { return true; } boolean b() { return false; } void body() {}
+    }
+    """
+
+    def test_the_ternary_in_the_condition_is_expanded(self):
+        trace = _cfg(self.SRC, "t")
+        assert _trace_block_with(trace, "a()") != _trace_block_with(
+            trace, "b()"
+        ), "arms collapsed"
+
+    def test_the_back_edge_targets_the_START_of_the_condition_expansion(self):
+        """The body (after the update `i++`, which the builder does not model as its own
+        block) must loop back to where the condition BEGINS being evaluated -- i.e. to the
+        block holding `n > 0` -- not to a later block inside the ternary diamond. Otherwise the
+        ternary is evaluated once and the CFG lies about every iteration after the first.
+        """
+        trace = _cfg(self.SRC, "t")
+        body = _trace_block_with(trace, "body()")
+        cond_start = _trace_block_with(trace, "n > 0")
+        assert cond_start in _trace_succs(trace, body), (
+            f"back edge from body must target the condition's FIRST block {cond_start}; "
+            f"it goes to {_trace_succs(trace, body)}"
+        )
+
+    def test_continue_also_targets_the_start_of_the_condition(self):
+        src = """
+        class T {
+          void t(int n) { for (int i = 0; n > 0 ? a() : b(); i++) { if (n == 1) { continue; } body(); } }
+          boolean a() { return true; } boolean b() { return false; } void body() {}
+        }
+        """
+        trace = _cfg(src, "t")
+        cont = _trace_block_with(trace, "continue;")
+        cond_start = _trace_block_with(trace, "n > 0")
+        assert cond_start in _trace_succs(
+            trace, cont
+        ), f"continue must re-enter the condition at {cond_start}, not {_trace_succs(trace, cont)}"
+
+
+class TestDoWhileLoopConditionIsReEvaluated:
+    """THE SAME TRAP as `TestLoopConditionIsReEvaluated`, for `do-while`. A do-while's condition
+    sits at the BOTTOM of the loop but is re-tested every iteration exactly like `while`'s: the
+    body's fall-through and `continue` must both re-enter at `cond_block`, the FIRST block of the
+    condition's expansion, not a later block inside the ternary diamond -- and the T outcome of
+    the fully-expanded condition must lead back to the top of the body.
+    """
+
+    SRC = """
+    class T {
+      void t(int n) { do { body(); } while (n > 0 ? a() : b()); }
+      boolean a() { return true; } boolean b() { return false; } void body() {}
+    }
+    """
+
+    def test_the_ternary_in_the_condition_is_expanded(self):
+        trace = _cfg(self.SRC, "t")
+        assert _trace_block_with(trace, "a()") != _trace_block_with(
+            trace, "b()"
+        ), "arms collapsed"
+
+    def test_the_back_edge_targets_the_START_of_the_condition_expansion(self):
+        """The body's fall-through must reach where the condition BEGINS being evaluated --
+        i.e. the block holding `n > 0` -- not a later block inside the ternary diamond. And the
+        condition's true outcome must return to the top of the body, proving the diamond is
+        wired for repeated re-evaluation rather than a one-shot test hoisted outside the loop.
+        """
+        trace = _cfg(self.SRC, "t")
+        body = _trace_block_with(trace, "body();")
+        cond_start = _trace_block_with(trace, "n > 0")
+        assert cond_start in _trace_succs(trace, body), (
+            f"body's fall-through must reach the condition's FIRST block {cond_start}; "
+            f"it goes to {_trace_succs(trace, body)}"
+        )
+        t_edges = [
+            e
+            for e in trace["edges"]
+            if e["fromBlock"] != body and e.get("label") == "T" and e["toBlock"] == body
+        ]
+        assert t_edges, (
+            f"the condition's TRUE outcome must return to the body {body}, "
+            f"proving re-evaluation, not a one-shot hoisted test: {trace['edges']}"
+        )
+
+    def test_continue_also_targets_the_start_of_the_condition(self):
+        src = """
+        class T {
+          void t(int n) { do { if (n == 1) { continue; } body(); } while (n > 0 ? a() : b()); }
+          boolean a() { return true; } boolean b() { return false; } void body() {}
+        }
+        """
+        trace = _cfg(src, "t")
+        cont = _trace_block_with(trace, "continue;")
+        cond_start = _trace_block_with(trace, "n > 0")
+        assert cond_start in _trace_succs(
+            trace, cont
+        ), f"continue must re-enter the condition at {cond_start}, not {_trace_succs(trace, cont)}"

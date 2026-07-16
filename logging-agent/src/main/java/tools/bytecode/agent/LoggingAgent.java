@@ -237,11 +237,20 @@ public class LoggingAgent {
                             return "java/lang/Object";
                         }
                     };
-                    cr.accept(new LoggingClassVisitor(cw, methods), ClassReader.SKIP_FRAMES);
+                    LoggingClassVisitor visitor = new LoggingClassVisitor(cw, methods);
+                    cr.accept(visitor, ClassReader.SKIP_FRAMES);
                     return cw.toByteArray();
+                } catch (ArrayIndexOutOfBoundsException e) {
+                    // Bytecode too large or malformed; skip gracefully
+                    System.err.println("[LoggingAgent] skipped " + className + " (bytecode too large)");
+                    return null;
+                } catch (ClassFormatError e) {
+                    // ASM version mismatch or classloader issue; skip
+                    System.err.println("[LoggingAgent] skipped " + className + " (classloader mismatch)");
+                    return null;
                 } catch (Throwable t) {
                     System.err.println("[LoggingAgent] failed to instrument " + className
-                            + ": " + t.getMessage());
+                            + ": " + t.getClass().getSimpleName() + ": " + t.getMessage());
                     return null;
                 }
             }

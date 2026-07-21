@@ -96,6 +96,11 @@ class _BuildContext:
     source: bytes
     break_target: _Target = _Target()
     continue_target: _Target = _Target()
+    # Where a `yield` lands: the join block of the nearest enclosing switch
+    # EXPRESSION. Distinct from break_target because a `yield` supplies the
+    # switch's value and continues after it, whereas `break` leaves a switch
+    # STATEMENT (and yield is illegal in one).
+    yield_target: _Target = _Target()
     # (label, break_target, continue_target), innermost binding first
     label_targets: tuple[tuple[str, _Target, _Target], ...] = ()
     # finally clauses enclosing the current statement, innermost first
@@ -256,19 +261,27 @@ def _class_matches(requested: str, chain: list[str]) -> bool:
 
 
 def _find_all_methods(root: Node, method_name: str, class_name: str = "") -> list[Node]:
-    """DFS for all method/constructor declarations named method_name.
+    """DFS for all declarations selectable as `method_name`.
 
-    `<init>` matches constructor_declaration nodes; otherwise matches method_declaration by name.
-    When class_name is non-empty, a match is kept only if its enclosing-class chain matches it
-    (see _class_matches); class_name="" keeps every match (unscoped -- the default preserves
-    every existing caller).
+    Synthetic names mirror the JVM's: `<init>` matches constructor_declaration nodes AND
+    instance-initializer blocks (a bare `block` directly in a class_body, which the JLS folds
+    into every constructor); `<clinit>` matches static_initializer nodes; `<lambda>` matches
+    lambda_expression nodes (which carry no name, so callers disambiguate the one they want with
+    a line_hint). Any other name matches method_declaration by name. When class_name is non-empty,
+    a match is kept only if its enclosing-class chain matches it (see _class_matches);
+    class_name="" keeps every match (unscoped -- the default preserves every existing caller).
     """
     results = []
     for child in root.children:
         matched = False
-        if method_name == "<init>":
-            if child.type == "constructor_declaration":
-                matched = True
+        if method_name == "<clinit>":
+            matched = child.type == "static_initializer"
+        elif method_name == "<lambda>":
+            matched = child.type == "lambda_expression"
+        elif method_name == "<init>":
+            matched = child.type == "constructor_declaration" or (
+                child.type == "block" and root.type == "class_body"
+            )
         elif child.type == "method_declaration":
             name_node = child.child_by_field_name("name")
             if name_node and name_node.text and name_node.text.decode() == method_name:
@@ -279,6 +292,21 @@ def _find_all_methods(root: Node, method_name: str, class_name: str = "") -> lis
             results.append(child)
         results.extend(_find_all_methods(child, method_name, class_name))
     return results
+
+
+def _method_body(node: Node) -> Node | None:
+    """The node whose statements (or value) form `node`'s CFG.
+
+    A static_initializer wraps its body in a `block` child; an instance-initializer node IS
+    that block; a lambda and a method/constructor both expose the body as the `body` field --
+    but a lambda's may be a bare expression (`x -> x + 1`) rather than a block, which
+    build_method_cfg handles as an implicit return.
+    """
+    if node.type == "static_initializer":
+        return next((c for c in node.children if c.type == "block"), None)
+    if node.type == "block":
+        return node
+    return node.child_by_field_name("body")
 
 
 def _find_method(root: Node, method_name: str, class_name: str = "") -> Node | None:
@@ -763,6 +791,11 @@ def _build_stmts(
             if not exits:
                 return []
             current = _join(exits, ctx)
+        elif t == "assert_statement":
+            exits = _build_assert(stmt, current, ctx)
+            if not exits:
+                return []
+            current = _join(exits, ctx)
         elif t in ("return_statement", "throw_statement"):
             # Expand any branching subexpression FIRST: `return switch (o) {...}` and
             # `return c ? a : b` carry real control flow, and this branch is dispatched
@@ -772,6 +805,18 @@ def _build_stmts(
             _emit_wrapper(before, current, stmt, ctx)
             # Leaving the method unwinds every pending finally.
             _jump(current, _Target(), ctx)
+            return []
+        elif t == "yield_statement":
+            # `yield v` supplies the enclosing switch expression's value and jumps
+            # to its join -- it TERMINATES this arm, exactly like return/break do
+            # for their targets. Without this it fell to the generic `else` below,
+            # which kept walking, so `{ if (c) { yield a; } yield b; }` wired a
+            # false edge from `yield a` straight into `yield b`. Expand any
+            # branching value first (`yield c ? x : y`), same as return.
+            before = current
+            current = _expand_value(stmt, current, ctx)
+            _emit_wrapper(before, current, stmt, ctx)
+            _jump(current, ctx.yield_target, ctx)
             return []
         elif t == "break_statement":
             _add_stmt(current, stmt, ctx)
@@ -913,6 +958,19 @@ def _catch_exc_type(clause: Node, source: bytes) -> str:
     )
 
 
+def _resource_name(resource: Node, source: bytes) -> str:
+    """The variable a `resource` binds, for labelling its implicit close().
+
+    A declared resource (`Foo a = open()`) has an `identifier` child naming it; a
+    bare-variable resource (`try (existing) {}`, Java 9+) has none, so fall back to
+    the whole resource text.
+    """
+    name = next((c for c in resource.children if c.type == "identifier"), None)
+    if name is not None and name.text:
+        return name.text.decode()
+    return _stmt_text(resource, source)
+
+
 def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     finally_clause = next(
         (c for c in node.children if c.type == "finally_clause"), None
@@ -931,6 +989,23 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     ctx.builder.add_edge(entry, try_entry)
     ctx.builder.add_stmt(try_entry, node.start_point[0] + 1, "try {")
 
+    # try-with-resources: the resource declarations run FIRST, inside the try
+    # region -- opening a resource can throw, so they belong on try_entry (which is
+    # already covered by the catch edges below). Implicit close() is emitted on the
+    # normal-completion block further down. Simplified vs. the JLS: reverse-order
+    # close on the EXCEPTIONAL path and suppressed-exception chaining are not
+    # modelled, consistent with this builder's "no implicit runtime exceptions" line.
+    resource_spec = next(
+        (c for c in node.children if c.type == "resource_specification"), None
+    )
+    resources = (
+        [c for c in resource_spec.children if c.type == "resource"]
+        if resource_spec is not None
+        else []
+    )
+    for res in resources:
+        _add_stmt(try_entry, res, ctx)
+
     try_body = node.child_by_field_name("body")
     assert try_body is not None, "try_statement must have body"
     # Reserved, not created: a try body that always completes abruptly (every
@@ -942,6 +1017,16 @@ def _build_try(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
         ctx.builder.register_block(try_exit)
         for ex in body_exits:
             ctx.builder.add_edge(ex, try_exit)
+        # Implicit close() on normal completion, reverse declaration order. close()
+        # can throw, so try_exit joins the throwing set and feeds the catch edges.
+        for res in reversed(resources):
+            ctx.builder.add_stmt(
+                try_exit,
+                res.start_point[0] + 1,
+                f"{_resource_name(res, ctx.source)}.close()",
+            )
+        if resources:
+            ctx.builder.mark_throwing(try_exit)
     try_blocks = ctx.builder.blocks_from(snap_try)
     ctx.builder.add_region("try", try_blocks)
 
@@ -993,6 +1078,28 @@ def _switch_label_text(label_node: Node, source: bytes) -> str:
         .decode("utf-8", errors="replace")
         .strip()
     )
+
+
+def _switch_label_guard(label_node: Node) -> Node | None:
+    """The `guard` child (`when <expr>`) of a switch_label, or None if unguarded."""
+    return next((c for c in label_node.children if c.type == "guard"), None)
+
+
+def _switch_pattern_text(label_node: Node, guard: Node, source: bytes) -> str:
+    """A guarded label's text with the `when <expr>` clause stripped off.
+
+    The dispatch edge carries only the pattern (`case Integer i`); the guard becomes a
+    separate test block, so its text does not belong on the edge too.
+    """
+    raw = source[label_node.start_byte : guard.start_byte].decode(
+        "utf-8", errors="replace"
+    )
+    return _first_line(raw)
+
+
+def _guard_condition(guard: Node) -> Node | None:
+    """The boolean expression of a `when` guard (its first named child)."""
+    return next((c for c in guard.children if c.is_named), None)
 
 
 def _build_do_while(
@@ -1074,7 +1181,11 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
                 )
 
             stmts = [c for c in group.children if c.type in _STMT_TYPES]
-            case_ctx = replace(ctx, break_target=_Target(after, ctx.finally_stack))
+            case_ctx = replace(
+                ctx,
+                break_target=_Target(after, ctx.finally_stack),
+                yield_target=_Target(after, ctx.finally_stack),
+            )
             exits = _build_stmts(stmts, case_entry, case_ctx)
 
             if exits:
@@ -1084,19 +1195,58 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
                 else:
                     all_exits.extend(exits)
 
-    # ── arrow-style rules (no fall-through) ───────────────────────────────────
-    for rule in rules:
-        rule_entry = ctx.builder.new_block()
-        labels = [c for c in rule.children if c.type == "switch_label"]
-        for label in labels:
+    # ── arrow-style rules (fall-through only when a guard is false) ───────────
+    # Reserve every rule's entry and (if guarded) its guard-test block up front, so a
+    # false guard can jump to the NEXT case's dispatch point. `dispatch_entries[i]` is
+    # where control lands when case i is being considered: its guard test if guarded,
+    # otherwise its body entry.
+    rule_entries = [ctx.builder.reserve_block() for _ in rules]
+    rule_labels = [
+        [c for c in rule.children if c.type == "switch_label"] for rule in rules
+    ]
+    guard_blocks = [
+        (
+            ctx.builder.reserve_block()
+            if any(_switch_label_guard(lbl) for lbl in labels)
+            else ""
+        )
+        for labels in rule_labels
+    ]
+    dispatch_entries = [guard_blocks[i] or rule_entries[i] for i in range(len(rules))]
+
+    for i, rule in enumerate(rules):
+        rule_entry = rule_entries[i]
+        next_target = dispatch_entries[i + 1] if i + 1 < len(rules) else after
+
+        for label in rule_labels[i]:
+            guard = _switch_label_guard(label)
+            if guard is None:
+                ctx.builder.add_edge(
+                    cond_block, rule_entry, _switch_label_text(label, ctx.source)
+                )
+                continue
+            # Guarded case: pattern-match into the guard block, which branches on the
+            # guard -- T to this case's body, F onward to the next case's test. Nested
+            # branching inside the guard (`when a && b`) is expanded by _build_condition.
+            guard_block = guard_blocks[i]
             ctx.builder.add_edge(
-                cond_block, rule_entry, _switch_label_text(label, ctx.source)
+                cond_block, guard_block, _switch_pattern_text(label, guard, ctx.source)
             )
+            ctx.builder.register_block(guard_block)
+            guard_cond = _guard_condition(guard)
+            assert guard_cond is not None, "guard must have a condition"
+            _build_condition(guard_cond, guard_block, rule_entry, next_target, ctx)
+
+        ctx.builder.register_block(rule_entry)
         body_node = next(
             (c for c in rule.children if c.type == "block" or c.type in _STMT_TYPES),
             None,
         )
-        rule_ctx = replace(ctx, break_target=_Target(after, ctx.finally_stack))
+        rule_ctx = replace(
+            ctx,
+            break_target=_Target(after, ctx.finally_stack),
+            yield_target=_Target(after, ctx.finally_stack),
+        )
         if body_node is None:
             all_exits.append(rule_entry)
         elif body_node.type == "block":
@@ -1155,6 +1305,39 @@ def _build_labeled(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     return [after]
 
 
+def _build_assert(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
+    """`assert cond : msg;` -- a conditional throw, so a branch.
+
+    When assertions are enabled and `cond` is false, an `AssertionError` is raised;
+    otherwise control continues. Modelled as a two-way branch off the assert: the T
+    edge continues (assertion held, or assertions were disabled), the F edge reaches a
+    throw block that unwinds pending finallys and feeds an enclosing catch -- exactly
+    like an explicit `throw`. Before this, `assert` fell to the generic statement
+    branch and produced a single straight-line edge, hiding the failure path entirely.
+    """
+    cond = next((c for c in node.children if c.is_named), None)
+    if cond is None:
+        _add_stmt(entry, node, ctx)
+        return [entry]
+
+    fail = ctx.builder.reserve_block()
+    cont = ctx.builder.reserve_block()
+    # The condition may itself branch (`assert a && b`); expand it, then carry the
+    # assert's own text on the block the test lands in and wire the two outcomes.
+    test = _expand_value(cond, entry, ctx)
+    _emit_wrapper(entry, test, node, ctx)
+    ctx.builder.add_edge(test, cont, "T")
+    ctx.builder.add_edge(test, fail, "F")
+
+    ctx.builder.register_block(fail)
+    ctx.builder.add_stmt(fail, node.start_point[0] + 1, "throw AssertionError")
+    ctx.builder.mark_throwing(fail)
+    _jump(fail, _Target(), ctx)
+
+    ctx.builder.register_block(cont)
+    return [cont]
+
+
 def _build_synchronized(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     """`synchronized (x) { ... }` — acquiring the monitor is not a branch, so the
     body continues in the entry block rather than opening a new one."""
@@ -1197,12 +1380,21 @@ def build_method_cfg(
             f"{class_name}.{method_name} is ambiguous: candidates at {lines}; "
             f"pass --line <n> to select one"
         )
-    body = method_node.child_by_field_name("body")
+    body = _method_body(method_node)
     assert body is not None, f"Method {method_name} has no body"
     builder = _Builder()
     entry = builder.new_block()
     ctx = _BuildContext(builder=builder, source=source)
-    _build_stmts(_block_children(body), entry, ctx)
+    if method_node.type == "lambda_expression" and body.type != "block":
+        # Expression-bodied lambda (`x -> expr`): the expression is an implicit return.
+        # Expand any branching it contains, then attach its text where evaluation lands.
+        landing = _expand_value(body, entry, ctx)
+        _emit_wrapper(entry, landing, body, ctx)
+    else:
+        # Everything else exposes a statement container -- a `block`, or a
+        # `constructor_body` (whose statement children `_block_children` filters the same
+        # way). A block-bodied lambda lands here too.
+        _build_stmts(_block_children(body), entry, ctx)
     return builder.to_cfg(class_name, method_name)
 
 

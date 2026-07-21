@@ -3187,3 +3187,354 @@ class TestOverloadLinesScoped:
         assert len(find_method_overload_lines(root, "<init>")) == 2
         # Scoped to Inner: only Inner's constructor line.
         assert len(find_method_overload_lines(root, "<init>", "Inner")) == 1
+
+
+# ── CFG completeness gap audit ────────────────────────────────────────────────
+#
+# The classes below each demonstrate one confirmed gap in java-src-cfg's CFG
+# representation. Each test currently FAILS -- that failure is the point: it
+# pins down the gap so a future fix has something concrete to turn green.
+# Two other suspected gaps (local classes, anonymous-class methods) were
+# empirically verified to already work correctly; those got confirming
+# regression tests instead of gap tests -- see TestLocalClassMethodIsAddressable
+# and TestAnonymousClassMethodIsAddressableViaLineHint below.
+
+
+class TestTryWithResourcesResourceIsInvisible:
+    """`_build_try` reads only `body` for both `try_statement` and
+    `try_with_resources_statement` -- `resource_specification` is never read. The
+    resource declaration, and any exception from its implicit close(), is completely
+    absent from the CFG."""
+
+    SRC = """
+    class T {
+      void m() {
+        try (AutoCloseable a = open()) {
+          risky();
+        } catch (Exception e) {
+          recover();
+        }
+      }
+    }
+    """
+
+    def test_resource_declaration_appears_somewhere_in_the_cfg(self):
+        trace = _cfg(self.SRC, "m")
+        all_texts = " ".join(s["text"] for b in trace["blocks"] for s in b["stmts"])
+        assert "open()" in all_texts, (
+            "try-with-resources resource declaration is completely absent from the "
+            f"CFG: {all_texts!r}"
+        )
+
+
+class TestGuardedSwitchPatternFallthrough:
+    """Was a gap; now fixed. A guarded pattern case (`case T x when cond ->`) used to be
+    wired as ONE edge carrying the whole `switch_label` (pattern + guard) as its text.
+    Now the pattern match dispatches into a dedicated guard-test block that branches: T
+    to the guarded body, F onward to the NEXT case (real Java 21 guard-false fallthrough).
+    Nested branching inside the guard (`when a && b`) is expanded into its own diamond.
+    """
+
+    SRC = """
+    class T {
+      int m(Object o) {
+        return switch (o) {
+          case Integer i when i > 0 -> 1;
+          case Integer i -> 2;
+          default -> 0;
+        };
+      }
+    }
+    """
+
+    GUARD_AND_SRC = """
+    class T {
+      int m(Object o) {
+        return switch (o) {
+          case Integer i when i > 0 && i < 10 -> 1;
+          default -> 0;
+        };
+      }
+    }
+    """
+
+    def test_guard_is_its_own_test_block_branching_true_and_false(self):
+        trace = _cfg(self.SRC, "m")
+        texts = _trace_texts(trace)
+        guard_block = _trace_block_with(trace, "i > 0")
+        t_edge = next(
+            e
+            for e in trace["edges"]
+            if e["fromBlock"] == guard_block and e.get("label") == "T"
+        )
+        f_edge = next(
+            e
+            for e in trace["edges"]
+            if e["fromBlock"] == guard_block and e.get("label") == "F"
+        )
+        # T -> the guarded body (`-> 1`); F -> the next case's arm (`-> 2`).
+        assert "1" in texts[t_edge["toBlock"]], "guard-true must reach the guarded body"
+        assert "2" in texts[f_edge["toBlock"]], (
+            "guard-false must fall through to the next case, not to the guarded body: "
+            f"{trace['edges']}"
+        )
+
+    def test_pattern_match_edge_dispatches_into_the_guard_block(self):
+        trace = _cfg(self.SRC, "m")
+        guard_block = _trace_block_with(trace, "i > 0")
+        into_guard = [e for e in trace["edges"] if e["toBlock"] == guard_block]
+        assert any(
+            e.get("label") == "case Integer i" for e in into_guard
+        ), f"pattern match must dispatch into the guard block: {into_guard}"
+
+    def test_branching_guard_expands_into_a_diamond(self):
+        trace = _cfg(self.GUARD_AND_SRC, "m")
+        # `i > 0 && i < 10` must not collapse into one block: the two operands sit on
+        # separate blocks, and a false left operand short-circuits past the right.
+        left = _trace_block_with(trace, "i > 0")
+        right = _trace_block_with(trace, "i < 10")
+        assert left != right, "short-circuit guard operands collapsed into one block"
+        assert right in _trace_succs(
+            trace, left
+        ), "guard's left operand must lead to the right operand on the true branch"
+
+
+class TestAssertStatementBranching:
+    """`assert_statement` has no dispatch arm in `_build_stmts` -- it falls to the
+    generic `else`, which treats it as a single straight-line statement. Real Java
+    semantics: a false condition throws `AssertionError`, which should interact with an
+    enclosing `finally` exactly like any other throw."""
+
+    SRC = """
+    class T {
+      void m(int x) {
+        try {
+          assert x > 0 : "must be positive";
+          ok();
+        } finally {
+          cleanup();
+        }
+      }
+    }
+    """
+
+    def test_assert_produces_a_branch_not_a_straight_line(self):
+        trace = _cfg(self.SRC, "m")
+        assert_block = next(
+            b["id"]
+            for b in trace["blocks"]
+            if any("assert" in s["text"] for s in b["stmts"])
+        )
+        outgoing_labels = {
+            e.get("label", "") for e in trace["edges"] if e["fromBlock"] == assert_block
+        }
+        assert outgoing_labels != {""}, (
+            "assert statement produces a single unconditional edge -- the "
+            f"AssertionError-on-false path is unmodeled: {trace['edges']}"
+        )
+
+
+class TestInitializerBlockIsUnaddressable:
+    """`_find_all_methods` only matches `method_declaration`/`constructor_declaration` --
+    a static or instance initializer block has no node type it can ever select, so there
+    is no way to build a CFG rooted at one."""
+
+    def test_static_initializer_has_no_selectable_cfg_root(self):
+        src = "class T { static { compute(); } }"
+        tree = _parse(src)
+        cfg = build_method_cfg(tree.root_node, src.encode(), "T", "<clinit>")
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any(
+            "compute" in t for t in all_texts
+        ), "static initializer block has no CFG root under any selector"
+
+    def test_instance_initializer_has_no_selectable_cfg_root(self):
+        src = "class T { { compute(); } }"
+        tree = _parse(src)
+        cfg = build_method_cfg(tree.root_node, src.encode(), "T", "<init>")
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any(
+            "compute" in t for t in all_texts
+        ), "instance initializer block has no CFG root under any selector"
+
+
+class TestYieldTerminatesItsArm:
+    """`yield` has no dispatch arm in `_build_stmts` -- unlike `return`/`throw`, it never
+    calls `_jump`/stops the walk. A block arm with a branch BEFORE its final `yield`
+    (`if (...) { yield a(); } yield b();`) wires a false edge straight from the first
+    yield into the second, asserting both run on one path -- the same class of bug
+    already fixed for ternary and short-circuit operators, not yet applied here."""
+
+    SRC = """
+    class T {
+      int m(int x) {
+        return switch (x) {
+          case 1 -> {
+            if (x > 10) {
+              yield big();
+            }
+            yield small();
+          }
+          default -> 0;
+        };
+      }
+    }
+    """
+
+    def test_yield_does_not_fall_through_to_the_next_yield(self):
+        trace = _cfg(self.SRC, "m")
+        big_block = _trace_block_with(trace, "yield big")
+        small_block = _trace_block_with(trace, "yield small")
+        assert small_block not in _trace_succs(trace, big_block), (
+            "yield does not terminate its arm -- control falls through from "
+            f"'yield big()' straight into 'yield small()': {trace['edges']}"
+        )
+
+
+class TestLocalClassMethodIsAddressable:
+    """Not a gap -- verified working. A method-local class's own method IS reachable
+    and builds a correct CFG; this pins the behavior down now that it has a test."""
+
+    SRC = """
+    class T {
+      void m() {
+        class Local {
+          void run(int x) {
+            if (x > 0) {
+              pos();
+            } else {
+              neg();
+            }
+          }
+        }
+      }
+    }
+    """
+
+    def test_local_class_method_builds_a_correct_cfg(self):
+        trace = _cfg(self.SRC, "run", cls="Local")
+        cond_block = _trace_block_with(trace, "x > 0")
+        pos_block = _trace_block_with(trace, "pos()")
+        neg_block = _trace_block_with(trace, "neg()")
+        t_edges = [
+            e
+            for e in trace["edges"]
+            if e["fromBlock"] == cond_block and e.get("label") == "T"
+        ]
+        f_edges = [
+            e
+            for e in trace["edges"]
+            if e["fromBlock"] == cond_block and e.get("label") == "F"
+        ]
+        assert len(t_edges) == 1 and t_edges[0]["toBlock"] == pos_block
+        assert len(f_edges) == 1 and f_edges[0]["toBlock"] == neg_block
+
+
+class TestLambdaBodyIsAddressable:
+    """Was a confirmed gap; now fixed. A lambda body carries no name, so it is selected
+    with the synthetic method name `<lambda>` plus a `line_hint` picking which lambda.
+    Both a block body (`x -> { ... }`) and an expression body (`x -> expr`) build a real
+    CFG with the branching inside it."""
+
+    BLOCK_SRC = """
+    class T {
+      void m() {
+        java.util.function.Function<Integer, Integer> f = x -> {
+          if (x > 0) {
+            return pos(x);
+          }
+          return neg(x);
+        };
+      }
+    }
+    """
+
+    EXPR_SRC = """
+    class T {
+      void m() {
+        java.util.function.Function<Integer, Integer> f = x -> x > 0 ? pos(x) : neg(x);
+      }
+    }
+    """
+
+    def _lambda_line(self, tree) -> int:
+        return next(
+            n.start_point[0] + 1 for n in _find_all_methods(tree.root_node, "<lambda>")
+        )
+
+    def test_block_bodied_lambda_builds_its_branch(self):
+        tree = _parse(self.BLOCK_SRC)
+        cfg = build_method_cfg(
+            tree.root_node,
+            self.BLOCK_SRC.encode(),
+            "T",
+            "<lambda>",
+            line_hint=self._lambda_line(tree),
+        )
+        trace = cfg_to_json(cfg)["trace"]
+        cond = _trace_block_with(trace, "x > 0")
+        t_edge = next(
+            e
+            for e in trace["edges"]
+            if e["fromBlock"] == cond and e.get("label") == "T"
+        )
+        f_edge = next(
+            e
+            for e in trace["edges"]
+            if e["fromBlock"] == cond and e.get("label") == "F"
+        )
+        assert "pos(x)" in _trace_texts(trace)[t_edge["toBlock"]]
+        assert "neg(x)" in _trace_texts(trace)[f_edge["toBlock"]]
+
+    def test_expression_bodied_lambda_builds_its_branch(self):
+        tree = _parse(self.EXPR_SRC)
+        cfg = build_method_cfg(
+            tree.root_node,
+            self.EXPR_SRC.encode(),
+            "T",
+            "<lambda>",
+            line_hint=self._lambda_line(tree),
+        )
+        trace = cfg_to_json(cfg)["trace"]
+        # The two arms of the ternary must not collapse into one block.
+        for bid, txt in _trace_texts(trace).items():
+            assert not (
+                "pos(x)" in txt and "neg(x)" in txt
+            ), f"expression-lambda ternary arms collapsed in {bid}: {txt!r}"
+
+
+class TestAnonymousClassMethodIsAddressableViaLineHint:
+    """Not a gap -- verified working, though non-obvious. `_class_matches` only rejects
+    the anonymous-class `""` sentinel when `class_name` is non-empty; passing an EMPTY
+    class_name (unscoped lookup) plus a `line_hint` to disambiguate from any same-named
+    method elsewhere reaches the anonymous class's method and builds a correct CFG. The
+    CLI's `--class` is required but accepts an empty string, so `--class "" --method run
+    --line <n>` already works today."""
+
+    SRC = """
+    class T {
+      void make() {
+        Runnable r = new Runnable() {
+          public void run() {
+            if (ready()) {
+              go();
+            } else {
+              wait_();
+            }
+          }
+        };
+      }
+    }
+    """
+
+    def test_unscoped_class_name_plus_line_hint_reaches_the_anonymous_method(self):
+        tree = _parse(self.SRC)
+        run_line = next(
+            n.start_point[0] + 1 for n in _find_all_methods(tree.root_node, "run")
+        )
+        cfg = build_method_cfg(
+            tree.root_node, self.SRC.encode(), "", "run", line_hint=run_line
+        )
+        all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
+        assert any("go" in t for t in all_texts)
+        assert any("wait_" in t for t in all_texts)

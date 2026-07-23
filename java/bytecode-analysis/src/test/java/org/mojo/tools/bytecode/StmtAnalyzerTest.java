@@ -160,4 +160,39 @@ class StmtAnalyzerTest {
       assertTrue(lines.stream().allMatch(l -> l.line() > 0));
     }
   }
+
+  @Nested
+  class ToSourceLines {
+    @Test
+    void equalsDeduplicateOfBuildStmtDetails_onOrderService() {
+      List<SourceLine> viaDetails =
+          analyzer.deduplicateToSourceLines(analyzer.buildStmtDetails(orderServiceStmts));
+      List<SourceLine> direct = analyzer.toSourceLines(orderServiceStmts);
+      assertEquals(viaDetails, direct);
+    }
+
+    @Test
+    void equalsDeduplicateOfBuildStmtDetails_onEveryFixtureMethod() {
+      List<SootMethod> methods = new ArrayList<>();
+      view.getClasses()
+          .forEach(c -> c.getMethods().stream().filter(SootMethod::hasBody).forEach(methods::add));
+      assertFalse(methods.isEmpty(), "fixture must expose methods, else this test proves nothing");
+      int compared = 0;
+      for (SootMethod m : methods) {
+        List<Stmt> stmts = new ArrayList<>(m.getBody().getStmtGraph().getStmts());
+        List<SourceLine> viaDetails =
+            analyzer.deduplicateToSourceLines(analyzer.buildStmtDetails(stmts));
+        assertEquals(viaDetails, analyzer.toSourceLines(stmts), "mismatch for " + m.getSignature());
+        compared++;
+      }
+      assertEquals(methods.size(), compared, "must compare every method with a body");
+    }
+
+    @Test
+    void doesNotMutateInput() {
+      List<Stmt> copy = new ArrayList<>(orderServiceStmts);
+      analyzer.toSourceLines(orderServiceStmts);
+      assertEquals(copy, orderServiceStmts);
+    }
+  }
 }

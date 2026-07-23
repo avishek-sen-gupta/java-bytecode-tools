@@ -68,6 +68,54 @@ public final class StmtAnalyzer {
   }
 
   /**
+   * Build merged {@link SourceLine}s straight from statements, without materialising {@code
+   * Stmt.toString()} for each one. Equivalent to {@code
+   * deduplicateToSourceLines(buildStmtDetails(stmts))} but skips the intermediate {@link
+   * StmtDetail} (whose {@code jimple} text cfg-index never emits). Used by the cfg-index frame
+   * path; the {@code trace} command still uses the StmtDetail path, which keeps the text.
+   */
+  List<SourceLine> toSourceLines(List<Stmt> stmts) {
+    if (stmts.isEmpty()) return List.of();
+    List<SourceLine> result = new ArrayList<>();
+    for (Stmt stmt : stmts) {
+      SourceLine current = toSourceLine(stmt);
+      if (!result.isEmpty() && result.get(result.size() - 1).line() == current.line()) {
+        result.add(mergeSourceLine(result.remove(result.size() - 1), current));
+      } else {
+        result.add(current);
+      }
+    }
+    return Collections.unmodifiableList(result);
+  }
+
+  private SourceLine toSourceLine(Stmt stmt) {
+    Optional<AbstractInvokeExpr> invoke = extractInvoke(stmt);
+    List<String> calls =
+        invoke
+            .map(
+                inv -> {
+                  var sig = inv.getMethodSignature();
+                  return List.of(
+                      sig.getDeclClassType().getFullyQualifiedName() + "." + sig.getName());
+                })
+            .orElse(List.of());
+    String branch =
+        stmt instanceof JIfStmt
+            ? ((JIfStmt) stmt).getCondition().toString()
+            : stmt instanceof JSwitchStmt ? "switch" : null;
+    return new SourceLine(stmtLine(stmt), calls, branch);
+  }
+
+  private SourceLine mergeSourceLine(SourceLine existing, SourceLine next) {
+    List<String> newCalls =
+        next.calls().isEmpty()
+            ? existing.calls()
+            : Stream.concat(existing.calls().stream(), next.calls().stream()).toList();
+    String branch = next.branch() != null ? next.branch() : existing.branch();
+    return new SourceLine(existing.line(), newCalls, branch);
+  }
+
+  /**
    * Merges consecutive statements at the same source line into one entry. Uses a sequential fold
    * that groups adjacent same-line entries — the calls list for each line accumulates all call
    * targets found across statements on that line.

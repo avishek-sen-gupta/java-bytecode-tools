@@ -19,10 +19,9 @@ bytecode (.class)
   │
   ├─ buildcg ──────────────────► callgraph.json
   │     │
-  │     ├─ cfg-index ──────────► cfg-index.json
-  │     │     └─ cfg-root ─────► forward.json  ({trace, refIndex} envelope)
-  │     │           └─ xtrace-slice --expand-refs ─► expanded.json
-  │     │                                              │
+  │     ├─ cfg-root ───────────► forward.json  ({trace, refIndex} envelope)
+  │     │     └─ xtrace-slice --expand-refs ─► expanded.json
+  │     │                                        │
   │     └─ calltree (forward) ─► calltree.json ────────┤
   │           ├─ ddg-inter-cfg ─► ddg-artifact.json ────┤
   │           └─ ast-emit ──────► ast.json ─────────────┤
@@ -70,21 +69,18 @@ scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
   buildcg --output "$OUT/callgraph.json"
 ```
 
-### Step 2: Build a whole-program CFG index, then root it at the entry point
+### Step 2: Root a CFG at the entry point
 
-`cfg-index` extracts a `MethodCFG` for every project method (no entry point needed). `cfg-root`
-then picks one method as the root, does reachability analysis over it, and produces the
-`{trace, refIndex}` envelope that downstream tools expect. `xtrace-slice --expand-refs` inlines
-the `ref: true` leaves in that envelope with their full method bodies.
+`cfg-root` discovers every method reachable from `--from`, builds a full `MethodCFG` for each,
+and produces the `{trace, refIndex}` envelope that downstream tools expect directly — there is no
+separate whole-program indexing step. `xtrace-slice --expand-refs` inlines the `ref: true` leaves
+in that envelope with their full method bodies.
 
 ```bash
 scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
-  cfg-index --call-graph "$OUT/callgraph.json" --cfg-output "$OUT/cfg-index.json"
-
-uv run --project python cfg-root \
-  --input "$OUT/cfg-index.json" \
+  cfg-root --call-graph "$OUT/callgraph.json" \
   --from "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
-  --output "$OUT/forward.json"
+  --cfg-output "$OUT/forward.json"
 
 uv run --project python xtrace-slice --expand-refs \
   --input "$OUT/forward.json" --output "$OUT/expanded.json"
@@ -190,12 +186,9 @@ scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
   buildcg --output "$OUT/callgraph.json"
 
 scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
-  cfg-index --call-graph "$OUT/callgraph.json" --cfg-output "$OUT/cfg-index.json"
-
-uv run --project python cfg-root \
-  --input "$OUT/cfg-index.json" \
+  cfg-root --call-graph "$OUT/callgraph.json" \
   --from "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
-  --output "$OUT/forward.json"
+  --cfg-output "$OUT/forward.json"
 
 uv run --project python xtrace-slice --expand-refs \
   --input "$OUT/forward.json" --output "$OUT/expanded.json"

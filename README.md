@@ -7,7 +7,7 @@ Interprocedural call tracing, control-flow graph construction, and source-level 
 
 There are two parallel CFG paths, each suited to different questions:
 
-**SootUp — bytecode analysis** (`buildcg` → `cfg-index` → `cfg-root` → `xtrace-slice` → …)
+**SootUp — bytecode analysis** (`buildcg` → `cfg-root` → `xtrace-slice` → …)
 
 Operates on compiled `.class` files. Resolves polymorphic dispatch, crosses method boundaries, and produces interprocedural CFGs, call graphs, and data dependency graphs. Use this when you need to reason across methods, follow virtual dispatch, or trace data flow through the heap. Requires a compiled classpath.
 
@@ -80,13 +80,11 @@ CP=test-fixtures/classes
 # Build call graph
 scripts/bytecode.sh --prefix com.example. "$CP" buildcg --output callgraph.json
 
-# Build whole-program CFG index, root at entry point, slice and render
+# Root a CFG at the entry point, slice and render
 scripts/bytecode.sh --prefix com.example. "$CP" \
-  cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
-uv run --project python cfg-root \
-  --input cfg-index.json \
+  cfg-root --call-graph callgraph.json \
   --from com.example.app.OrderService --from-method processOrder \
-  --output forward.json
+  --cfg-output forward.json
 uv run --project python xtrace-slice --expand-refs \
   --to com.example.app.JdbcOrderRepository \
   --input forward.json \
@@ -135,7 +133,7 @@ backward query (rooted graphs cannot answer "who calls X").
 
 A rooted `callgraph.json` carries `"seededFrom": ["<sig>"]`; this key is absent for whole-program
 output, so every pre-existing call graph stays valid. Because a rooted graph has the same schema
-as a whole-program one but answers fewer questions, downstream tools (`cfg-index`, `calltree`,
+as a whole-program one but answers fewer questions, downstream tools (`cfg-root`, `calltree`,
 `jspmap`, `cfg-ui`) refuse queries a rooted graph cannot answer soundly, rather than silently
 returning a truncated result. See [docs/tools/buildcg.md](docs/tools/buildcg.md#seededfrom--and-what-a-rooted-graph-cannot-do)
 for the full rule and which tool refuses what.
@@ -173,18 +171,18 @@ BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
 |---|---|
 | `buildcg` | [docs/tools/buildcg.md](docs/tools/buildcg.md) |
 | `dump` | [docs/tools/dump.md](docs/tools/dump.md) |
-| `cfg-index` | [docs/tools/cfg-index.md](docs/tools/cfg-index.md) |
+| `cfg-root` | [docs/tools/cfg-root.md](docs/tools/cfg-root.md) |
 | `ddg-inter-cfg` | [docs/tools/ddg-inter-cfg.md](docs/tools/ddg-inter-cfg.md) |
 | `ddg-slice` | [docs/tools/ddg-slice.md](docs/tools/ddg-slice.md) |
-| `build-index` | [docs/tools/build-index.md](docs/tools/build-index.md) |
 | `symbol-types` | [docs/tools/symbol-types.md](docs/tools/symbol-types.md) |
 | `call-target-repetition` | [docs/tools/call-target-repetition.md](docs/tools/call-target-repetition.md) |
 
 #### Python — CFG pipeline
 
+`cfg-root` is a Java CLI subcommand (see above) — the tools below consume its output.
+
 | Tool | Docs |
 |---|---|
-| `cfg-root` | [docs/tools/cfg-root.md](docs/tools/cfg-root.md) |
 | `xtrace-slice` | [docs/tools/xtrace-slice.md](docs/tools/xtrace-slice.md) |
 | `reaching-conditions` | [docs/tools/reaching-conditions.md](docs/tools/reaching-conditions.md) |
 | `xtrace-semantic` | [docs/tools/xtrace-semantic.md](docs/tools/xtrace-semantic.md) |
@@ -219,14 +217,6 @@ BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
 | `parse-faces-config`, `parse-spring-beans`, `jspmap`, and more | [docs/tools/jspmap.md](docs/tools/jspmap.md) |
 
 Full pipeline guide: [docs/j2ee-pipeline.md](docs/j2ee-pipeline.md)
-
-#### Python — DuckDB index
-
-| Tool | Docs |
-|---|---|
-| `build-index-db`, `db-fw-calltree`, and more | [docs/tools/build-index-db.md](docs/tools/build-index-db.md) |
-
-Full schema and query API: [docs/db-index.md](docs/db-index.md)
 
 #### Infrastructure
 

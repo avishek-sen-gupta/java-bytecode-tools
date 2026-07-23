@@ -79,32 +79,36 @@ List all methods in a class with line ranges:
 jq '.methods[] | {method, lineStart, lineEnd}' order-service.json
 ```
 
-### `cfg-index` — Whole-program CFG dump
+### `cfg-root` — Rooted CFG dump
 
-Basic:
+Basic (`--call-graph` and `--from` are both required — no whole-program mode):
 
 ```bash
-$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
+$B cfg-root --call-graph callgraph.json \
+  --from com.example.app.OrderService --from-method processOrder \
+  --cfg-output forward.json
 ```
 
-Without a call graph (callees computed on-demand from bytecode):
+Also emit the `reaching-conditions` IR sidecar:
 
 ```bash
-$B cfg-index --cfg-output cfg-index.json
+$B cfg-root --call-graph callgraph.json \
+  --from com.example.app.OrderService --from-method processOrder \
+  --cfg-output forward.json --ir-output ir.json
 ```
 
 Inspect:
 
 ```bash
-jq '.refIndex | keys[:5]' cfg-index.json
-jq '.refIndex | length' cfg-index.json
+jq '.trace | {class, method, lineStart, lineEnd}' forward.json
+jq '.refIndex | keys | length' forward.json
 ```
 
 Notes:
 
-- Feeds [`cfg-root`](docs/tools/cfg-root.md), which roots the flat dump at an entry point
-- Whole-program forward tracing has moved from a single Java `xtrace` command to this
-  `cfg-index` (Java) → `cfg-root` → `xtrace-slice` (Python) pipeline — see below
+- Emits the `{trace, refIndex}` envelope directly — feeds [`xtrace-slice`](docs/tools/xtrace-slice.md)
+- Whole-program forward tracing has moved from a single Java `xtrace` command to this single
+  Java `cfg-root` step — see below
 
 ### `ddg-inter-cfg` — Build interprocedural data dependency graph
 
@@ -223,35 +227,6 @@ $B ddg-slice \
 ## Python Tools
 
 These Python tools read stdin when `--input` is omitted and write stdout when `--output` is omitted, so pipelines compose naturally.
-
-### `cfg-root` — Root a whole-program CFG dump at an entry point
-
-By method name:
-
-```bash
-$UV cfg-root \
-  --input cfg-index.json \
-  --from com.example.app.OrderService \
-  --from-method processOrder \
-  --output forward.json
-```
-
-By source line (use `dump` to find it; required when the method name is overloaded):
-
-```bash
-$UV cfg-root \
-  --input cfg-index.json \
-  --from com.example.app.OrderService \
-  --from-line 17 \
-  --output forward.json
-```
-
-Inspect:
-
-```bash
-jq '.trace | {class, method, lineStart, lineEnd}' forward.json
-jq '.refIndex | keys | length' forward.json
-```
 
 ### `xtrace-slice` — Slice and expand CFG traces
 
@@ -426,10 +401,9 @@ $UV xtrace-src-flat-paths \
 Full pipeline:
 
 ```bash
-$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
-
-$UV cfg-root --input cfg-index.json --from com.example.app.OrderService --from-line 17 \
-  --output forward.json
+$B cfg-root --call-graph callgraph.json \
+  --from com.example.app.OrderService --from-line 17 \
+  --cfg-output forward.json
 
 $UV xtrace-slice \
   --input forward.json \
@@ -682,19 +656,20 @@ xmllint --xpath \
 ### `reaching-conditions` — Branch conditions to a sink line
 
 ```bash
-scripts/bytecode.sh build-index --input "$CP" --output-dir /tmp/index-tsv
-$UV build-index-db --tsv-dir /tmp/index-tsv --db /tmp/program.duckdb
+$B cfg-root --call-graph callgraph.json \
+  --from com.example.app.OrderService --from-method processOrder \
+  --cfg-output forward.json --ir-output ir.json
 
 $UV reaching-conditions \
   --cfg intra.json \
-  --db /tmp/program.duckdb \
+  --ir ir.json \
   --output conditions.json
 
 jq '. | length' conditions.json
 jq '.[0].conditions' conditions.json
 ```
 
-See [docs/tools/reaching-conditions.md](docs/tools/reaching-conditions.md) for the full pipeline (`build-index` → `build-index-db` → `cfg-index` → `cfg-root` → `xtrace-slice` → `reaching-conditions`).
+See [docs/tools/reaching-conditions.md](docs/tools/reaching-conditions.md) for the full pipeline (`cfg-root` → `xtrace-slice` → `reaching-conditions`).
 
 ### `prolog-runner` — Run Prolog micro-pass pipeline
 
@@ -775,17 +750,18 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
 ```bash
 $B buildcg --output callgraph.json
 $B dump com.example.app.OrderService --output order-service.json
-$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
+$B cfg-root --call-graph callgraph.json \
+  --from com.example.app.OrderService --from-method processOrder \
+  --cfg-output forward.json
 ```
 
 ### Forward trace to SVG
 
 ```bash
 $B buildcg --output callgraph.json
-$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
-
-$UV cfg-root --input cfg-index.json --from com.example.app.OrderService --from-line 17 \
-  --output forward.json
+$B cfg-root --call-graph callgraph.json \
+  --from com.example.app.OrderService --from-line 17 \
+  --cfg-output forward.json
 
 $UV xtrace-slice --expand-refs --input forward.json \
   --to com.example.app.JdbcOrderRepository --to-line 7 \
@@ -797,10 +773,9 @@ $UV xtrace-slice --expand-refs --input forward.json \
 
 ```bash
 $B buildcg --output callgraph.json
-$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
-
-$UV cfg-root --input cfg-index.json --from com.example.app.OrderService --from-line 17 \
-  --output forward.json
+$B cfg-root --call-graph callgraph.json \
+  --from com.example.app.OrderService --from-line 17 \
+  --cfg-output forward.json
 
 $UV xtrace-slice --expand-refs --input forward.json \
   --to com.example.app.JdbcOrderRepository --to-line 7 \
@@ -841,10 +816,9 @@ $UV calltree-to-dot --input calltree.json --svg --output calltree.svg
 
 ```bash
 $B buildcg --output callgraph.json
-$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
-
-$UV cfg-root --input cfg-index.json --from com.example.app.OrderService --from-line 17 \
-  --output forward.json
+$B cfg-root --call-graph callgraph.json \
+  --from com.example.app.OrderService --from-line 17 \
+  --cfg-output forward.json
 
 $UV xtrace-slice \
   --input forward.json \
@@ -882,11 +856,9 @@ jq '.nodes[].stmt' slice.json                        # statements in the slice
 
 ```bash
 $B buildcg --output callgraph.json
-$B cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
-
-$UV cfg-root --input cfg-index.json \
+$B cfg-root --call-graph callgraph.json \
   --from com.example.app.OrderController --from-method handleGet \
-  --output forward.json
+  --cfg-output forward.json
 
 $UV xtrace-slice --expand-refs --input forward.json --output expanded.json
 

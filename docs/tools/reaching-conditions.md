@@ -4,18 +4,18 @@ Enumerates every path from a slice's source to sink line and reports the branch
 conditions accumulated on each path. Useful for answering "under what conditions is
 this line reachable?".
 
-This is a Python tool, not a Java CLI subcommand — it consumes a `xtrace-slice`
-artifact plus a DuckDB program-model index (from [`build-index`](build-index.md) +
-[`build-index-db`](build-index-db.md)) instead of running against bytecode directly.
+This is a Python tool, not a Java CLI subcommand — it consumes a `xtrace-slice` artifact
+plus the reaching-conditions IR sidecar (from [`cfg-root --ir-output`](cfg-root.md#the---ir-output-sidecar))
+instead of running against bytecode directly.
 
-**Invocation:** `uv run --project python reaching-conditions --cfg <file> --db <file> [options]`
+**Invocation:** `uv run --project python reaching-conditions --cfg <file> --ir <file> [options]`
 
 ## Options
 
 | Option | Required | Description |
 |--------|----------|-------------|
 | `--cfg <file>` | yes | `xtrace-slice` output JSON (must contain `sliceParams`, `trace.blocks`, `trace.edges`) |
-| `--db <file>` | yes | DuckDB program-model index (from `build-index` + `build-index-db`) |
+| `--ir <file>` | yes | IR sidecar JSON from [`cfg-root --ir-output`](cfg-root.md#the---ir-output-sidecar) |
 | `--max-paths <n>` | no | Cap on paths explored (default: `0` = unlimited) |
 | `--output <file>` | no | Write JSON to file instead of stdout |
 
@@ -23,7 +23,7 @@ artifact plus a DuckDB program-model index (from [`build-index`](build-index.md)
 
 - A `xtrace-slice` artifact with `sliceParams.fromLine`/`sliceParams.toLine` and
   `trace.blocks`/`trace.edges`
-- A DuckDB index built via `build-index` → `build-index-db`, used to look up IR
+- The `--ir-output` sidecar from `cfg-root`, keyed by `stmtId`, used to look up IR
   (Jimple statements, ASTs) for each statement referenced by the slice
 
 ## Output Schema
@@ -71,22 +71,16 @@ line number).
 ## Examples
 
 ```bash
-# Build the program-model index once
-scripts/bytecode.sh build-index --input test-fixtures/classes --output-dir /tmp/index-tsv
-uv run --project python build-index-db --tsv-dir /tmp/index-tsv --db /tmp/program.duckdb
-
-# Build the whole-program call graph and cfg-index
+# Build the whole-program call graph, then a rooted cfg-root run that also emits
+# the IR sidecar
 scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
 scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
-  cfg-index --call-graph callgraph.json --cfg-output cfg-index.json
-
-# Root the trace at processOrder, then intraprocedural-slice from
-# its entry (line 17) to the sink line (23) — --from and --to are the same class
-uv run --project python cfg-root \
-  --input cfg-index.json \
+  cfg-root --call-graph callgraph.json \
   --from com.example.app.OrderService --from-method processOrder \
-  --output forward.json
+  --cfg-output forward.json --ir-output ir.json
 
+# Intraprocedural-slice from processOrder's entry (line 17) to the sink line (23) —
+# --from and --to are the same class
 uv run --project python xtrace-slice \
   --input forward.json \
   --from com.example.app.OrderService --from-line 17 \
@@ -96,7 +90,7 @@ uv run --project python xtrace-slice \
 # Enumerate reaching conditions
 uv run --project python reaching-conditions \
   --cfg slice.json \
-  --db /tmp/program.duckdb \
+  --ir ir.json \
   --output conditions.json
 
 # Count paths

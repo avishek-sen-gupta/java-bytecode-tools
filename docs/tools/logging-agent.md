@@ -1,6 +1,6 @@
 # logging-agent — ASM Bytecode Instrumentation Agent
 
-A self-contained Java instrumentation agent that rewrites bytecode at class-load time to capture runtime behavior without modifying source code. Complements the static analysis tools: where `cfg-index` + `cfg-root` reason about structure, the logging agent records what actually executes.
+A self-contained Java instrumentation agent that rewrites bytecode at class-load time to capture runtime behavior without modifying source code. Complements the static analysis tools: where `cfg-root` reasons about structure, the logging agent records what actually executes.
 
 **Artifact:** `logging-agent/target/logging-agent-1.0.jar`
 

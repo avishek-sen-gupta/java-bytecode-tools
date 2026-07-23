@@ -14,7 +14,6 @@ flowchart LR
     subgraph sootup["SootUp — bytecode"]
         dump[dump]:::entry
         buildcg[buildcg]:::entry
-        cfgindex[cfg-index]:::entry
         cfgroot[cfg-root]:::entry
         calltree[calltree]:::entry
         xslice[xtrace-slice]:::entry
@@ -41,16 +40,15 @@ flowchart LR
 
     cp --> dump
     cp --> buildcg
-    cp --> cfgindex
+    cp --> cfgroot
     cp --> ddgcfg
     cp --> symtypes
     cp --> repetition
 
     buildcg --> calltree
-    buildcg --> cfgindex
+    buildcg --> cfgroot
     buildcg --> cfgui
 
-    cfgindex --> cfgroot
     cfgroot --> xslice
 
     xslice --> sem
@@ -84,10 +82,9 @@ flowchart LR
 |---|---|
 | `buildcg` | [tools/buildcg.md](tools/buildcg.md) |
 | `dump` | [tools/dump.md](tools/dump.md) |
-| `cfg-index` | [tools/cfg-index.md](tools/cfg-index.md) |
+| `cfg-root` | [tools/cfg-root.md](tools/cfg-root.md) |
 | `ddg-inter-cfg` | [tools/ddg-inter-cfg.md](tools/ddg-inter-cfg.md) |
 | `ddg-slice` | [tools/ddg-slice.md](tools/ddg-slice.md) |
-| `build-index` | [tools/build-index.md](tools/build-index.md) |
 | `symbol-types` | [tools/symbol-types.md](tools/symbol-types.md) |
 | `call-target-repetition` | [tools/call-target-repetition.md](tools/call-target-repetition.md) |
 
@@ -95,9 +92,10 @@ flowchart LR
 
 #### CFG pipeline
 
+`cfg-root` is a Java CLI subcommand (see the table above) — the tools below consume its output.
+
 | Tool | Documentation |
 |---|---|
-| `cfg-root` | [tools/cfg-root.md](tools/cfg-root.md) |
 | `xtrace-slice` | [tools/xtrace-slice.md](tools/xtrace-slice.md) |
 | `reaching-conditions` | [tools/reaching-conditions.md](tools/reaching-conditions.md) |
 | `xtrace-semantic` | [tools/xtrace-semantic.md](tools/xtrace-semantic.md) |
@@ -135,12 +133,6 @@ flowchart LR
 | Tool | Documentation |
 |---|---|
 | `parse-faces-config`, `parse-jsf-navigation`, `parse-spring-beans`, `extract-http-invokers`, `parse-remoting-config`, `bridge-cross-war`, `scan-getbean`, `merge-beans`, `parse-web-xml`, `jspmap` | [tools/jspmap.md](tools/jspmap.md) |
-
-#### DuckDB index
-
-| Tool | Documentation |
-|---|---|
-| `build-index-db`, `index-sanity-check`, `db-fw-calltree`, `compare-calltrees` | [tools/build-index-db.md](tools/build-index-db.md) |
 
 ### Other
 

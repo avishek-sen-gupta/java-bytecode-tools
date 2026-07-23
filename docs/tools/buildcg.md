@@ -50,7 +50,7 @@ Compiled `.class` files on the classpath. No prior tool output required.
   than an empty array, so that whole-program output stays byte-identical to before this field
   existed. A rooted graph is only valid for queries rooted at an entry in `seededFrom` --
   verbatim membership, not reachability; see "and what a rooted graph CANNOT do" below.
-  `cfg-index --from` refuses any other root against it rather than silently returning an empty
+  `cfg-root --from` refuses any other root against it rather than silently returning an empty
   index.
 - `callees` — map from caller signature to list of callee signatures
 - `callsites` — map from caller signature → callee signature → a sorted list of `{stmtId, line}`
@@ -59,19 +59,19 @@ Compiled `.class` files on the classpath. No prior tool output required.
   sites whose target is a library method outside `--prefix`. buildcg's output (including
   `callsites`) is byte-identical across repeated runs on the same input.
 - **A call site is an invoke statement, not a `(callee, line)` pair.** `stmtId` is the same
-  `<method-signature>#sN` id `cfg-index` assigns to every statement (see cfg-index.md), and the
-  same id the DuckDB `invocation` table already keys on. Two invokes of the *same* callee on the
-  *same* source line (e.g. `foo(a); foo(b);` written on one line) are recorded as **two** entries
-  sharing one `line` but with distinct `stmtId`s — not collapsed into one. Two invokes of the same
-  callee on two *different* lines also yield two entries, each with its own `stmtId` and `line`.
+  `<method-signature>#sN` id `cfg-root` assigns to every statement (see cfg-root.md). Two invokes
+  of the *same* callee on the *same* source line (e.g. `foo(a); foo(b);` written on one line) are
+  recorded as **two** entries sharing one `line` but with distinct `stmtId`s — not collapsed into
+  one. Two invokes of the same callee on two *different* lines also yield two entries, each with
+  its own `stmtId` and `line`.
 - `stmtId` and `line` are **independent**, and **either may be ABSENT — as an omitted key, never
   as a sentinel**. There is no `"stmtId": ""` and no `"line": 0`; a value that reads as valid is
-  not a way of saying "missing". This matches `cfg-index`'s `children[]`, which omits
+  not a way of saying "missing". This matches `cfg-root`'s `children[]`, which omits
   `callSiteStmtId` / `callSiteLine` the same way — one convention across the pipeline.
   - **no `stmtId`** — the invoke statement is in code the reachable block graph never reaches
     (e.g. an unreached catch handler). SootUp's linearised statement list is a superset of its
     block graph, so such a statement has no block and therefore no id. It may still carry a real
-    `line`. `cfg-index` still records a child for it; it just cannot hang a drilldown edge off a
+    `line`. `cfg-root` still records a child for it; it just cannot hang a drilldown edge off a
     block that does not exist. 8 such call sites on jdtcore.
   - **no `line`** — a synthetic, bridge, or compiler-generated statement with no source position.
     It **is** in a block, so it still has a `stmtId` and still gets a drilldown edge; only the
@@ -122,7 +122,7 @@ bytecode --prefix com.example. build/classes buildcg \
     --from com.example.OrderService --from-method processOrder \
     --output rooted-cg.json
 
-bytecode --prefix com.example. build/classes cfg-index \
+bytecode --prefix com.example. build/classes cfg-root \
     --call-graph rooted-cg.json \
     --from com.example.OrderService --from-method processOrder \
     --cfg-output rooted.json
@@ -140,9 +140,7 @@ A root-seeded graph holds only what its seed root reaches. It has the same schem
 graph, so a consumer given the wrong question would return well-formed, plausible, **silently
 truncated** output. Consumers therefore **refuse**:
 
-- **`cfg-index --from Y`** against a graph seeded from X → error naming both roots.
-- **`cfg-index`** with no `--from` (whole-program mode) against any root-seeded graph → error.
-  There is no single root that would make "every method" a sound question.
+- **`cfg-root --from Y`** against a graph seeded from X → error naming both roots.
 - **`calltree --from`** against a root not in `seededFrom` → error naming both roots.
 - **`calltree --to`** (backward queries) → error. They need a whole-program graph, and no
   approximation is offered.
@@ -159,7 +157,7 @@ would silently pass the second case. This is cheap to obey, because a rooted reb
 ## Notes
 
 - Rebuild whenever compiled classes change
-- Required by: [cfg-index](cfg-index.md), [calltree](calltree.md), [jspmap](jspmap.md)
+- Required by: [cfg-root](cfg-root.md), [calltree](calltree.md), [jspmap](jspmap.md)
 - Runs SootUp's CHA (Class Hierarchy Analysis) — CHA precision over RTA is intentional for
   DI-heavy codebases; see `docs/superpowers/specs/2026-05-26-rta-callgraph-design.md`. Without
   `--from`, it's seeded from every non-abstract project method (whole-program); with `--from`,

@@ -40,7 +40,7 @@ Walks the call graph from a named entry point (forward) or toward a target metho
 
 **`calls` has one edge per invoke STATEMENT, not one per `(caller, callee)` pair.** A call site
 is an invoke statement, identified by `callSiteStmtId` — the same `<method-signature>#sN` id
-`buildcg` records in its `callsites` map and `cfg-index` puts on its children. If a method calls
+`buildcg` records in its `callsites` map and `cfg-root` puts on its children. If a method calls
 the same target from four statements, the same `from`/`to` pair appears **four times** in `calls`,
 each edge carrying its own `callSiteLine` and `callSiteStmtId`. Two invokes of one callee on the
 *same* source line are still two edges: they share a `callSiteLine` and differ in `callSiteStmtId`.

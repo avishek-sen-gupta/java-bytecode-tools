@@ -10,8 +10,8 @@ public class RootOptions {
   @Option(
       names = "--from",
       description =
-          "Entry-point class (FQCN). When omitted, the whole program is used."
-              + " Requires exactly one of --from-method or --from-line.")
+          "Entry-point class (FQCN). Requires exactly one of --from-method or --from-line."
+              + " Optional for buildcg (omit for whole-program); required for cfg-root.")
   String fromClass;
 
   @Option(

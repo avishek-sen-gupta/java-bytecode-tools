@@ -43,6 +43,9 @@ class CfgRootCommand extends BaseCommand {
   @Option(names = "--cfg-output", required = true, description = "Write CFG index JSON here")
   Path cfgOutput;
 
+  @Option(names = "--ir-output", description = "Also write the reaching-conditions IR sidecar here")
+  Path irOutput;
+
   @Mixin RootOptions root;
 
   @Override
@@ -104,5 +107,10 @@ class CfgRootCommand extends BaseCommand {
         root.fromClass(),
         root.fromLine(),
         cfgOutput);
+
+    if (irOutput != null) {
+      new org.mojo.tools.bytecode.index.IrSidecarWriter()
+          .write(found.sigToMethod().values(), irOutput);
+    }
   }
 }

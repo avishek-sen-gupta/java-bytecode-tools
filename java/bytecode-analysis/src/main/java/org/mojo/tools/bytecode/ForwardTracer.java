@@ -283,7 +283,7 @@ public class ForwardTracer {
       int fromLine,
       Path output)
       throws IOException {
-    sigToMethod.values().parallelStream().forEach(SootMethod::getBody);
+    sigToMethod.values().forEach(SootMethod::getBody);
     int nThreads = Runtime.getRuntime().availableProcessors();
     ExecutorService pool = Executors.newFixedThreadPool(nThreads);
     Map<String, MethodCfg> built = new LinkedHashMap<>();

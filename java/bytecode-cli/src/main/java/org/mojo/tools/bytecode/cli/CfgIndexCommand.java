@@ -28,8 +28,9 @@ import sootup.core.model.SootMethod;
       "Callees in the project are marked as ref leaves; callees outside the",
       "project are marked as filtered leaves. The schema is identical either way.",
       "",
-      "Output envelope: {\"refIndex\": {\"<sig>\": <body>, ...}}",
-      "  No 'trace' key is emitted.",
+      "Without --from: {\"refIndex\": {\"<sig>\": <body>, ...}}",
+      "With --from: {\"trace\": <body>, \"refIndex\": {\"<sig>\": <body>, ...}}",
+      "  'trace' is the root method's own CFG; 'refIndex' holds every other reachable method.",
     })
 class CfgIndexCommand extends BaseCommand {
 

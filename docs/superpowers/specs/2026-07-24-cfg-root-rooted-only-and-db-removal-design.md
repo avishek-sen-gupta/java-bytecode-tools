@@ -54,41 +54,48 @@ named `cfg-root`**, and delete the DB path entirely.
   which keeps root out of `refIndex` so a recursive call to root stays an unexpandable leaf).
 - Bounded by the reachable set, not the program → no OOM, and the hierarchy `scanView` floor is paid
   once for a small body set.
-- Under `--with-ir` (default off), enriches each statement with inline IR fields (see below) for
+- Under `--ir-output PATH` (opt-in), also writes a separate **IR sidecar** file (see below) for
   `reaching-conditions`.
 
 **`xtrace-slice`** — **unchanged**. Consumes the envelope; expands the tree lazily via `expand_refs`.
-It keeps whole block dicts through slicing (`slice_blocks`) and never touches per-statement fields,
-so inline IR flows through the slice untouched — no code change needed to carry it.
+It never touches IR — the sidecar is a separate file that flows around it, straight from `cfg-root`
+to `reaching-conditions`.
 
 **`reaching-conditions`** — same algorithm; its IR source changes from the DuckDB (`--db`,
-`stmts_in`) to the **inline IR fields already present on the sliced artifact's statements**. Drops
-its `--db` argument, its stmtId→row join, and its `duckdb` and `db_index.index_db` imports.
+`stmts_in`) to the JSON IR sidecar (`--ir`). Drops its `duckdb` and `db_index.index_db` imports.
+It keeps its stmtId→IR lookup (the join is unavoidable — see below), now against the sidecar dict
+instead of a DB query.
 
-### Inline IR (re-sourcing reaching-conditions from SootUp)
+### The IR sidecar (re-sourcing reaching-conditions from SootUp)
 
 `reaching-conditions` needs three SootUp-derived fields per statement, keyed by `stmtId`: `jimple`
 (text), `ast` (a **structured** expression object it walks via `.get("condition")`/`.get("base")`/…),
 and `stmt_kind`. These are exactly what `StatementRowExtractor` + `JimpleStmtJsonSerializer` already
 produce from SootUp `Stmt` objects to populate the DB's `statement` table.
 
-The DB was only ever a cache of this. Collapse the path:
+The DB was only ever a cache of this. Collapse the path, DuckDB → JSON file:
 
 ```
-was:  SootUp → StatementRowExtractor → TSV → DuckDB → stmts_in() → (join by stmtId) → reaching-conditions
-now:  SootUp → StatementRowExtractor → inline stmt fields in the envelope → (slice) → reaching-conditions
+was:  SootUp → StatementRowExtractor → TSV → DuckDB → stmts_in() → reaching-conditions
+now:  SootUp → StatementRowExtractor → JSON IR sidecar → reaching-conditions
 ```
 
-Under `--with-ir`, each statement in the envelope's blocks grows from `{stmtId, line}` to
-`{stmtId, line, jimple, ast, stmtKind}`, reusing `StatementRowExtractor`/`JimpleStmtJsonSerializer`
-unchanged. `ast` is emitted as the structured object, not flattened text. Because the fields ride on
-the statements, they flow through `xtrace-slice` automatically and arrive on the **sliced** artifact
-pruned to exactly the kept statements — so `reaching-conditions` reads them straight off
-`block.stmts`, with no second file and no join.
+Under `--ir-output PATH`, `cfg-root` emits `{stmtId → {jimple, ast, stmtKind}}` for the **full
+rooted set** (all statements of every reachable method), reusing
+`StatementRowExtractor`/`JimpleStmtJsonSerializer` unchanged. `ast` is emitted as the structured
+object, not flattened text. Because `cfg-root` is rooted, the sidecar is bounded to the reachable
+set — no whole-program bloat, no persistent store.
 
-The flag keeps the two paths cleanly separated: lean CFG (`{stmtId, line}`, the shape Task 1's
-`toSourceLines` deliberately produces) by default for `xtrace-slice`-only use; IR-augmented only when
-`reaching-conditions` needs it. Bounded regardless, since `cfg-root` is rooted.
+**The sidecar must cover the full rooted set, not just what a later slice keeps.** `reaching-conditions`
+uses IR two ways: per-statement IR for statements on the sliced paths (the conditions), *and* a
+stack-definition index (`load_stack_def_index_from_db`) that scans **every** `JAssignStmt` in each
+involved method to resolve `$stack` temporaries — including ones *defined in statements the slice
+dropped*. That is why an inline-on-the-sliced-artifact scheme is insufficient and the sidecar is a
+separate, full-method artifact: the slice is a subtraction, and stack-def resolution needs the whole
+method. The sidecar is precisely the full-method IR the DB's `stmts_in(db, sig)` was providing.
+
+Emission is opt-in (`--ir-output`) so `xtrace-slice`-only runs skip the IR cost; `reaching-conditions`
+requests it.
 
 ### What is deleted
 
@@ -105,8 +112,8 @@ The flag keeps the two paths cleanly separated: lean CFG (`{stmtId, line}`, the 
 ### What survives, relocated
 
 - `StatementRowExtractor` + `JimpleStmtJsonSerializer` — the SootUp-`Stmt`→`{jimple, ast, stmtKind}`
-  extraction. Repurposed from TSV-row emission to inline per-statement fields in the envelope. Keep
-  the extraction, drop the DuckDB.
+  extraction. Repurposed from TSV-row emission to JSON IR-sidecar emission. Keep the extraction, drop
+  the DuckDB.
 
 ## Units (independently committable, in order)
 
@@ -115,11 +122,12 @@ The flag keeps the two paths cleanly separated: lean CFG (`{stmtId, line}`, the 
    `cfg-index` → `cfg-root`, delete whole-program mode, delete Python `cfg-root`. Update
    `xtrace-slice`'s upstream wiring. Guard: `xtrace-slice` still consumes the output; existing
    cfg-index/cfg-root e2e tests re-pointed and green.
-2. **Inline IR + reaching-conditions re-sourcing.** `cfg-root` gains `--with-ir` (default off); under
-   it, reuse `StatementRowExtractor`/`JimpleStmtJsonSerializer` to enrich each envelope statement with
-   `{jimple, ast, stmtKind}`. Switch `reaching-conditions` from `--db`/`stmts_in` to reading those
-   fields off the sliced artifact's statements (drop the join). Guard: `reaching-conditions` e2e
-   produces identical reaching-condition output from the inline fields as it did from the DB.
+2. **IR sidecar + reaching-conditions re-sourcing.** `cfg-root` gains `--ir-output PATH` (opt-in);
+   reuse `StatementRowExtractor`/`JimpleStmtJsonSerializer` to emit `{stmtId → {jimple, ast, stmtKind}}`
+   for the full rooted set. Switch `reaching-conditions` from `--db`/`stmts_in`/`duckdb` to `--ir`
+   reading the JSON sidecar (keep its stmtId→IR lookup, now against the sidecar dict). Guard:
+   `reaching-conditions` e2e produces identical reaching-condition output from the sidecar as it did
+   from the DB.
 3. **Delete the orphaned DB path.** Remove `build-index`, `IndexBuilder`, `TsvTableWriter`, DB-only
    extractors, `db_index/`, `schema.sql`, `scripts/build-index.sh`, DB e2e tests, `db-index.md`.
    Must land *after* unit 2 — reaching-conditions depends on `db_index` until then.
@@ -136,10 +144,12 @@ The flag keeps the two paths cleanly separated: lean CFG (`{stmtId, line}`, the 
   `cfg-index (whole) | cfg-root --from X` envelope, compared order-insensitively (refIndex keyed by
   signature; key order is not significant). Prove the check can fail (corrupt one entry → non-zero)
   before trusting a clean pass; report counts with denominators.
-- **reaching-conditions parity (unit 2):** the reaching conditions computed from the inline IR fields
+- **reaching-conditions parity (unit 2):** the reaching conditions computed from the JSON sidecar
   must match those computed from the DB for the same slice, field for field — not just "runs without
-  error." This is the gate that the IR re-sourcing is faithful; it must be shown failing against
-  deliberately corrupted inline IR first.
+  error." This is the gate that the IR re-sourcing is faithful; it must be shown failing against a
+  deliberately corrupted sidecar first. Must exercise a slice whose kept condition references a
+  `$stack` temporary defined *outside* the slice, so the full-method-coverage requirement is
+  actually tested.
 - **No orphans (unit 3):** after deletion, `grep -rn db_index python` returns nothing outside
   removed files; Java builds with no references to the deleted index classes; full E2E suite
   (`test-fixtures/run-e2e.sh`) green.
@@ -160,9 +170,12 @@ The flag keeps the two paths cleanly separated: lean CFG (`{stmtId, line}`, the 
 
 ## Risks
 
-- **`ast` fidelity.** `reaching-conditions` walks `ast` as a structured object. The inline field must
+- **`ast` fidelity.** `reaching-conditions` walks `ast` as a structured object. The sidecar must
   carry `JimpleStmtJsonSerializer`'s structure faithfully as JSON; a flattened/stringified `ast`
   would silently break reaching-conditions. The unit-2 parity gate is what catches this.
+- **Sidecar coverage.** The sidecar must be the *full* rooted set, not a sliced subset — reaching-
+  conditions' stack-def index needs statements outside any given slice. The unit-2 parity gate must
+  include a cross-slice `$stack` case (above) or it will not catch under-coverage.
 - **Hidden whole-program cfg-index consumers.** Plan assumes only the (deleted) Python `cfg-root`
   reads the whole-program flat index. Unit 1 must confirm nothing else (cfg-ui, jspmap, scripts)
   depends on an unscoped all-methods index before deleting the mode.

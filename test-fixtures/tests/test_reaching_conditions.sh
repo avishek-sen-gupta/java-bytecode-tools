@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Test: reaching-conditions (Python) enumerates per-path conditions via cfg-index pipeline.
-# Pipeline: cfg-index → cfg-root → xtrace-slice (intra) → reaching-conditions --db
+# Test: reaching-conditions (Python) enumerates per-path conditions via the cfg-root pipeline.
+# Pipeline: cfg-root → xtrace-slice (intra) → reaching-conditions --db
 source "$(cd "$(dirname "$0")/.." && pwd)/lib-test.sh"
 setup
 
@@ -16,11 +16,9 @@ FIELD_SINK=$(jq -r '.methods[] | select(.method == "fieldAccess") | .lineEnd' "$
 
 # ── diamond CFG (branchThenSink) ────────────────────────────────────────────
 
-$UV cfg-root \
-  --input "$OUT/cfg-index.json" \
+run_cfg_root "$OUT/rc-branch-rooted.json" \
   --from "$FIXTURE_CLASS" \
   --from-method branchThenSink \
-  --output "$OUT/rc-branch-rooted.json" \
   2>/dev/null
 
 $UV xtrace-slice --expand-refs \
@@ -63,11 +61,9 @@ assert_json_contains "$OUT/rc-branch.json" \
 
 # ── linear CFG with field dereference (fieldAccess) ─────────────────────────
 
-$UV cfg-root \
-  --input "$OUT/cfg-index.json" \
+run_cfg_root "$OUT/rc-field-rooted.json" \
   --from "$FIXTURE_CLASS" \
   --from-method fieldAccess \
-  --output "$OUT/rc-field-rooted.json" \
   2>/dev/null
 
 $UV xtrace-slice --expand-refs \

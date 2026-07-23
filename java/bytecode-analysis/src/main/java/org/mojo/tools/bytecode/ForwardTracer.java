@@ -11,7 +11,6 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import org.mojo.tools.bytecode.output.BlockTrace;
 import org.mojo.tools.bytecode.output.CfgBlock;
 import org.mojo.tools.bytecode.output.CfgBlockLike;
@@ -159,117 +158,6 @@ public class ForwardTracer {
         children);
   }
 
-  /** Whole-program: every method with a body is indexed; every project callee is a ref leaf. */
-  public void writeCfgIndex(
-      Map<String, SootMethod> sigToMethod,
-      Function<String, List<CallSite>> calleeProvider,
-      Path output)
-      throws IOException {
-    Set<String> knownSignatures = sigToMethod.keySet();
-    int total = sigToMethod.size();
-
-    log.info("[cfg-index] Building callee map for {} methods...", total);
-    Map<String, List<DiscoveryResult.CalleeEntry>> calleeMap =
-        sigToMethod.keySet().stream()
-            .collect(
-                Collectors.toMap(
-                    sig -> sig,
-                    sig ->
-                        calleeProvider.apply(sig).stream()
-                            .map(
-                                site ->
-                                    new DiscoveryResult.CalleeEntry(
-                                        site.signature(),
-                                        knownSignatures.contains(site.signature())
-                                            ? Classification.NORMAL
-                                            : Classification.FILTERED,
-                                        site.line(),
-                                        site.stmtId()))
-                            .toList(),
-                    (a, b) -> a,
-                    LinkedHashMap::new));
-
-    emitCfgIndex(
-        new DiscoveryResult(new LinkedHashSet<>(sigToMethod.keySet()), calleeMap),
-        sigToMethod,
-        output);
-  }
-
-  /**
-   * Build and stream a CFG for every method in {@code discovery}. Shared by the whole-program and
-   * rooted paths -- they differ only in how the DiscoveryResult was produced.
-   */
-  public void emitCfgIndex(
-      DiscoveryResult discovery, Map<String, SootMethod> sigToMethod, Path output)
-      throws IOException {
-    int total = sigToMethod.size();
-
-    // Pre-load all method bodies in the main thread, so the parallel phase below is purely
-    // CPU-bound CFG analysis over already-built bodies.
-    //
-    // Keep this serial. A parallel pre-load was measured faster (17.0s -> 12.1s on a
-    // 15,165-method corpus) but produced output differing from the serial baseline in 10,679 of
-    // those methods. SootMethod.getBody() is an unsynchronised per-method memoised Supplier, so
-    // concurrent first-touch is not obviously safe, and whether the serial path is even
-    // deterministic run-to-run was never established. Do not parallelise this without settling
-    // that first.
-    log.info("[cfg-index] Pre-loading {} method bodies...", total);
-    long t0 = System.currentTimeMillis();
-    sigToMethod.values().forEach(SootMethod::getBody);
-    log.info(
-        "[cfg-index] Pre-load done in {}s",
-        String.format("%.1f", (System.currentTimeMillis() - t0) / 1000.0));
-
-    int nThreads = Runtime.getRuntime().availableProcessors();
-    log.info(
-        "[cfg-index] Building and streaming CFG bodies for {} methods ({} threads)...",
-        total,
-        nThreads);
-    long t1 = System.currentTimeMillis();
-
-    // Submit all buildMethodCFG calls in sig order; drain in the same order so output is
-    // deterministic and the JsonGenerator (not thread-safe) is always written from this thread.
-    ExecutorService pool = Executors.newFixedThreadPool(nThreads);
-    List<Map.Entry<String, Future<MethodCfg>>> futures = new ArrayList<>(total);
-    for (String sig : sigToMethod.keySet()) {
-      futures.add(Map.entry(sig, pool.submit(() -> buildMethodCFG(sig, sigToMethod, discovery))));
-    }
-    pool.shutdown();
-
-    ObjectMapper om = new ObjectMapper();
-    int count = 0;
-    try (JsonGenerator gen =
-        om.createGenerator(output.toFile(), com.fasterxml.jackson.core.JsonEncoding.UTF8)) {
-      gen.writeStartObject();
-      gen.writeObjectFieldStart("refIndex");
-      for (Map.Entry<String, Future<MethodCfg>> entry : futures) {
-        count++;
-        if (count % 50 == 0 || count == total) {
-          log.info(
-              "[cfg-index]   {}/{} ({}%)",
-              count, total, String.format("%.0f", 100.0 * count / total));
-        }
-        gen.writeObjectField(entry.getKey(), entry.getValue().get());
-      }
-      gen.writeEndObject();
-      gen.writeEndObject();
-    } catch (InterruptedException | ExecutionException e) {
-      throw new IOException("CFG build failed: " + e.getMessage(), e);
-    }
-    log.info(
-        "[cfg-index] CFG build+stream done in {}s. {} methods written to {}",
-        String.format("%.1f", (System.currentTimeMillis() - t1) / 1000.0),
-        count,
-        output);
-    long skipped = noBlockForCallSite.get();
-    if (skipped > 0) {
-      log.info(
-          "[cfg-index] {} call sites had no block (unreachable code); no drilldown edge emitted"
-              + " for them",
-          skipped);
-    }
-  }
-
   /**
    * Rooted: build a CFG for every method in {@code discovery} and emit the {@code {trace,
    * refIndex}} envelope -- {@code trace} is the root method's own {@link MethodCfg} (plus {@code
@@ -337,7 +225,7 @@ public class ForwardTracer {
 
   /**
    * Count of call sites whose statement was not found in any block (unreachable code -- see the
-   * comment in {@link #buildMethodCFG}). Incremented concurrently from the {@code emitCfgIndex}
+   * comment in {@link #buildMethodCFG}). Incremented concurrently from the {@code emitEnvelope}
    * thread pool, so this must be atomic; it is instance state, not static, so it resets per {@link
    * ForwardTracer} instance/run.
    */
@@ -406,24 +294,6 @@ public class ForwardTracer {
             + rootSig
             + "\nRe-run buildcg with --from for that root, or without --from for a"
             + " whole-program graph.");
-  }
-
-  /**
-   * Refuse a whole-program query (no {@code --from}) against a root-seeded call graph. A
-   * root-seeded graph holds only what its seed root(s) reached: it CANNOT be treated as a
-   * whole-program graph under any root, because there is no single root whose membership in {@code
-   * seededFrom} would make that sound. Reuses the cached parse from {@link #maps()}.
-   */
-  public void assertWholeProgram() throws IOException {
-    List<String> seededFrom = maps().seededFrom();
-    if (seededFrom.isEmpty()) {
-      return;
-    }
-    throw new IllegalArgumentException(
-        "this call graph is root-seeded from\n  "
-            + String.join("\n  ", seededFrom)
-            + "\nIt cannot answer a whole-program query.\n"
-            + "Re-run buildcg without --from for a whole-program graph.");
   }
 
   CallGraphMaps loadCallGraphMaps() throws IOException {

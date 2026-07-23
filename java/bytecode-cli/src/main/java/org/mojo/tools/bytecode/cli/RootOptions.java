@@ -4,7 +4,7 @@ import org.mojo.tools.bytecode.BytecodeTracer;
 import picocli.CommandLine.Option;
 import sootup.core.model.SootMethod;
 
-/** The --from/--from-method/--from-line entry-point options, shared by buildcg and cfg-index. */
+/** The --from/--from-method/--from-line entry-point options, shared by buildcg and cfg-root. */
 public class RootOptions {
 
   @Option(

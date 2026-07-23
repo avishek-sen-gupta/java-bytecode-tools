@@ -105,7 +105,7 @@ public class BytecodeTracer {
   }
 
   // ------------------------------------------------------------------
-  // Delegating API for CallGraphBuilder, ForwardTracer, and CfgIndexCommand's rooted-mode root
+  // Delegating API for CallGraphBuilder, ForwardTracer, and CfgRootCommand's rooted-mode root
   // resolution (--from/--from-method/--from-line)
   // ------------------------------------------------------------------
 

@@ -22,10 +22,10 @@ import picocli.CommandLine.Option;
       "Without --from: whole-program. With --from: CHA is seeded from just that root,",
       "  producing an identical forward tree restricted to what it can reach -- much",
       "  cheaper on a large codebase. The output records which root(s) it was seeded",
-      "  from so downstream consumers (cfg-index, calltree, jspmap, cfg-ui) can refuse",
+      "  from so downstream consumers (cfg-root, calltree, jspmap, cfg-ui) can refuse",
       "  queries it can't answer.",
       "",
-      "The output file is consumed by cfg-index (--call-graph), calltree (--callgraph),",
+      "The output file is consumed by cfg-root (--call-graph), calltree (--callgraph),",
       "jspmap (--call-graph), and cfg-ui (--call-graph).",
       "Build it once and reuse; rebuild only when classes change."
     })

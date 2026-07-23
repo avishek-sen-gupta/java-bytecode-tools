@@ -43,40 +43,40 @@ else
         "$(jq -c '[.callees | keys[]] - [.methodLines | keys[]]' "$OUT/rooted-cg.json")"
 fi
 
-# cfg-index accepts the seeded graph for ITS OWN root
-$B cfg-index --call-graph "$OUT/rooted-cg.json" \
+# cfg-root accepts the seeded graph for ITS OWN root
+$B cfg-root --call-graph "$OUT/rooted-cg.json" \
     --from "$ROOT_CLS" --from-method "$ROOT_METHOD" \
     --cfg-output "$OUT/rooted-idx.json" 2>/dev/null
 assert_json_contains "$OUT/rooted-idx.json" \
     '.refIndex | length > 0' \
-    "cfg-index accepts a seeded graph for its own root"
+    "cfg-root accepts a seeded graph for its own root"
 
 # ...and REFUSES a different root. Loudly -- not with an empty index.
-if $B cfg-index --call-graph "$OUT/rooted-cg.json" \
+if $B cfg-root --call-graph "$OUT/rooted-cg.json" \
         --from com.example.app.ExceptionService --from-method handleException \
         --cfg-output "$OUT/should-not-exist.json" >/dev/null 2>"$OUT/guard-err.txt"; then
-    fail "cfg-index ACCEPTED a seeded graph for a root it was not seeded from" \
+    fail "cfg-root ACCEPTED a seeded graph for a root it was not seeded from" \
         "it must refuse loudly; a truncated index is indistinguishable from a correct one"
 else
     if grep -q "root-seeded" "$OUT/guard-err.txt"; then
-        pass "cfg-index refuses a seeded graph for a different root, and says why"
+        pass "cfg-root refuses a seeded graph for a different root, and says why"
     else
-        fail "cfg-index failed, but not with the seeded-graph error" "$(head -3 "$OUT/guard-err.txt")"
+        fail "cfg-root failed, but not with the seeded-graph error" "$(head -3 "$OUT/guard-err.txt")"
     fi
 fi
 
-# ...and whole-program cfg-index (no --from) REFUSES it too. Before this guard, whole-program
-# mode indexed every method from bytecode but took call edges from the rooted graph -- a
-# full-size, whole-program-shaped index with most call edges silently deleted.
-if $B cfg-index --call-graph "$OUT/rooted-cg.json" \
+# --from is now mandatory (whole-program mode was removed): cfg-root without --from is refused
+# unconditionally, for ANY call graph -- there is no longer a "whole-program cfg-root accepts a
+# root-seeded graph" question to ask, because there is no whole-program cfg-root anymore.
+if $B cfg-root --call-graph "$OUT/rooted-cg.json" \
         --cfg-output "$OUT/should-not-exist-2.json" >/dev/null 2>"$OUT/whole-guard-err.txt"; then
-    fail "whole-program cfg-index ACCEPTED a root-seeded graph" \
-        "there is no root that makes 'every method' a sound question against a rooted graph"
+    fail "cfg-root ACCEPTED a call with no --from" \
+        "--from is mandatory; whole-program mode was removed"
 else
-    if grep -q "root-seeded" "$OUT/whole-guard-err.txt"; then
-        pass "whole-program cfg-index refuses a root-seeded graph, and says why"
+    if grep -q -- "--from" "$OUT/whole-guard-err.txt"; then
+        pass "cfg-root without --from is refused, and says why"
     else
-        fail "whole-program cfg-index failed, but not with the seeded-graph error" \
+        fail "cfg-root without --from failed, but not with the missing --from error" \
             "$(head -3 "$OUT/whole-guard-err.txt")"
     fi
 fi

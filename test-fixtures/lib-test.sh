@@ -121,9 +121,6 @@ setup() {
     $B dump com.example.app.VarReassignService > "$OUT/dump-var-reassign.json"
     $B dump com.example.app.ReachingConditionsFixture > "$OUT/dump-fixture.json"
 
-    # Build whole-program CFG index (shared by all cfg-root/reaching-conditions tests)
-    $B cfg-index --call-graph "$OUT/callgraph.json" --cfg-output "$OUT/cfg-index.json" 2>/dev/null
-
     # Build program model DB (used by reaching-conditions)
     "$REPO_ROOT/scripts/build-index.sh" \
         --app "$CP" --db "$OUT/codebase.db" --tsv-dir "$OUT/tsv" 2>/dev/null
@@ -160,5 +157,5 @@ report() {
 run_cfg_root() {
     local output="$1"
     shift
-    $UV cfg-root --input "$OUT/cfg-index.json" --output "$output" "$@"
+    $B cfg-root --call-graph "$OUT/callgraph.json" "$@" --cfg-output "$output"
 }

@@ -1,11 +1,8 @@
 package org.mojo.tools.bytecode.cli;
 
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import org.mojo.tools.bytecode.BytecodeTracer;
 import org.mojo.tools.bytecode.CalleeClassifier;
 import org.mojo.tools.bytecode.ForwardTracer;
@@ -16,29 +13,28 @@ import picocli.CommandLine.Option;
 import sootup.core.model.SootMethod;
 
 @Command(
-    name = "cfg-index",
+    name = "cfg-root",
     mixinStandardHelpOptions = true,
     description = {
-      "CFG index — dumps a full MethodCFG for every indexed method.",
+      "CFG root — dumps a full MethodCFG for every method reachable from --from.",
       "",
-      "Without --from: whole-program. Every method with a body is included.",
-      "With --from: rooted. Only methods reachable from the entry point are",
-      "  discovered and built, which is dramatically cheaper on a large codebase.",
+      "--from is required (and one of --from-method / --from-line). Only methods reachable",
+      "from the entry point are discovered and built, which keeps the build bounded on a",
+      "large codebase. Whole-program mode does not exist.",
       "",
       "Callees in the project are marked as ref leaves; callees outside the",
-      "project are marked as filtered leaves. The schema is identical either way.",
+      "project are marked as filtered leaves.",
       "",
-      "Without --from: {\"refIndex\": {\"<sig>\": <body>, ...}}",
-      "With --from: {\"trace\": <body>, \"refIndex\": {\"<sig>\": <body>, ...}}",
+      "Output: {\"trace\": <body>, \"refIndex\": {\"<sig>\": <body>, ...}}",
       "  'trace' is the root method's own CFG; 'refIndex' holds every other reachable method.",
     })
-class CfgIndexCommand extends BaseCommand {
+class CfgRootCommand extends BaseCommand {
 
   @Option(
       names = "--call-graph",
       required = true,
       description =
-          "Call graph JSON from buildcg. REQUIRED: cfg-index is layered on buildcg. The call graph"
+          "Call graph JSON from buildcg. REQUIRED: cfg-root is layered on buildcg. The call graph"
               + " is what resolves a virtual call to its concrete implementation; without it an"
               + " interface call resolves to the declared (abstract, bodiless) type, is classified"
               + " FILTERED, and the walk dead-ends at the abstraction boundary -- silently.")
@@ -53,6 +49,11 @@ class CfgIndexCommand extends BaseCommand {
   public void run() {
     try {
       root.validate();
+      if (!root.isRooted()) {
+        throw new IllegalArgumentException(
+            "cfg-root requires --from (and one of --from-method / --from-line). Whole-program mode"
+                + " was removed; roots keep the build bounded to the reachable set.");
+      }
       long startMs = System.currentTimeMillis();
 
       BytecodeTracer tracer = new BytecodeTracer(parent.classpath, parent.prefixes, callGraphFile);
@@ -60,31 +61,14 @@ class CfgIndexCommand extends BaseCommand {
       Function<String, List<ForwardTracer.CallSite>> calleeProvider =
           forwardTracer.buildCalleeProvider();
 
-      if (root.isRooted()) {
-        runRooted(tracer, forwardTracer, calleeProvider);
-      } else {
-        runWholeProgram(tracer, forwardTracer, calleeProvider);
-      }
+      runRooted(tracer, forwardTracer, calleeProvider);
 
       long elapsed = (System.currentTimeMillis() - startMs) / 1000;
-      System.err.println("[cfg-index] Total time: " + elapsed + "s");
+      System.err.println("[cfg-root] Total time: " + elapsed + "s");
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());
       throw new RuntimeException(e.getMessage(), e);
     }
-  }
-
-  private void runWholeProgram(
-      BytecodeTracer tracer,
-      ForwardTracer forwardTracer,
-      Function<String, List<ForwardTracer.CallSite>> calleeProvider)
-      throws Exception {
-    forwardTracer.assertWholeProgram();
-
-    System.err.println("[cfg-index] Loading project classes...");
-    Map<String, SootMethod> sigToMethod = indexProjectMethods(tracer);
-    System.err.println("[cfg-index] Found " + sigToMethod.size() + " methods with bodies");
-    forwardTracer.writeCfgIndex(sigToMethod, calleeProvider, cfgOutput);
   }
 
   private void runRooted(
@@ -94,7 +78,7 @@ class CfgIndexCommand extends BaseCommand {
       throws Exception {
     SootMethod rootMethod = root.resolve(tracer);
     String rootSig = rootMethod.getSignature().toString();
-    System.err.println("[cfg-index] Root: " + rootSig);
+    System.err.println("[cfg-root] Root: " + rootSig);
 
     forwardTracer.assertCanAnswer(rootSig);
 
@@ -106,13 +90,13 @@ class CfgIndexCommand extends BaseCommand {
               + rootSig
               + " is outside the active --prefix filter "
               + tracer.getProjectPrefixes()
-              + "; a rooted index built from it would not be a subset of the whole-program index");
+              + "; a rooted index requires its root to be a project method");
     }
     RootedDiscovery discovery = new RootedDiscovery(classifier, calleeProvider);
     RootedDiscovery.Discovered found = discovery.discoverFrom(rootSig, rootMethod);
 
     System.err.println(
-        "[cfg-index] Reachable from root: " + found.sigToMethod().size() + " methods");
+        "[cfg-root] Reachable from root: " + found.sigToMethod().size() + " methods");
     forwardTracer.emitEnvelope(
         found.discovery(),
         found.sigToMethod(),
@@ -120,14 +104,5 @@ class CfgIndexCommand extends BaseCommand {
         root.fromClass(),
         root.fromLine(),
         cfgOutput);
-  }
-
-  private Map<String, SootMethod> indexProjectMethods(BytecodeTracer tracer) {
-    return tracer.getProjectClasses().stream()
-        .flatMap(cls -> cls.getMethods().stream())
-        .filter(SootMethod::hasBody)
-        .collect(
-            Collectors.toMap(
-                m -> m.getSignature().toString(), m -> m, (a, b) -> a, LinkedHashMap::new));
   }
 }

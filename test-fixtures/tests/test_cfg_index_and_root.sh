@@ -1,30 +1,14 @@
 #!/usr/bin/env bash
-# Test: cfg-index + cfg-root pipeline produces a rooted CFG consumable by xtrace-slice.
+# Test: rooted cfg-root output is consumable by xtrace-slice.
 source "$(cd "$(dirname "$0")/.." && pwd)/lib-test.sh"
 setup; load_line_numbers
 
-echo "cfg-index + cfg-root pipeline"
+echo "cfg-root pipeline"
 
-# cfg-index.json is pre-built by setup (see lib-test.sh)
-
-assert_json_contains "$OUT/cfg-index.json" \
-    '.refIndex | length > 0' \
-    "cfg-index has non-empty refIndex"
-
-assert_json_contains "$OUT/cfg-index.json" \
-    'has("trace") | not' \
-    "cfg-index has no trace key"
-
-assert_json_contains "$OUT/cfg-index.json" \
-    '.refIndex | to_entries | all(.value | has("blocks"))' \
-    "all refIndex entries have blocks"
-
-# Step 2: Root the index at OrderService.processOrder
-$UV cfg-root \
-  --input "$OUT/cfg-index.json" \
+# Root at OrderService.processOrder
+run_cfg_root "$OUT/rooted.json" \
   --from com.example.app.OrderService \
   --from-method processOrder \
-  --output "$OUT/rooted.json" \
   2>/dev/null
 
 assert_json_field "$OUT/rooted.json" \
@@ -45,6 +29,10 @@ assert_json_contains "$OUT/rooted.json" \
     '.refIndex | length > 0' \
     "rooted refIndex is non-empty"
 
+assert_json_contains "$OUT/rooted.json" \
+    '.refIndex | to_entries | all(.value | has("blocks"))' \
+    "all refIndex entries have blocks"
+
 # Step 3: Pass rooted output through xtrace-slice (unchanged tool)
 $UV xtrace-slice \
   --input "$OUT/rooted.json" \
@@ -64,11 +52,9 @@ assert_json_contains "$OUT/sliced.json" \
 # ── inter-slice: --from + --to ───────────────────────────────────────────────
 # Root at ComplexService.entryMethod, then slice paths reaching ExceptionService.
 
-$UV cfg-root \
-  --input "$OUT/cfg-index.json" \
+run_cfg_root "$OUT/complex-rooted.json" \
   --from com.example.app.ComplexService \
   --from-method entryMethod \
-  --output "$OUT/complex-rooted.json" \
   2>/dev/null
 
 $UV xtrace-slice --expand-refs \
@@ -112,11 +98,9 @@ assert_file_contains "$OUT/complex-semantic.dot" "ExceptionService" \
 # Root at OrderController.handleGet, expand refs, then slice to OrderService.processOrder
 # at a specific line (requires expand-refs so lineStart/lineEnd are populated on ref nodes).
 
-$UV cfg-root \
-  --input "$OUT/cfg-index.json" \
+run_cfg_root "$OUT/ctrl-rooted.json" \
   --from com.example.app.OrderController \
   --from-method handleGet \
-  --output "$OUT/ctrl-rooted.json" \
   2>/dev/null
 
 $UV xtrace-slice --expand-refs \

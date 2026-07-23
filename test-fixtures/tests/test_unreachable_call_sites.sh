@@ -15,7 +15,7 @@
 source "$(cd "$(dirname "$0")/.." && pwd)/lib-test.sh"
 setup
 
-echo "cfg-index: a call site whose statement is in no basic block"
+echo "cfg-root: a call site whose statement is in no basic block"
 
 SIG='<com.example.app.UnreachableCallSiteFixture: void relocalizeLike()>'
 
@@ -34,22 +34,28 @@ assert_json_contains "$OUT/callgraph.json" \
     "[.callsites[\"$SIG\"][] | .[] | select((has(\"stmtId\") | not) and .line > 0)] | length >= 2" \
     "an unreachable call site still carries a REAL line (line and stmtId are independent)"
 
-# cfg-index records a child for it -- it is a real call, it just cannot be drilled into.
-NO_ID=$(jq --arg s "$SIG" \
-    '[.refIndex[$s].children[] | select(.callSiteStmtId == null and .callSiteLine > 0)] | length' \
-    "$OUT/cfg-index.json")
+# Root at relocalizeLike (so SIG is the trace root, not a refIndex entry).
+run_cfg_root "$OUT/unreachable-rooted.json" \
+    --from com.example.app.UnreachableCallSiteFixture \
+    --from-method relocalizeLike \
+    2>/dev/null
+
+# cfg-root records a child for it -- it is a real call, it just cannot be drilled into.
+NO_ID=$(jq \
+    '[.trace.children[] | select(.callSiteStmtId == null and .callSiteLine > 0)] | length' \
+    "$OUT/unreachable-rooted.json")
 if [ "$NO_ID" -ge 2 ]; then
-    pass "cfg-index emits a child with a line and NO callSiteStmtId ($NO_ID)"
+    pass "cfg-root emits a child with a line and NO callSiteStmtId ($NO_ID)"
 else
     fail "the unreachable-call-site branch is not exercised" \
         "expected >= 2 children with a line and no stmtId, got $NO_ID"
 fi
 
 # THE invariant: drilldown edges == children WITH a stmtId. Not children with a line.
-WITH_ID=$(jq --arg s "$SIG" \
-    '[.refIndex[$s].children[] | select(.callSiteStmtId != null)] | length' "$OUT/cfg-index.json")
-DRILL=$(jq --arg s "$SIG" \
-    '[.refIndex[$s].edges[]? | select(.kind == "drilldown")] | length' "$OUT/cfg-index.json")
+WITH_ID=$(jq \
+    '[.trace.children[] | select(.callSiteStmtId != null)] | length' "$OUT/unreachable-rooted.json")
+DRILL=$(jq \
+    '[.trace.edges[]? | select(.kind == "drilldown")] | length' "$OUT/unreachable-rooted.json")
 
 if [ "$WITH_ID" -eq "$DRILL" ]; then
     pass "drilldown edges == children with a callSiteStmtId ($DRILL), NOT children with a line"

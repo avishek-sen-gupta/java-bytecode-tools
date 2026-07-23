@@ -271,6 +271,71 @@ public class ForwardTracer {
   }
 
   /**
+   * Rooted: build a CFG for every method in {@code discovery} and emit the {@code {trace,
+   * refIndex}} envelope -- {@code trace} is the root method's own {@link MethodCfg} (plus {@code
+   * fromClass}/{@code fromLine}), and {@code refIndex} is every OTHER reachable method.
+   */
+  public void emitEnvelope(
+      DiscoveryResult discovery,
+      Map<String, SootMethod> sigToMethod,
+      String rootSig,
+      String fromClass,
+      int fromLine,
+      Path output)
+      throws IOException {
+    sigToMethod.values().parallelStream().forEach(SootMethod::getBody);
+    int nThreads = Runtime.getRuntime().availableProcessors();
+    ExecutorService pool = Executors.newFixedThreadPool(nThreads);
+    Map<String, MethodCfg> built = new LinkedHashMap<>();
+    List<Map.Entry<String, Future<MethodCfg>>> futures = new ArrayList<>(sigToMethod.size());
+    for (String sig : sigToMethod.keySet()) {
+      futures.add(Map.entry(sig, pool.submit(() -> buildMethodCFG(sig, sigToMethod, discovery))));
+    }
+    pool.shutdown();
+    try {
+      for (var e : futures) {
+        built.put(e.getKey(), e.getValue().get());
+      }
+    } catch (InterruptedException | ExecutionException e) {
+      throw new IOException("CFG build failed: " + e.getMessage(), e);
+    }
+
+    MethodCfg rootCfg = built.get(rootSig);
+    ObjectMapper om = new ObjectMapper();
+    try (JsonGenerator gen =
+        om.createGenerator(output.toFile(), com.fasterxml.jackson.core.JsonEncoding.UTF8)) {
+      gen.writeStartObject();
+      gen.writeFieldName("trace");
+      // root MethodCfg with fromClass/fromLine grafted on
+      gen.writeStartObject();
+      writeMethodCfgFields(gen, om, rootCfg);
+      gen.writeStringField("fromClass", fromClass);
+      gen.writeNumberField("fromLine", fromLine);
+      gen.writeEndObject();
+      gen.writeObjectFieldStart("refIndex");
+      for (var entry : built.entrySet()) {
+        if (!entry.getKey().equals(rootSig)) {
+          gen.writeObjectField(entry.getKey(), entry.getValue());
+        }
+      }
+      gen.writeEndObject();
+      gen.writeEndObject();
+    }
+  }
+
+  /** Streams a {@link MethodCfg}'s own fields, so extra fields can be appended into the object. */
+  private void writeMethodCfgFields(JsonGenerator gen, ObjectMapper om, MethodCfg cfg)
+      throws IOException {
+    JsonNode node = om.valueToTree(cfg);
+    var it = node.fields();
+    while (it.hasNext()) {
+      var f = it.next();
+      gen.writeFieldName(f.getKey());
+      gen.writeTree(f.getValue());
+    }
+  }
+
+  /**
    * Count of call sites whose statement was not found in any block (unreachable code -- see the
    * comment in {@link #buildMethodCFG}). Incremented concurrently from the {@code emitCfgIndex}
    * thread pool, so this must be atomic; it is instance state, not static, so it resets per {@link

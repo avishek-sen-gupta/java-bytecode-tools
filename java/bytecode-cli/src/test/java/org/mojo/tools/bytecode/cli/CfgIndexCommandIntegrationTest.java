@@ -173,6 +173,36 @@ class CfgIndexCommandIntegrationTest {
     return new CommandLine(new CLI()).execute(args.toArray(new String[0]));
   }
 
+  @SuppressWarnings("unchecked")
+  @Test
+  void rootedOutputIsEnvelopeWithTraceAndScopedRefIndex() throws Exception {
+    Path cfgOutput = outputDir.resolve("cfg-root.json");
+    int exit =
+        new CommandLine(new CLI())
+            .execute(
+                "--prefix",
+                "com.example.app",
+                fixtureClasses().toString(),
+                "cfg-index",
+                "--call-graph",
+                resolveCallGraph().toString(),
+                "--from",
+                "com.example.app.OrderService",
+                "--from-method",
+                "processOrder",
+                "--cfg-output",
+                cfgOutput.toString());
+    assertEquals(0, exit);
+    Map<String, Object> env = new ObjectMapper().readValue(cfgOutput.toFile(), Map.class);
+    assertTrue(env.containsKey("trace"), "envelope must have a trace key");
+    assertTrue(env.containsKey("refIndex"), "envelope must have a refIndex key");
+    Map<String, Object> trace = (Map<String, Object>) env.get("trace");
+    assertEquals("com.example.app.OrderService", trace.get("fromClass"));
+    assertEquals(ORDER_SERVICE_SIG, trace.get("methodSignature"));
+    Map<String, Object> refIndex = (Map<String, Object>) env.get("refIndex");
+    assertFalse(refIndex.containsKey(ORDER_SERVICE_SIG), "root must be excluded from refIndex");
+  }
+
   @Test
   void callGraphIsRequired() {
     // cfg-index is layered on buildcg: the call graph is what resolves virtual dispatch to a
@@ -215,6 +245,7 @@ class CfgIndexCommandIntegrationTest {
     return seen;
   }
 
+  @SuppressWarnings("unchecked")
   @Test
   void rootedIndexEqualsReachableSubsetOfWholeProgram() throws Exception {
     Path whole = outputDir.resolve("whole.json");
@@ -225,7 +256,10 @@ class CfgIndexCommandIntegrationTest {
         0, runCfgIndex(rooted, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD));
 
     Map<String, Map<String, Object>> wholeIdx = refIndexOf(whole);
-    Map<String, Map<String, Object>> rootedIdx = refIndexOf(rooted);
+    Map<String, Object> rootedRoot = new ObjectMapper().readValue(rooted.toFile(), Map.class);
+    Map<String, Object> trace = (Map<String, Object>) rootedRoot.get("trace");
+    Map<String, Map<String, Object>> rootedIdx =
+        (Map<String, Map<String, Object>>) rootedRoot.get("refIndex");
 
     String rootSig =
         wholeIdx.keySet().stream()
@@ -235,10 +269,23 @@ class CfgIndexCommandIntegrationTest {
             .orElseThrow(() -> new AssertionError("root not found in whole-program index"));
 
     java.util.Set<String> expected = reachableFrom(rootSig, wholeIdx);
+    expected.remove(rootSig);
 
-    assertEquals(expected, rootedIdx.keySet(), "rooted index must be exactly the reachable set");
+    assertEquals(
+        expected,
+        rootedIdx.keySet(),
+        "rooted refIndex must be exactly the reachable set, minus the root (which lives in trace)");
     for (String sig : expected) {
       assertEquals(wholeIdx.get(sig), rootedIdx.get(sig), "CFG must be identical for " + sig);
+    }
+
+    assertEquals(rootSig, trace.get("methodSignature"), "trace must be the root method's CFG");
+    Map<String, Object> wholeRootCfg = wholeIdx.get(rootSig);
+    for (String key : wholeRootCfg.keySet()) {
+      assertEquals(
+          wholeRootCfg.get(key),
+          trace.get(key),
+          "trace." + key + " must match the whole-program root CFG");
     }
   }
 
@@ -254,32 +301,30 @@ class CfgIndexCommandIntegrationTest {
         "the whole point is to build fewer methods");
   }
 
+  @SuppressWarnings("unchecked")
   @Test
-  void rootedIndexHasNoTraceKeyAndNoCycleFlag() throws Exception {
+  void rootedIndexHasTraceKeyAndNoCycleFlag() throws Exception {
     Path rooted = outputDir.resolve("r3.json");
     assertEquals(
         0, runCfgIndex(rooted, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD));
 
     Map<String, Object> root = new ObjectMapper().readValue(rooted.toFile(), Map.class);
-    assertFalse(root.containsKey("trace"), "schema must match whole-program: no trace key");
+    assertTrue(root.containsKey("trace"), "rooted output must be the {trace, refIndex} envelope");
     assertFalse(
         new String(java.nio.file.Files.readAllBytes(rooted)).contains("\"cycle\""),
         "CYCLE must never be emitted");
   }
 
+  @SuppressWarnings("unchecked")
   @Test
   void fromLineSelectsTheSameRootAsFromMethod() throws Exception {
     Path byMethod = outputDir.resolve("bm.json");
     assertEquals(
         0, runCfgIndex(byMethod, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD));
 
-    Map<String, Map<String, Object>> idx = refIndexOf(byMethod);
-    String rootSig =
-        idx.keySet().stream()
-            .filter(s -> s.startsWith("<" + CONTROLLER_CLASS + ":"))
-            .findFirst()
-            .orElseThrow();
-    int line = (Integer) idx.get(rootSig).get("lineStart");
+    Map<String, Object> byMethodRoot = new ObjectMapper().readValue(byMethod.toFile(), Map.class);
+    Map<String, Object> trace = (Map<String, Object>) byMethodRoot.get("trace");
+    int line = (Integer) trace.get("lineStart");
 
     Path byLine = outputDir.resolve("bl.json");
     assertEquals(

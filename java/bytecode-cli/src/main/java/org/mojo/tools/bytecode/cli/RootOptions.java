@@ -30,6 +30,19 @@ public class RootOptions {
     return fromClass != null && !fromClass.isBlank();
   }
 
+  /** The {@code --from} entry-point class (FQCN). */
+  public String fromClass() {
+    return fromClass;
+  }
+
+  /**
+   * The {@code --from-line} value, or {@code 0} when the root was selected via {@code
+   * --from-method}.
+   */
+  public int fromLine() {
+    return fromLine != null ? fromLine : 0;
+  }
+
   public void validate() {
     if (!isRooted()) {
       if (fromMethod != null || fromLine != null) {

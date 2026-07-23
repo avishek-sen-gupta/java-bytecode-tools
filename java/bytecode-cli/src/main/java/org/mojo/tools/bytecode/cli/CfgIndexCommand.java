@@ -112,7 +112,13 @@ class CfgIndexCommand extends BaseCommand {
 
     System.err.println(
         "[cfg-index] Reachable from root: " + found.sigToMethod().size() + " methods");
-    forwardTracer.emitCfgIndex(found.discovery(), found.sigToMethod(), cfgOutput);
+    forwardTracer.emitEnvelope(
+        found.discovery(),
+        found.sigToMethod(),
+        rootSig,
+        root.fromClass(),
+        root.fromLine(),
+        cfgOutput);
   }
 
   private Map<String, SootMethod> indexProjectMethods(BytecodeTracer tracer) {

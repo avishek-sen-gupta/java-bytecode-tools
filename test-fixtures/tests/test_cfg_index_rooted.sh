@@ -28,8 +28,12 @@ assert_json_contains "$ROOTED" \
     "rooted index has a non-empty refIndex"
 
 assert_json_contains "$ROOTED" \
-    'has("trace") | not' \
-    "rooted index has no trace key (same schema as whole-program)"
+    'has("trace")' \
+    "rooted index is the {trace, refIndex} envelope"
+
+assert_json_contains "$ROOTED" \
+    '.refIndex | has("<com.example.app.OrderController: java.lang.String handleGet(int)>") | not' \
+    "root is excluded from refIndex (it lives in trace)"
 
 assert_json_contains "$ROOTED" \
     '[.refIndex[].children[]? | select(.cycle == true)] | length == 0' \
@@ -50,7 +54,10 @@ assert_json_contains "$ROOTED" \
        | all(. as $s | $d.refIndex | has($s))' \
     "every ref:true child is a key in refIndex"
 
-# The rooted index must equal the reachable subset of the whole-program index
+# The rooted index's refIndex must equal the reachable subset of the whole-program index
+# (the root itself is excluded from refIndex -- it lives in trace instead -- so the key set
+# used to slice the whole-program index comes from the ROOTED refIndex, which already
+# excludes it).
 jq -S '.refIndex' "$ROOTED" > "$OUT/rooted-only.json"
 jq -S --slurpfile r "$ROOTED" '
     .refIndex as $whole
@@ -65,15 +72,29 @@ else
          "$(diff "$OUT/rooted-only.json" "$OUT/whole-subset.json" | head -5)"
 fi
 
-# It must still feed cfg-root
-$UV cfg-root \
-    --input "$ROOTED" \
+# The rooted trace must match the root method's CFG from the whole-program index (plus
+# fromClass/fromLine grafted on).
+jq -S '.refIndex["<com.example.app.OrderController: java.lang.String handleGet(int)>"]
+    + {fromClass: "com.example.app.OrderController", fromLine: 0}' \
+    "$OUT/cfg-index.json" > "$OUT/whole-root-cfg.json"
+jq -S '.trace' "$ROOTED" > "$OUT/rooted-trace.json"
+
+if diff -q "$OUT/whole-root-cfg.json" "$OUT/rooted-trace.json" >/dev/null; then
+    pass "rooted trace equals the whole-program root CFG (+ fromClass/fromLine)"
+else
+    fail "rooted trace differs from the whole-program root CFG" \
+         "$(diff "$OUT/whole-root-cfg.json" "$OUT/rooted-trace.json" | head -5)"
+fi
+
+# cfg-root must still work downstream, fed from the (still-flat) whole-program index -- the
+# rooted cfg-index output is now itself the envelope, so it is no longer a valid --input for
+# the Python cfg-root promoter (see run_cfg_root in lib-test.sh).
+run_cfg_root "$OUT/rooted-env.json" \
     --from com.example.app.OrderController \
-    --from-method handleGet \
-    --output "$OUT/rooted-env.json" 2>/dev/null
+    --from-method handleGet 2>/dev/null
 
 assert_json_contains "$OUT/rooted-env.json" \
     '(has("trace") and has("refIndex"))' \
-    "cfg-root consumes the rooted index unchanged"
+    "cfg-root still produces the envelope from the whole-program index"
 
 report

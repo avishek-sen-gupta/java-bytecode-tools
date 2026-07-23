@@ -10,9 +10,6 @@ import logging
 import sys
 from pathlib import Path
 
-import duckdb
-
-from org.mojo.tools.db_index.index_db import StatementRow, stmts_in
 from org.mojo.tools.xtrace_src_flat_paths_core import enumerate_block_paths
 from org.mojo.tools.xtrace_types import RawBlock, RawBlockEdge
 
@@ -36,33 +33,11 @@ def _method_sigs_from_stmt_ids(needed_ids: frozenset[str]) -> frozenset[str]:
     return frozenset(stmt_id.rsplit("#s", 1)[0] for stmt_id in needed_ids)
 
 
-def load_ir_from_db(
-    db: duckdb.DuckDBPyConnection, needed_ids: frozenset[str]
+def load_ir_from_sidecar(
+    sidecar: dict[str, dict], needed_ids: frozenset[str]
 ) -> dict[str, dict]:
-    """Load IR sidecar entries from DuckDB for the given stmtIds.
-
-    Returns a dict keyed by stmtId with the same shape as the old sidecar:
-    stmtKind, jimple, ast (parsed), sourceNames (always {}), methodSignature, line.
-    """
-    if not needed_ids:
-        return {}
-    placeholders = ", ".join("?" * len(needed_ids))
-    rows = db.execute(
-        f"SELECT stmt_id, method_sig, line, stmt_kind, jimple, ast "
-        f"FROM statement WHERE stmt_id IN ({placeholders})",
-        list(needed_ids),
-    ).fetchall()
-    return {
-        row[0]: {
-            "stmtKind": row[3],
-            "jimple": row[4],
-            "ast": json.loads(row[5]) if row[5] else {},
-            "sourceNames": {},
-            "methodSignature": row[1],
-            "line": row[2],
-        }
-        for row in rows
-    }
+    """IR entries for the needed stmtIds, from the JSON sidecar."""
+    return {sid: sidecar[sid] for sid in needed_ids if sid in sidecar}
 
 
 def build_edge_label_index(edges: list[RawBlockEdge]) -> dict[tuple[str, str], str]:
@@ -84,26 +59,26 @@ def extract_class_from_method_sig(method_sig: str) -> str:
     return method_sig[1 : method_sig.index(":")]
 
 
-def _stack_var_lhs(row: StatementRow) -> str:
-    """Extract $-prefixed LHS name from a JAssignStmt DB row, or '' if not applicable."""
-    if row["stmt_kind"] != "JAssignStmt" or not row["ast"]:
+def _stack_var_lhs_entry(entry: dict) -> str:
+    """$-prefixed LHS name from a JAssignStmt sidecar entry, or '' if not applicable."""
+    if entry.get("stmtKind") != "JAssignStmt":
         return ""
-    return json.loads(row["ast"]).get("leftOp", {}).get("name", "")
+    ast = entry.get("ast") or {}
+    return ast.get("leftOp", {}).get("name", "")
 
 
-def load_stack_def_index_from_db(
-    db: duckdb.DuckDBPyConnection, method_sigs: frozenset[str]
+def load_stack_def_index_from_sidecar(
+    sidecar: dict[str, dict], method_sigs: frozenset[str]
 ) -> dict[str, str]:
-    """Build {$var: rhs_jimple} by querying DuckDB for all JAssignStmts in method_sigs.
-
-    Covers stack variable assignments that fall outside the current CFG slice.
+    """{$var: rhs_jimple} across ALL JAssignStmts of method_sigs — including statements a
+    slice drops. Requires the sidecar to cover the full method, not the sliced subset.
     """
-    all_rows = [row for sig in method_sigs for row in stmts_in(db, sig)]
     return {
-        lhs: row["jimple"].split(" = ", 1)[1]
-        for row in all_rows
-        for lhs in [_stack_var_lhs(row)]
-        if lhs.startswith("$") and " = " in row["jimple"]
+        lhs: entry["jimple"].split(" = ", 1)[1]
+        for entry in sidecar.values()
+        if entry.get("methodSignature") in method_sigs
+        for lhs in [_stack_var_lhs_entry(entry)]
+        if lhs.startswith("$") and " = " in entry.get("jimple", "")
     }
 
 
@@ -332,10 +307,10 @@ def main() -> None:
     )
     parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
     parser.add_argument(
-        "--db",
+        "--ir",
         type=Path,
         required=True,
-        help="DuckDB program model index (replaces IR sidecar JSON)",
+        help="IR sidecar JSON from cfg-root --ir-output",
     )
     args = parser.parse_args()
 
@@ -360,18 +335,19 @@ def main() -> None:
 
     needed_ids = collect_needed_stmt_ids(cfg_artifact)
     log.info(
-        "CFG references %d stmt IDs — loading IR from DB: %s", len(needed_ids), args.db
+        "CFG references %d stmt IDs — loading IR from sidecar: %s",
+        len(needed_ids),
+        args.ir,
     )
-    db_conn = duckdb.connect(str(args.db), read_only=True)
-    ir_sidecar = load_ir_from_db(db_conn, needed_ids)
+    sidecar = json.loads(args.ir.read_text())
+    ir_sidecar = load_ir_from_sidecar(sidecar, needed_ids)
     log.info("IR loaded: %d matching statements", len(ir_sidecar))
 
-    log.info("Building stack variable index from DB")
+    log.info("Building stack variable index from sidecar")
     method_sigs = _method_sigs_from_stmt_ids(needed_ids)
-    log.info("Querying %d method signature(s) in DB", len(method_sigs))
-    stack_def_index = load_stack_def_index_from_db(db_conn, method_sigs)
-    db_conn.close()
-    log.info("Stack variable index: %d entries from DB", len(stack_def_index))
+    log.info("Scanning %d method signature(s) in sidecar", len(method_sigs))
+    stack_def_index = load_stack_def_index_from_sidecar(sidecar, method_sigs)
+    log.info("Stack variable index: %d entries from sidecar", len(stack_def_index))
 
     if args.max_paths:
         log.info("Enumerating paths (max %d)...", args.max_paths)

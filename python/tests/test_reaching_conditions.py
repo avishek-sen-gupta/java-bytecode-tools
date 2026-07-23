@@ -1,10 +1,6 @@
 """Unit tests for reaching_conditions2 pure functions."""
 
 import copy
-import json
-
-import duckdb
-import pytest
 
 
 def _block(block_id: str, stmt_ids: list[str]) -> dict:
@@ -646,19 +642,6 @@ class TestExtractConditions:
         assert ir_sidecar == original_ir
 
 
-def _make_stmt_db(rows: list[tuple]) -> duckdb.DuckDBPyConnection:
-    db = duckdb.connect(":memory:")
-    db.execute(
-        "CREATE TABLE statement ("
-        "stmt_id VARCHAR, method_sig VARCHAR, ordinal INTEGER, "
-        "line INTEGER, stmt_kind VARCHAR, jimple VARCHAR, "
-        "ast VARCHAR, block_id VARCHAR)"
-    )
-    if rows:
-        db.executemany("INSERT INTO statement VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
-    return db
-
-
 class TestMethodSigsFromStmtIds:
     def test_extracts_method_sig(self):
         from org.mojo.tools.reaching_conditions import _method_sigs_from_stmt_ids
@@ -688,26 +671,21 @@ class TestMethodSigsFromStmtIds:
         assert _method_sigs_from_stmt_ids(frozenset()) == frozenset()
 
 
-class TestLoadIrFromDb:
+class TestLoadIrFromSidecar:
     def test_loads_matching_entries(self):
-        from org.mojo.tools.reaching_conditions import load_ir_from_db
+        from org.mojo.tools.reaching_conditions import load_ir_from_sidecar
 
-        ast_str = json.dumps({"condition": {"op1": {"name": "x"}}})
-        db = _make_stmt_db(
-            [
-                (
-                    "<A: void foo()>#s0",
-                    "<A: void foo()>",
-                    0,
-                    5,
-                    "JIfStmt",
-                    "if x != 0",
-                    ast_str,
-                    "b0",
-                )
-            ]
-        )
-        result = load_ir_from_db(db, frozenset({"<A: void foo()>#s0"}))
+        sidecar = {
+            "<A: void foo()>#s0": {
+                "stmtKind": "JIfStmt",
+                "jimple": "if x != 0",
+                "ast": {"condition": {"op1": {"name": "x"}}},
+                "sourceNames": {},
+                "methodSignature": "<A: void foo()>",
+                "line": 5,
+            }
+        }
+        result = load_ir_from_sidecar(sidecar, frozenset({"<A: void foo()>#s0"}))
         assert set(result.keys()) == {"<A: void foo()>#s0"}
         entry = result["<A: void foo()>#s0"]
         assert entry["stmtKind"] == "JIfStmt"
@@ -715,179 +693,171 @@ class TestLoadIrFromDb:
         assert entry["methodSignature"] == "<A: void foo()>"
         assert entry["line"] == 5
 
-    def test_ast_parsed_from_json_string(self):
-        from org.mojo.tools.reaching_conditions import load_ir_from_db
+    def test_skips_ids_not_in_sidecar(self):
+        from org.mojo.tools.reaching_conditions import load_ir_from_sidecar
 
-        ast_str = json.dumps({"leftOp": {"name": "$stack3"}})
-        db = _make_stmt_db(
-            [
-                (
-                    "<A: void foo()>#s0",
-                    "<A: void foo()>",
-                    0,
-                    10,
-                    "JAssignStmt",
-                    "$stack3 = expr()",
-                    ast_str,
-                    "b0",
-                )
-            ]
-        )
-        result = load_ir_from_db(db, frozenset({"<A: void foo()>#s0"}))
-        assert result["<A: void foo()>#s0"]["ast"] == {"leftOp": {"name": "$stack3"}}
-
-    def test_source_names_is_empty_dict(self):
-        from org.mojo.tools.reaching_conditions import load_ir_from_db
-
-        db = _make_stmt_db(
-            [
-                (
-                    "<A: void foo()>#s0",
-                    "<A: void foo()>",
-                    0,
-                    10,
-                    "JGotoStmt",
-                    "goto",
-                    "{}",
-                    "b0",
-                )
-            ]
-        )
-        result = load_ir_from_db(db, frozenset({"<A: void foo()>#s0"}))
-        assert result["<A: void foo()>#s0"]["sourceNames"] == {}
-
-    def test_skips_ids_not_in_db(self):
-        from org.mojo.tools.reaching_conditions import load_ir_from_db
-
-        db = _make_stmt_db([])
-        result = load_ir_from_db(db, frozenset({"<A: void foo()>#s99"}))
+        result = load_ir_from_sidecar({}, frozenset({"<A: void foo()>#s99"}))
         assert result == {}
 
     def test_empty_needed_ids_returns_empty(self):
-        from org.mojo.tools.reaching_conditions import load_ir_from_db
+        from org.mojo.tools.reaching_conditions import load_ir_from_sidecar
 
-        db = _make_stmt_db([])
-        assert load_ir_from_db(db, frozenset()) == {}
+        sidecar = {
+            "<A: void foo()>#s0": {
+                "stmtKind": "JGotoStmt",
+                "jimple": "goto",
+                "ast": {},
+                "sourceNames": {},
+                "methodSignature": "<A: void foo()>",
+                "line": 10,
+            }
+        }
+        assert load_ir_from_sidecar(sidecar, frozenset()) == {}
 
-    def test_null_ast_becomes_empty_dict(self):
-        from org.mojo.tools.reaching_conditions import load_ir_from_db
+    def test_ignores_entries_outside_needed_ids(self):
+        from org.mojo.tools.reaching_conditions import load_ir_from_sidecar
 
-        db = _make_stmt_db(
-            [
-                (
-                    "<A: void foo()>#s0",
-                    "<A: void foo()>",
-                    0,
-                    10,
-                    "JReturnVoidStmt",
-                    "return",
-                    None,
-                    "b0",
-                )
-            ]
-        )
-        result = load_ir_from_db(db, frozenset({"<A: void foo()>#s0"}))
-        assert result["<A: void foo()>#s0"]["ast"] == {}
+        sidecar = {
+            "<A: void foo()>#s0": {
+                "stmtKind": "JGotoStmt",
+                "jimple": "goto",
+                "ast": {},
+                "sourceNames": {},
+                "methodSignature": "<A: void foo()>",
+                "line": 10,
+            },
+            "<A: void foo()>#s1": {
+                "stmtKind": "JReturnVoidStmt",
+                "jimple": "return",
+                "ast": {},
+                "sourceNames": {},
+                "methodSignature": "<A: void foo()>",
+                "line": 11,
+            },
+        }
+        result = load_ir_from_sidecar(sidecar, frozenset({"<A: void foo()>#s1"}))
+        assert set(result.keys()) == {"<A: void foo()>#s1"}
 
 
-class TestLoadStackDefIndexFromDb:
+class TestLoadStackDefIndexFromSidecar:
     def test_indexes_stack_var_assignments(self):
-        from org.mojo.tools.reaching_conditions import load_stack_def_index_from_db
+        from org.mojo.tools.reaching_conditions import load_stack_def_index_from_sidecar
 
-        ast_str = json.dumps({"leftOp": {"name": "$stack3"}})
-        db = _make_stmt_db(
-            [
-                (
-                    "<A: void foo()>_s0",
-                    "<A: void foo()>",
-                    0,
-                    10,
-                    "JAssignStmt",
-                    "$stack3 = order.getStatus()",
-                    ast_str,
-                    "b0",
-                )
-            ]
+        sidecar = {
+            "<A: void foo()>#s0": {
+                "stmtKind": "JAssignStmt",
+                "jimple": "$stack3 = order.getStatus()",
+                "ast": {"leftOp": {"name": "$stack3"}},
+                "sourceNames": {},
+                "methodSignature": "<A: void foo()>",
+                "line": 10,
+            }
+        }
+        result = load_stack_def_index_from_sidecar(
+            sidecar, frozenset({"<A: void foo()>"})
         )
-        result = load_stack_def_index_from_db(db, frozenset({"<A: void foo()>"}))
         assert result == {"$stack3": "order.getStatus()"}
 
     def test_skips_non_assign_stmts(self):
-        from org.mojo.tools.reaching_conditions import load_stack_def_index_from_db
+        from org.mojo.tools.reaching_conditions import load_stack_def_index_from_sidecar
 
-        db = _make_stmt_db(
-            [
-                (
-                    "<A: void foo()>_s0",
-                    "<A: void foo()>",
-                    0,
-                    10,
-                    "JIfStmt",
-                    "if $stack3 != null",
-                    json.dumps({}),
-                    "b0",
-                )
-            ]
+        sidecar = {
+            "<A: void foo()>#s0": {
+                "stmtKind": "JIfStmt",
+                "jimple": "if $stack3 != null",
+                "ast": {},
+                "sourceNames": {},
+                "methodSignature": "<A: void foo()>",
+                "line": 10,
+            }
+        }
+        result = load_stack_def_index_from_sidecar(
+            sidecar, frozenset({"<A: void foo()>"})
         )
-        result = load_stack_def_index_from_db(db, frozenset({"<A: void foo()>"}))
         assert result == {}
 
     def test_skips_non_stack_lhs(self):
-        from org.mojo.tools.reaching_conditions import load_stack_def_index_from_db
+        from org.mojo.tools.reaching_conditions import load_stack_def_index_from_sidecar
 
-        ast_str = json.dumps({"leftOp": {"name": "status"}})
-        db = _make_stmt_db(
-            [
-                (
-                    "<A: void foo()>_s0",
-                    "<A: void foo()>",
-                    0,
-                    10,
-                    "JAssignStmt",
-                    "status = something",
-                    ast_str,
-                    "b0",
-                )
-            ]
+        sidecar = {
+            "<A: void foo()>#s0": {
+                "stmtKind": "JAssignStmt",
+                "jimple": "status = something",
+                "ast": {"leftOp": {"name": "status"}},
+                "sourceNames": {},
+                "methodSignature": "<A: void foo()>",
+                "line": 10,
+            }
+        }
+        result = load_stack_def_index_from_sidecar(
+            sidecar, frozenset({"<A: void foo()>"})
         )
-        result = load_stack_def_index_from_db(db, frozenset({"<A: void foo()>"}))
         assert result == {}
 
     def test_covers_multiple_method_sigs(self):
-        from org.mojo.tools.reaching_conditions import load_stack_def_index_from_db
+        from org.mojo.tools.reaching_conditions import load_stack_def_index_from_sidecar
 
-        db = _make_stmt_db(
-            [
-                (
-                    "<A: void foo()>_s0",
-                    "<A: void foo()>",
-                    0,
-                    10,
-                    "JAssignStmt",
-                    "$a = expr1()",
-                    json.dumps({"leftOp": {"name": "$a"}}),
-                    "b0",
-                ),
-                (
-                    "<B: void bar()>_s0",
-                    "<B: void bar()>",
-                    0,
-                    20,
-                    "JAssignStmt",
-                    "$b = expr2()",
-                    json.dumps({"leftOp": {"name": "$b"}}),
-                    "b0",
-                ),
-            ]
-        )
-        result = load_stack_def_index_from_db(
-            db, frozenset({"<A: void foo()>", "<B: void bar()>"})
+        sidecar = {
+            "<A: void foo()>#s0": {
+                "stmtKind": "JAssignStmt",
+                "jimple": "$a = expr1()",
+                "ast": {"leftOp": {"name": "$a"}},
+                "sourceNames": {},
+                "methodSignature": "<A: void foo()>",
+                "line": 10,
+            },
+            "<B: void bar()>#s0": {
+                "stmtKind": "JAssignStmt",
+                "jimple": "$b = expr2()",
+                "ast": {"leftOp": {"name": "$b"}},
+                "sourceNames": {},
+                "methodSignature": "<B: void bar()>",
+                "line": 20,
+            },
+        }
+        result = load_stack_def_index_from_sidecar(
+            sidecar, frozenset({"<A: void foo()>", "<B: void bar()>"})
         )
         assert result == {"$a": "expr1()", "$b": "expr2()"}
 
     def test_empty_method_sigs_returns_empty(self):
-        from org.mojo.tools.reaching_conditions import load_stack_def_index_from_db
+        from org.mojo.tools.reaching_conditions import load_stack_def_index_from_sidecar
 
-        db = _make_stmt_db([])
-        result = load_stack_def_index_from_db(db, frozenset())
+        sidecar = {
+            "<A: void foo()>#s0": {
+                "stmtKind": "JAssignStmt",
+                "jimple": "$a = expr1()",
+                "ast": {"leftOp": {"name": "$a"}},
+                "sourceNames": {},
+                "methodSignature": "<A: void foo()>",
+                "line": 10,
+            }
+        }
+        result = load_stack_def_index_from_sidecar(sidecar, frozenset())
         assert result == {}
+
+    def test_stack_def_index_covers_statements_outside_the_slice(self):
+        from org.mojo.tools.reaching_conditions import load_stack_def_index_from_sidecar
+
+        # method M has a $stack def at s2 that a slice keeping only s5 would drop
+        sidecar = {
+            "<M: void f()>#s2": {
+                "stmt_kind": "JAssignStmt",
+                "stmtKind": "JAssignStmt",
+                "jimple": "$stack1 = a + b",
+                "ast": {"leftOp": {"name": "$stack1"}},
+                "sourceNames": {},
+                "methodSignature": "<M: void f()>",
+                "line": 2,
+            },
+            "<M: void f()>#s5": {
+                "stmtKind": "JIfStmt",
+                "jimple": "if $stack1 > 0 goto s9",
+                "ast": {},
+                "sourceNames": {},
+                "methodSignature": "<M: void f()>",
+                "line": 5,
+            },
+        }
+        index = load_stack_def_index_from_sidecar(sidecar, frozenset({"<M: void f()>"}))
+        assert index == {"$stack1": "a + b"}

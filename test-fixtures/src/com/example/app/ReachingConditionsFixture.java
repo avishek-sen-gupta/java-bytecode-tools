@@ -33,6 +33,20 @@ public class ReachingConditionsFixture {
   }
 
   /**
+   * Ternary-merged field base, one operand per source line: both branches load repo into the
+   * same synthetic $stack slot before the invoke, in blocks distinct from (and on earlier lines
+   * than) the invoke block. A slice window covering only the invoke's line keeps just the invoke
+   * block, dropping both branch blocks that define the $stack base — resolving it requires the
+   * sidecar's full-method stack index.
+   */
+  public String ternaryFieldAccess(int id, boolean flag) {
+    return (flag
+            ? repo
+            : repo)
+        .findById(id);
+  }
+
+  /**
    * Short-circuit AND: each operand-check block after the first has only one explicit labeled
    * outgoing edge (the false/jump path to the else block). The true path is a fall-through
    * with no separate labeled edge in the bytecode CFG.

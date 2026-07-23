@@ -120,10 +120,6 @@ setup() {
     $B dump com.example.app.CovConcreteDao > "$OUT/dump-covdao.json"
     $B dump com.example.app.VarReassignService > "$OUT/dump-var-reassign.json"
     $B dump com.example.app.ReachingConditionsFixture > "$OUT/dump-fixture.json"
-
-    # Build program model DB (used by reaching-conditions)
-    "$REPO_ROOT/scripts/build-index.sh" \
-        --app "$CP" --db "$OUT/codebase.db" --tsv-dir "$OUT/tsv" 2>/dev/null
 }
 
 # Extract line numbers from dumps (call after setup)

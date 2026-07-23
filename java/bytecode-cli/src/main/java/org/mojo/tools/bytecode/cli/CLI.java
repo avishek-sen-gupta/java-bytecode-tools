@@ -17,7 +17,7 @@ import picocli.CommandLine.*;
       "            Without it, every class visible on the classpath is analyzed.",
       "  classpath Colon-separated compiled .class directories or jars.",
       "",
-      "Subcommands: buildcg  dump  cfg-root  ddg-inter-cfg  ddg-slice  build-index  symbol-types",
+      "Subcommands: buildcg  dump  cfg-root  ddg-inter-cfg  ddg-slice  symbol-types",
       "             call-target-repetition",
       "",
       "JSON-producing commands write to stdout by default; use --output <file> to write a file.",
@@ -31,7 +31,6 @@ import picocli.CommandLine.*;
       CfgRootCommand.class,
       DdgInterCfgCommand.class,
       DdgSliceCommand.class,
-      BuildIndexCommand.class,
       SymbolTypesCommand.class,
       CallTargetRepetitionCommand.class
     })

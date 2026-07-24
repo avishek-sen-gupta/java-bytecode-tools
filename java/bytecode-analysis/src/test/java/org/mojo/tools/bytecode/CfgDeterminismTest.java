@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 import sootup.core.model.SootMethod;
 
 /**
- * cfg-index output must be reproducible.
+ * cfg-root output must be reproducible.
  *
  * <p>StmtGraph.getNodes() returns an unordered Collection. The CFG-output path used to build its
  * statement list from it, so iteration order varied between runs -- and because downstream code
@@ -39,15 +39,14 @@ class CfgDeterminismTest {
   /**
    * This test deliberately does NOT compare {@code Stmt.toString()} (raw Jimple text). That text
    * embeds SootUp's synthetic local names (#l0, #l1, ...), which are assigned non-deterministically
-   * across independently-built JavaViews -- but which cfg-index never emits. cfg-index's actual
+   * across independently-built JavaViews -- but which cfg-root never emits. cfg-root's actual
    * output records (CfgBlock/CfgBlockStmt) carry only stmtId + line, never Jimple text. Comparing
-   * toString() here would fail for a reason outside cfg-index's output surface and is not a
+   * toString() here would fail for a reason outside cfg-root's output surface and is not a
    * meaningful regression guard. Do not "strengthen" this back into a toString() comparison.
    *
    * <p>Instead, this test pins the property that actually matters: statement ORDER and STRUCTURE,
-   * captured via (source line, statement class) pairs -- the same information that feeds
-   * cfg-index's block partitioning and de-duplication -- without depending on local-name
-   * assignment.
+   * captured via (source line, statement class) pairs -- the same information that feeds cfg-root's
+   * block partitioning and de-duplication -- without depending on local-name assignment.
    */
   @Test
   void statementOrderIsStableAcrossIndependentViews() {
@@ -97,7 +96,7 @@ class CfgDeterminismTest {
    * <p>{@code SourceLine} carries only {@code line}, {@code calls} and {@code branch}, never raw
    * Jimple text, so comparing it directly (rather than {@code CallFrame.stmtDetails}, whose {@code
    * StmtDetail.jimple} field embeds non-deterministic synthetic local names) is safe and pins
-   * exactly what cfg-index emits.
+   * exactly what cfg-root emits.
    */
   @Test
   void buildFrameSourceTraceIsStableAcrossIndependentViews() {

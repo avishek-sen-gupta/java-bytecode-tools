@@ -131,7 +131,7 @@ class CallGraphJsonWriterTest {
    * An absent line and an absent stmtId are ABSENT KEYS, not the sentinels "" and 0.
    *
    * <p>buildcg used to write {@code "stmtId": ""} for an unreachable call site and {@code "line":
-   * 0} for one with no source line, while cfg-index omitted those keys entirely — two conventions
+   * 0} for one with no source line, while cfg-root omitted those keys entirely — two conventions
    * for one fact in a single pipeline. An empty string that reads as a valid stmtId is the same
    * class of lie the (callee, line) identity was: "has no stmtId" and "is unreachable" are meant to
    * be the same fact, and a sentinel destroys that.

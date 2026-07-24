@@ -66,7 +66,7 @@ class CalleeClassifierTest {
 
   @Test
   void emptyPrefixListTreatsEverythingResolvableAsInProject() {
-    // Whole-program cfg-index with no --prefix indexes every class on the classpath,
+    // cfg-root's rooted discovery with no --prefix indexes every class reachable from the root,
     // so the classifier must agree: no prefix means no prefix filter.
     CalleeClassifier noPrefix = new CalleeClassifier(tracer.getView(), List.of());
     assertEquals(Classification.NORMAL, noPrefix.classify(PROCESS_ORDER));

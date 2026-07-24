@@ -34,10 +34,8 @@ public class RootedDiscovery {
    * StackOverflowError.
    *
    * <p>{@link Classification#CYCLE} is deliberately never produced. Termination comes from the
-   * {@code visited} set, not from cycle detection. Whole-program cfg-index never emits {@code
-   * cycle} either, so producing it here would make a rooted index differ from a pruned
-   * whole-program one -- and several Python consumers treat a {@code cycle} child as a leaf and
-   * skip it.
+   * {@code visited} set, not from cycle detection: cfg-root never emits {@code cycle}, and several
+   * Python consumers treat a {@code cycle} child as a leaf and skip it.
    */
   public Discovered discoverFrom(String rootSig, SootMethod rootMethod) {
     Map<String, SootMethod> sigToMethod = new LinkedHashMap<>();

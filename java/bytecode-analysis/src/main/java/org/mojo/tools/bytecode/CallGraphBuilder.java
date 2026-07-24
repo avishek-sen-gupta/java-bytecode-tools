@@ -66,7 +66,7 @@ public class CallGraphBuilder {
    *
    * <p>Pinned to camelCase regardless of the writer's ambient naming strategy (buildcg's JSON
    * writer runs under a snake_case {@code ObjectMapper}): the schema in docs/tools/buildcg.md and
-   * every downstream reader (cfg-index's {@code loadCallGraphMaps}, the Python consumers) expects
+   * every downstream reader (cfg-root's {@code loadCallGraphMaps}, the Python consumers) expects
    * {@code {"stmtId": ..., "line": ...}} literally, matching {@code CfgChild}'s own pin.
    */
   @JsonNaming(PropertyNamingStrategies.LowerCamelCaseStrategy.class)

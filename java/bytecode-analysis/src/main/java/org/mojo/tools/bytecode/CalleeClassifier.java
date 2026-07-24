@@ -37,8 +37,8 @@ public class CalleeClassifier {
   /**
    * Whether the signature's class is in the project.
    *
-   * <p>An empty prefix list means no filter: whole-program cfg-index with no {@code --prefix}
-   * indexes every class on the classpath, so the classifier must agree.
+   * <p>An empty prefix list means no filter: cfg-root's rooted discovery with no {@code --prefix}
+   * indexes every class reachable from the root, so the classifier must agree.
    */
   public boolean inProject(String sig) {
     String cls = declaringClass(sig);

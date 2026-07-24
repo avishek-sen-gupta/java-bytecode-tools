@@ -71,8 +71,9 @@ public final class StmtAnalyzer {
    * Build merged {@link SourceLine}s straight from statements, without materialising {@code
    * Stmt.toString()} for each one. Equivalent to {@code
    * deduplicateToSourceLines(buildStmtDetails(stmts))} but skips the intermediate {@link
-   * StmtDetail} (whose {@code jimple} text cfg-index never emits). Used by the cfg-index frame
-   * path; the {@code trace} command still uses the StmtDetail path, which keeps the text.
+   * StmtDetail} (whose {@code jimple} text cfg-root's frame output never emits). Used by the
+   * cfg-root frame path; the {@code trace} command still uses the StmtDetail path, which keeps the
+   * text.
    */
   List<SourceLine> toSourceLines(List<Stmt> stmts) {
     if (stmts.isEmpty()) return List.of();

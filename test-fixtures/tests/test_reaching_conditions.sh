@@ -151,4 +151,23 @@ assert_json_contains "$OUT/rc-ternary.json" \
   '.[0].conditions[0].jimple | startswith("this.<com.example.app.ReachingConditionsFixture: com.example.app.OrderRepository repo>")' \
   "ternary implicit_null base resolves cross-slice \$stack to this.repo"
 
+# Self-guard: prove the cross-slice property above is non-vacuous by asserting, structurally,
+# that the $stack-defining JAssignStmts (both ternary branches, on lines BEFORE the invoke) are
+# actually ABSENT from the sliced CFG. Without this, a future change that accidentally kept the
+# def in the slice would still pass the assertions above trivially.
+STACK_DEF_ABSENT_FROM_SLICE=$(jq -r --slurpfile ir "$OUT/rc-ternary-ir.json" '
+  ($ir[0] | [to_entries[] | select(.value.jimple | test("^\\$stack[0-9]+ = this\\.")) | .key]) as $defs
+  | [.trace.blocks[].stmts[].stmtId] as $sliced
+  | ($defs | length > 0) and (($defs - $sliced) | length) == ($defs | length)
+' "$OUT/rc-ternary-sliced.json")
+
+if [ "$STACK_DEF_ABSENT_FROM_SLICE" = "true" ]; then
+  pass "\$stack-defining JAssignStmts are absent from the sliced CFG (cross-slice property is non-vacuous)"
+else
+  fail "\$stack-defining JAssignStmts are absent from the sliced CFG" "expected 'true', got '$STACK_DEF_ABSENT_FROM_SLICE'"
+fi
+
+assert_json_field "$OUT/rc-ternary-sliced.json" '.trace.blocks[0].stmts | length' '2' \
+  "sliced CFG keeps only the 2 invoke-line statements, not the ternary branch defs"
+
 report

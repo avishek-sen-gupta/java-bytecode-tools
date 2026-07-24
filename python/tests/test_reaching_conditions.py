@@ -842,7 +842,6 @@ class TestLoadStackDefIndexFromSidecar:
         # method M has a $stack def at s2 that a slice keeping only s5 would drop
         sidecar = {
             "<M: void f()>#s2": {
-                "stmt_kind": "JAssignStmt",
                 "stmtKind": "JAssignStmt",
                 "jimple": "$stack1 = a + b",
                 "ast": {"leftOp": {"name": "$stack1"}},

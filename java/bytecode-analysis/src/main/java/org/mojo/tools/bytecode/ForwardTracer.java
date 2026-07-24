@@ -126,7 +126,7 @@ public class ForwardTracer {
       //
       // Such a call site still gets a CHILD (it really is called) but no ref block and no
       // drilldown edge -- we have nowhere honest to hang them. Do NOT turn this into a throw -- it
-      // is reachable, and a previous attempt to do so killed cfg-index on a real corpus.
+      // is reachable, and a previous attempt to do so killed cfg-root on a real corpus.
       String srcBlock = stmtToBlock.get(entry.callSiteStmtId());
       if (srcBlock == null) {
         noBlockForCallSite.incrementAndGet();

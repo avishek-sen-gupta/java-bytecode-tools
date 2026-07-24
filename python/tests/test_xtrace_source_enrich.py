@@ -2,8 +2,6 @@
 
 from pathlib import Path
 
-import pytest
-
 from org.mojo.tools import xtrace_source_enrich
 from org.mojo.tools.xtrace_source_enrich import (
     discover_source_dirs,

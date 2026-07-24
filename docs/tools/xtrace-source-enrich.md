@@ -13,7 +13,6 @@ Adds a `source` field to every semantic graph node containing the collapsed sing
 | `--source-root <dir>` | no* | Walk DIR and discover source roots matching `--source-pattern` (repeatable) |
 | `--source-pattern <glob>` | no | Glob pattern used by `--source-root` discovery (default: `src/main/java`) |
 | `--source-dir <dir>` | no* | Explicit Java source root (repeatable; combined with any `--source-root` results) |
-| `--db <path>` | no | DuckDB database path for Jimple-text lookup on branch nodes |
 
 \* At least one of `--source-root` or `--source-dir` is required.
 

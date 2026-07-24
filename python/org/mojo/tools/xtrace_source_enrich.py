@@ -10,7 +10,6 @@ import json
 import logging
 import sys
 from pathlib import Path
-from typing import cast
 
 from tree_sitter import Parser
 
@@ -100,31 +99,18 @@ def _statements_at(node, target_row: int):
 _BRANCH_SOURCE_LIMIT = 60
 
 
-def _load_jimple_index(db_path: Path) -> dict[str, str]:
-    """Load all stmt_id -> jimple mappings from DuckDB into memory."""
-    import duckdb
-
-    con = duckdb.connect(str(db_path), read_only=True)
-    rows = con.execute("SELECT stmt_id, jimple FROM statement").fetchall()
-    con.close()
-    return {stmt_id: jimple for stmt_id, jimple in rows}
-
-
 def enrich_graph(
     graph: FlatSemanticGraph,
     source_dirs: tuple[Path, ...],
-    db_path: Path | None = None,
 ) -> FlatSemanticGraph:
-    """Add 'source' (and optionally 'jimple') fields to each node.
+    """Add a 'source' field to each node.
 
-    Parses each .java file at most once. If db_path is provided, looks up
-    Jimple text for BRANCH nodes that carry a stmtId.
+    Parses each .java file at most once.
     """
     file_cache: dict[str, tuple] = {}
     not_found_classes: set[str] = set()
     enriched_count = 0
     no_stmt_count = 0
-    jimple_index: dict[str, str] = _load_jimple_index(db_path) if db_path else {}
 
     def _enriched(node: SemanticNode) -> SemanticNode:
         nonlocal enriched_count, no_stmt_count
@@ -132,13 +118,6 @@ def enrich_graph(
         class_name = node.get("className", "")
         lines = node.get("lines", [])
         is_branch = str(node.get("kind", "")).lower() == "branch"
-
-        # Jimple lookup for branch nodes
-        if is_branch and jimple_index:
-            stmt_id = node.get("stmtId", "")
-            jimple = jimple_index.get(stmt_id, "")
-            if jimple:
-                result = cast(SemanticNode, {**result, "jimple": jimple})
 
         # Existing source field already set (e.g. pre-enriched) — truncate for branch
         existing_source = node.get("source", "")
@@ -219,13 +198,6 @@ def main() -> None:
         metavar="GLOB",
         help=f"Glob pattern for source root discovery (default: {_DEFAULT_SOURCE_PATTERN!r})",
     )
-    parser.add_argument(
-        "--db",
-        type=Path,
-        default=None,
-        metavar="PATH",
-        help="DuckDB database path for Jimple lookup on branch nodes",
-    )
     args = parser.parse_args()
 
     if not args.source_dirs and not args.source_roots:
@@ -242,10 +214,10 @@ def main() -> None:
 
     # Accept either bare FlatSemanticGraph or wrapped {"trace": ...} envelope
     if "nodes" in data:
-        result = enrich_graph(data, source_dirs, db_path=args.db)
+        result = enrich_graph(data, source_dirs)
     else:
         graph: FlatSemanticGraph = data.get("trace", data)
-        result = {**data, "trace": enrich_graph(graph, source_dirs, db_path=args.db)}
+        result = {**data, "trace": enrich_graph(graph, source_dirs)}
 
     out = json.dumps(result, indent=2)
     if args.output:

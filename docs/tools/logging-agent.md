@@ -46,7 +46,7 @@ The agent fails with an error if no config file is provided.
 |------|------|
 | `-Dlogging.agent.enabled=true` | Call-site logging — logs the first String arg of every method listed in `method_patterns` |
 | `-Dlogging.agent.trace=true` | Line execution trace — logs every source line executed |
-| `-Dlogging.agent.branch=true` | Branch decision trace — logs every conditional jump with runtime operand values and TAKEN/NOT TAKEN outcome |
+| `-Dlogging.agent.branch=true` | Branch decision trace — logs every conditional jump with runtime operand values and TAKEN/NOT TAKEN outcome, and every `switch` with its runtime key and selected arm |
 | `-Dlogging.agent.json=true` | JSON output — replaces human-readable text with newline-delimited JSON events prefixed `[J]` |
 | `-Dlogging.agent.stack=true` | Include call stack (up to 12 frames) in every JSON event |
 | `-Dlogging.agent.jfr=true` | JFR exception recording — records every exception thrown (including implicit NPEs) via the JDK Flight Recorder |
@@ -63,6 +63,8 @@ Without `json=true`, events are human-readable lines on stderr:
 [Enter] com.example.MyClass::myMethod @D=1
 [Trace] com.example.MyClass::myMethod:42 @D=1
 [Branch] com.example.MyClass::myMethod:58 IFEQ val=0 → TAKEN @D=1
+[Branch] com.example.MyClass::myMethod:72 TABLESWITCH key=2 → ARM 1 @D=1
+[Branch] com.example.MyClass::myMethod:81 LOOKUPSWITCH key=22 → DEFAULT @D=1
 [SQL] com.example.MyClass::myMethod:89 prepareStatement → SELECT ... @D=1
 [Exit] com.example.MyClass::myMethod @D=1
 ```
@@ -75,6 +77,8 @@ With `json=true`, each event is a JSON object on stderr, prefixed `[J]`:
 [J] {"t":"branch","cls":"...","m":"...","l":58,"op":"IFEQ","val":0,"taken":true,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":111,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":72,"op":"TABLESWITCH","key":2,"arm":1,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":81,"op":"LOOKUPSWITCH","key":22,"arm":-1,"depth":1}
 [J] {"t":"sql","method":"prepareStatement","sql":"SELECT ...","depth":1}
 [J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","depth":1}
 ```
@@ -82,6 +86,31 @@ With `json=true`, each event is a JSON object on stderr, prefixed `[J]`:
 Note: the `"t":"sql"` event type and `"sql"` field name are legacy from the original JDBC use case — they carry the first String arg of any matched method, not necessarily SQL.
 
 The `depth` field tracks call nesting. The optional `stk` field is an array of up to 12 frame strings (requires `-Dlogging.agent.stack=true`).
+
+### Switch events
+
+`TABLESWITCH` and `LOOKUPSWITCH` are not jump instructions and so carry `key` / `arm` instead of
+the jump family's operand fields and `taken`:
+
+- `key` — the runtime int on the stack that the switch dispatched on.
+- `arm` — index of the selected arm, or **`-1` when the default label was taken**. Like `taken`,
+  it is recomputed inside the probe (from `[min..max]` for `TABLESWITCH`, from the key list for
+  `LOOKUPSWITCH`), not observed from control flow.
+
+Three things about `arm` are bytecode-level facts, not source-level ones, and will surprise you if
+you read the trace as if it described the `switch` you wrote:
+
+- `arm` indexes the **bytecode label array**, not source `case` order. For `case 1..3` compiled to
+  a `TABLESWITCH` with `min=1`, `case 1` is `arm 0`.
+- `switch` on a `String` compiles to a `hashCode()` `LOOKUPSWITCH` plus an `equals` chain plus a
+  second switch over a synthetic index — so you get **two** switch events per execution, and the
+  first one's `key` is a **hash code**, not the string.
+- `switch` on an enum compiles to a switch over a synthetic `$SwitchMap$` index, so `key` is that
+  index, not the constant's `ordinal()`.
+
+These events are producer-only: nothing in the Python pipeline consumes `"t":"branch"` today. The
+static `T`/`F` CFG edge labels emitted by `cfg-root` are a separate representation and are not
+joined to this runtime trace.
 
 ## Mode 5: JFR Exception Recording
 

@@ -21,6 +21,14 @@ else
   FAILED=1
 fi
 
+section "logging-agent unit tests"
+if (cd "$ROOT/logging-agent" && mvn test -q); then
+  echo "  ✓ logging-agent unit tests passed"
+else
+  echo "  ✗ logging-agent unit tests failed"
+  FAILED=1
+fi
+
 section "Python unit tests"
 if (cd "$ROOT/python" && uv run pytest tests/ j2ee/tests/ -q); then
   echo "  ✓ Python unit tests passed"

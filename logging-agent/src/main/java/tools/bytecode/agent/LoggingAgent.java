@@ -41,10 +41,14 @@ import org.objectweb.asm.Type;
  * --- Mode 3: Branch decision trace (-Dlogging.agent.branch=true) ---
  *
  * Inserts a log call before every conditional jump, capturing runtime operand
- * values and computing TAKEN / NOT TAKEN.
+ * values and computing TAKEN / NOT TAKEN. Switches (TABLESWITCH / LOOKUPSWITCH)
+ * are not jump instructions and are handled separately: the runtime key is
+ * captured and the selected arm resolved (-1 means the default label was taken).
  *
  * Output format:
  *   [Branch] com.example.MyClass::myMethod:111 IFEQ val=1 → NOT TAKEN @D=1
+ *   [Branch] com.example.MyClass::myMethod:72 TABLESWITCH key=2 → ARM 1 @D=1
+ *   [Branch] com.example.MyClass::myMethod:81 LOOKUPSWITCH key=22 → DEFAULT @D=1
  *
  * --- Mode 4: JSON output (-Dlogging.agent.json=true) ---
  *
@@ -65,6 +69,10 @@ import org.objectweb.asm.Type;
  *
  * Branch event (null check):
  *   [J] {"t":"branch","cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"depth":1}
+ *
+ * Branch event (switch — "arm" is the index into the bytecode label array, -1 for default):
+ *   [J] {"t":"branch","cls":"...","m":"...","l":72,"op":"TABLESWITCH","key":2,"arm":1,"depth":1}
+ *   [J] {"t":"branch","cls":"...","m":"...","l":81,"op":"LOOKUPSWITCH","key":22,"arm":-1,"depth":1}
  *
  * Enter event:
  *   [J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","depth":1}
@@ -130,6 +138,8 @@ public class LoggingAgent {
     private static final String F_RHS      = "rhs";
     private static final String F_TAKEN    = "taken";
     private static final String F_REF_NULL = "ref_null";
+    private static final String F_KEY      = "key";
+    private static final String F_ARM      = "arm";
     private static final String F_METHOD   = "method";
     private static final String F_SQL      = "sql";
     private static final String F_STK      = "stk";
@@ -140,6 +150,9 @@ public class LoggingAgent {
 
     /** Cache: className → subject simple name (empty string if no @SubjectClass). */
     private static final Map<String, String> SUBJECT_CACHE = new ConcurrentHashMap<>();
+
+    /** Cache: comma-joined lookupswitch key list → parsed keys. Parsed once per distinct switch. */
+    private static final Map<String, int[]> SWITCH_KEYS = new ConcurrentHashMap<>();
 
     /**
      * Resolves the @SubjectClass annotation on a class by pure reflection.
@@ -416,6 +429,58 @@ public class LoggingAgent {
         });
     }
 
+    /**
+     * Mode 3e: tableswitch — contiguous case labels [min..max].
+     * arm is the index into the switch's label array (key - min), or -1 when the default was taken.
+     */
+    public static void logTableSwitch(int key, String location, int line, int min, int max) {
+        if (!isBranchEnabled()) return;
+        guarded(() -> {
+            int arm = (key >= min && key <= max) ? key - min : -1;
+            emitSwitch("TABLESWITCH", key, arm, location, line);
+        });
+    }
+
+    /**
+     * Mode 3f: lookupswitch — sparse case labels, comma-joined at instrumentation time.
+     * arm is the index of key within keyList, or -1 when the default was taken.
+     */
+    public static void logLookupSwitch(int key, String location, int line, String keyList) {
+        if (!isBranchEnabled()) return;
+        guarded(() -> {
+            int[] keys = SWITCH_KEYS.computeIfAbsent(keyList, LoggingAgent::parseKeys);
+            emitSwitch("LOOKUPSWITCH", key, indexOf(keys, key), location, line);
+        });
+    }
+
+    /**
+     * Index of key in keys, or -1. Kept as an allocation-free loop rather than a stream: this runs
+     * on every execution of every instrumented switch, inside the traced program's own threads.
+     */
+    private static int indexOf(int[] keys, int key) {
+        for (int i = 0; i < keys.length; i++) {
+            if (keys[i] == key) return i;
+        }
+        return -1;
+    }
+
+    private static void emitSwitch(String opcode, int key, int arm, String location, int line) {
+        int d = DEPTH.get();
+        if (Boolean.getBoolean(PROP_JSON)) {
+            jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).num(F_KEY, key).num(F_ARM, arm).num(F_DEPTH, d).stack().emit();
+        } else if (Boolean.getBoolean(PROP_BRANCH)) {
+            System.err.println("[Branch] " + location + ":" + line
+                    + " " + opcode + " key=" + key
+                    + " → " + (arm < 0 ? "DEFAULT" : "ARM " + arm) + " @D=" + d);
+        }
+    }
+
+    /** Parses a comma-joined key list. Called once per distinct switch, behind SWITCH_KEYS. */
+    private static int[] parseKeys(String keyList) {
+        if (keyList.isEmpty()) return new int[0];
+        return java.util.Arrays.stream(keyList.split(",")).mapToInt(Integer::parseInt).toArray();
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
@@ -576,6 +641,9 @@ public class LoggingAgent {
         private static final String LOG_CMP_BRANCH_DESC    = "(IILjava/lang/String;ILjava/lang/String;)V";
         private static final String LOG_REF_CMP_BRANCH_DESC = "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;)V";
         private static final String LOG_ENTER_EXIT_DESC    = "(Ljava/lang/String;)V";
+        private static final String LOG_TABLE_SWITCH_DESC  = "(ILjava/lang/String;III)V";
+        // logLookupSwitch(int key, String location, int line, String keyList) — same shape as logBranch.
+        private static final String LOG_LOOKUP_SWITCH_DESC  = LOG_BRANCH_DESC;
 
         private final Set<String> targetMethods;
         private final String locationLabel;
@@ -685,6 +753,42 @@ public class LoggingAgent {
                     break;
             }
             super.visitJumpInsn(opcode, label);
+        }
+
+        /**
+         * TABLESWITCH is not a jump instruction, so it never reaches visitJumpInsn.
+         * DUPs the switch key and passes the arm bounds so the probe can resolve which arm ran.
+         */
+        @Override
+        public void visitTableSwitchInsn(int min, int max, Label dflt, Label... labels) {
+            mv.visitInsn(Opcodes.DUP);
+            mv.visitLdcInsn(locationLabel);
+            mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+            // LDC, not SIPUSH: switch bounds are arbitrary ints, not shorts.
+            mv.visitLdcInsn(min);
+            mv.visitLdcInsn(max);
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logTableSwitch",
+                    LOG_TABLE_SWITCH_DESC, false);
+            super.visitTableSwitchInsn(min, max, dflt, labels);
+        }
+
+        /** As above, but the arms are sparse: the key list travels as one comma-joined constant. */
+        @Override
+        public void visitLookupSwitchInsn(Label dflt, int[] keys, Label[] labels) {
+            mv.visitInsn(Opcodes.DUP);
+            mv.visitLdcInsn(locationLabel);
+            mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+            mv.visitLdcInsn(joinKeys(keys));
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logLookupSwitch",
+                    LOG_LOOKUP_SWITCH_DESC, false);
+            super.visitLookupSwitchInsn(dflt, keys, labels);
+        }
+
+        /** Runs at instrumentation time only, so a stream is fine here. */
+        private static String joinKeys(int[] keys) {
+            return java.util.Arrays.stream(keys)
+                    .mapToObj(Integer::toString)
+                    .collect(java.util.stream.Collectors.joining(","));
         }
 
         @Override

@@ -65,6 +65,11 @@ echo "Building Java project…"
 (cd "$REPO_ROOT/java" && mvn -q package -DskipTests)
 echo "  Java build complete."
 
+echo ""
+echo "Building logging agent…"
+(cd "$REPO_ROOT/logging-agent" && mvn -q package -DskipTests)
+echo "  Agent jar: logging-agent/target/logging-agent-1.0.jar"
+
 # ── Build Python ─────────────────────────────────────────────────────
 
 echo ""

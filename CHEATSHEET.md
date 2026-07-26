@@ -729,7 +729,7 @@ Feature flags (all default off):
 |------|--------|
 | `-Dlogging.agent.enabled=true` | SQL call-site logging |
 | `-Dlogging.agent.trace=true` | Log every source line executed |
-| `-Dlogging.agent.branch=true` | Log every conditional branch with operand values and TAKEN/NOT TAKEN |
+| `-Dlogging.agent.branch=true` | Log every conditional branch with operand values and TAKEN/NOT TAKEN, and every `switch` with its key and selected arm (`arm: -1` = default) |
 | `-Dlogging.agent.json=true` | JSON output (newline-delimited, prefixed `[J]`) |
 | `-Dlogging.agent.stack=true` | Include call stack (up to 12 frames) in every JSON event |
 

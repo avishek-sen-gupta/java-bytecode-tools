@@ -49,6 +49,7 @@ The agent fails with an error if no config file is provided.
 | `-Dlogging.agent.branch=true` | Branch decision trace — logs every conditional jump with runtime operand values and TAKEN/NOT TAKEN outcome, and every `switch` with its runtime key and selected arm |
 | `-Dlogging.agent.json=true` | JSON output — replaces human-readable text with newline-delimited JSON events prefixed `[J]` |
 | `-Dlogging.agent.stack=true` | Include call stack (up to 12 frames) in every JSON event |
+| `-Dlogging.agent.output=<path>` | Write events to a file instead of stderr. NDJSON when combined with `json` |
 | `-Dlogging.agent.jfr=true` | JFR exception recording — records every exception thrown (including implicit NPEs) via the JDK Flight Recorder |
 | `-Dlogging.agent.jfr.output=<path>` | JFR binary output path (default: `jfr-exceptions.jfr`) |
 | `-Dlogging.agent.jfr.json.output=<path>` | JSON summary output path (default: `jfr-throws.json`) |
@@ -86,6 +87,48 @@ With `json=true`, each event is a JSON object on stderr, prefixed `[J]`:
 Note: the `"t":"sql"` event type and `"sql"` field name are legacy from the original JDBC use case — they carry the first String arg of any matched method, not necessarily SQL.
 
 The `depth` field tracks call nesting. The optional `stk` field is an array of up to 12 frame strings (requires `-Dlogging.agent.stack=true`).
+
+## Writing to a file
+
+`-Dlogging.agent.output=<path>` sends events to a file instead of stderr. It selects the
+**destination**; `-Dlogging.agent.json` continues to select the **format**. The two are orthogonal:
+
+| Flags | Destination | Content |
+|-------|-------------|---------|
+| neither | stderr | `[Branch] com.example.MyClass::myMethod:58 IFEQ val=0 → TAKEN @D=1` |
+| `json` | stderr | `[J] {"t":"branch",...}` |
+| `output` | file | `[Branch] com.example.MyClass::myMethod:58 IFEQ val=0 → TAKEN @D=1` |
+| `output` + `json` | file | `{"t":"branch",...}` |
+
+**The `[J] ` prefix is dropped in the file.** It exists to make events greppable on stderr, which
+the agent shares with its own banner, its instrumentation warnings, and the traced application's
+output. A file belongs to the agent alone, so events are written bare and the result is valid
+NDJSON that `jq` reads directly:
+
+```bash
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
+    -Dlogging.agent.branch=true -Dlogging.agent.json=true \
+    -Dlogging.agent.output=trace.ndjson \
+    -jar myapp.jar
+
+jq -c 'select(.t=="branch")' trace.ndjson    # no grep, no sed
+```
+
+The `[Branch]` / `[Trace]` / `[Enter]` tags in text mode **do** appear in the file — those are the
+human-readable format itself, not stream framing.
+
+The sink is exclusive: with `output` set, no events reach stderr. Stderr keeps carrying the
+`[LoggingAgent]` banner, instrumentation warnings, and the application's own output.
+
+Two behaviours worth knowing:
+
+- **Writes are buffered**, flushed by a JVM shutdown hook. The trace survives normal exit,
+  `SIGTERM`, and uncaught exceptions — but `kill -9` and `Runtime.halt()` do not run shutdown
+  hooks, so a hard kill loses the buffered tail. This is deliberate: the line probe fires on every
+  executed source line, and a write syscall per line would be far too expensive.
+- **An unopenable path is fatal.** The agent does not create parent directories and does not fall
+  back to stderr; `premain` throws and the JVM aborts. Failing to write a trace you explicitly
+  asked for is worse than failing to start.
 
 ### Switch events
 

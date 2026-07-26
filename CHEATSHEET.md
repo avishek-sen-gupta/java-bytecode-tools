@@ -732,11 +732,24 @@ Feature flags (all default off):
 | `-Dlogging.agent.branch=true` | Log every conditional branch with operand values and TAKEN/NOT TAKEN, and every `switch` with its key and selected arm (`arm: -1` = default) |
 | `-Dlogging.agent.json=true` | JSON output (newline-delimited, prefixed `[J]`) |
 | `-Dlogging.agent.stack=true` | Include call stack (up to 12 frames) in every JSON event |
+| `-Dlogging.agent.output=<path>` | Write events to a file instead of stderr — bare NDJSON (no `[J]`) when combined with `json` |
 
-Full example — branch trace with JSON output:
+Full example — branch trace as NDJSON in a file:
 
 ```bash
-java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
+     -Dlogging.agent.branch=true \
+     -Dlogging.agent.json=true \
+     -Dlogging.agent.output=trace.ndjson \
+     -jar your-app.jar
+
+jq -c 'select(.t=="branch")' trace.ndjson
+```
+
+Same trace on stderr instead — events are `[J]`-framed there, so they need unwrapping:
+
+```bash
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
      -Dlogging.agent.branch=true \
      -Dlogging.agent.json=true \
      -jar your-app.jar \

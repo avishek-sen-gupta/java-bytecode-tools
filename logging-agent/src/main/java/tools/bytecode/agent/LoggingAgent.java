@@ -1,7 +1,12 @@
 package tools.bytecode.agent;
 
+import java.io.BufferedOutputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.ProtectionDomain;
 import java.util.HashSet;
@@ -53,7 +58,8 @@ import org.objectweb.asm.Type;
  * --- Mode 4: JSON output (-Dlogging.agent.json=true) ---
  *
  * Replaces Modes 2 & 3's human-readable text with newline-delimited JSON
- * objects (one per event) prefixed with "[J] " for easy grep.
+ * objects, one per event. On stderr they are prefixed with "[J] " for easy
+ * grep; see Mode 6 for why that prefix disappears when writing to a file.
  *
  * Add -Dlogging.agent.stack=true to include the Java call stack in every
  * JSON event (up to 12 frames).
@@ -87,6 +93,25 @@ import org.objectweb.asm.Type;
  * SQL event:
  *   [J] {"t":"sql","method":"prepareStatement","sql":"SELECT ..."}
  *
+ * --- Mode 6: File sink (-Dlogging.agent.output=<path>) ---
+ *
+ * Selects the destination; -Dlogging.agent.json still selects the format. The
+ * two are orthogonal:
+ *
+ *   (neither)          → stderr, [Branch] ... text
+ *   json               → stderr, [J] {"t":"branch",...}
+ *   output             → file,   [Branch] ... text
+ *   output + json      → file,   {"t":"branch",...}      ← valid NDJSON
+ *
+ * The "[J] " prefix is a property of the stderr sink, not of the event: stderr
+ * is shared with the banner, instrumentation warnings and the traced app's own
+ * output, so events need framing there to stay greppable. A file is the agent's
+ * alone, so events are written bare and jq reads it with no grep/sed.
+ *
+ * Writes are buffered and flushed by a shutdown hook — a hard kill (SIGKILL,
+ * Runtime.halt) loses the tail. An unopenable path throws and aborts the JVM;
+ * there is deliberately no fallback to stderr.
+ *
  * --- Required configuration ---
  *
  *   prefix=com/example,com/other
@@ -113,6 +138,7 @@ public class LoggingAgent {
     private static final String PROP_TRACE       = "logging.agent.trace";
     private static final String PROP_BRANCH      = "logging.agent.branch";
     private static final String PROP_STACK       = "logging.agent.stack";
+    private static final String PROP_OUTPUT      = "logging.agent.output";
     private static final String PROP_JFR         = "logging.agent.jfr";
     private static final String PROP_JFR_OUTPUT  = "logging.agent.jfr.output";
     private static final String PROP_JFR_JSON    = "logging.agent.jfr.json.output";
@@ -180,6 +206,54 @@ public class LoggingAgent {
     /** Re-entrancy guard: prevents recursive log calls (e.g. agent logging → instrumented write()). */
     private static final ThreadLocal<Boolean> IN_LOG = ThreadLocal.withInitial(() -> false);
 
+    // -------------------------------------------------------------------------
+    // Event sink
+    //
+    // Destination (-Dlogging.agent.output) is orthogonal to format
+    // (-Dlogging.agent.json). The "[J] " prefix belongs to the stderr sink, not
+    // to the event: stderr is shared with the startup banner, instrumentation
+    // warnings and the traced application's own output, so events need framing
+    // to stay greppable. A file is the agent's alone, so events are written bare
+    // and the result is valid NDJSON.
+    //
+    // Diagnostics ([LoggingAgent] ...) always go to System.err directly and are
+    // deliberately not routed through this sink.
+    // -------------------------------------------------------------------------
+
+    /** The file sink. Only meaningful while FILE_SINK is true; read it via out(). */
+    private static volatile PrintStream SINK = System.err;
+
+    /** True while a file sink is open, i.e. while JSON events are written unframed. */
+    private static volatile boolean FILE_SINK = false;
+
+    /**
+     * The current event destination. System.err is resolved on every call, not captured once:
+     * applications (and tests) replace it at runtime via System.setErr, and events must follow.
+     */
+    private static PrintStream out() {
+        return FILE_SINK ? SINK : System.err;
+    }
+
+    /**
+     * Redirects events to path. Buffered, so a hard kill (SIGKILL, Runtime.halt) loses the tail —
+     * the line probe fires on every executed source line, and a syscall per line is too costly.
+     * Deliberately undefended: an unopenable path throws out of premain and aborts the JVM.
+     */
+    static void openSink(Path path) throws IOException {
+        SINK = new PrintStream(
+                new BufferedOutputStream(new FileOutputStream(path.toFile())), false, StandardCharsets.UTF_8);
+        FILE_SINK = true;
+    }
+
+    /** Flushes and closes any file sink, restoring stderr. Idempotent. */
+    static void closeSink() {
+        if (!FILE_SINK) return;
+        PrintStream sink = SINK;
+        FILE_SINK = false;
+        SINK = System.err;
+        sink.close();
+    }
+
     public static void premain(String agentArgs, Instrumentation inst) throws Exception {
         String classPatternsPath = null;
 
@@ -208,9 +282,18 @@ public class LoggingAgent {
         System.err.println("[LoggingAgent] -Dlogging.agent.branch=true          → branch decision trace with runtime values");
         System.err.println("[LoggingAgent] -Dlogging.agent.json=true            → JSON output (replaces text for trace+branch)");
         System.err.println("[LoggingAgent] -Dlogging.agent.stack=true           → include call stack in JSON events");
+        System.err.println("[LoggingAgent] -Dlogging.agent.output=<path>        → write events to a file instead of stderr (NDJSON when combined with json)");
         System.err.println("[LoggingAgent] -Dlogging.agent.jfr=true             → JFR exception recording (all throws including implicit NPEs)");
         System.err.println("[LoggingAgent]   -Dlogging.agent.jfr.output         → JFR binary output path (default: jfr-exceptions.jfr)");
         System.err.println("[LoggingAgent]   -Dlogging.agent.jfr.json.output    → JSON output path (default: jfr-throws.json)");
+
+        // Event sink: redirect events off stderr when a path is configured.
+        String outputPath = System.getProperty(PROP_OUTPUT, "");
+        if (!outputPath.isEmpty()) {
+            openSink(Path.of(outputPath));
+            Runtime.getRuntime().addShutdownHook(new Thread(LoggingAgent::closeSink));
+            System.err.println("[LoggingAgent] events → " + outputPath);
+        }
 
         // Mode 5: JFR exception recording
         if (Boolean.getBoolean(PROP_JFR)) {
@@ -281,7 +364,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_SQL, location, line).str(F_METHOD, method).str(F_SQL, arg).num(F_DEPTH, d).stack().emit();
             } else if (Boolean.getBoolean(PROP_ENABLED)) {
-                System.err.println("[SQL] " + location + ":" + line + " " + method + " \u2192 " + arg + " @D=" + d);
+                out().println("[SQL] " + location + ":" + line + " " + method + " \u2192 " + arg + " @D=" + d);
             }
         });
     }
@@ -305,7 +388,7 @@ public class LoggingAgent {
                 }
                 ev.emit();
             } else if (isTraceOrBranchEnabled()) {
-                System.err.println("[Enter] " + location + " @D=" + d);
+                out().println("[Enter] " + location + " @D=" + d);
             }
         });
     }
@@ -317,7 +400,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_THROW, location, line).num(F_DEPTH, d).stack().emit();
             } else if (isTraceOrBranchEnabled()) {
-                System.err.println("[Throw] " + location + ":" + line + " @D=" + d);
+                out().println("[Throw] " + location + ":" + line + " @D=" + d);
             }
         });
         DEPTH.set(Math.max(0, d - 1));
@@ -334,7 +417,7 @@ public class LoggingAgent {
                         .str(F_M,   sep >= 0 ? location.substring(sep + 2) : "")
                         .num(F_DEPTH, d).emit();
             } else if (isTraceOrBranchEnabled()) {
-                System.err.println("[Exit] " + location + " @D=" + d);
+                out().println("[Exit] " + location + " @D=" + d);
             }
         });
         DEPTH.set(Math.max(0, d - 1));
@@ -348,7 +431,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_TRACE, location, line).num(F_DEPTH, d).stack().emit();
             } else if (Boolean.getBoolean(PROP_TRACE)) {
-                System.err.println("[Trace] " + location + ":" + line + " @D=" + d);
+                out().println("[Trace] " + location + ":" + line + " @D=" + d);
             }
         });
     }
@@ -362,7 +445,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).num(F_VAL, val).bool(F_TAKEN, taken).num(F_DEPTH, d).stack().emit();
             } else if (Boolean.getBoolean(PROP_BRANCH)) {
-                System.err.println("[Branch] " + location + ":" + line
+                out().println("[Branch] " + location + ":" + line
                         + " " + opcode + " val=" + val + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
             }
         });
@@ -378,7 +461,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).bool(F_REF_NULL, isNull).bool(F_TAKEN, taken).num(F_DEPTH, d).stack().emit();
             } else if (Boolean.getBoolean(PROP_BRANCH)) {
-                System.err.println("[Branch] " + location + ":" + line
+                out().println("[Branch] " + location + ":" + line
                         + " " + opcode + " ref=" + (isNull ? "null" : "non-null")
                         + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
             }
@@ -396,7 +479,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).str("lhs_ref", lhsStr).str("rhs_ref", rhsStr).bool(F_TAKEN, taken).num(F_DEPTH, d).stack().emit();
             } else if (Boolean.getBoolean(PROP_BRANCH)) {
-                System.err.println("[Branch] " + location + ":" + line
+                out().println("[Branch] " + location + ":" + line
                         + " " + opcode + " lhs=" + lhsStr + " rhs=" + rhsStr
                         + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
             }
@@ -422,7 +505,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).num(F_LHS, lhs).num(F_RHS, rhs).bool(F_TAKEN, taken).num(F_DEPTH, d).stack().emit();
             } else if (Boolean.getBoolean(PROP_BRANCH)) {
-                System.err.println("[Branch] " + location + ":" + line
+                out().println("[Branch] " + location + ":" + line
                         + " " + opcode + " lhs=" + lhs + " rhs=" + rhs
                         + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
             }
@@ -469,7 +552,7 @@ public class LoggingAgent {
         if (Boolean.getBoolean(PROP_JSON)) {
             jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).num(F_KEY, key).num(F_ARM, arm).num(F_DEPTH, d).stack().emit();
         } else if (Boolean.getBoolean(PROP_BRANCH)) {
-            System.err.println("[Branch] " + location + ":" + line
+            out().println("[Branch] " + location + ":" + line
                     + " " + opcode + " key=" + key
                     + " → " + (arm < 0 ? "DEFAULT" : "ARM " + arm) + " @D=" + d);
         }
@@ -574,7 +657,11 @@ public class LoggingAgent {
             return this;
         }
 
-        void emit() { System.err.println("[J] " + sb + "}"); }
+        /** Bare NDJSON to a file sink; "[J] "-framed on the shared stderr stream. */
+        void emit() {
+            String json = sb + "}";
+            out().println(FILE_SINK ? json : "[J] " + json);
+        }
 
         private JsonEvent field(String key, String rawValue) {
             sb.append(",").append(jsonStr(key)).append(":").append(rawValue);

@@ -66,9 +66,24 @@ Classify before starting. This determines how much ceremony is needed.
   - Small, composable, pure functions. Each function does one thing, returns a value.
   - Prefer early return. Guard clauses at top of functions; happy path outside conditions.
   - No module-level mutable state or globals. Dependency injection for all external dependencies.
+- **Write dumb code.** The obvious, boring implementation that a tired person can read at a glance —
+  subject to the principles above, which dumb code does not get to violate. No gold-plating, no
+  extra layer of indirection for a second caller that does not exist, no `try`/`catch` wrapped
+  around something that does not throw, no configurability nobody asked for. Solve the problem in
+  front of you.
 - Constants instead of magic strings and numbers.
 - Enums (`StrEnum`) for fixed string sets, not raw strings.
 - Logging, not `print` statements (except CLI `main()` entry points).
+
+### Comments
+
+- **A comment explaining what code does is a bug report against that code.** If it needs prose to be
+  understood, rewrite it — better names, smaller functions, an extracted predicate — until it does
+  not. Fix the code, do not annotate it.
+- **Comment only for a subtlety a competent reader would genuinely miss, or an extreme edge case.**
+  Why this order matters, why the obvious approach fails here, which upstream quirk forces this.
+  Those are facts not recoverable from the code, so they earn their place.
+- No section-header comments, no restating the signature, no narrating the next line.
 
 ### Types and values
 
@@ -95,6 +110,12 @@ Classify before starting. This determines how much ceremony is needed.
   this?* — and add exactly that.
 - **Every tool must be exercised on real upstream output end-to-end, not only on fixtures.** A tool
   tested solely against hand-written inputs is untested against reality.
+- **Bundle sibling assertions into one test; do not write a test per trivial getter.** If several
+  assertions check structurally related facts about the same behaviour — the fields of one record,
+  the shape of one emitted row — they belong in a single test with a name describing that
+  behaviour. One assertion per test buys nothing here and buries the real cases in noise. Split only
+  when the assertions describe genuinely different behaviours, or when a shared failure would hide
+  which one broke.
 
 ### Architecture
 

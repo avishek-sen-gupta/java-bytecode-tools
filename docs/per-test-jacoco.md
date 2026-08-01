@@ -29,11 +29,12 @@ Per-test coverage turns hypothesis-proving into a lookup.
 2. **`per-test-jacoco` installed** in your local Maven repository:
 
    ```bash
-   cd ~/code/java-bytecode-tools
-   ./build.sh          # installs per-test-jacoco via mvn install
-   # or directly:
-   cd per-test-jacoco && mvn install -q
+   cd ~/code/java-bytecode-tools/java
+   mvn install -q -DskipTests -pl per-test-jacoco -am
    ```
+
+   `./build.sh` is not enough on its own — it runs `mvn package`, which never writes to `~/.m2`.
+   The `-am` is required because the module inherits from the `java/` parent POM.
 
 ---
 

@@ -13,7 +13,7 @@ Operates on compiled `.class` files. Resolves polymorphic dispatch, crosses meth
 
 **JavaParser / tree-sitter — source analysis** (`java-src-cfg`, `symbol-types`)
 
-`java-src-cfg` builds intraprocedural CFGs directly from `.java` source text using tree-sitter. `symbol-types` resolves declared types, scopes, and call-site signatures using JavaParser + JavaSymbolSolver, optionally enriched with JARs. The CFG structure is source-derived; the call graph from `buildcg` can be layered on for dispatch resolution.
+`java-src-cfg` builds intraprocedural CFGs directly from `.java` source text using tree-sitter. `symbol-types` resolves declared types, scopes, use sites, and call-site signatures using JavaParser + JavaSymbolSolver, optionally enriched with JARs. The CFG structure is source-derived; the call graph from `buildcg` can be layered on for dispatch resolution.
 
 **Source CFG sample (`java-src-cfg`):**
 
@@ -35,7 +35,12 @@ Operates on compiled `.class` files. Resolves polymorphic dispatch, crosses meth
 
 Requirements: Java 21+, Maven, Python 3.13+, `uv`, `jq`
 
-`build.sh` compiles the Java project and creates the Python virtual environment in `python/.venv`.
+`build.sh` checks prerequisites, then builds the Java modules, packages the logging agent jar
+(`logging-agent/target/logging-agent-1.0.jar`), creates the Python virtual environment in
+`python/.venv`, and compiles the test fixtures into `test-fixtures/classes`.
+
+It uses `mvn package` throughout, so nothing is installed to `~/.m2`. Consuming `per-test-jacoco`
+from another project needs a separate install — see [docs/per-test-jacoco.md](docs/per-test-jacoco.md).
 
 ```bash
 pre-commit install   # optional: run Black, google-java-format, Talisman, Pyright on commit

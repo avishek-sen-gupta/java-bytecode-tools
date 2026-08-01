@@ -2,17 +2,23 @@ package org.mojo.tools.bytecode.cli;
 
 import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParserConfiguration;
+import com.github.javaparser.Position;
 import com.github.javaparser.Range;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.FieldAccessExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.NameExpr;
+import com.github.javaparser.ast.expr.SimpleName;
+import com.github.javaparser.ast.expr.ThisExpr;
 import com.github.javaparser.ast.stmt.BlockStmt;
+import com.github.javaparser.resolution.Resolvable;
 import com.github.javaparser.resolution.UnsolvedSymbolException;
 import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedValueDeclaration;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.CombinedTypeSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.JarTypeSolver;
@@ -20,8 +26,9 @@ import com.github.javaparser.symbolsolver.resolution.typesolvers.JavaParserTypeS
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.mojo.tools.bytecode.cli.output.CallEntry;
@@ -143,22 +150,37 @@ class SymbolTypesCommand extends BaseCommand {
     BlockStmt body = method.getBody().orElseThrow();
     Range bodyRange = body.getRange().orElseThrow();
 
-    Stream<SymbolEntry> thisStream =
-        method.isStatic() ? Stream.empty() : Stream.of(symbolEntry("this", fqcn, bodyRange));
+    Map<Range, List<List<Integer>>> uses = usesByDeclaration(body);
 
-    Set<String> referencedFields = referencedFieldNames(body, fieldDecls);
+    Stream<SymbolEntry> thisStream =
+        method.isStatic()
+            ? Stream.empty()
+            : Stream.of(symbolEntry("this", fqcn, bodyRange, thisOccurrences(body)));
+
     Stream<SymbolEntry> fieldStream =
         fieldDecls.stream()
-            .filter(d -> referencedFields.contains(d.getNameAsString()))
-            .map(d -> symbolEntry(d.getNameAsString(), resolveLocalType(d), bodyRange));
+            .filter(d -> !occurrences(uses, d).isEmpty())
+            .map(
+                d ->
+                    symbolEntry(
+                        d.getNameAsString(), resolveLocalType(d), bodyRange, occurrences(uses, d)));
 
     Stream<SymbolEntry> paramStream =
         method.getParameters().stream()
-            .map(p -> symbolEntry(p.getNameAsString(), resolveParamType(p), bodyRange));
+            .map(
+                p ->
+                    symbolEntry(
+                        p.getNameAsString(), resolveParamType(p), bodyRange, occurrences(uses, p)));
 
     Stream<SymbolEntry> localStream =
         body.findAll(VariableDeclarator.class).stream()
-            .map(d -> symbolEntry(d.getNameAsString(), resolveLocalType(d), localScope(d, body)));
+            .map(
+                d ->
+                    symbolEntry(
+                        d.getNameAsString(),
+                        resolveLocalType(d),
+                        localScope(d, body),
+                        occurrences(uses, d)));
 
     List<SymbolEntry> symbols =
         Stream.concat(
@@ -192,19 +214,63 @@ class SymbolTypesCommand extends BaseCommand {
     }
   }
 
-  private Set<String> referencedFieldNames(BlockStmt body, List<VariableDeclarator> fieldDecls) {
-    Set<String> fieldNames =
-        fieldDecls.stream().map(VariableDeclarator::getNameAsString).collect(Collectors.toSet());
-    Stream<String> fromNameExprs =
-        body.findAll(NameExpr.class).stream()
-            .map(NameExpr::getNameAsString)
-            .filter(fieldNames::contains);
-    Stream<String> fromFieldAccess =
-        body.findAll(FieldAccessExpr.class).stream()
-            .map(FieldAccessExpr::getNameAsString)
-            .filter(fieldNames::contains);
-    return Stream.concat(fromNameExprs, fromFieldAccess).collect(Collectors.toSet());
+  // Keyed on Range, not on the declaration Node: JavaParser's Node.equals is structural, so two
+  // identical declarations in sibling blocks would collide as map keys and merge their use sites.
+  private Map<Range, List<List<Integer>>> usesByDeclaration(BlockStmt body) {
+    Stream<UseSite> fromNameExprs =
+        body.findAll(NameExpr.class).stream().map(n -> useSite(n, n.getName()));
+    Stream<UseSite> fromFieldAccess =
+        body.findAll(FieldAccessExpr.class).stream().map(f -> useSite(f, f.getName()));
+    return Stream.concat(fromNameExprs, fromFieldAccess)
+        .filter(u -> u.declaration() != null)
+        .sorted(
+            Comparator.<UseSite>comparingInt(u -> u.position().get(0))
+                .thenComparingInt(u -> u.position().get(1)))
+        .collect(
+            Collectors.groupingBy(
+                UseSite::declaration, Collectors.mapping(UseSite::position, Collectors.toList())));
   }
+
+  private UseSite useSite(Resolvable<ResolvedValueDeclaration> expr, SimpleName name) {
+    Position begin = name.getRange().orElseThrow().begin;
+    return new UseSite(
+        declarationRange(expr, name.getIdentifier()), List.of(begin.line, begin.column));
+  }
+
+  // resolve().toAst() yields the enclosing declaration (FieldDeclaration, VariableDeclarationExpr),
+  // so narrow to the one declarator that binds this name — `int a, b;` declares two.
+  private Range declarationRange(Resolvable<ResolvedValueDeclaration> expr, String name) {
+    try {
+      return expr.resolve()
+          .toAst()
+          .map(declaration -> declaratorOf(declaration, name))
+          .flatMap(Node::getRange)
+          .orElse(null);
+    } catch (RuntimeException e) {
+      return null;
+    }
+  }
+
+  private Node declaratorOf(Node declaration, String name) {
+    return declaration.findAll(VariableDeclarator.class).stream()
+        .filter(v -> name.equals(v.getNameAsString()))
+        .findFirst()
+        .map(Node.class::cast)
+        .orElse(declaration);
+  }
+
+  private List<List<Integer>> occurrences(Map<Range, List<List<Integer>>> uses, Node declaration) {
+    return uses.getOrDefault(declaration.getRange().orElseThrow(), List.of());
+  }
+
+  private List<List<Integer>> thisOccurrences(BlockStmt body) {
+    return body.findAll(ThisExpr.class).stream()
+        .map(t -> t.getRange().orElseThrow().begin)
+        .map(p -> List.of(p.line, p.column))
+        .toList();
+  }
+
+  private record UseSite(Range declaration, List<Integer> position) {}
 
   private String resolveParamType(com.github.javaparser.ast.body.Parameter param) {
     try {
@@ -230,10 +296,12 @@ class SymbolTypesCommand extends BaseCommand {
     return new Range(declBegin, blockEnd);
   }
 
-  private SymbolEntry symbolEntry(String name, String type, Range range) {
+  private SymbolEntry symbolEntry(
+      String name, String type, Range range, List<List<Integer>> occurrences) {
     return new SymbolEntry(
         name,
         type,
-        List.of(range.begin.line, range.begin.column, range.end.line, range.end.column));
+        List.of(range.begin.line, range.begin.column, range.end.line, range.end.column),
+        occurrences);
   }
 }

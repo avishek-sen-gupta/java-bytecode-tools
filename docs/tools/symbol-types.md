@@ -29,10 +29,10 @@ Java source files. No prior tool output required.
     {
       "method": "processOrder",
       "symbols": [
-        { "name": "this",    "type": "com.example.app.OrderService",  "scope": [12, 5, 30, 5] },
-        { "name": "name",    "type": "java.lang.String",               "scope": [12, 5, 30, 5] },
-        { "name": "orderId", "type": "java.lang.String",               "scope": [12, 5, 30, 5] },
-        { "name": "result",  "type": "java.lang.String",               "scope": [14, 9, 30, 5] }
+        { "name": "this",    "type": "com.example.app.OrderService", "scope": [12, 5, 30, 5], "occurrences": [] },
+        { "name": "name",    "type": "java.lang.String",             "scope": [12, 5, 30, 5], "occurrences": [[15, 33]] },
+        { "name": "orderId", "type": "java.lang.String",             "scope": [12, 5, 30, 5], "occurrences": [[15, 24]] },
+        { "name": "result",  "type": "java.lang.String",             "scope": [14, 9, 30, 5], "occurrences": [[18, 12], [20, 16]] }
       ],
       "calls": [
         {
@@ -60,6 +60,16 @@ Each method's `symbols` list contains, in order:
 4. **Local variables** — scope starts at declaration line, ends at closing brace of enclosing block
 
 `scope` is `[startLine, startCol, endLine, endCol]` (1-based, tab-expanded per `--tab-size`).
+
+### Use sites
+
+`occurrences` lists every use of the symbol as `[line, col]` of the name token, in source order.
+The declaration itself is not an occurrence, so a symbol that is declared and never read has `[]`.
+
+Occurrences are attributed by resolving each name to its declaration, not by matching text, so a
+local that shadows a field is not counted as a use of that field — and a field shadowed throughout a
+method does not appear in `symbols` at all. `this` lists only explicit `this` tokens: a field access
+written as `repo.save(x)` rather than `this.repo.save(x)` counts as a use of `repo`, not of `this`.
 
 Types resolve to fully-qualified names (`java.lang.String`, `int`). Resolution draws on three sources, in order: the JDK, other `.java` files under `--source-root`, then any `--jar` entries. A type outside all three — a dependency whose JAR was not passed — yields `"unknown"`.
 

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -451,6 +452,79 @@ class SymbolTypesCommandIntegrationTest {
     assertEquals("com.example.OrderRepository", resolved.get("declaring_type").asText());
     assertEquals("findById(int)", resolved.get("signature").asText());
     assertEquals("java.lang.String", resolved.get("return_type").asText());
+  }
+
+  private static final String USE_SITES_SOURCE =
+      """
+      package com.example;
+
+      public class UseSites {
+          private String label;
+
+          public String render(int count) {
+              String prefix = label;
+              return prefix + count + label;
+          }
+      }
+      """;
+
+  private List<List<Integer>> occurrencesOf(JsonNode symbols, String name) {
+    JsonNode node = findSymbol(symbols, name).get("occurrences");
+    return StreamSupport.stream(node.spliterator(), false)
+        .map(o -> List.of(o.get(0).asInt(), o.get(1).asInt()))
+        .toList();
+  }
+
+  @Test
+  void occurrencesRecordEveryUseSiteOfFieldsParamsAndLocals() throws Exception {
+    Path sourceRoot = writeNamedSourceFile(USE_SITES_SOURCE, "com.example", "UseSites");
+    JsonNode symbols =
+        findMethod(runCommand(sourceRoot, "com.example.UseSites"), "render").get("symbols");
+
+    assertEquals(List.of(List.of(7, 25), List.of(8, 33)), occurrencesOf(symbols, "label"));
+    assertEquals(List.of(List.of(8, 16)), occurrencesOf(symbols, "prefix"));
+    assertEquals(List.of(List.of(8, 25)), occurrencesOf(symbols, "count"));
+  }
+
+  private static final String SHADOWING_SOURCE =
+      """
+      package com.example;
+
+      public class Shadowed {
+          private String name;
+
+          public String local() {
+              String name = "local";
+              return name;
+          }
+
+          public String field() {
+              return name;
+          }
+      }
+      """;
+
+  @Test
+  void aLocalShadowingAFieldDoesNotCountAsAUseOfThatField() throws Exception {
+    Path sourceRoot = writeNamedSourceFile(SHADOWING_SOURCE, "com.example", "Shadowed");
+    JsonNode result = runCommand(sourceRoot, "com.example.Shadowed");
+
+    JsonNode shadowing = findMethod(result, "local").get("symbols");
+    assertEquals(
+        List.of(List.of(8, 16)),
+        occurrencesOf(shadowing, "name"),
+        "the use at line 8 belongs to the local, which is the only symbol named 'name' here");
+    assertEquals(
+        1,
+        StreamSupport.stream(shadowing.spliterator(), false)
+            .filter(s -> "name".equals(s.get("name").asText()))
+            .count(),
+        "the shadowed field must not appear as a second 'name' symbol");
+
+    assertEquals(
+        List.of(List.of(12, 16)),
+        occurrencesOf(findMethod(result, "field").get("symbols"), "name"),
+        "the unshadowed use in field() belongs to the field");
   }
 
   // Source indented with tabs (2 tabs = class body + method body)

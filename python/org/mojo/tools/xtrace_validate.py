@@ -8,12 +8,14 @@ from collections import Counter
 from functools import reduce
 
 from org.mojo.tools.xtrace_types import (
+    BranchLabel,
     ExceptionEdge,
     MethodSemanticCFG,
     SemanticCluster,
     SemanticEdge,
     SemanticNode,
     Violation,
+    NodeKind,
     ViolationKind,
     short_class,
 )
@@ -96,8 +98,10 @@ def _check_branch_node(
     nid: str, node_outgoing: list[SemanticEdge], method_label: str
 ) -> list[Violation]:
     """Check that a branch node has exactly one 'T' and one 'F' edge."""
-    labels = sorted(e.get("branch", "") for e in node_outgoing)
-    if labels == ["F", "T"]:
+    labels = sorted(
+        BranchLabel(e["branch"]).value if "branch" in e else "" for e in node_outgoing
+    )
+    if labels == [BranchLabel.F.value, BranchLabel.T.value]:
         return []
     return [
         Violation(
@@ -164,7 +168,7 @@ def _check_branch_edges(
         for node in nodes
         for v in (
             _check_branch_node(node["id"], outgoing.get(node["id"], []), method_label)
-            if node.get("kind", "") == "branch"
+            if NodeKind(node["kind"]) == NodeKind.BRANCH
             else _check_non_branch_node(
                 node["id"], outgoing.get(node["id"], []), method_label
             )

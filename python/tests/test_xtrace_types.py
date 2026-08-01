@@ -6,16 +6,13 @@ from org.mojo.tools.xtrace_types import (
     RawBlock,
     RawBlockEdge,
     RawTrap,
-    ClusterAssignment,
     BlockAliases,
-    SemanticNode,
     SemanticEdge,
-    SemanticCluster,
     ExceptionEdge,
     SlicedTrace,
     NodeKind,
-    ClusterRole,
     BranchLabel,
+    ClusterRole,
 )
 
 
@@ -62,34 +59,9 @@ class TestTypeConstructors:
         }
         assert t["handler"] == "B3"
 
-    def test_cluster_assignment(self):
-        a: ClusterAssignment = {"kind": ClusterRole.TRY, "trapIndex": 0}
-        assert a["kind"] == ClusterRole.TRY
-
-    def test_semantic_node(self):
-        n: SemanticNode = {
-            "id": "n0",
-            "lines": [6],
-            "kind": NodeKind.PLAIN,
-            "label": ["L6"],
-        }
-        assert n["kind"] == NodeKind.PLAIN
-
     def test_semantic_edge_no_branch(self):
         e: SemanticEdge = {"from": "n0", "to": "n1"}
         assert "branch" not in e
-
-    def test_semantic_edge_with_branch(self):
-        e: SemanticEdge = {"from": "n0", "to": "n1", "branch": BranchLabel.T}
-        assert e["branch"] == BranchLabel.T
-
-    def test_semantic_cluster(self):
-        c: SemanticCluster = {
-            "trapType": "RuntimeException",
-            "role": ClusterRole.TRY,
-            "nodeIds": ["n0", "n1"],
-        }
-        assert c["role"] == ClusterRole.TRY
 
     def test_exception_edge(self):
         ee: ExceptionEdge = {
@@ -132,10 +104,9 @@ class TestTypeConstructors:
         hints = typing.get_type_hints(MethodCFG)
         assert "edges" in hints
 
-    def test_str_enum_equals_string(self):
-        assert NodeKind.PLAIN == "plain"
-        assert ClusterRole.TRY == "try"
-        assert BranchLabel.T == "T"
+    def test_members_are_not_strings(self):
+        assert not isinstance(NodeKind.PLAIN, str)
+        assert NodeKind.PLAIN != "plain"
 
 
 class TestShortClass:

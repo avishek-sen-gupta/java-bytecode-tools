@@ -102,8 +102,8 @@ class TestBlocksForCluster:
             "B1": {"kind": ClusterRole.TRY, "trapIndex": 0},
             "B3": {"kind": ClusterRole.HANDLER, "trapIndex": 0},
         }
-        assert blocks_for_cluster(assignment, "try", 0) == ["B0", "B1"]
-        assert blocks_for_cluster(assignment, "handler", 0) == ["B3"]
+        assert blocks_for_cluster(assignment, ClusterRole.TRY, 0) == ["B0", "B1"]
+        assert blocks_for_cluster(assignment, ClusterRole.HANDLER, 0) == ["B3"]
 
     def test_empty_assignment(self):
         from org.mojo.tools.xtrace_semantic import blocks_for_cluster

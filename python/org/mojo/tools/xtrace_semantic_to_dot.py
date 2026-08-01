@@ -17,6 +17,7 @@ from org.mojo.tools.xtrace_types import (
     MethodSemanticCFG,
     NodeKind,
     BranchLabel,
+    ClusterRole,
     SplineStyle,
     SemanticCluster,
     SemanticEdge,
@@ -151,7 +152,7 @@ def _render_trap_cluster(
     tc_id = f"cluster_trap_{method_counter}_{index}"
     header = [f"    subgraph {tc_id} {{"]
 
-    if role == "try":
+    if ClusterRole(role) == ClusterRole.TRY:
         style_lines = [
             f'      label="try ({escape(trap_type)})";',
             '      style="dashed,rounded"; color="#ffa500"; fontcolor="#ffa500";',

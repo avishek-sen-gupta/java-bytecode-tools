@@ -27,6 +27,7 @@ from org.mojo.tools.xtrace_types import (
     SemanticNode,
     MethodCFG,
     Violation,
+    enum_value,
     short_class,
 )
 
@@ -232,7 +233,7 @@ def assign_trap_clusters(
 
 
 def blocks_for_cluster(
-    assignment: dict[str, ClusterAssignment], kind: str, trap_index: int
+    assignment: dict[str, ClusterAssignment], kind: ClusterRole, trap_index: int
 ) -> list[str]:
     """Return block IDs assigned to a specific cluster, in insertion order."""
     return [
@@ -763,7 +764,7 @@ def main():
             location = f"{method}:{node_id}" if node_id else method
             print(f"[{kind}] {location} — {message}", file=sys.stderr)
 
-    output = json.dumps(result, indent=2)
+    output = json.dumps(result, indent=2, default=enum_value)
 
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

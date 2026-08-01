@@ -15,6 +15,7 @@ from org.mojo.tools.xtrace_semantic import (
 from org.mojo.tools.xtrace_types import (
     ClusterRole,
     NodeCounter,
+    NodeKind,
     RawStmt,
     RawTrap,
 )
@@ -311,7 +312,7 @@ class TestBuildSemanticGraphPass:
         }
         enriched = merge_stmts_pass(tree)
         result, _ = build_semantic_graph_pass(enriched)
-        branch_nodes = [n for n in result["nodes"] if n["kind"] == "branch"]
+        branch_nodes = [n for n in result["nodes"] if n["kind"] == NodeKind.BRANCH]
         assert len(branch_nodes) == 1
         assert branch_nodes[0]["stmtId"] == "s2"
 

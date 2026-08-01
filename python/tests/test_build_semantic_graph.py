@@ -1,6 +1,7 @@
 """Tests for pass 4: build_semantic_graph."""
 
 from org.mojo.tools.xtrace_types import (
+    BranchLabel,
     SemanticNode,
     SemanticEdge,
     SemanticCluster,
@@ -184,7 +185,7 @@ class TestBuildEdges:
         )
         branch_edges = [e for e in result["edges"] if "branch" in e]
         labels = {e["branch"] for e in branch_edges}
-        assert labels == {"T", "F"}
+        assert labels == {BranchLabel.T, BranchLabel.F}
 
     def test_self_loop_suppressed(self):
         from org.mojo.tools.xtrace_semantic import _build_edges
@@ -229,7 +230,7 @@ class TestBuildEdges:
         branch_edges = [e for e in result["edges"] if "branch" in e]
         assert len(branch_edges) == 2
         labels = {e["branch"] for e in branch_edges}
-        assert labels == {"T", "F"}
+        assert labels == {BranchLabel.T, BranchLabel.F}
 
 
 class TestBuildClusters:
@@ -379,7 +380,7 @@ class TestBuildSemanticGraphPass:
         branch_edges = [e for e in result["edges"] if "branch" in e]
         assert len(branch_edges) == 2
         labels = {e["branch"] for e in branch_edges}
-        assert labels == {"T", "F"}
+        assert labels == {BranchLabel.T, BranchLabel.F}
 
     def test_self_loops_suppressed(self):
         from org.mojo.tools.xtrace_semantic import build_semantic_graph_pass
@@ -976,7 +977,7 @@ class TestClassifyConvergence:
         assert len(result) == 1
         assert result[0]["from"] == "n0"
         assert result[0]["to"] == "n1"
-        assert result[0]["branch"] == "T"
+        assert result[0]["branch"] == BranchLabel.T
 
     def test_single_unlabeled_edge_kept(self):
         from org.mojo.tools.xtrace_semantic import _classify_convergence
@@ -998,7 +999,7 @@ class TestClassifyConvergence:
         result = _classify_convergence(resolved)
         assert len(result) == 2
         labels = {e["branch"] for e in result}
-        assert labels == {"T", "F"}
+        assert labels == {BranchLabel.T, BranchLabel.F}
 
     def test_multiple_independent_groups(self):
         from org.mojo.tools.xtrace_semantic import _classify_convergence

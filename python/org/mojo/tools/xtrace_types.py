@@ -1,11 +1,11 @@
 """Shared type definitions for the xtrace pipeline.
 
 All structured data flowing between pipeline stages is typed here.
-Uses TypedDict for JSON-compatible structures, StrEnum for constrained fields.
+Uses TypedDict for JSON-compatible structures, Enum for constrained fields.
 """
 
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import Enum
 from typing import TypedDict
 
 
@@ -24,7 +24,7 @@ class NodeCounter:
         return NodeCounter(self.value + n)
 
 
-class NodeKind(StrEnum):
+class NodeKind(Enum):
     """Kinds of semantic graph nodes."""
 
     PLAIN = "plain"
@@ -34,21 +34,21 @@ class NodeKind(StrEnum):
     EXTERN = "extern"
 
 
-class ClusterRole(StrEnum):
+class ClusterRole(Enum):
     """Role of a cluster in exception handling."""
 
     TRY = "try"
     HANDLER = "handler"
 
 
-class BranchLabel(StrEnum):
+class BranchLabel(Enum):
     """Label for edges from branch nodes."""
 
     T = "T"
     F = "F"
 
 
-class ViolationKind(StrEnum):
+class ViolationKind(Enum):
     """Kinds of semantic graph validation violations."""
 
     DUPLICATE_NODE_ID = "duplicate_node_id"
@@ -77,7 +77,7 @@ class Violation(TypedDict):
     message: str
 
 
-class SplineStyle(StrEnum):
+class SplineStyle(Enum):
     """Graphviz splines attribute values for edge routing."""
 
     ORTHO = "ortho"
@@ -217,7 +217,7 @@ class SemanticEdge(_SemanticEdgeBase, total=False):
     - kind: edge kind — "drilldown" for parent→child CFG edges, absent for control flow
     """
 
-    branch: str
+    branch: BranchLabel
     kind: str
 
 
@@ -372,3 +372,7 @@ class SlicedTrace(TypedDict):
 def short_class(fqcn: str) -> str:
     """Extract short class name from fully qualified name."""
     return fqcn.rsplit(".", 1)[-1]
+
+
+def enum_value(member: Enum) -> str:
+    return member.value

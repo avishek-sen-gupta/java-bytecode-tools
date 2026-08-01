@@ -166,7 +166,7 @@ def _el_node_key(jsp: str, el: str) -> str:
 def _make_jsp_node(jsp: str) -> dict:
     key = _jsp_node_key(jsp)
     return {
-        "node_type": NodeType.JSP,
+        "node_type": NodeType.JSP.value,
         "class": f"/{jsp}",
         "method": "",
         "methodSignature": key,
@@ -176,7 +176,7 @@ def _make_jsp_node(jsp: str) -> dict:
 def _make_el_node(jsp: str, el: str) -> dict:
     key = _el_node_key(jsp, el)
     return {
-        "node_type": NodeType.EL_EXPRESSION,
+        "node_type": NodeType.EL_EXPRESSION.value,
         "class": f"/{jsp}",
         "method": el,
         "methodSignature": key,
@@ -222,7 +222,10 @@ def _graft_action(
     # Getter sigs are property bindings — record the edge but don't traverse the calltree.
     for sig in getter_sigs:
         if sig not in nodes:
-            nodes[sig] = {"node_type": "java_method", "methodSignature": sig}
+            nodes[sig] = {
+                "node_type": NodeType.JAVA_METHOD.value,
+                "methodSignature": sig,
+            }
         calls.append(
             {"from": source_key, "to": sig, "edge_info": {"edge_type": "method_call"}}
         )

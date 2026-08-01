@@ -34,7 +34,7 @@ def _node_entry(sig: str, method_lines: dict[str, dict]) -> dict:
     cls = extract_class(sig)
     method = extract_method(sig)
     base: dict = {
-        "node_type": NodeType.JAVA_METHOD,
+        "node_type": NodeType.JAVA_METHOD.value,
         "class": cls,
         "method": method,
         "methodSignature": sig,

@@ -75,7 +75,8 @@ Classify before starting. This determines how much ceremony is needed.
   around something that does not throw, no configurability nobody asked for. Solve the problem in
   front of you.
 - Constants instead of magic strings and numbers.
-- Enums (`StrEnum`) for fixed string sets, not raw strings.
+- **Enums for fixed sets of values, not raw strings** — but **`StrEnum` is banned**. Use `Enum`, and
+  convert explicitly at serialisation boundaries.
 - Logging, not `print` statements (except CLI `main()` entry points).
 
 ### Comments
@@ -93,7 +94,7 @@ Classify before starting. This determines how much ceremony is needed.
 - **No `None` checks. No `Optional` in type hints. No `X | None`.** Use null object pattern: empty collections `{}`, `[]`, empty strings `""`, `False`.
 - **No defensive `.get()` with implicit `None` fallback.** Always provide a concrete default: `dict.get(key, "")`, `dict.get(key, [])`, `dict.get(key, False)`.
 - **Immutable data by default.** Prefer `frozenset` over `set`, frozen dataclasses. Mutable state only in imperative shell (I/O, CLI entry points).
-- Strong typing via `TypedDict` and `StrEnum` at API boundaries. No bare dicts at public interfaces.
+- Strong typing via `TypedDict` and `Enum` at API boundaries. No bare dicts at public interfaces.
 - Domain-appropriate wrapping types for data crossing function boundaries.
 
 ### Testing

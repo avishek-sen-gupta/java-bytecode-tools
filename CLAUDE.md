@@ -46,6 +46,9 @@ Classify before starting. This determines how much ceremony is needed.
 - When interrupted or cancelled, immediately proceed with the new instruction. No clarifying questions — treat interruptions as implicit redirects.
 - **Brainstorm collaboratively.** Present options and trade-offs to the user and actively incorporate their input before proceeding. Do not pick an approach and start implementing without discussion.
 - **Stop and consult when patching.** If an implementation requires more than one corrective patch (fix-on-fix), stop. The design is wrong. Re-brainstorm the approach with the user before adding more patches.
+- **Be concise when explaining or reporting a result.** Roughly 20 lines is the ceiling. If it does
+  not fit, rewrite it shorter rather than splitting it into a longer whole. When material genuinely
+  remains, say so in one line and stop — wait for the user to acknowledge before continuing.
 
 ## Design Principles
 

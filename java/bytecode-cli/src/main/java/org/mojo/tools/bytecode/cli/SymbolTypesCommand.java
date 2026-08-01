@@ -16,6 +16,7 @@ import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
 import com.github.javaparser.symbolsolver.JavaSymbolSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.CombinedTypeSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.JarTypeSolver;
+import com.github.javaparser.symbolsolver.resolution.typesolvers.JavaParserTypeSolver;
 import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -91,7 +92,8 @@ class SymbolTypesCommand extends BaseCommand {
   }
 
   private CombinedTypeSolver buildTypeSolver() {
-    CombinedTypeSolver solver = new CombinedTypeSolver(new ReflectionTypeSolver());
+    CombinedTypeSolver solver =
+        new CombinedTypeSolver(new ReflectionTypeSolver(), new JavaParserTypeSolver(sourceRoot));
     jars.forEach(
         jar -> {
           try {

@@ -405,6 +405,54 @@ class SymbolTypesCommandIntegrationTest {
     assertFalse(call.has("resolved"), "Unresolved call must not have 'resolved' field");
   }
 
+  private static final String SIBLING_REPOSITORY_SOURCE =
+      """
+      package com.example;
+
+      public class OrderRepository {
+          public String findById(int id) {
+              return "order";
+          }
+      }
+      """;
+
+  private static final String SIBLING_SERVICE_SOURCE =
+      """
+      package com.example;
+
+      public class OrderService {
+          private final OrderRepository repo = new OrderRepository();
+
+          public String process(int id) {
+              return repo.findById(id);
+          }
+      }
+      """;
+
+  @Test
+  void typesDeclaredInSiblingSourceFilesResolve() throws Exception {
+    writeNamedSourceFile(SIBLING_REPOSITORY_SOURCE, "com.example", "OrderRepository");
+    Path sourceRoot = writeNamedSourceFile(SIBLING_SERVICE_SOURCE, "com.example", "OrderService");
+    JsonNode result = runCommand(sourceRoot, "com.example.OrderService");
+    JsonNode process = findMethod(result, "process");
+
+    assertEquals(
+        "com.example.OrderRepository",
+        findSymbol(process.get("symbols"), "repo").get("type").asText(),
+        "field typed by a sibling source file must resolve, not degrade to 'unknown'");
+
+    JsonNode resolved =
+        StreamSupport.stream(process.get("calls").spliterator(), false)
+            .filter(c -> "findById".equals(c.get("name").asText()))
+            .findFirst()
+            .orElseThrow()
+            .get("resolved");
+    assertNotNull(resolved, "call into a sibling source file must resolve");
+    assertEquals("com.example.OrderRepository", resolved.get("declaring_type").asText());
+    assertEquals("findById(int)", resolved.get("signature").asText());
+    assertEquals("java.lang.String", resolved.get("return_type").asText());
+  }
+
   // Source indented with tabs (2 tabs = class body + method body)
   private static final String TAB_INDENTED_SOURCE =
       "package com.example;\n"

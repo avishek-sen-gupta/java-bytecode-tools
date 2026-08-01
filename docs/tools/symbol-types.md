@@ -61,7 +61,7 @@ Each method's `symbols` list contains, in order:
 
 `scope` is `[startLine, startCol, endLine, endCol]` (1-based, tab-expanded per `--tab-size`).
 
-Types resolve to fully-qualified names (`java.lang.String`, `int`). When a type cannot be resolved (missing JAR), `"type"` is `"unknown"`.
+Types resolve to fully-qualified names (`java.lang.String`, `int`). Resolution draws on three sources, in order: the JDK, other `.java` files under `--source-root`, then any `--jar` entries. A type outside all three — a dependency whose JAR was not passed — yields `"unknown"`.
 
 ### Call site resolution
 

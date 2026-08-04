@@ -47,3 +47,5 @@ fileignoreconfig:
     checksum: f398578be78a77b51920e77b651f41dbf694e2e30c74b0aa54c072e0cc6eb9ca
   - filename: python/uv.lock
     checksum: b92589dbcee304fcb42a78a230c0df0399c9ea9267fe7c2196a5c99ef5d0c4dd
+  - filename: docs/superpowers/plans/2026-08-04-trace-refined-ddg.md
+    checksum: b3dfa1504e724c7b01e2b1604acf4d3bf11ee115be4b2a3ae6f015008f558d3f

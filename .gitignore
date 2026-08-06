@@ -57,6 +57,9 @@ java/bytecode-cprover/.settings/
 logging-agent/.classpath
 logging-agent/.project
 logging-agent/.settings/
+galette-experiment/.classpath
+galette-experiment/.project
+galette-experiment/.settings/
 
 # macOS
 .DS_Store

@@ -50,11 +50,93 @@ The agent fails with an error if no config file is provided.
 | `-Dlogging.agent.json=true` | JSON output — replaces human-readable text with newline-delimited JSON events prefixed `[J]` |
 | `-Dlogging.agent.stack=true` | Include call stack (up to 12 frames) in every JSON event |
 | `-Dlogging.agent.output=<path>` | Write events to a file instead of stderr. NDJSON when combined with `json` |
+| `-Dlogging.agent.hook=<fqcn>` | Call hook — a user class on the system classpath observes selected call sites and appends its own records (see below) |
 | `-Dlogging.agent.jfr=true` | JFR exception recording — records every exception thrown (including implicit NPEs) via the JDK Flight Recorder |
 | `-Dlogging.agent.jfr.output=<path>` | JFR binary output path (default: `jfr-exceptions.jfr`) |
 | `-Dlogging.agent.jfr.json.output=<path>` | JSON summary output path (default: `jfr-throws.json`) |
 
-Modes compose freely: `enabled`, `trace`, `branch`, `json`, `stack`, and `jfr` can be combined in any combination.
+Modes compose freely: `enabled`, `trace`, `branch`, `json`, `stack`, `hook`, and `jfr` can be combined in any combination.
+
+## Call Hook (Mode 7)
+
+`-Dlogging.agent.hook=<fqcn>` loads a user class from the system classpath and lets it observe
+selected call sites inside instrumented classes, appending its own records to the agent's stream.
+
+The class implements no interface and needs no build dependency on the agent — it is resolved by
+method shape:
+
+```java
+public boolean interestedIn(String owner, String name, String descriptor)
+public Map<String, String> onCall(String owner, String name, String descriptor, Object[] args)
+```
+
+The two methods run at different times:
+
+- `interestedIn` runs at **transform time**, once per `INVOKE*` instruction visited while weaving a
+  class. Returning true causes the argument-capture sequence to be woven at that site.
+- `onCall` runs at **runtime**, only at the sites `interestedIn` accepted.
+
+`args` holds the resolved arguments, boxed, in descriptor order. The **receiver is excluded**, so
+`args[i]` is parameter *i* and `args.length` equals the descriptor's argument count. An empty map
+emits nothing, which is how a hook declines an individual call after seeing its arguments.
+
+Hook fields are emitted under `"h"` with **keys sorted**, so output is stable across runs whatever
+`Map` implementation the hook returns.
+
+An exception thrown by `onCall` **propagates into the traced application**. A hook that swallowed
+its own failures would leave unmarked holes in the event stream.
+
+The hook class and its transitive dependencies are loaded during `premain` and are therefore never
+themselves instrumented — keep its imports JDK-only. A missing class, a missing public no-arg
+constructor, or either method absent with the exact signature aborts the JVM at startup rather than
+degrading silently.
+
+Example hook:
+
+```java
+package demo;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+public class DemoHook {
+  public boolean interestedIn(String owner, String name, String descriptor) {
+    return name.equals("record");
+  }
+
+  public Map<String, String> onCall(String owner, String name, String descriptor, Object[] args) {
+    Map<String, String> f = new LinkedHashMap<>();
+    f.put("id", String.valueOf(args[0]));
+    f.put("label", String.valueOf(args[1]));
+    return f;
+  }
+}
+```
+
+```bash
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
+    -Dlogging.agent.json=true \
+    -Dlogging.agent.hook=demo.DemoHook \
+    -cp . demo.Child
+```
+
+Stderr carries `[LoggingAgent] call hook → demo.DemoHook`, then one event per accepted call:
+
+```
+[J] {"t":"hook","cls":"demo.Child","m":"work","l":5,"depth":2,"target":"demo/Base.record","h":{"id":"7","label":"abc"}}
+```
+
+Text mode writes the same fields flat, in the same sorted order:
+
+```
+[Hook] demo.Child::work:5 target=demo/Base.record id=7 label=abc
+```
+
+`target` is the call instruction's owner and method name, taken from the bytecode: it is the
+qualifying expression's static type as javac emitted it, not necessarily the declaring class. The
+call site is woven inside the *calling* class, so the callee need not match `class_patterns` and is
+never itself transformed — in the example above only `demo.Child` is instrumented while
+`demo.Base.record` is the observed target.
 
 ## Output
 

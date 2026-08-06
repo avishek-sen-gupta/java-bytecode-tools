@@ -71,6 +71,16 @@ class CallHookEmissionTest {
     assertEquals(List.of(), stderrLines());
   }
 
+  @Test
+  void the_binding_is_inert_until_the_property_configures_one() {
+    System.setProperty("logging.agent.json", "true");
+
+    LoggingAgent.onCallHook("com/example/B", "foo", "()V", new Object[0], "com.example.C::doWork", 88);
+
+    assertEquals(List.of(), stderrLines());
+    assertEquals(NoCallHook.class, LoggingAgent.HOOK.getClass());
+  }
+
   /**
    * Insertion order is deliberately the reverse of sorted order: a pass-through implementation would
    * emit sql before rows and fail both assertions above.

@@ -112,6 +112,26 @@ import org.objectweb.asm.Type;
  * Runtime.halt) loses the tail. An unopenable path throws and aborts the JVM;
  * there is deliberately no fallback to stderr.
  *
+ * --- Mode 7: Call hook (-Dlogging.agent.hook=<fqcn>) ---
+ *
+ * Loads a user class from the system classpath and lets it observe selected call
+ * sites. The class implements no interface and is resolved by method shape:
+ *
+ *   public boolean interestedIn(String owner, String name, String descriptor)
+ *   public Map<String,String> onCall(String owner, String name, String descriptor, Object[] args)
+ *
+ * interestedIn runs once per INVOKE* instruction at transform time; onCall runs
+ * only at the sites it accepted. args holds the resolved arguments, boxed, in
+ * descriptor order — the receiver is excluded. An empty map emits nothing.
+ *
+ *   [J] {"t":"hook","cls":"...","m":"...","l":88,"depth":2,
+ *        "target":"com/example/B.foo","h":{"rows":"3","sql":"SELECT ..."}}
+ *   Human-readable: [Hook] com.example.C::doWork:88 target=com/example/B.foo rows=3 sql=SELECT ...
+ *
+ * The hook class is loaded during premain and is therefore never itself
+ * instrumented; the same applies to its transitive dependencies, so keep its
+ * imports to the JDK.
+ *
  * --- Required configuration ---
  *
  *   prefix=com/example,com/other
@@ -293,6 +313,7 @@ public class LoggingAgent {
         System.err.println("[LoggingAgent] -Dlogging.agent.json=true            → JSON output (replaces text for trace+branch)");
         System.err.println("[LoggingAgent] -Dlogging.agent.stack=true           → include call stack in JSON events");
         System.err.println("[LoggingAgent] -Dlogging.agent.output=<path>        → write events to a file instead of stderr (NDJSON when combined with json)");
+        System.err.println("[LoggingAgent] -Dlogging.agent.hook=<fqcn>          → user call hook (see README)");
         System.err.println("[LoggingAgent] -Dlogging.agent.jfr=true             → JFR exception recording (all throws including implicit NPEs)");
         System.err.println("[LoggingAgent]   -Dlogging.agent.jfr.output         → JFR binary output path (default: jfr-exceptions.jfr)");
         System.err.println("[LoggingAgent]   -Dlogging.agent.jfr.json.output    → JSON output path (default: jfr-throws.json)");
@@ -325,6 +346,15 @@ public class LoggingAgent {
             }
         }
 
+        String hookClass = System.getProperty(PROP_HOOK, "");
+        final CallHookBinding hook = hookClass.isEmpty()
+                ? new NoCallHook()
+                : new ReflectiveCallHook(hookClass);
+        if (!hookClass.isEmpty()) {
+            HOOK = hook;
+            System.err.println("[LoggingAgent] call hook → " + hookClass);
+        }
+
         inst.addTransformer(new ClassFileTransformer() {
             @Override
             public byte[] transform(ClassLoader loader, String className,
@@ -343,7 +373,7 @@ public class LoggingAgent {
                             return "java/lang/Object";
                         }
                     };
-                    LoggingClassVisitor visitor = new LoggingClassVisitor(cw, methods, new NoCallHook());
+                    LoggingClassVisitor visitor = new LoggingClassVisitor(cw, methods, hook);
                     cr.accept(visitor, ClassReader.SKIP_FRAMES);
                     return cw.toByteArray();
                 } catch (ArrayIndexOutOfBoundsException e) {

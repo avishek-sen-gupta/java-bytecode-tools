@@ -313,7 +313,7 @@ public class LoggingAgent {
         System.err.println("[LoggingAgent] -Dlogging.agent.json=true            → JSON output (replaces text for trace+branch)");
         System.err.println("[LoggingAgent] -Dlogging.agent.stack=true           → include call stack in JSON events");
         System.err.println("[LoggingAgent] -Dlogging.agent.output=<path>        → write events to a file instead of stderr (NDJSON when combined with json)");
-        System.err.println("[LoggingAgent] -Dlogging.agent.hook=<fqcn>          → user call hook (see README)");
+        System.err.println("[LoggingAgent] -Dlogging.agent.hook=<fqcn>          → user call hook (see docs/tools/logging-agent.md)");
         System.err.println("[LoggingAgent] -Dlogging.agent.jfr=true             → JFR exception recording (all throws including implicit NPEs)");
         System.err.println("[LoggingAgent]   -Dlogging.agent.jfr.output         → JFR binary output path (default: jfr-exceptions.jfr)");
         System.err.println("[LoggingAgent]   -Dlogging.agent.jfr.json.output    → JSON output path (default: jfr-throws.json)");

@@ -343,7 +343,7 @@ public class LoggingAgent {
                             return "java/lang/Object";
                         }
                     };
-                    LoggingClassVisitor visitor = new LoggingClassVisitor(cw, methods);
+                    LoggingClassVisitor visitor = new LoggingClassVisitor(cw, methods, new NoCallHook());
                     cr.accept(visitor, ClassReader.SKIP_FRAMES);
                     return cw.toByteArray();
                 } catch (ArrayIndexOutOfBoundsException e) {
@@ -749,11 +749,13 @@ public class LoggingAgent {
 
     static class LoggingClassVisitor extends ClassVisitor {
         private final Set<String> targetMethods;
+        private final CallHookBinding hook;
         private String className;
 
-        LoggingClassVisitor(ClassWriter cw, Set<String> targetMethods) {
+        LoggingClassVisitor(ClassWriter cw, Set<String> targetMethods, CallHookBinding hook) {
             super(Opcodes.ASM9, cw);
             this.targetMethods = targetMethods;
+            this.hook = hook;
         }
 
         @Override
@@ -771,7 +773,7 @@ public class LoggingAgent {
             // Skip enter/exit instrumentation for synthetic/bridge methods and static initializers.
             boolean doEnterExit = !name.equals("<clinit>")
                     && (access & (Opcodes.ACC_SYNTHETIC | Opcodes.ACC_BRIDGE)) == 0;
-            return new LoggingMethodVisitor(mv, targetMethods, className, name, doEnterExit);
+            return new LoggingMethodVisitor(mv, targetMethods, className, name, doEnterExit, hook);
         }
     }
 
@@ -787,18 +789,26 @@ public class LoggingAgent {
         private static final String LOG_TABLE_SWITCH_DESC  = "(ILjava/lang/String;III)V";
         // logLookupSwitch(int key, String location, int line, String keyList) — same shape as logBranch.
         private static final String LOG_LOOKUP_SWITCH_DESC  = LOG_BRANCH_DESC;
+        private static final String HOOK_CALL_DESC =
+                "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;Ljava/lang/String;I)V";
+
+        /** Scratch locals for the hook capture. Base 500 belongs to the multi-arg Mode 1 path. */
+        private static final int HOOK_TEMP_BASE = 600;
 
         private final Set<String> targetMethods;
         private final String locationLabel;
         private final boolean doEnterExit;
+        private final CallHookBinding hook;
         private int currentLine = 0;
 
         LoggingMethodVisitor(MethodVisitor mv, Set<String> targetMethods,
-                             String className, String methodName, boolean doEnterExit) {
+                             String className, String methodName, boolean doEnterExit,
+                             CallHookBinding hook) {
             super(Opcodes.ASM9, mv);
             this.targetMethods = targetMethods;
             this.locationLabel = className + "::" + methodName;
             this.doEnterExit   = doEnterExit;
+            this.hook          = hook;
         }
 
         /** Emit logEnter at the very start of the method body. */
@@ -937,6 +947,9 @@ public class LoggingAgent {
         @Override
         public void visitMethodInsn(int opcode, String owner, String name,
                                      String descriptor, boolean isInterface) {
+            if (hook.interestedIn(owner, name, descriptor)) {
+                weaveHookCapture(owner, name, descriptor);
+            }
             if (targetMethods.contains(name) && descriptor.startsWith("(Ljava/lang/String;")) {
                 if (descriptor.startsWith("(Ljava/lang/String;)")) {
                     mv.visitInsn(Opcodes.DUP);
@@ -973,6 +986,63 @@ public class LoggingAgent {
                 }
             }
             super.visitMethodInsn(opcode, owner, name, descriptor, isInterface);
+        }
+
+        /**
+         * Captures the call's arguments without disturbing the call itself: the args are popped into
+         * scratch locals, boxed into an Object[], handed to the probe, then reloaded in order so the
+         * operand stack is exactly as it was. The receiver sits below the args and is never touched.
+         */
+        private void weaveHookCapture(String owner, String name, String descriptor) {
+            Type[] argTypes = Type.getArgumentTypes(descriptor);
+            int[] slots = new int[argTypes.length];
+
+            int offset = 0;
+            for (int i = argTypes.length - 1; i >= 0; i--) {
+                slots[i] = HOOK_TEMP_BASE + offset;
+                mv.visitVarInsn(argTypes[i].getOpcode(Opcodes.ISTORE), slots[i]);
+                offset += argTypes[i].getSize();
+            }
+
+            mv.visitLdcInsn(owner);
+            mv.visitLdcInsn(name);
+            mv.visitLdcInsn(descriptor);
+            mv.visitIntInsn(Opcodes.SIPUSH, argTypes.length);
+            mv.visitTypeInsn(Opcodes.ANEWARRAY, "java/lang/Object");
+            for (int i = 0; i < argTypes.length; i++) {
+                mv.visitInsn(Opcodes.DUP);
+                mv.visitIntInsn(Opcodes.SIPUSH, i);
+                mv.visitVarInsn(argTypes[i].getOpcode(Opcodes.ILOAD), slots[i]);
+                box(argTypes[i]);
+                mv.visitInsn(Opcodes.AASTORE);
+            }
+            mv.visitLdcInsn(locationLabel);
+            mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "onCallHook",
+                    HOOK_CALL_DESC, false);
+
+            for (int i = 0; i < argTypes.length; i++) {
+                mv.visitVarInsn(argTypes[i].getOpcode(Opcodes.ILOAD), slots[i]);
+            }
+        }
+
+        /** Wraps a primitive on the stack in its box type; reference types are left alone. */
+        private void box(Type type) {
+            switch (type.getSort()) {
+                case Type.BOOLEAN: valueOf("java/lang/Boolean",   "(Z)Ljava/lang/Boolean;");   break;
+                case Type.BYTE:    valueOf("java/lang/Byte",      "(B)Ljava/lang/Byte;");      break;
+                case Type.CHAR:    valueOf("java/lang/Character", "(C)Ljava/lang/Character;"); break;
+                case Type.SHORT:   valueOf("java/lang/Short",     "(S)Ljava/lang/Short;");     break;
+                case Type.INT:     valueOf("java/lang/Integer",   "(I)Ljava/lang/Integer;");   break;
+                case Type.LONG:    valueOf("java/lang/Long",      "(J)Ljava/lang/Long;");      break;
+                case Type.FLOAT:   valueOf("java/lang/Float",     "(F)Ljava/lang/Float;");     break;
+                case Type.DOUBLE:  valueOf("java/lang/Double",    "(D)Ljava/lang/Double;");    break;
+                default: break;
+            }
+        }
+
+        private void valueOf(String boxType, String descriptor) {
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, boxType, "valueOf", descriptor, false);
         }
 
         private static String opcodeName(int opcode) {

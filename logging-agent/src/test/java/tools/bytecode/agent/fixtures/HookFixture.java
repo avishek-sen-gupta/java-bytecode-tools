@@ -1,0 +1,21 @@
+package tools.bytecode.agent.fixtures;
+
+/**
+ * Instrumented subclass. Loaded as raw bytes and transformed in-process; HookBase is resolved
+ * through the parent loader and stays untouched, mirroring a base class outside the traced prefix.
+ *
+ * <p>{@code viaBaseType} qualifies the call with a variable typed as the base, so javac is obliged
+ * to emit {@code HookBase} as the instruction's owner. {@code viaImplicitThis} leaves the call
+ * unqualified; which owner javac picks there is a compiler detail the test pins rather than assumes.
+ */
+public class HookFixture extends HookBase {
+
+  public String viaBaseType(int id, String label, long size) {
+    HookBase base = this;
+    return base.record(id, label, size);
+  }
+
+  public String viaImplicitThis(int id, String label, long size) {
+    return record(id, label, size);
+  }
+}

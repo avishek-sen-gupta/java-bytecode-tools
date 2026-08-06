@@ -248,7 +248,9 @@ class SwitchInstrumentationTest {
             return "java/lang/Object";
           }
         };
-    cr.accept(new LoggingAgent.LoggingClassVisitor(cw, Set.of()), ClassReader.SKIP_FRAMES);
+    cr.accept(
+        new LoggingAgent.LoggingClassVisitor(cw, Set.of(), new NoCallHook()),
+        ClassReader.SKIP_FRAMES);
     return new FixtureLoader(getClass().getClassLoader(), FIXTURE, cw.toByteArray())
         .loadClass(FIXTURE);
   }
@@ -321,31 +323,6 @@ class SwitchInstrumentationTest {
           lookupSwitches++;
         }
       };
-    }
-  }
-
-  /** Loads exactly one class from given bytes; everything else delegates to the parent. */
-  private static final class FixtureLoader extends ClassLoader {
-    private final String target;
-    private final byte[] bytes;
-
-    FixtureLoader(ClassLoader parent, String target, byte[] bytes) {
-      super(parent);
-      this.target = target;
-      this.bytes = bytes;
-    }
-
-    @Override
-    protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-      if (!name.equals(target)) {
-        return super.loadClass(name, resolve);
-      }
-      Class<?> loaded = findLoadedClass(name);
-      Class<?> c = loaded != null ? loaded : defineClass(name, bytes, 0, bytes.length);
-      if (resolve) {
-        resolveClass(c);
-      }
-      return c;
     }
   }
 }

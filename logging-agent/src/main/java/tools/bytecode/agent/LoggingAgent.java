@@ -142,6 +142,7 @@ public class LoggingAgent {
     private static final String PROP_JFR         = "logging.agent.jfr";
     private static final String PROP_JFR_OUTPUT  = "logging.agent.jfr.output";
     private static final String PROP_JFR_JSON    = "logging.agent.jfr.json.output";
+    private static final String PROP_HOOK        = "logging.agent.hook";
     private static final String DEFAULT_JFR_FILE = "jfr-exceptions.jfr";
     private static final String DEFAULT_JFR_JSON = "jfr-throws.json";
 
@@ -152,6 +153,7 @@ public class LoggingAgent {
     private static final String T_TRACE  = "trace";
     private static final String T_BRANCH = "branch";
     private static final String T_SQL    = "sql";
+    private static final String T_HOOK   = "hook";
 
     // JSON field names
     private static final String F_CLS      = "cls";
@@ -170,9 +172,17 @@ public class LoggingAgent {
     private static final String F_SQL      = "sql";
     private static final String F_STK      = "stk";
     private static final String F_SUBJECT  = "subject";
+    private static final String F_TARGET   = "target";
+    private static final String F_H        = "h";
 
     /** Per-thread call depth counter: incremented on method entry, decremented on exit. */
     static final ThreadLocal<Integer> DEPTH = ThreadLocal.withInitial(() -> 0);
+
+    /**
+     * The active call hook. Replaced in premain when -Dlogging.agent.hook is set; otherwise inert.
+     * Static because woven bytecode reaches it only through the static onCallHook dispatcher.
+     */
+    static volatile CallHookBinding HOOK = new NoCallHook();
 
     /** Cache: className → subject simple name (empty string if no @SubjectClass). */
     private static final Map<String, String> SUBJECT_CACHE = new ConcurrentHashMap<>();
@@ -367,6 +377,40 @@ public class LoggingAgent {
                 out().println("[SQL] " + location + ":" + line + " " + method + " \u2192 " + arg + " @D=" + d);
             }
         });
+    }
+
+    /**
+     * Call-hook probe: woven at call sites the hook accepted at transform time. The args array holds
+     * the resolved arguments only, boxed, in descriptor order — the receiver is excluded, so
+     * args[i] is parameter i.
+     *
+     * <p>An exception thrown by the hook propagates into the traced application. A hook that
+     * silently swallowed failures would let conclusions be drawn from a stream with unmarked holes.
+     */
+    public static void onCallHook(String owner, String name, String descriptor,
+                                  Object[] args, String location, int line) {
+        guarded(() -> {
+            Map<String, String> fields = HOOK.onCall(owner, name, descriptor, args);
+            if (fields.isEmpty()) return;
+            String target = owner + "." + name;
+            if (Boolean.getBoolean(PROP_JSON)) {
+                jsonEvent(T_HOOK, location, line)
+                        .num(F_DEPTH, DEPTH.get())
+                        .str(F_TARGET, target)
+                        .obj(F_H, fields)
+                        .emit();
+            } else {
+                out().println("[Hook] " + location + ":" + line + " target=" + target
+                        + " " + flatten(fields));
+            }
+        });
+    }
+
+    /** Hook fields as "k=v k=v", keys sorted to match the JSON form. */
+    private static String flatten(Map<String, String> fields) {
+        return new java.util.TreeSet<>(fields.keySet()).stream()
+                .map(k -> k + "=" + fields.get(k))
+                .collect(java.util.stream.Collectors.joining(" "));
     }
 
     /** Mode enter: emitted at method entry. Increments depth before logging. */
@@ -632,6 +676,18 @@ public class LoggingAgent {
 
         JsonEvent bool(String key, boolean value) {
             return field(key, Boolean.toString(value));
+        }
+
+        /** A nested object of hook-supplied fields, keys sorted so output is deterministic. */
+        JsonEvent obj(String key, Map<String, String> fields) {
+            sb.append(",").append(jsonStr(key)).append(":{");
+            String separator = "";
+            for (String k : new java.util.TreeSet<>(fields.keySet())) {
+                sb.append(separator).append(jsonStr(k)).append(":").append(jsonStr(fields.get(k)));
+                separator = ",";
+            }
+            sb.append("}");
+            return this;
         }
 
         /** Appends a "stk":[...] field if -Dlogging.agent.stack=true. */

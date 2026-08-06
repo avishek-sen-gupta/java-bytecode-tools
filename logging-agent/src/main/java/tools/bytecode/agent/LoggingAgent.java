@@ -366,16 +366,7 @@ public class LoggingAgent {
                 if (className.startsWith("tools/bytecode/agent/")) return null;
 
                 try {
-                    ClassReader cr = new ClassReader(classfileBuffer);
-                    ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
-                        @Override
-                        protected String getCommonSuperClass(String type1, String type2) {
-                            return "java/lang/Object";
-                        }
-                    };
-                    LoggingClassVisitor visitor = new LoggingClassVisitor(cw, methods, hook);
-                    cr.accept(visitor, ClassReader.SKIP_FRAMES);
-                    return cw.toByteArray();
+                    return instrument(loader, classfileBuffer, methods, hook);
                 } catch (ArrayIndexOutOfBoundsException e) {
                     // Bytecode too large or malformed; skip gracefully
                     System.err.println("[LoggingAgent] skipped " + className + " (bytecode too large)");
@@ -391,6 +382,15 @@ public class LoggingAgent {
                 }
             }
         });
+    }
+
+    /** Throws TypeNotPresentException when loader cannot resolve a merged type; caller skips. */
+    static byte[] instrument(ClassLoader loader, byte[] classfileBuffer,
+                             Set<String> methods, CallHookBinding hook) {
+        ClassReader cr = new ClassReader(classfileBuffer);
+        ClassWriter cw = new FrameComputingClassWriter(loader);
+        cr.accept(new LoggingClassVisitor(cw, methods, hook), ClassReader.SKIP_FRAMES);
+        return cw.toByteArray();
     }
 
     // -------------------------------------------------------------------------

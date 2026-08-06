@@ -17,7 +17,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
@@ -240,19 +239,9 @@ class SwitchInstrumentationTest {
 
   /** Transforms the fixture's real class bytes and defines them in a child-first loader. */
   private Class<?> instrumentedFixture() throws IOException, ClassNotFoundException {
-    ClassReader cr = new ClassReader(fixtureBytes());
-    ClassWriter cw =
-        new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
-          @Override
-          protected String getCommonSuperClass(String type1, String type2) {
-            return "java/lang/Object";
-          }
-        };
-    cr.accept(
-        new LoggingAgent.LoggingClassVisitor(cw, Set.of(), new NoCallHook()),
-        ClassReader.SKIP_FRAMES);
-    return new FixtureLoader(getClass().getClassLoader(), FIXTURE, cw.toByteArray())
-        .loadClass(FIXTURE);
+    ClassLoader loader = getClass().getClassLoader();
+    byte[] woven = LoggingAgent.instrument(loader, fixtureBytes(), Set.of(), new NoCallHook());
+    return new FixtureLoader(loader, FIXTURE, woven).loadClass(FIXTURE);
   }
 
   private byte[] fixtureBytes() throws IOException {

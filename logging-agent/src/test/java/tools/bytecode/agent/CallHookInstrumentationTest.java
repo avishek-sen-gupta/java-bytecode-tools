@@ -14,8 +14,6 @@ import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.ClassWriter;
 
 /**
  * End-to-end: real javac output for a subclass whose base is never instrumented, run through the
@@ -128,17 +126,9 @@ class CallHookInstrumentationTest {
 
   private Class<?> instrumentedFixture(CallHookBinding hook)
       throws IOException, ClassNotFoundException {
-    ClassReader cr = new ClassReader(fixtureBytes());
-    ClassWriter cw =
-        new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
-          @Override
-          protected String getCommonSuperClass(String type1, String type2) {
-            return "java/lang/Object";
-          }
-        };
-    cr.accept(new LoggingAgent.LoggingClassVisitor(cw, Set.of(), hook), ClassReader.SKIP_FRAMES);
-    return new FixtureLoader(getClass().getClassLoader(), FIXTURE, cw.toByteArray())
-        .loadClass(FIXTURE);
+    ClassLoader loader = getClass().getClassLoader();
+    byte[] woven = LoggingAgent.instrument(loader, fixtureBytes(), Set.of(), hook);
+    return new FixtureLoader(loader, FIXTURE, woven).loadClass(FIXTURE);
   }
 
   private byte[] fixtureBytes() throws IOException {

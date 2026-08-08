@@ -7,11 +7,33 @@ follows the CFG from the block the execution is currently in, so only reachable 
 considered, and a loop's revisit of its header falls out naturally.
 """
 
+import argparse
+import json
+import logging
+import sys
 from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
+
+from tree_sitter import Parser
+
+from org.mojo.tools.java_src_cfg import (
+    JAVA_LANGUAGE,
+    build_method_cfg,
+    cfg_to_json,
+    find_method_overload_lines,
+)
+from org.mojo.tools.xtrace_source_enrich import (
+    DEFAULT_SOURCE_PATTERN,
+    discover_source_dirs,
+    find_java_file,
+)
+
+_log = logging.getLogger(__name__)
 
 NO_BLOCK = ""
+NO_PATH = Path("")
 
 
 @dataclass(frozen=True)
@@ -109,3 +131,198 @@ def decisions_of(structure: dict, visited: tuple[str, ...]) -> tuple[Decision, .
     return tuple(
         _decision_of(child, visited) for child in structure.get("children", [])
     )
+
+
+def _decision_json(d: Decision) -> dict:
+    return {
+        "kind": d.kind,
+        "line": d.line,
+        "taken": list(d.taken),
+        "iterations": d.iterations,
+        "children": [_decision_json(c) for c in d.children],
+    }
+
+
+def method_key(method: dict) -> tuple[str, str, str]:
+    """The (cls, method, desc) identity trace-walk emits for an invocation."""
+    return (
+        method.get("cls", ""),
+        method.get("method", ""),
+        method.get("desc", ""),
+    )
+
+
+def _project_invocation(inv: dict, cfgs: dict) -> dict:
+    trace = cfgs.get(method_key(inv.get("method", {})), {})
+    body = [
+        item if item.get("what", "") == "step" else _project_call(item, cfgs)
+        for item in inv.get("body", [])
+    ]
+    if not trace:
+        return {**inv, "body": body, "visited": [], "decisions": [], "cfgMissing": True}
+
+    steps = tuple(
+        item["line"] for item in inv.get("body", []) if item.get("what", "") == "step"
+    )
+    visited = resolve_blocks(cfg_of(trace), steps)
+    return {
+        **inv,
+        "body": body,
+        "visited": list(visited),
+        "decisions": [
+            _decision_json(d) for d in decisions_of(trace.get("structure", {}), visited)
+        ],
+        "cfgMissing": False,
+    }
+
+
+def _project_call(item: dict, cfgs: dict) -> dict:
+    return {
+        **item,
+        "callees": [_project_invocation(c, cfgs) for c in item.get("callees", [])],
+    }
+
+
+def project_walk(walk: dict, cfgs: dict) -> dict:
+    """Annotate every invocation in the walk with its visited blocks and decisions."""
+    return {
+        **walk,
+        "roots": [_project_invocation(r, cfgs) for r in walk.get("roots", [])],
+    }
+
+
+def method_keys(walk: dict) -> frozenset[tuple[str, str, str]]:
+    """Every distinct method identity in the walk, callees included."""
+    return frozenset(
+        key for root in walk.get("roots", []) for key in _keys_of_invocation(root)
+    )
+
+
+def _keys_of_invocation(inv: dict) -> Iterable[tuple[str, str, str]]:
+    yield method_key(inv.get("method", {}))
+    for item in inv.get("body", []):
+        for callee in item.get("callees", []):
+            yield from _keys_of_invocation(callee)
+
+
+def source_path(cls: str, sources: dict, source_dirs: tuple[Path, ...]) -> Path:
+    """Locate the .java file declaring cls, or NO_PATH.
+
+    The class name is tried first because it carries the package: the walk's `sources` map records
+    only the bare file name the agent saw, which several packages can share. That map is the
+    fallback for a class whose source does not sit on its package path.
+    """
+    by_package = find_java_file(cls, source_dirs)
+    if by_package.name:
+        return by_package
+    name = sources.get(cls, "")
+    if not name:
+        return NO_PATH
+    return next(
+        (p for d in source_dirs for p in sorted(d.rglob(name))),
+        NO_PATH,
+    )
+
+
+def _cfg_trace(tree, source: bytes, cls: str, method: str) -> dict:
+    """The java-src-cfg CFG for one method, or {} if it cannot be identified unambiguously.
+
+    An overloaded name cannot be matched to a bytecode descriptor from source alone, so no CFG is
+    returned: the invocation is reported as cfgMissing rather than projected onto the wrong body.
+    """
+    declarations = find_method_overload_lines(tree.root_node, method, cls)
+    if len(declarations) != 1:
+        _log.debug("[skip] %s.%s has %d declarations", cls, method, len(declarations))
+        return {}
+    cfg = build_method_cfg(tree.root_node, source, cls, method, declarations[0])
+    return cfg_to_json(cfg)["trace"]
+
+
+def build_cfgs(walk: dict, source_dirs: tuple[Path, ...]) -> dict:
+    """A CFG per method identity in the walk that could be located and identified."""
+    sources = walk.get("sources", {})
+    keys = sorted(method_keys(walk))
+    paths = {cls: source_path(cls, sources, source_dirs) for cls, _, _ in keys if cls}
+    texts = {cls: path.read_bytes() for cls, path in paths.items() if path.name}
+    trees = {cls: Parser(JAVA_LANGUAGE).parse(text) for cls, text in texts.items()}
+    built = {
+        key: _cfg_trace(trees[key[0]], texts[key[0]], key[0], key[1])
+        for key in keys
+        if key[0] in trees
+    }
+    return {key: trace for key, trace in built.items() if trace}
+
+
+def _unresolved_steps(node) -> int:
+    """Count of "" entries across every visited array in the projected walk."""
+    if isinstance(node, dict):
+        return node.get("visited", []).count(NO_BLOCK) + sum(
+            _unresolved_steps(v) for k, v in node.items() if k != "visited"
+        )
+    if isinstance(node, list):
+        return sum(_unresolved_steps(item) for item in node)
+    return 0
+
+
+def main(argv: list[str] = []) -> None:
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
+    parser = argparse.ArgumentParser(
+        description="Project a trace-walk invocation tree onto each method's source CFG."
+    )
+    parser.add_argument("--walk", required=True, help="trace-walk output JSON")
+    parser.add_argument(
+        "--output", default="", help="Write JSON here (stdout if omitted)"
+    )
+    parser.add_argument(
+        "--source-dir",
+        action="append",
+        dest="source_dirs",
+        default=[],
+        metavar="DIR",
+        help="Root of Java source tree (repeatable for multi-module projects)",
+    )
+    parser.add_argument(
+        "--source-root",
+        action="append",
+        dest="source_roots",
+        default=[],
+        metavar="DIR",
+        help="Project root to search for source directories (repeatable)",
+    )
+    parser.add_argument(
+        "--source-pattern",
+        default=DEFAULT_SOURCE_PATTERN,
+        metavar="GLOB",
+        help=f"Glob pattern for source root discovery (default: {DEFAULT_SOURCE_PATTERN!r})",
+    )
+    args = parser.parse_args(argv or None)
+
+    if not args.source_dirs and not args.source_roots:
+        parser.error("at least one of --source-dir or --source-root is required")
+
+    walk = json.loads(Path(args.walk).read_text())
+    discovered = tuple(
+        p
+        for root in args.source_roots
+        for p in discover_source_dirs(Path(root), pattern=args.source_pattern)
+    )
+    source_dirs = tuple(Path(d) for d in args.source_dirs) + discovered
+
+    cfgs = build_cfgs(walk, source_dirs)
+    projected = project_walk(walk, cfgs)
+
+    wanted = len(method_keys(walk))
+    _log.info(
+        "%d/%d methods resolved, %d missing a CFG, %d steps unresolved",
+        len(cfgs),
+        wanted,
+        wanted - len(cfgs),
+        _unresolved_steps(projected),
+    )
+
+    payload = json.dumps(projected, indent=2)
+    if args.output:
+        Path(args.output).write_text(payload)
+        _log.info("wrote %s", args.output)
+    else:
+        print(payload)

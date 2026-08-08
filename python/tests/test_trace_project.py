@@ -5,6 +5,7 @@ from org.mojo.tools.trace_project import (
     Decision,
     cfg_of,
     decisions_of,
+    project_walk,
     resolve_blocks,
 )
 
@@ -217,3 +218,86 @@ class TestDecisionsOf:
     def test_the_method_root_itself_produces_no_decision(self):
         structure = _construct("method", 1, {}, [])
         assert decisions_of(structure, ("B0",)) == ()
+
+
+# ── project_walk ──────────────────────────────────────────────────────────────
+
+
+class TestProjectWalk:
+    def _walk(self, body):
+        return {
+            "sources": {"C": "C.java"},
+            "roots": [
+                {
+                    "method": {"cls": "C", "method": "m", "desc": "()V"},
+                    "exitKind": "normal",
+                    "body": body,
+                }
+            ],
+        }
+
+    def _cfg_trace(self):
+        trace = _trace(
+            {"B0": [10], "B1": [11], "B2": [12]}, [("B0", "B1"), ("B0", "B2")]
+        )
+        trace["structure"] = _construct(
+            "method", 9, {}, [_construct("if", 10, {"then": "B1", "else": "B2"})]
+        )
+        return trace
+
+    def test_an_invocation_gains_its_visited_blocks_and_decisions(self):
+        walk = self._walk(
+            [
+                {"what": "step", "line": 10, "site": 0},
+                {"what": "step", "line": 12, "site": 1},
+            ]
+        )
+        out = project_walk(walk, {("C", "m", "()V"): self._cfg_trace()})
+
+        root = out["roots"][0]
+        assert root["visited"] == ["B0", "B2"]
+        assert root["decisions"] == [
+            {
+                "kind": "if",
+                "line": 10,
+                "taken": ["else"],
+                "iterations": 0,
+                "children": [],
+            }
+        ]
+        assert root["cfgMissing"] is False
+
+    def test_a_method_with_no_cfg_is_marked_rather_than_dropped(self):
+        walk = self._walk([{"what": "step", "line": 10, "site": 0}])
+        out = project_walk(walk, {})
+
+        root = out["roots"][0]
+        assert root["cfgMissing"] is True
+        assert root["visited"] == []
+        assert root["decisions"] == []
+        # The invocation itself survives -- a missing CFG must not delete evidence of execution.
+        assert root["method"]["method"] == "m"
+
+    def test_callees_are_projected_too(self):
+        walk = self._walk(
+            [
+                {
+                    "what": "call",
+                    "line": 10,
+                    "site": 0,
+                    "target": {"cls": "C", "method": "m", "desc": "()V"},
+                    "callees": [
+                        {
+                            "method": {"cls": "C", "method": "m", "desc": "()V"},
+                            "exitKind": "normal",
+                            "body": [{"what": "step", "line": 11, "site": 0}],
+                        }
+                    ],
+                }
+            ]
+        )
+        out = project_walk(walk, {("C", "m", "()V"): self._cfg_trace()})
+
+        callee = out["roots"][0]["body"][0]["callees"][0]
+        assert callee["visited"] == ["B1"]
+        assert callee["decisions"][0]["taken"] == ["then"]

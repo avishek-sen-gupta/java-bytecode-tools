@@ -46,11 +46,11 @@ _STATEMENT_TYPES: frozenset[str] = frozenset(
 )
 
 
-_DEFAULT_SOURCE_PATTERN = "src/main/java"
+DEFAULT_SOURCE_PATTERN = "src/main/java"
 
 
 def discover_source_dirs(
-    root: Path, pattern: str = _DEFAULT_SOURCE_PATTERN
+    root: Path, pattern: str = DEFAULT_SOURCE_PATTERN
 ) -> tuple[Path, ...]:
     """Return all directories matching pattern under root, excluding target/ trees."""
     return tuple(
@@ -194,9 +194,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--source-pattern",
-        default=_DEFAULT_SOURCE_PATTERN,
+        default=DEFAULT_SOURCE_PATTERN,
         metavar="GLOB",
-        help=f"Glob pattern for source root discovery (default: {_DEFAULT_SOURCE_PATTERN!r})",
+        help=f"Glob pattern for source root discovery (default: {DEFAULT_SOURCE_PATTERN!r})",
     )
     args = parser.parse_args()
 

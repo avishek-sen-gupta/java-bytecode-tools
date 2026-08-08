@@ -41,10 +41,15 @@ def decision_shape(decision: dict) -> tuple:
     )
 
 
+def _pass_decisions(entry: dict) -> list[dict]:
+    return entry.get("decisions", [])
+
+
 def _run_shapes(decision: dict) -> list:
     """One entry per group of consecutive identical passes -- the loop's shape, not its length."""
     shapes = [
-        tuple(decision_shape(d) for d in group) for group in decision.get("passes", [])
+        tuple(decision_shape(d) for d in _pass_decisions(p))
+        for p in decision.get("passes", [])
     ]
     return [shape for i, shape in enumerate(shapes) if i == 0 or shape != shapes[i - 1]]
 
@@ -110,7 +115,7 @@ def runs_of(decision: dict) -> tuple[Run, ...]:
     construction are the decisions of every pass in it.
     """
     groups = decision.get("passes", [])
-    signatures = [_pass_signature(group) for group in groups]
+    signatures = [_pass_signature(_pass_decisions(p)) for p in groups]
     starts = [
         i for i, sig in enumerate(signatures) if i == 0 or sig != signatures[i - 1]
     ]
@@ -120,7 +125,7 @@ def runs_of(decision: dict) -> tuple[Run, ...]:
             first=start + 1,
             last=end,
             signature=signatures[start],
-            decisions=tuple(groups[start]),
+            decisions=tuple(_pass_decisions(groups[start])),
         )
         for start, end in zip(starts, bounds)
     )

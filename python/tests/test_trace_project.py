@@ -5,6 +5,7 @@ import pytest
 from org.mojo.tools.trace_project import (
     Cfg,
     Decision,
+    Resolution,
     _decision_json,
     cfg_of,
     decisions_of,
@@ -27,6 +28,11 @@ def _trace(blocks: dict[str, list[int]], edges: list[tuple[str, str]]) -> dict:
         "edges": [{"fromBlock": a, "toBlock": b} for a, b in edges],
         "structure": {"kind": "method", "line": 1, "parts": {}, "children": []},
     }
+
+
+def _visits(blocks: tuple[str, ...]) -> tuple[Resolution, ...]:
+    """Resolutions for a sequence of visited blocks, one body item each."""
+    return tuple(Resolution(i, block, True) for i, block in enumerate(blocks))
 
 
 # ── cfg_of ────────────────────────────────────────────────────────────────────
@@ -129,7 +135,7 @@ class TestDecisionsOf:
         structure = _construct(
             "method", 1, {}, [_construct("if", 3, {"then": "B3", "else": "B4"})]
         )
-        (decision,) = decisions_of(structure, ("B0", "B3", "B5"))
+        (decision,) = decisions_of(structure, _visits(("B0", "B3", "B5")))
         assert (decision.kind, decision.line) == ("if", 3)
         assert decision.taken == ("then",)
 
@@ -137,14 +143,14 @@ class TestDecisionsOf:
         structure = _construct(
             "method", 1, {}, [_construct("if", 3, {"then": "B3", "else": "B4"})]
         )
-        (decision,) = decisions_of(structure, ("B3", "B4"))
+        (decision,) = decisions_of(structure, _visits(("B3", "B4")))
         assert decision.taken == ("then", "else")
 
     def test_a_construct_never_entered_is_reported_with_nothing_taken(self):
         structure = _construct(
             "method", 1, {}, [_construct("if", 3, {"then": "B3", "else": "B4"})]
         )
-        (decision,) = decisions_of(structure, ("B0", "B9"))
+        (decision,) = decisions_of(structure, _visits(("B0", "B9")))
         assert decision.taken == ()
         assert decision.iterations == 0
 
@@ -157,7 +163,7 @@ class TestDecisionsOf:
             [_construct("loop:while", 3, {"header": "B1", "body": "B2", "exit": "B7"})],
         )
         (decision,) = decisions_of(
-            structure, ("B0", "B1", "B2", "B1", "B2", "B1", "B7")
+            structure, _visits(("B0", "B1", "B2", "B1", "B2", "B1", "B7"))
         )
         assert decision.kind == "loop:while"
         assert decision.iterations == 2
@@ -177,7 +183,7 @@ class TestDecisionsOf:
                 )
             ],
         )
-        (loop,) = decisions_of(structure, ("B1", "B2", "B3", "B1", "B7"))
+        (loop,) = decisions_of(structure, _visits(("B1", "B2", "B3", "B1", "B7")))
         assert loop.iterations == 1
         (inner,) = loop.children
         assert (inner.kind, inner.line, inner.taken) == ("if", 4, ("then",))
@@ -189,7 +195,7 @@ class TestDecisionsOf:
             {},
             [_construct("switch", 3, {"arm:0": "B3", "arm:1": "B4", "default": "B5"})],
         )
-        (decision,) = decisions_of(structure, ("B0", "B4"))
+        (decision,) = decisions_of(structure, _visits(("B0", "B4")))
         assert decision.taken == ("arm:1",)
 
     def test_role_order_follows_the_structure_not_the_visit_order(self):
@@ -198,7 +204,10 @@ class TestDecisionsOf:
         structure = _construct(
             "method", 1, {}, [_construct("if", 3, {"then": "B3", "else": "B4"})]
         )
-        assert decisions_of(structure, ("B4", "B3"))[0].taken == ("then", "else")
+        assert decisions_of(structure, _visits(("B4", "B3")))[0].taken == (
+            "then",
+            "else",
+        )
 
     def test_unresolved_steps_do_not_inflate_a_non_loop_constructs_iterations(self):
         # An unresolved step contributes "" to visited. A construct with no header role must not
@@ -206,7 +215,7 @@ class TestDecisionsOf:
         structure = _construct(
             "method", 1, {}, [_construct("if", 3, {"then": "B3", "else": "B4"})]
         )
-        (decision,) = decisions_of(structure, ("B3", "", "", ""))
+        (decision,) = decisions_of(structure, _visits(("B3", "", "", "")))
         assert decision.iterations == 0
 
     def test_iterations_counts_body_executions_not_header_evaluations(self):
@@ -220,7 +229,7 @@ class TestDecisionsOf:
         )
         visited = ("B1", "B2", "B1", "B2", "B1", "B2", "B1", "B7")
 
-        (decision,) = decisions_of(structure, visited)
+        (decision,) = decisions_of(structure, _visits(visited))
 
         assert decision.iterations == 3
 
@@ -232,14 +241,14 @@ class TestDecisionsOf:
             [_construct("loop:while", 3, {"header": "B1", "body": "B2", "exit": "B7"})],
         )
 
-        (decision,) = decisions_of(structure, ("B0", "B1", "B7"))
+        (decision,) = decisions_of(structure, _visits(("B0", "B1", "B7")))
 
         assert decision.iterations == 0
         assert set(decision.taken) == {"header", "exit"}
 
     def test_the_method_root_itself_produces_no_decision(self):
         structure = _construct("method", 1, {}, [])
-        assert decisions_of(structure, ("B0",)) == ()
+        assert decisions_of(structure, _visits(("B0",))) == ()
 
 
 class TestPerIterationDecisions:
@@ -274,16 +283,20 @@ class TestPerIterationDecisions:
             "B9",
         )
 
-        (loop,) = decisions_of(self._loop_with_if(), visited)
+        (loop,) = decisions_of(self._loop_with_if(), _visits(visited))
 
         assert loop.iterations == 3
         assert len(loop.passes) == 3
-        assert [p[0].taken for p in loop.passes] == [("then",), ("else",), ("then",)]
+        assert [p.decisions[0].taken for p in loop.passes] == [
+            ("then",),
+            ("else",),
+            ("then",),
+        ]
 
     def test_the_aggregate_still_reports_both_arms(self):
         visited = ("B1", "B2", "B3", "B1", "B2", "B4", "B1", "B9")
 
-        (loop,) = decisions_of(self._loop_with_if(), visited)
+        (loop,) = decisions_of(self._loop_with_if(), _visits(visited))
 
         assert loop.children[0].taken == ("then", "else")
 
@@ -291,22 +304,31 @@ class TestPerIterationDecisions:
         # The condition is evaluated once more to end the loop; that evaluation ran no body.
         visited = ("B1", "B2", "B3", "B1", "B9")
 
-        (loop,) = decisions_of(self._loop_with_if(), visited)
+        (loop,) = decisions_of(self._loop_with_if(), _visits(visited))
 
         assert len(loop.passes) == 1
-        assert loop.passes[0][0].taken == ("then",)
+        assert loop.passes[0].decisions[0].taken == ("then",)
+
+    def test_a_pass_that_left_the_loop_does_not_claim_the_items_after_it(self):
+        # A break leaves for the exit without a final header evaluation, and everything from there
+        # on ran outside the loop.
+        visited = ("B1", "B2", "B3", "B1", "B2", "B9", "B9")
+
+        (loop,) = decisions_of(self._loop_with_if(), _visits(visited))
+
+        assert [p.items for p in loop.passes] == [(1, 2), (4,)]
 
     def test_a_non_loop_construct_has_no_passes(self):
         structure = _construct(
             "method", 1, {}, [_construct("if", 3, {"then": "B3", "else": "B4"})]
         )
 
-        (decision,) = decisions_of(structure, ("B3",))
+        (decision,) = decisions_of(structure, _visits(("B3",)))
 
         assert decision.passes == ()
 
     def test_a_loop_that_never_ran_its_body_has_no_passes(self):
-        (loop,) = decisions_of(self._loop_with_if(), ("B1", "B9"))
+        (loop,) = decisions_of(self._loop_with_if(), _visits(("B1", "B9")))
 
         assert loop.iterations == 0
         assert loop.passes == ()
@@ -351,27 +373,32 @@ class TestPerIterationDecisions:
             "B9",
         )
 
-        (outer,) = decisions_of(structure, visited)
+        (outer,) = decisions_of(structure, _visits(visited))
 
         assert outer.iterations == 2
-        assert [p[0].iterations for p in outer.passes] == [2, 1]
+        assert [p.decisions[0].iterations for p in outer.passes] == [2, 1]
 
     def test_passes_appear_in_the_json(self):
         visited = ("B1", "B2", "B3", "B1", "B9")
 
-        decision = _decision_json(decisions_of(self._loop_with_if(), visited)[0])
+        decision = _decision_json(
+            decisions_of(self._loop_with_if(), _visits(visited))[0]
+        )
 
         assert decision["passes"] == [
-            [
-                {
-                    "kind": "if",
-                    "line": 4,
-                    "taken": ["then"],
-                    "iterations": 0,
-                    "passes": [],
-                    "children": [],
-                }
-            ]
+            {
+                "decisions": [
+                    {
+                        "kind": "if",
+                        "line": 4,
+                        "taken": ["then"],
+                        "iterations": 0,
+                        "passes": [],
+                        "children": [],
+                    }
+                ],
+                "items": [1, 2],
+            }
         ]
 
 
@@ -794,3 +821,92 @@ class TestBodyItemBlocks:
         }
         body = project_walk(walk, {("C", "m", "()V"): self._cfg()})["roots"][0]["body"]
         assert body[0]["block"] == ""
+
+
+class TestPassItems:
+    def _cfg(self):
+        # B0 header@3, B1 body@4 calling f, B2 exit@6.
+        return {
+            "class": "C",
+            "method": "m",
+            "blocks": [
+                {"id": "B0", "stmts": [{"line": 3, "text": "i < n"}]},
+                {"id": "B1", "stmts": [{"line": 4, "text": "f();"}]},
+                {"id": "B2", "stmts": [{"line": 6, "text": "return;"}]},
+            ],
+            "edges": [
+                {"fromBlock": "B0", "toBlock": "B1", "label": "T"},
+                {"fromBlock": "B0", "toBlock": "B2", "label": "F"},
+                {"fromBlock": "B1", "toBlock": "B0"},
+            ],
+            "structure": _construct(
+                "method",
+                2,
+                {},
+                [
+                    _construct(
+                        "loop:for", 3, {"header": "B0", "body": "B1", "exit": "B2"}
+                    )
+                ],
+            ),
+        }
+
+    def _walk(self):
+        def call():
+            return {
+                "what": "call",
+                "line": 4,
+                "site": 1,
+                "target": {"cls": "C", "method": "f", "desc": "()V"},
+                "callees": [
+                    {
+                        "method": {"cls": "C", "method": "f", "desc": "()V"},
+                        "exitKind": "normal",
+                        "body": [],
+                    }
+                ],
+            }
+
+        passes = [
+            item
+            for _ in range(2)
+            for item in (
+                {"what": "step", "line": 3, "site": 0},
+                {"what": "step", "line": 4, "site": 1},
+                call(),
+            )
+        ]
+        body = passes + [
+            {"what": "step", "line": 3, "site": 0},
+            {"what": "step", "line": 6, "site": 2},
+        ]
+        return {
+            "sources": {},
+            "roots": [
+                {
+                    "method": {"cls": "C", "method": "m", "desc": "()V"},
+                    "exitKind": "normal",
+                    "body": body,
+                }
+            ],
+        }
+
+    def test_each_pass_names_the_body_items_that_ran_in_it(self):
+        root = project_walk(self._walk(), {("C", "m", "()V"): self._cfg()})["roots"][0]
+        loop = root["decisions"][0]
+
+        assert loop["iterations"] == 2
+        assert [p["items"] for p in loop["passes"]] == [[1, 2], [4, 5]]
+
+    def test_the_indices_address_the_real_body_items(self):
+        root = project_walk(self._walk(), {("C", "m", "()V"): self._cfg()})["roots"][0]
+        loop = root["decisions"][0]
+        body = root["body"]
+
+        first = [body[i] for i in loop["passes"][0]["items"]]
+        assert [item["what"] for item in first] == ["step", "call"]
+        assert first[1]["target"]["method"] == "f"
+
+    def test_passes_still_carry_their_decisions(self):
+        root = project_walk(self._walk(), {("C", "m", "()V"): self._cfg()})["roots"][0]
+        assert root["decisions"][0]["passes"][0]["decisions"] == []

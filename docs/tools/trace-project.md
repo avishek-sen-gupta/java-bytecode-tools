@@ -36,8 +36,12 @@ The walk, with three fields added to every invocation (`decisions` itself carryi
   "decisions": [
     {"kind": "loop:for", "line": 6, "taken": ["header", "body"], "iterations": 5,
      "passes": [
-       [{"kind": "if", "line": 7, "taken": ["then"], "iterations": 0, "passes": [], "children": []}],
-       [{"kind": "if", "line": 7, "taken": [],       "iterations": 0, "passes": [], "children": []}],
+       {"items": [1, 2],
+        "decisions": [{"kind": "if", "line": 7, "taken": ["then"], "iterations": 0,
+                       "passes": [], "children": []}]},
+       {"items": [4, 5],
+        "decisions": [{"kind": "if", "line": 7, "taken": [], "iterations": 0,
+                       "passes": [], "children": []}]},
        "…three more…"
      ],
      "children": [{"kind": "if", "line": 7, "taken": ["then"], "iterations": 0,
@@ -49,11 +53,17 @@ The walk, with three fields added to every invocation (`decisions` itself carryi
 - `block` — on every body item, the block that item resolved to, or `""` when it could not be resolved (and on every item when `cfgMissing`). One entry per item, so a callee can be attributed to the loop pass it ran in. It is **not** the same sequence as `visited`: a branch whose destination reports a line the condition block does not records that destination here but not in `visited`, because the step that lands there already records it and counting both would inflate the loop's iteration count. Both sequences are derived from one resolution pass, so they cannot drift apart.
 - `visited` — the blocks execution passed through, in order. Every `step` in `body` contributes one entry; a `call` or a `branch` contributes one too when it identifies a block the steps alone did not reach, so a block can appear twice when two kinds of evidence name it.
 - `decisions` — one entry per construct in the CFG's `structure` tree, nesting preserved. `taken` lists the construct's role names (`then`, `else`, `arm:0`, `header`, `body`, `exit`, …) whose entry block appears in `visited`, in the order the structure declares them, not the order they were visited. `iterations` counts how many times the loop's **body** executed — occurrences of the `body` role's entry block in `visited` — and is `0` for anything without a `body` role. It is deliberately **fewer than the number of condition evaluations**: a loop tests its condition once more than it runs its body, and that final evaluation is what ends the loop, so it belongs to no iteration. An empty `taken` means the construct did not run — see below on why it never means "could not tell".
-- `passes` — one entry per execution of the loop's body, each holding the decisions of the constructs nested in that loop **for that pass alone**. Empty for a construct with no `body` role. `len(passes) == iterations` by construction: both come from the same segmentation of `visited`, not from two computations that happen to agree. The condition evaluation that ends the loop belongs to no pass.
+- `passes` — one entry per execution of the loop's body, each an object with `decisions` (the constructs nested in that loop, **for that pass alone**) and `items` (the indices into this invocation's `body` of the items that ran in that pass). Empty for a construct with no `body` role. `len(passes) == iterations` by construction: both come from the same segmentation, not from two computations that happen to agree. The condition evaluation that ends the loop belongs to no pass.
 
 ### `passes` says what each iteration did, which the aggregate cannot
 
-`taken` is a union over the whole invocation, so a nested `if` that ran on some iterations and not others collapses to `["then"]` — indistinguishable from an arm that ran on every one. `passes` keeps them apart by segmenting `visited`: a pass runs from one occurrence of the body's entry block to the next, or to the end of the sequence. Nested constructs are then evaluated against exactly the blocks that executed during that pass, so a loop inside a loop is segmented within its enclosing pass.
+`taken` is a union over the whole invocation, so a nested `if` that ran on some iterations and not others collapses to `["then"]` — indistinguishable from an arm that ran on every one. `passes` keeps them apart by segmenting the resolved body: a pass opens at the body's entry block and closes where the loop is re-tested (the `header` role) or left (the `exit` role), or at the last item that ran. Nested constructs are then evaluated against exactly the items that executed during that pass, so a loop inside a loop is segmented within its enclosing pass.
+
+A pass does **not** close at the next appearance of the body's entry block, because one pass can visit that block more than once — a step and a call on the same source line both name it — and counting each as an iteration reports twice as many as ran.
+
+### `items` are indices, not copies
+
+A pass names its body items by index so that no item is duplicated and a consumer can reach the whole item — a call's `callees` included — without the projection inlining it. The indices address this invocation's `body`, which has one entry per item; they cannot be read against `visited`, which drops the items that were resolved but not counted.
 - `cfgMissing` — `true` when no CFG could be built. The invocation is still emitted, with `visited: []` and `decisions: []`: a missing CFG must not delete evidence that the method ran. A CFG is missing when the source file cannot be found, or when the name is overloaded — a bytecode descriptor cannot be matched to a source declaration, and projecting onto the wrong overload is worse than reporting nothing.
 
 ### Steps resolve by following CFG successors, not by a line lookup
@@ -121,7 +131,8 @@ visited   ['B3', 'B2', 'B4', 'B4', 'B3', 'B2', 'B5', 'B3', 'B2', 'B4', 'B4', 'B3
            'B2', 'B5', 'B3', 'B2', 'B4', 'B4', 'B3', '']
 decisions loop:for@6  taken=[header, body]  iterations=5
             if@7      taken=[then]          iterations=0
-passes    [['then'], [], ['then'], [], ['then']]
+passes    decisions [['then'], [], ['then'], [], ['then']]
+          items     one index range per pass, into `body`
 ```
 
 Four things in that output are worth reading carefully.
@@ -130,6 +141,6 @@ Four things in that output are worth reading carefully.
 
 **The `if` reports `taken: ["then"]` from the call events, not the steps.** The condition `i % 2 == 0` and the body `add(i)` are both line 7, so the line-7 steps all resolve to the condition block and `B4` would never appear. The trace also carries a `call` naming `add` on exactly the three iterations the arm ran, and only `B4`'s source text invokes `add`. Had the arm called nothing, `-Dlogging.agent.branch=true` would have supplied the same answer from the branch events.
 
-**`passes` alternates, and `taken` cannot.** The arm ran on `i = 0, 2, 4` and not on `1, 3`, which is exactly `[['then'], [], ['then'], [], ['then']]`. The aggregate `taken=[then]` says only that it ran at some point. Changing the condition to `i % 2 == 1` and re-running the same pipeline inverts the list to `[[], ['then'], [], ['then'], []]`, five passes either way.
+**The per-pass decisions alternate, and `taken` cannot.** The arm ran on `i = 0, 2, 4` and not on `1, 3`, which is exactly `[['then'], [], ['then'], [], ['then']]`. The aggregate `taken=[then]` says only that it ran at some point. Changing the condition to `i % 2 == 1` and re-running the same pipeline inverts the list to `[[], ['then'], [], ['then'], []]`, five passes either way.
 
 **The trailing `""` is the implicit `return`.** `javac` attributes a method's implicit return to its closing brace (line 9 for `run`, line 14 for `main`), but `java-src-cfg` emits no statement there — there is no `return_statement` in the source. Both unresolved steps in the summary above are exactly this. `Demo.<init>` is the one missing CFG: the class declares no constructor, so there is no source declaration to build one from.

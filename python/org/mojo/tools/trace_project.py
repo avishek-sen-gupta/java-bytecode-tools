@@ -160,18 +160,22 @@ def _branch_destination(cfg: Cfg, condition: str, item: dict) -> str:
 
 @dataclass(frozen=True)
 class Resolution:
-    """The block one body item ran in, and whether that counts as a visit.
+    """Which body item ran, the block it ran in, and whether that counts as a visit.
 
     A resolved branch destination is not always a visit: when it reports a line the condition block
     does not, the step that lands there records it, and recording it twice would inflate a loop's
     iteration count. The item still ran in that block, so annotation wants it and `visited` does not.
+
+    `item` is carried rather than left implicit in the position, because a loop pass is a
+    sub-sequence of these and a sub-sequence must still be able to say which body items it covers.
     """
 
+    item: int
     block: str
     visited: bool
 
 
-def _resolve_item(cfg: Cfg, current: str, item: dict) -> Resolution:
+def _resolve_item(cfg: Cfg, current: str, index: int, item: dict) -> Resolution:
     own = cfg.lines.get(current, frozenset())
     line = item.get("line", 0)
     if item.get("what", "") == "branch":
@@ -179,19 +183,20 @@ def _resolve_item(cfg: Cfg, current: str, item: dict) -> Resolution:
             _branch_destination(cfg, current, item) if line in own else NO_BLOCK
         )
         return Resolution(
+            index,
             destination,
             bool(destination) and cfg.lines.get(destination, frozenset()) <= own,
         )
     name = item.get("target", {}).get("method", "")
     if item.get("what", "") == "call" and name:
         if line in own and name in cfg.calls.get(current, frozenset()):
-            return Resolution(current, True)
+            return Resolution(index, current, True)
         calling = _nearest_calling(cfg, current, line, name)
         if calling:
-            return Resolution(calling, True)
+            return Resolution(index, calling, True)
     if line in own:
-        return Resolution(current, True)
-    return Resolution(_nearest_with_line(cfg, current, line), True)
+        return Resolution(index, current, True)
+    return Resolution(index, _nearest_with_line(cfg, current, line), True)
 
 
 def resolve_body(cfg: Cfg, items: Iterable[dict]) -> tuple[Resolution, ...]:
@@ -208,8 +213,8 @@ def resolve_body(cfg: Cfg, items: Iterable[dict]) -> tuple[Resolution, ...]:
     """
     resolutions: list[Resolution] = []
     current = cfg.entry
-    for item in items:
-        resolution = _resolve_item(cfg, current, item)
+    for index, item in enumerate(items):
+        resolution = _resolve_item(cfg, current, index, item)
         resolutions.append(resolution)
         current = resolution.block or current
     return tuple(resolutions)
@@ -248,46 +253,96 @@ def resolve_blocks(cfg: Cfg, lines: Iterable[int]) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True)
+class Pass:
+    """One execution of a loop body: what it decided, and which body items ran in it.
+
+    Items are indices into the invocation's `body`, not copies, so the renderer can reach the whole
+    item -- a call's callees included -- without the projection inlining it here.
+    """
+
+    decisions: tuple["Decision", ...]
+    items: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class Decision:
     kind: str
     line: int
     taken: tuple[str, ...]
     iterations: int
     children: tuple["Decision", ...]
-    passes: tuple[tuple["Decision", ...], ...] = ()
+    passes: tuple[Pass, ...] = ()
 
 
-def _pass_slices(visited: tuple[str, ...], body: str) -> tuple[tuple[str, ...], ...]:
-    """One slice of `visited` per execution of a loop body.
+BODY_ROLE = "body"
+HEADER_ROLE = "header"
+EXIT_ROLE = "exit"
 
-    A pass starts where the body's entry block appears and runs to the next such appearance, or to
-    the end. The condition evaluation that ends the loop falls outside every slice, which is right:
-    it ran no body.
+
+def _pass_spans(
+    resolutions: tuple[Resolution, ...], parts: dict
+) -> tuple[tuple[int, int], ...]:
+    """Half-open ranges of body item indices, one per execution of the loop body.
+
+    A pass opens at the body's entry block and closes where the loop is re-tested or left -- not at
+    the next appearance of the entry block, because one pass can visit that block more than once: a
+    step and a call on the same source line both name it, and counting each as an iteration reports
+    twice as many as ran.
     """
-    starts = [i for i, block in enumerate(visited) if block == body]
-    bounds = starts[1:] + [len(visited)]
-    return tuple(visited[start:end] for start, end in zip(starts, bounds))
+    body = parts.get(BODY_ROLE, NO_BLOCK)
+    closers = frozenset(
+        block
+        for block in (parts.get(HEADER_ROLE, NO_BLOCK), parts.get(EXIT_ROLE, NO_BLOCK))
+        if block
+    )
+    visits = [r for r in resolutions if r.visited]
+    marks = [r for r in visits if r.block == body or r.block in closers]
+    starts = [
+        mark.item
+        for i, mark in enumerate(marks)
+        if mark.block == body and (i == 0 or marks[i - 1].block != body)
+    ]
+    return tuple((start, _pass_end(visits, start, closers)) for start in starts)
 
 
-def _decision_of(node: dict, visited: tuple[str, ...]) -> Decision:
+def _pass_end(visits: list[Resolution], start: int, closers: frozenset[str]) -> int:
+    """Where a pass stops: the item that re-tested or left the loop, else the last item it ran."""
+    closing = [r.item for r in visits if r.item > start and r.block in closers]
+    if closing:
+        return closing[0]
+    return visits[-1].item + 1
+
+
+def _pass_of(
+    children: list[dict], resolutions: tuple[Resolution, ...], start: int, end: int
+) -> Pass:
+    within = tuple(r for r in resolutions if start <= r.item < end)
+    return Pass(
+        decisions=tuple(_decision_of(child, within) for child in children),
+        items=tuple(range(start, end)),
+    )
+
+
+def _decision_of(node: dict, resolutions: tuple[Resolution, ...]) -> Decision:
     parts = node.get("parts", {})
-    seen = set(visited)
+    seen = {r.block for r in resolutions if r.visited}
     children = node.get("children", [])
-    body = parts.get("body", NO_BLOCK)
-    slices = _pass_slices(visited, body) if body else ()
+    spans = _pass_spans(resolutions, parts) if parts.get(BODY_ROLE, NO_BLOCK) else ()
     return Decision(
         kind=node.get("kind", ""),
         line=node.get("line", 0),
         taken=tuple(role for role, block in parts.items() if block in seen),
-        iterations=len(slices),
-        children=tuple(_decision_of(child, visited) for child in children),
+        iterations=len(spans),
+        children=tuple(_decision_of(child, resolutions) for child in children),
         passes=tuple(
-            tuple(_decision_of(child, chunk) for child in children) for chunk in slices
+            _pass_of(children, resolutions, start, end) for start, end in spans
         ),
     )
 
 
-def decisions_of(structure: dict, visited: tuple[str, ...]) -> tuple[Decision, ...]:
+def decisions_of(
+    structure: dict, resolutions: tuple[Resolution, ...]
+) -> tuple[Decision, ...]:
     """Decisions for every construct beneath the method root, nesting preserved.
 
     A construct that was never entered is still reported, with taken=(). Dropping it would make
@@ -304,8 +359,15 @@ def decisions_of(structure: dict, visited: tuple[str, ...]) -> tuple[Decision, .
     carries everything needed to settle every outcome.
     """
     return tuple(
-        _decision_of(child, visited) for child in structure.get("children", [])
+        _decision_of(child, resolutions) for child in structure.get("children", [])
     )
+
+
+def _pass_json(p: Pass) -> dict:
+    return {
+        "decisions": [_decision_json(d) for d in p.decisions],
+        "items": list(p.items),
+    }
 
 
 def _decision_json(d: Decision) -> dict:
@@ -314,7 +376,7 @@ def _decision_json(d: Decision) -> dict:
         "line": d.line,
         "taken": list(d.taken),
         "iterations": d.iterations,
-        "passes": [[_decision_json(p) for p in group] for group in d.passes],
+        "passes": [_pass_json(p) for p in d.passes],
         "children": [_decision_json(c) for c in d.children],
     }
 
@@ -378,7 +440,8 @@ def _project_invocation(inv: dict, cfgs: dict) -> dict:
         "body": body,
         "visited": list(visited),
         "decisions": [
-            _decision_json(d) for d in decisions_of(trace.get("structure", {}), visited)
+            _decision_json(d)
+            for d in decisions_of(trace.get("structure", {}), resolutions)
         ],
         "cfgMissing": False,
     }

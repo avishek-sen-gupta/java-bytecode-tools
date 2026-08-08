@@ -20,9 +20,13 @@ def _decision(kind="if", line=3, taken=(), iterations=0, passes=(), children=())
         "line": line,
         "taken": list(taken),
         "iterations": iterations,
-        "passes": [list(p) for p in passes],
+        "passes": [dict(p) for p in passes],
         "children": list(children),
     }
+
+
+def _pass(decisions=(), items=()):
+    return {"decisions": list(decisions), "items": list(items)}
 
 
 def _call(target_method="n", callees=()):
@@ -107,7 +111,10 @@ class TestRuns:
         return _decision(
             kind="loop:for",
             iterations=len(arms),
-            passes=[[_decision(line=4, taken=list(a))] for a in arms],
+            passes=[
+                _pass([_decision(line=4, taken=list(a))], [i])
+                for i, a in enumerate(arms)
+            ],
         )
 
     def test_uniform_passes_collapse_to_one_run(self):
@@ -139,7 +146,9 @@ class TestDegradation:
         return _decision(
             kind="loop:for",
             iterations=n,
-            passes=[[_decision(line=4, taken=[f"arm:{i}"])] for i in range(n)],
+            passes=[
+                _pass([_decision(line=4, taken=[f"arm:{i}"])], [i]) for i in range(n)
+            ],
         )
 
     def test_a_loop_whose_passes_all_differ_is_reported_as_degraded(self):
@@ -153,7 +162,9 @@ class TestDegradation:
         uniform = _decision(
             kind="loop:for",
             iterations=100,
-            passes=[[_decision(line=4, taken=["then"])] for _ in range(100)],
+            passes=[
+                _pass([_decision(line=4, taken=["then"])], [i]) for i in range(100)
+            ],
         )
         folded = fold({"roots": [_inv(decisions=[uniform])]})
         loop = folded["roots"][0]["decisions"][0]
@@ -166,7 +177,9 @@ class TestDegradation:
         loop = _decision(
             kind="loop:for",
             iterations=6,
-            passes=[[_decision(line=4, taken=a)] for a in arms],
+            passes=[
+                _pass([_decision(line=4, taken=a)], [i]) for i, a in enumerate(arms)
+            ],
         )
         strict = fold({"roots": [_inv(decisions=[loop])]}, split_ratio=0.4)
         lax = fold({"roots": [_inv(decisions=[loop])]}, split_ratio=0.9)

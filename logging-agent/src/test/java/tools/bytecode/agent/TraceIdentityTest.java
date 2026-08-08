@@ -256,6 +256,35 @@ class TraceIdentityTest {
     return event.substring(start, end);
   }
 
+  @Test
+  void trace_mode_enables_branch_events_without_asking_for_them() throws Exception {
+    // Branch outcomes are part of an execution trace, not a separate feature: a construct whose
+    // arms share a source line cannot be resolved downstream without them. Requiring a second flag
+    // made an incomplete capture the default.
+    System.setProperty("logging.agent.json", "true");
+    System.setProperty("logging.agent.trace", "true");
+
+    Class<?> fixture = instrumentedFixture();
+    fixture
+        .getMethod("oneLineIf", int.class)
+        .invoke(fixture.getDeclaredConstructor().newInstance(), 5);
+
+    assertEquals(1, eventsOfMethod("oneLineIf", "branch").size(), String.join("\n", stderrLines()));
+  }
+
+  @Test
+  void no_flags_at_all_still_emits_no_branch_events() throws Exception {
+    // Trace implying branch must not make a flagless run chatty.
+    System.setProperty("logging.agent.json", "true");
+
+    Class<?> fixture = instrumentedFixture();
+    fixture
+        .getMethod("oneLineIf", int.class)
+        .invoke(fixture.getDeclaredConstructor().newInstance(), 5);
+
+    assertEquals(List.of(), eventsOfMethod("oneLineIf", "branch"));
+  }
+
   // -------------------------------------------------------------------------
   // Harness
   // -------------------------------------------------------------------------

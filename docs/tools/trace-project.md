@@ -63,7 +63,7 @@ Branch events are only emitted under `-Dlogging.agent.branch=true`. **Capture wi
 
 ### Branch capture is required, not optional
 
-Where a construct's arms share a source line — `if (c) { f(); }` — only branch events settle which ran. A trace captured without `-Dlogging.agent.branch=true` cannot answer that, so it is **rejected**:
+Where a construct's arms share a source line — `if (c) { f(); }` — only branch events settle which ran. `-Dlogging.agent.trace=true` implies branch capture, so a trace produced for this pipeline carries them. A trace captured with branch mode explicitly disabled cannot answer, so it is **rejected**:
 
 ```
 trace carries no branch events; re-run the agent with -Dlogging.agent.branch=true

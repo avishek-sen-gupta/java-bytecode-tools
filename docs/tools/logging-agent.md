@@ -46,7 +46,7 @@ The agent fails with an error if no config file is provided.
 |------|------|
 | `-Dlogging.agent.enabled=true` | Call-site logging — logs the first String arg of every method listed in `method_patterns` |
 | `-Dlogging.agent.trace=true` | Line execution trace — logs every source line executed |
-| `-Dlogging.agent.branch=true` | Branch decision trace — logs every conditional jump with runtime operand values and TAKEN/NOT TAKEN outcome, and every `switch` with its runtime key and selected arm |
+| `-Dlogging.agent.branch=true` | Branch decision trace (**implied by `trace`** — set explicitly only to get branches without line events) — logs every conditional jump with runtime operand values and TAKEN/NOT TAKEN outcome, and every `switch` with its runtime key and selected arm |
 | `-Dlogging.agent.json=true` | JSON output — replaces human-readable text with newline-delimited JSON events prefixed `[J]` |
 | `-Dlogging.agent.stack=true` | Include call stack (up to 12 frames) in every JSON event |
 | `-Dlogging.agent.output=<path>` | Write events to a file instead of stderr. NDJSON when combined with `json` |

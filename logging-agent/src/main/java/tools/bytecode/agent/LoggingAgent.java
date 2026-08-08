@@ -54,7 +54,7 @@ import org.objectweb.asm.tree.TableSwitchInsnNode;
  * Output format:
  *   [Trace] com.example.MyClass::myMethod:89 @D=1
  *
- * --- Mode 3: Branch decision trace (-Dlogging.agent.branch=true) ---
+ * --- Mode 3: Branch decision trace (-Dlogging.agent.branch=true, implied by trace) ---
  *
  * Inserts a log call before every conditional jump, capturing runtime operand
  * values and computing TAKEN / NOT TAKEN. Switches (TABLESWITCH / LOOKUPSWITCH)
@@ -354,7 +354,7 @@ public class LoggingAgent {
                 + " | class-patterns: " + classPatternsPath + " (" + tracePatterns.classPatternCount() + " pattern(s))");
         System.err.println("[LoggingAgent] -Dlogging.agent.enabled=true        → SQL logging");
         System.err.println("[LoggingAgent] -Dlogging.agent.trace=true           → line execution trace");
-        System.err.println("[LoggingAgent] -Dlogging.agent.branch=true          → branch decision trace with runtime values");
+        System.err.println("[LoggingAgent] -Dlogging.agent.branch=true          → branch decision trace with runtime values (implied by trace)");
         System.err.println("[LoggingAgent] -Dlogging.agent.json=true            → JSON output (replaces text for trace+branch)");
         System.err.println("[LoggingAgent] -Dlogging.agent.stack=true           → include call stack in JSON events");
         System.err.println("[LoggingAgent] -Dlogging.agent.output=<path>        → write events to a file instead of stderr (NDJSON when combined with json)");
@@ -612,7 +612,7 @@ public class LoggingAgent {
             int d = DEPTH.get();
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).num(F_VAL, val).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
-            } else if (Boolean.getBoolean(PROP_BRANCH)) {
+            } else if (isBranchEnabled()) {
                 out().println("[Branch] " + location + ":" + line
                         + " " + opcode + " val=" + val + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
             }
@@ -628,7 +628,7 @@ public class LoggingAgent {
             int d = DEPTH.get();
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).bool(F_REF_NULL, isNull).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
-            } else if (Boolean.getBoolean(PROP_BRANCH)) {
+            } else if (isBranchEnabled()) {
                 out().println("[Branch] " + location + ":" + line
                         + " " + opcode + " ref=" + (isNull ? "null" : "non-null")
                         + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
@@ -646,7 +646,7 @@ public class LoggingAgent {
             String rhsStr = rhs == null ? "null" : rhs.getClass().getSimpleName() + "@" + System.identityHashCode(rhs) + "=" + safeToString(rhs);
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).str("lhs_ref", lhsStr).str("rhs_ref", rhsStr).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
-            } else if (Boolean.getBoolean(PROP_BRANCH)) {
+            } else if (isBranchEnabled()) {
                 out().println("[Branch] " + location + ":" + line
                         + " " + opcode + " lhs=" + lhsStr + " rhs=" + rhsStr
                         + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
@@ -672,7 +672,7 @@ public class LoggingAgent {
             int d = DEPTH.get();
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).num(F_LHS, lhs).num(F_RHS, rhs).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
-            } else if (Boolean.getBoolean(PROP_BRANCH)) {
+            } else if (isBranchEnabled()) {
                 out().println("[Branch] " + location + ":" + line
                         + " " + opcode + " lhs=" + lhs + " rhs=" + rhs
                         + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
@@ -719,7 +719,7 @@ public class LoggingAgent {
         int d = DEPTH.get();
         if (Boolean.getBoolean(PROP_JSON)) {
             jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).num(F_KEY, key).num(F_ARM, arm).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
-        } else if (Boolean.getBoolean(PROP_BRANCH)) {
+        } else if (isBranchEnabled()) {
             out().println("[Branch] " + location + ":" + line
                     + " " + opcode + " key=" + key
                     + " → " + (arm < 0 ? "DEFAULT" : "ARM " + arm) + " @D=" + d);
@@ -752,7 +752,16 @@ public class LoggingAgent {
     }
 
     private static boolean isTraceEnabled()         { return Boolean.getBoolean(PROP_TRACE);  }
-    private static boolean isBranchEnabled()        { return Boolean.getBoolean(PROP_BRANCH); }
+
+    /**
+     * Branch outcomes are part of an execution trace, so trace mode turns them on.
+     *
+     * A construct whose arms share a source line -- `if (c) { f(); }` -- cannot be resolved from
+     * line events alone, so requiring a second flag made an incomplete capture the default and left
+     * consumers unable to tell "did not run" from "was not recorded". Nothing is implied in the
+     * other direction, and a run with no flags stays silent.
+     */
+    private static boolean isBranchEnabled()        { return Boolean.getBoolean(PROP_BRANCH) || isTraceEnabled(); }
     private static boolean isTraceOrBranchEnabled() { return isTraceEnabled() || isBranchEnabled(); }
 
     private static boolean evalSingleInt(String opcode, int val) {

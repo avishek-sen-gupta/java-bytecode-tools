@@ -9,6 +9,7 @@ import argparse
 import json
 import sys
 from dataclasses import dataclass, replace
+from itertools import accumulate
 from pathlib import Path
 
 import tree_sitter_java as tsjava
@@ -1159,6 +1160,22 @@ def _switch_pattern_text(label_node: Node, guard: Node, source: bytes) -> str:
     return _first_line(raw)
 
 
+def _is_default_label(label_node: Node) -> bool:
+    return any(c.type == "default" for c in label_node.children)
+
+
+def _switch_arm_roles(arm_labels: list[list[Node]]) -> list[str]:
+    """One structure-tree role per switch arm, in source order.
+
+    An arm carrying a default label is `default`; the rest are `arm:<n>` numbered among the
+    non-default arms only, so a `default` in the middle -- which Java permits -- does not shift
+    the numbering of the arms after it.
+    """
+    defaults = [any(_is_default_label(lbl) for lbl in labels) for labels in arm_labels]
+    ranks = accumulate((0 if d else 1 for d in defaults), initial=0)
+    return ["default" if d else f"arm:{n}" for d, n in zip(defaults, ranks)]
+
+
 def _guard_condition(guard: Node) -> Node | None:
     """The boolean expression of a `when` guard (its first named child)."""
     return next((c for c in guard.children if c.is_named), None)
@@ -1210,6 +1227,7 @@ def _build_do_while(
 
 
 def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
+    ctx.builder.open_construct("switch", node.start_point[0] + 1)
     after = ctx.builder.reserve_block()
 
     # Condition block: switch (expr)
@@ -1222,6 +1240,7 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     switch_body = next((c for c in node.children if c.type == "switch_block"), None)
     if switch_body is None:
         ctx.builder.register_block(after)
+        ctx.builder.close_construct()
         return [after]
 
     groups = [
@@ -1231,6 +1250,7 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
 
     if not groups and not rules:
         ctx.builder.register_block(after)
+        ctx.builder.close_construct()
         return [after]
 
     all_exits: list[str] = []
@@ -1239,11 +1259,16 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     if groups:
         # Reserve all case-entry blocks up front so fall-through wiring is possible
         group_entries = [ctx.builder.reserve_block() for _ in groups]
+        group_labels = [
+            [c for c in group.children if c.type == "switch_label"] for group in groups
+        ]
+        group_roles = _switch_arm_roles(group_labels)
 
         for i, (group, case_entry) in enumerate(zip(groups, group_entries)):
             ctx.builder.register_block(case_entry)
+            ctx.builder.set_part(group_roles[i], case_entry)
 
-            labels = [c for c in group.children if c.type == "switch_label"]
+            labels = group_labels[i]
             for label in labels:
                 ctx.builder.add_edge(
                     cond_block, case_entry, _switch_label_text(label, ctx.source)
@@ -1282,6 +1307,7 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
         for labels in rule_labels
     ]
     dispatch_entries = [guard_blocks[i] or rule_entries[i] for i in range(len(rules))]
+    rule_roles = _switch_arm_roles(rule_labels)
 
     for i, rule in enumerate(rules):
         rule_entry = rule_entries[i]
@@ -1307,6 +1333,7 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
             _build_condition(guard_cond, guard_block, rule_entry, next_target, ctx)
 
         ctx.builder.register_block(rule_entry)
+        ctx.builder.set_part(rule_roles[i], rule_entry)
         body_node = next(
             (c for c in rule.children if c.type == "block" or c.type in _STMT_TYPES),
             None,
@@ -1328,6 +1355,7 @@ def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     for ex in all_exits:
         ctx.builder.add_edge(ex, after)
     ctx.builder.register_block(after)
+    ctx.builder.close_construct()
     return [after]
 
 

@@ -3721,3 +3721,57 @@ class TestStructure:
         # The if's then-block is a different block from the loop's body entry — nesting is real,
         # not two constructs pointing at the same block.
         assert dict(loop.children[0].parts)["then"] != dict(loop.parts)["body"]
+
+    def test_a_switch_records_one_part_per_arm(self):
+        cfg = self._cfg(
+            "class C {\n"
+            "  void m(int k) {\n"
+            "    switch (k) {\n"
+            "      case 1: a(); break;\n"
+            "      case 2: b(); break;\n"
+            "      default: c();\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
+        )
+        node = cfg.structure.children[0]
+        assert (node.kind, node.line) == ("switch", 3)
+        roles = dict(node.parts)
+        assert set(roles) == {"arm:0", "arm:1", "default"}
+
+        text_of = {b.id: [s["text"] for s in b.stmts] for b in cfg.blocks}
+        assert text_of[roles["arm:0"]][0] == "a();"
+        assert text_of[roles["arm:1"]][0] == "b();"
+        assert text_of[roles["default"]][0] == "c();"
+
+    def test_a_switch_without_a_default_records_only_arms(self):
+        cfg = self._cfg(
+            "class C {\n"
+            "  void m(int k) {\n"
+            "    switch (k) {\n"
+            "      case 1: a(); break;\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
+        )
+        assert set(dict(cfg.structure.children[0].parts)) == {"arm:0"}
+
+    def test_a_default_in_the_middle_does_not_shift_later_arm_numbers(self):
+        cfg = self._cfg(
+            "class C {\n"
+            "  void m(int k) {\n"
+            "    switch (k) {\n"
+            "      case 1 -> a();\n"
+            "      default -> c();\n"
+            "      case 2 -> b();\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
+        )
+        roles = dict(cfg.structure.children[0].parts)
+        assert set(roles) == {"arm:0", "default", "arm:1"}
+
+        text_of = {b.id: [s["text"] for s in b.stmts] for b in cfg.blocks}
+        assert text_of[roles["arm:0"]][0] == "a();"
+        assert text_of[roles["arm:1"]][0] == "b();"
+        assert text_of[roles["default"]][0] == "c();"

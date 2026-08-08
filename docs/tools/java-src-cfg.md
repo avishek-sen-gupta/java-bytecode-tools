@@ -74,13 +74,66 @@ A `.java` source file. No prior tool output required.
       { "fromBlock": "B1", "toBlock": "B3", "label": "F" }
     ],
     "regions": [],
+    "structure": { "kind": "method", "line": 16, "parts": {}, "children": [] },
     "traps": [],
     "children": []
   }
 }
 ```
 
-Block `id`s are uppercase (`B0`, `B1`, ...). Edge keys are `fromBlock`/`toBlock`, not `from`/`to`. `traps` (exception handler regions) and `children` (nested/lambda method traces) are always present, even when empty.
+Block `id`s are uppercase (`B0`, `B1`, ...). Edge keys are `fromBlock`/`toBlock`, not `from`/`to`. `traps` (exception handler regions), `children` (nested/lambda method traces) and `structure` are always present, even when empty.
+
+## Structure Tree
+
+`structure` is the source's own control-flow nesting: one node per construct, with each construct's
+role-tagged entry blocks. It lets a trace be narrated against semantic constructs ("the loop body ran,
+the else arm was taken") instead of bare block ids.
+
+```json
+"structure": {
+  "kind": "method", "line": 12, "parts": {}, "children": [
+    { "kind": "loop:while", "line": 14,
+      "parts": {"header": "B1", "body": "B2", "exit": "B7"},
+      "children": [
+        { "kind": "if", "line": 15,
+          "parts": {"then": "B3", "else": "B4"}, "children": [] }
+      ] }
+  ]
+}
+```
+
+The root is always the `method` node, present even for a method with no control flow.
+
+- `kind` — `method`, `if`, `switch`, `loop:while`, `loop:for`, `loop:do`. Both `for (;;)` and the
+  enhanced `for (T t : xs)` are `loop:for`.
+- `line` — the 1-based source line of the construct's keyword.
+- `parts` — role → the **entry block id** of that role, not a span. A role is present only when the
+  construct has it.
+- `children` — nested constructs, in source order.
+
+Roles per kind:
+
+| kind | roles |
+| --- | --- |
+| `method` | none |
+| `if` | `then`; `else` only when an else arm exists |
+| `loop:while`, `loop:for`, `loop:do` | `header` (the block the back edge re-enters), `body`, `exit` |
+| `switch` | `arm:0`, `arm:1`, … per non-default arm in source order; `default` when a default arm exists |
+
+Switch arm numbering counts only the non-default arms, so a `default` in the middle — which Java
+permits — does not shift the numbering of the arms after it. For `loop:do`, `header` is the condition
+block, which is emitted after the body but is what the back edge re-enters.
+
+The worked example above corresponds to a `while` whose body contains an `if`: the `if` is a *child*
+of the loop, and its `then` block `B3` is a different block from the loop's `body` entry `B2`.
+
+### Why `structure` is separate from `regions`
+
+`regions` is a flat, non-overlapping claim: each block is claimed by at most one region and tagged
+with exactly one kind, which is what the DOT renderer needs. Constructs nest, so a block sitting in a
+loop's body *and* an if's then-arm has to appear under both. Folding constructs into `regions` would
+make the exclusive claim silently drop the outer construct. The two fields answer different questions
+and are maintained independently.
 
 ## Examples
 

@@ -8,10 +8,16 @@ Reading is deliberately tolerant of the stderr stream's framing -- the agent's o
 the "[J] " prefix it uses when events share stderr with the traced application.
 """
 
+import argparse
 import json
+import logging
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
+
+_log = logging.getLogger(__name__)
 
 _JSON_PREFIX = "[J] "
 
@@ -204,3 +210,33 @@ def _invocation_json(inv: Invocation) -> dict:
 
 def walk_to_json(roots: tuple[Invocation, ...], sources: dict[str, str]) -> dict:
     return {"sources": sources, "roots": [_invocation_json(r) for r in roots]}
+
+
+def main(argv: list[str] = []) -> None:
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
+    parser = argparse.ArgumentParser(
+        description="Turn a logging-agent NDJSON trace into an invocation tree."
+    )
+    parser.add_argument(
+        "--input", default="", help="Trace NDJSON (reads stdin if omitted)"
+    )
+    parser.add_argument(
+        "--output", default="", help="Write JSON here (stdout if omitted)"
+    )
+    args = parser.parse_args(argv or None)
+
+    lines = (
+        Path(args.input).read_text().splitlines()
+        if args.input
+        else sys.stdin.read().splitlines()
+    )
+    events = read_events(lines)
+    payload = json.dumps(
+        walk_to_json(build_walk(events), source_files(events)), indent=2
+    )
+
+    if args.output:
+        Path(args.output).write_text(payload)
+        _log.info("wrote %s", args.output)
+    else:
+        print(payload)

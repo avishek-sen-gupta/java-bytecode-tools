@@ -229,6 +229,7 @@ Full pipeline guide: [docs/j2ee-pipeline.md](docs/j2ee-pipeline.md)
 |---|---|
 | `cfg-ui` (interactive CFG web UI) | [docs/tools/cfg-ui.md](docs/tools/cfg-ui.md) |
 | `logging-agent` (JVM instrumentation agent) | [docs/tools/logging-agent.md](docs/tools/logging-agent.md) |
+| `trace-walk` (agent trace to invocation tree) | [docs/tools/trace-walk.md](docs/tools/trace-walk.md) |
 
 ## Testing
 

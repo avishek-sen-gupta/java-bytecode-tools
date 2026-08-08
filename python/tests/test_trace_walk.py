@@ -11,6 +11,7 @@ from org.mojo.tools.trace_walk import (
     MethodId,
     Step,
     build_walk,
+    main,
     read_events,
     source_files,
     walk_to_json,
@@ -328,3 +329,32 @@ class TestOutput:
         events = read_events(_ndjson(_enter(), _step(14, 0), _exit()))
         text = json.dumps(walk_to_json(build_walk(events), source_files(events)))
         assert json.loads(text)["roots"][0]["exitKind"] == "normal"
+
+
+# ── cli ───────────────────────────────────────────────────────────────────────
+
+
+class TestCli:
+    def test_reads_a_trace_file_and_writes_the_walk(self, tmp_path, capsys):
+        trace = tmp_path / "trace.ndjson"
+        trace.write_text(
+            "\n".join(
+                ["[LoggingAgent] loaded"]
+                + ["[J] " + line for line in _ndjson(_enter(), _step(14, 0), _exit())]
+            )
+        )
+
+        main(["--input", str(trace)])
+
+        out = json.loads(capsys.readouterr().out)
+        assert out["roots"][0]["method"]["method"] == "work"
+        assert out["roots"][0]["body"] == [{"what": "step", "line": 14, "site": 0}]
+
+    def test_writes_to_a_file_when_output_is_given(self, tmp_path):
+        trace = tmp_path / "trace.ndjson"
+        trace.write_text("\n".join(_ndjson(_enter(), _exit())))
+        out_path = tmp_path / "walk.json"
+
+        main(["--input", str(trace), "--output", str(out_path)])
+
+        assert json.loads(out_path.read_text())["roots"][0]["exitKind"] == "normal"

@@ -262,6 +262,7 @@ class TestProjectWalk:
                 "line": 10,
                 "taken": ["else"],
                 "iterations": 0,
+                "ambiguous": [],
                 "children": [],
             }
         ]
@@ -301,3 +302,52 @@ class TestProjectWalk:
         callee = out["roots"][0]["body"][0]["callees"][0]
         assert callee["visited"] == ["B1"]
         assert callee["decisions"][0]["taken"] == ["then"]
+
+
+class TestAmbiguousArms:
+    """A role whose block the line-granular trace cannot distinguish from a visited one.
+
+    `if (c) { a(); }` written on one line puts the condition and the then-arm on the same source
+    line, so the trace emits one step and the arm's block never enters `visited`. Reporting that as
+    `taken: ()` would be indistinguishable from a branch that genuinely did not run.
+    """
+
+    def test_an_arm_sharing_its_lines_with_a_visited_block_is_ambiguous_not_untaken(
+        self,
+    ):
+        structure = _construct(
+            "method", 1, {}, [_construct("if", 7, {"then": "B4", "else": "B5"})]
+        )
+        lines = {"B2": frozenset({7}), "B4": frozenset({7}), "B5": frozenset({9})}
+
+        (decision,) = decisions_of(structure, ("B2",), lines)
+
+        assert decision.taken == ()
+        assert decision.ambiguous == ("then",)
+
+    def test_an_arm_on_its_own_unvisited_line_is_definitely_not_taken(self):
+        structure = _construct(
+            "method", 1, {}, [_construct("if", 7, {"then": "B4", "else": "B5"})]
+        )
+        lines = {"B2": frozenset({7}), "B4": frozenset({8}), "B5": frozenset({9})}
+
+        (decision,) = decisions_of(structure, ("B2",), lines)
+
+        assert decision.taken == ()
+        assert decision.ambiguous == ()
+
+    def test_a_visited_arm_is_taken_and_never_also_ambiguous(self):
+        structure = _construct("method", 1, {}, [_construct("if", 7, {"then": "B4"})])
+        lines = {"B2": frozenset({7}), "B4": frozenset({7})}
+
+        (decision,) = decisions_of(structure, ("B2", "B4"), lines)
+
+        assert decision.taken == ("then",)
+        assert decision.ambiguous == ()
+
+    def test_without_line_information_nothing_is_claimed_ambiguous(self):
+        structure = _construct("method", 1, {}, [_construct("if", 7, {"then": "B4"})])
+
+        (decision,) = decisions_of(structure, ("B2",))
+
+        assert decision.ambiguous == ()

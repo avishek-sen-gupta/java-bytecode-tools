@@ -35,13 +35,15 @@ The walk, unchanged, with three fields added to every invocation:
   "cfgMissing": false,
   "decisions": [
     {"kind": "loop:for", "line": 6, "taken": ["header", "body"], "iterations": 6,
-     "children": [{"kind": "if", "line": 7, "taken": [], "iterations": 0, "children": []}]}
+     "ambiguous": [],
+     "children": [{"kind": "if", "line": 7, "taken": [], "iterations": 0,
+                   "ambiguous": ["then"], "children": []}]}
   ]
 }
 ```
 
 - `visited` — one block id per `step` entry in `body`, in order. `call` entries contribute nothing.
-- `decisions` — one entry per construct in the CFG's `structure` tree, nesting preserved. `taken` lists the construct's role names (`then`, `else`, `arm:0`, `header`, `body`, `exit`, …) whose entry block appears in `visited`, in the order the structure declares them, not the order they were visited. `iterations` counts how many times a loop's `header` block appears in `visited`, and is `0` for anything without a `header` role.
+- `decisions` — one entry per construct in the CFG's `structure` tree, nesting preserved. `taken` lists the construct's role names (`then`, `else`, `arm:0`, `header`, `body`, `exit`, …) whose entry block appears in `visited`, in the order the structure declares them, not the order they were visited. `iterations` counts how many times a loop's `header` block appears in `visited`, and is `0` for anything without a `header` role. `ambiguous` lists roles the trace could not have observed — see below.
 - `cfgMissing` — `true` when no CFG could be built. The invocation is still emitted, with `visited: []` and `decisions: []`: a missing CFG must not delete evidence that the method ran. A CFG is missing when the source file cannot be found, or when the name is overloaded — a bytecode descriptor cannot be matched to a source declaration, and projecting onto the wrong overload is worse than reporting nothing.
 
 ### Steps resolve by following CFG successors, not by a line lookup
@@ -49,6 +51,16 @@ The walk, unchanged, with three fields added to every invocation:
 Several blocks can legitimately report the same source line: `java-src-cfg` splits short-circuit operands and ternaries into their own blocks, a loop header shares its line with the condition it tests, and a one-line `if (c) { f(); }` puts the condition and the body on one line. A global `line -> block` map is therefore not a function, and picking any match would claim a block ran when it did not.
 
 Resolution instead walks from the block execution is currently in: if that block reports the line, the cursor stays; otherwise the nearest successor reporting it (breadth-first, edges in declaration order) is taken. Only reachable candidates are considered, and a loop's revisit of its header falls out naturally.
+
+### An unobserved arm is not the same as an untaken one
+
+The trace records lines, not blocks. When an arm's entry block shares *every* one of its lines with a block that was visited, the arm leaves no trace of its own, and its absence from `visited` says nothing about whether it ran.
+
+`if (i % 2 == 0) { add(i); }` on one line is the common case: the condition and the then-arm are both line 7, the single line-7 step resolves to the condition, and the arm's block never appears — even though `add` demonstrably ran. Such roles are reported in `ambiguous`, not omitted from `taken` and left to look untaken. A role is never in both lists.
+
+Splitting the same statement across lines removes the ambiguity: `taken: ["then"], ambiguous: []`.
+
+The `site` field on trace events cannot resolve this today. `javac` emits one `LineNumberTable` entry for the whole single-line statement, so only one probe fires and there is no second site to tell the two blocks apart. The information is absent from the bytecode, not merely unread.
 
 ### An unresolvable step yields `""`
 

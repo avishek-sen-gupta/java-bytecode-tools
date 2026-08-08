@@ -103,9 +103,29 @@ class Decision:
     taken: tuple[str, ...]
     iterations: int
     children: tuple["Decision", ...]
+    ambiguous: tuple[str, ...] = ()
 
 
-def _decision_of(node: dict, visited: tuple[str, ...]) -> Decision:
+def _is_ambiguous(block: str, seen: set[str], lines: dict[str, frozenset[int]]) -> bool:
+    """Whether a line-granular trace could have entered `block` without saying so.
+
+    True when every line the block reports is also reported by a block that was visited. The trace
+    records lines, not blocks, so such a block leaves no trace of its own -- `if (c) { a(); }` on
+    one line puts the condition and the arm on the same line, and only the condition resolves.
+    Reporting that as untaken would be indistinguishable from a branch that genuinely never ran.
+    """
+    own = lines.get(block, frozenset())
+    if not own:
+        return False
+    covered = frozenset().union(
+        *(lines.get(b, frozenset()) for b in seen or [NO_BLOCK])
+    )
+    return own <= covered
+
+
+def _decision_of(
+    node: dict, visited: tuple[str, ...], lines: dict[str, frozenset[int]]
+) -> Decision:
     parts = node.get("parts", {})
     seen = set(visited)
     return Decision(
@@ -114,12 +134,21 @@ def _decision_of(node: dict, visited: tuple[str, ...]) -> Decision:
         taken=tuple(role for role, block in parts.items() if block in seen),
         iterations=visited.count(parts["header"]) if "header" in parts else 0,
         children=tuple(
-            _decision_of(child, visited) for child in node.get("children", [])
+            _decision_of(child, visited, lines) for child in node.get("children", [])
+        ),
+        ambiguous=tuple(
+            role
+            for role, block in parts.items()
+            if block not in seen and _is_ambiguous(block, seen, lines)
         ),
     )
 
 
-def decisions_of(structure: dict, visited: tuple[str, ...]) -> tuple[Decision, ...]:
+def decisions_of(
+    structure: dict,
+    visited: tuple[str, ...],
+    lines: dict[str, frozenset[int]] = {},
+) -> tuple[Decision, ...]:
     """Decisions for every construct beneath the method root, nesting preserved.
 
     A construct that was never entered is still reported, with taken=(). Dropping it would make
@@ -127,9 +156,13 @@ def decisions_of(structure: dict, visited: tuple[str, ...]) -> tuple[Decision, .
 
     A construct with no header role scores 0 iterations rather than counting NO_BLOCK: an
     unresolved step contributes "" to visited, so counting it would report phantom iterations.
+
+    `lines` supplies each block's source lines so a role the trace could not have distinguished is
+    reported as ambiguous rather than untaken. Omitting it claims no ambiguity, which is the honest
+    answer when there is nothing to judge against.
     """
     return tuple(
-        _decision_of(child, visited) for child in structure.get("children", [])
+        _decision_of(child, visited, lines) for child in structure.get("children", [])
     )
 
 
@@ -139,6 +172,7 @@ def _decision_json(d: Decision) -> dict:
         "line": d.line,
         "taken": list(d.taken),
         "iterations": d.iterations,
+        "ambiguous": list(d.ambiguous),
         "children": [_decision_json(c) for c in d.children],
     }
 
@@ -164,13 +198,15 @@ def _project_invocation(inv: dict, cfgs: dict) -> dict:
     steps = tuple(
         item["line"] for item in inv.get("body", []) if item.get("what", "") == "step"
     )
-    visited = resolve_blocks(cfg_of(trace), steps)
+    cfg = cfg_of(trace)
+    visited = resolve_blocks(cfg, steps)
     return {
         **inv,
         "body": body,
         "visited": list(visited),
         "decisions": [
-            _decision_json(d) for d in decisions_of(trace.get("structure", {}), visited)
+            _decision_json(d)
+            for d in decisions_of(trace.get("structure", {}), visited, cfg.lines)
         ],
         "cfgMissing": False,
     }

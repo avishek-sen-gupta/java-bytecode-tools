@@ -123,6 +123,27 @@ that produced them. Nothing is discarded at this stage.
 region's iteration boundaries are the re-entries of its header block; an if region records which arm
 ran. Block-level steps become semantic decisions here.
 
+Steps resolve by **following CFG successors from the block execution is currently in**, never by a
+global line lookup: several blocks can report one source line, so `line -> block` is not a function
+and any global match could claim a block ran that never did.
+
+**Amendment: an arm can be unobservable, and that is not the same as untaken.** The trace records
+lines, not blocks. When a construct's arm shares every one of its lines with a block that *was*
+visited, the arm leaves no trace of its own. `if (c) { a(); }` written on one line puts the
+condition and the then-arm on line *n*; the single line-*n* step resolves to the condition, and the
+arm's block never appears. Observed on a real trace: the arm reported `taken: []` while `add(i)` had
+demonstrably executed three times.
+
+Reporting that as untaken is a live defect, not a limitation — it makes "definitely did not run"
+and "cannot tell" the same value, and the fold downstream would sign them identically. Decisions
+therefore carry a separate `ambiguous` list: roles whose entry block was not visited but whose lines
+are wholly covered by visited blocks. Confirmed to discriminate — moving the same arm onto its own
+line yields `taken: ["then"], ambiguous: []`.
+
+This is the `site` field's eventual purpose, but `site` cannot resolve it today: javac emits one
+`LineNumberTable` entry for the whole single-line statement, so only one probe fires and there is no
+second site to distinguish. The information is absent from the bytecode, not merely unread.
+
 **Sign bottom-up**, in one post-order pass:
 
 ```

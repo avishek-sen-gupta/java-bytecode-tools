@@ -1,0 +1,188 @@
+"""Render a folded trace as indented pseudocode -- the thing a person actually reads.
+
+Pure formatting. Every number printed is read from the folded JSON: iteration counts, run bounds
+and the body items each run covered are all decided upstream, so the rendering cannot disagree with
+the fold about what happened.
+
+Nesting depth is the only visual dimension, because nesting is the thing being shown: a call sits
+under the pass it happened in, and a pass under the loop it belongs to.
+"""
+
+import argparse
+import json
+import logging
+import sys
+from collections.abc import Iterable
+from pathlib import Path
+
+_log = logging.getLogger(__name__)
+
+INDENT = "  "
+CALL = "call"
+LOOP_PREFIX = "loop:"
+NORMAL_EXIT = "normal"
+UNTERMINATED_EXIT = "unterminated"
+NOT_TAKEN = "(not taken)"
+
+
+def _indent(depth: int) -> str:
+    return INDENT * depth
+
+
+def _qualified(method: dict) -> str:
+    return f"{method.get('cls', '')}.{method.get('method', '')}{method.get('desc', '')}"
+
+
+def _exit_marker(inv: dict) -> str:
+    """How the invocation ended, when that is not the ordinary way.
+
+    `unterminated` is called out separately from a throw: it means the trace ran out while the
+    frame was still open, which is a fact about the capture, not about the program.
+    """
+    kind = inv.get("exitKind", NORMAL_EXIT)
+    if kind == NORMAL_EXIT:
+        return ""
+    if kind == UNTERMINATED_EXIT:
+        return f" [{UNTERMINATED_EXIT}]"
+    return " [threw]"
+
+
+def _method_line(inv: dict) -> str:
+    source = " [no source]" if inv.get("cfgMissing", False) else ""
+    return _qualified(inv.get("method", {})) + _exit_marker(inv) + source
+
+
+def _arms(decision: dict) -> str:
+    return ", ".join(decision.get("taken", [])) or NOT_TAKEN
+
+
+def _covered(decisions: Iterable[dict]) -> frozenset[int]:
+    """Body indices already shown inside some construct.
+
+    An item shown again at the method's own level would read as a second occurrence, so a loop's
+    hundred calls appear only under the runs that account for them.
+    """
+    return frozenset(
+        index
+        for d in decisions
+        for index in tuple(d.get("items", [])) + tuple(_covered(d.get("children", [])))
+    )
+
+
+def _calls(body: list[dict], indices: Iterable[int]) -> list[dict]:
+    return [body[i] for i in indices if body[i].get("what", "") == CALL]
+
+
+def _call_lines(item: dict, depth: int) -> list[str]:
+    callees = item.get("callees", [])
+    if not callees:
+        return [
+            f"{_indent(depth)}{CALL} {_qualified(item.get('target', {}))} [uninstrumented]"
+        ]
+    return [line for callee in callees for line in _callee_lines(callee, depth)]
+
+
+def _callee_lines(inv: dict, depth: int) -> list[str]:
+    """A call names the invocation that answered it, not the static target it named.
+
+    The runtime class is the one that ran, and folding is keyed on it; printing the call site's
+    static type would put a different name on the line from the one the signature covers.
+    """
+    return [f"{_indent(depth)}{CALL} {_method_line(inv)}"] + _content_lines(
+        inv, depth + 1
+    )
+
+
+def _run_lines(run: dict, body: list[dict], depth: int) -> list[str]:
+    first, last = run.get("first", 0), run.get("last", 0)
+    label = f"pass {first}" if first == last else f"passes {first}-{last}"
+    inner = depth + 1
+    return (
+        [_indent(depth) + label]
+        + [
+            line
+            for d in run.get("decisions", [])
+            for line in _decision_lines(d, body, inner)
+        ]
+        + [
+            line
+            for item in _calls(body, run.get("items", []))
+            for line in _call_lines(item, inner)
+        ]
+    )
+
+
+def _loop_lines(decision: dict, body: list[dict], depth: int) -> list[str]:
+    header = (
+        f"{_indent(depth)}{decision.get('kind', '')} @{decision.get('line', 0)}"
+        f" ×{decision.get('iterations', 0)}"
+    )
+    if decision.get("degraded", False):
+        distinct = decision.get("distinctPasses", 0)
+        return [f"{header} ({distinct} distinct passes — not folded)"]
+    return [header] + [
+        line
+        for run in decision.get("runs", [])
+        for line in _run_lines(run, body, depth + 1)
+    ]
+
+
+def _decision_lines(decision: dict, body: list[dict], depth: int) -> list[str]:
+    if decision.get("kind", "").startswith(LOOP_PREFIX):
+        return _loop_lines(decision, body, depth)
+    head = (
+        f"{_indent(depth)}{decision.get('kind', '')} @{decision.get('line', 0)}"
+        f" → {_arms(decision)}"
+    )
+    return [head] + [
+        line
+        for child in decision.get("children", [])
+        for line in _decision_lines(child, body, depth + 1)
+    ]
+
+
+def _content_lines(inv: dict, depth: int) -> list[str]:
+    decisions = inv.get("decisions", [])
+    body = inv.get("body", [])
+    uncovered = [i for i in range(len(body)) if i not in _covered(decisions)]
+    return [line for d in decisions for line in _decision_lines(d, body, depth)] + [
+        line for item in _calls(body, uncovered) for line in _call_lines(item, depth)
+    ]
+
+
+def _invocation_lines(inv: dict, depth: int) -> list[str]:
+    return [_indent(depth) + _method_line(inv)] + _content_lines(inv, depth + 1)
+
+
+def narrate(folded: dict) -> str:
+    """Render a folded walk as indented pseudocode, one line per thing that happened."""
+    return "\n".join(
+        line for root in folded.get("roots", []) for line in _invocation_lines(root, 0)
+    )
+
+
+def main(argv: list[str] = []) -> None:
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
+    parser = argparse.ArgumentParser(
+        description="Render a folded trace as indented pseudocode."
+    )
+    parser.add_argument("--folded", required=True, help="trace-fold output JSON")
+    parser.add_argument(
+        "--output", default="", help="Write the rendering here (stdout if omitted)"
+    )
+    args = parser.parse_args(argv or None)
+
+    folded = json.loads(Path(args.folded).read_text())
+    rendered = narrate(folded)
+
+    _log.info(
+        "%d roots rendered as %d lines",
+        len(folded.get("roots", [])),
+        len(rendered.splitlines()),
+    )
+
+    if args.output:
+        Path(args.output).write_text(rendered + "\n")
+        _log.info("wrote %s", args.output)
+    else:
+        print(rendered)

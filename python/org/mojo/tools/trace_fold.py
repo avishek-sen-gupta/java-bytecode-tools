@@ -91,12 +91,16 @@ class Run:
 
     `first` and `last` are 1-based and inclusive, so they read the way a person counts iterations:
     the 38th pass of a `for (int i = 0; ...)` loop is the one where `i` is 37.
+
+    `items` are the body indices of the run's first pass, which by construction are equivalent to
+    every other pass in it: the calls a reader is shown for the run are the ones that really ran.
     """
 
     first: int
     last: int
     signature: str
     decisions: tuple
+    items: tuple[int, ...]
 
 
 def _pass_signature(entry: dict, body: list[dict]) -> str:
@@ -140,6 +144,7 @@ def runs_of(decision: dict, body: list[dict]) -> tuple[Run, ...]:
             last=end,
             signature=signatures[start],
             decisions=tuple(_pass_decisions(groups[start])),
+            items=tuple(groups[start].get("items", [])),
         )
         for start, end in zip(starts, bounds)
     )
@@ -169,7 +174,17 @@ def _fold_decision(decision: dict, body: list[dict], split_ratio: float) -> dict
         "runs": [] if degraded else [_run_json(run, body, split_ratio) for run in runs],
         "degraded": degraded,
         "distinctPasses": len(runs),
+        "items": _covered_items(decision),
     }
+
+
+def _covered_items(decision: dict) -> list[int]:
+    """Every body item the loop's passes covered, in order.
+
+    Kept even when degraded, because it is what says these items ran *inside* the loop rather than
+    beside it. A reader shown them at the method's own level would be told they ran once each.
+    """
+    return [i for p in decision.get("passes", []) for i in p.get("items", [])]
 
 
 def _run_json(run: Run, body: list[dict], split_ratio: float) -> dict:
@@ -178,6 +193,7 @@ def _run_json(run: Run, body: list[dict], split_ratio: float) -> dict:
         "last": run.last,
         "signature": run.signature,
         "decisions": [_fold_decision(d, body, split_ratio) for d in run.decisions],
+        "items": list(run.items),
     }
 
 

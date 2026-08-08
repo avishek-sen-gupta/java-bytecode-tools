@@ -31,10 +31,11 @@ The projected walk, with `signature` added to every invocation and each decision
     {"kind": "loop:for", "line": 7, "taken": ["header", "body"], "iterations": 100,
      "degraded": false,
      "distinctPasses": 3,
+     "items": [2, 3, 4, 7, 8, 9, "…"],
      "runs": [
-       {"first": 1,  "last": 37,  "signature": "8752ac36638ce77a", "decisions": ["…"]},
-       {"first": 38, "last": 38,  "signature": "ea9dc7b57d8b227a", "decisions": ["…"]},
-       {"first": 39, "last": 100, "signature": "8752ac36638ce77a", "decisions": ["…"]}
+       {"first": 1,  "last": 37,  "signature": "8752ac36638ce77a", "items": [2, 3, 4], "decisions": ["…"]},
+       {"first": 38, "last": 38,  "signature": "ea9dc7b57d8b227a", "items": [187, 188, 189], "decisions": ["…"]},
+       {"first": 39, "last": 100, "signature": "8752ac36638ce77a", "items": [192, 193, 194], "decisions": ["…"]}
      ],
      "children": ["…folded decisions…"]}
   ]
@@ -43,6 +44,7 @@ The projected walk, with `signature` added to every invocation and each decision
 
 - `signature` — a 16-hex-character digest of the invocation's whole execution shape.
 - `runs` — one entry per maximal stretch of consecutive passes sharing a pass signature. A pass signature covers the decisions the pass made **and the calls it made**, read from the body items the pass names in `items`: two passes that took the same arm but called different methods are not the same pass, and a decisions-only signature would fold them into one run and delete the difference from the output. `first` and `last` are **1-based and inclusive**, so they read the way a person counts iterations. `decisions` holds the folded decisions of the run's first pass, which by construction are the decisions of every pass in it. Empty for a construct with no loop body, and empty when `degraded`.
+- `items` — on a run, the body indices of its **first** pass, which by construction stand for every pass in it; on the decision, every index its passes covered, kept even when `degraded`. Both are what say these items ran *inside* the loop rather than beside it: [`trace-narrate`](trace-narrate.md) shows a call under the pass it happened in, and shows it once.
 - `degraded` — `true` when the fold **declined to summarise**. It does not mean the loop was uniform; it means the opposite, and `runs` is empty for that reason rather than for lack of iterations.
 - `distinctPasses` — the number of runs the loop would have produced, reported whether or not they were emitted, so a degraded loop still says how badly it fragmented.
 

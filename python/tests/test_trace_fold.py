@@ -1,6 +1,12 @@
 """Tests for trace_fold: signing and folding a projected trace."""
 
-from org.mojo.tools.trace_fold import Run, fold, runs_of, signature
+from org.mojo.tools.trace_fold import (
+    DEFAULT_SPLIT_RATIO,
+    Run,
+    fold,
+    runs_of,
+    signature,
+)
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -231,3 +237,45 @@ class TestPassCalls:
         runs = runs_of(self._loop(targets), self._body(targets))
 
         assert [(r.first, r.last) for r in runs] == [(1, 7)]
+
+
+class TestFoldedItems:
+    """The body items a run and a loop cover survive the fold, for the renderer to read."""
+
+    def _loop(self, arms):
+        return _decision(
+            kind="loop:for",
+            iterations=len(arms),
+            passes=[
+                _pass([_decision(line=4, taken=list(a))], [i])
+                for i, a in enumerate(arms)
+            ],
+        )
+
+    def _folded_loop(self, arms, split_ratio=DEFAULT_SPLIT_RATIO):
+        folded = fold(
+            {"roots": [_inv(decisions=[self._loop(arms)], body=_steps(len(arms)))]},
+            split_ratio=split_ratio,
+        )
+        return folded["roots"][0]["decisions"][0]
+
+    def test_a_run_names_the_body_items_of_its_first_pass(self):
+        loop = self._folded_loop([["then"], ["then"], ["then"], ["else"]])
+
+        assert [(r["first"], r["last"], r["items"]) for r in loop["runs"]] == [
+            (1, 3, [0]),
+            (4, 4, [3]),
+        ]
+
+    def test_a_loop_names_every_item_its_passes_covered(self):
+        loop = self._folded_loop([["then"], ["then"], ["then"], ["else"]])
+
+        assert loop["items"] == [0, 1, 2, 3]
+
+    def test_a_degraded_loop_still_names_its_items(self):
+        # runs is empty here, so items is the only record that these body items ran inside the
+        # loop rather than beside it.
+        loop = self._folded_loop([["a"], ["b"], ["c"]], split_ratio=0.4)
+
+        assert loop["degraded"] is True
+        assert loop["items"] == [0, 1, 2]

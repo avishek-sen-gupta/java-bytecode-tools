@@ -112,7 +112,7 @@ class FileSinkTest {
     Path out = tmp.resolve("trace.log");
     LoggingAgent.openSink(out);
 
-    LoggingAgent.logLine(LOCATION, 42);
+    LoggingAgent.logLine(LOCATION, 42, 0);
     LoggingAgent.closeSink();
 
     assertEquals(List.of("[Trace] " + LOCATION + ":42 @D=0"), Files.readAllLines(out));

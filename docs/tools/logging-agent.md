@@ -157,7 +157,7 @@ With `json=true`, each event is a JSON object on stderr, prefixed `[J]`:
 ```
 [J] {"t":"class","cls":"com.example.MyClass","file":"MyClass.java"}
 [J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
-[J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":42,"depth":1}
+[J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":42,"site":3,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":58,"op":"IFEQ","val":0,"taken":true,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":111,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"depth":1}
@@ -176,6 +176,14 @@ no source file to name. Its human-readable form is `[Class] com.example.MyClass 
 
 The `desc` field on `enter`, `exit` and `throw` is the JVM method descriptor of the method the event
 came from, so overloads, lambdas and synthetic methods sharing a name are told apart without guessing.
+
+The `site` field on `trace` is a per-method probe ordinal, counted from 0 at the start of each
+method. It distinguishes several probes reporting the same source line — a short-circuit condition
+emits one per operand — and is meaningful only together with the enclosing method. It is assigned in
+bytecode order, not source order: javac emits a for-loop's condition after its body. It is **not** a
+bytecode offset; `Label.getOffset()` is unresolved during a `ClassReader`-driven visit, so a true
+offset is unavailable without ASM's tree API. `site` is JSON-only; the human-readable trace line is
+unchanged.
 
 Note: the `"t":"sql"` event type and `"sql"` field name are legacy from the original JDBC use case — they carry the first String arg of any matched method, not necessarily SQL.
 

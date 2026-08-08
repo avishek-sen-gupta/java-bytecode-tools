@@ -103,6 +103,48 @@ class TraceIdentityTest {
     assertEquals(1, eventsOfTypes("class").size(), String.join("\n", stderrLines()));
   }
 
+  @Test
+  void line_events_carry_a_site_ordinal_unique_within_the_method() throws Exception {
+    System.setProperty("logging.agent.json", "true");
+    System.setProperty("logging.agent.trace", "true");
+
+    invoke(instrumentedFixture(), "viaBaseType", 7, "abc", 99L);
+
+    // viaBaseType spans two source lines; each gets its own site, numbered from 0 per method.
+    assertEquals(List.of("14|0", "15|1"), lineAndSite("viaBaseType"));
+  }
+
+  @Test
+  void site_numbering_restarts_for_each_method() throws Exception {
+    System.setProperty("logging.agent.json", "true");
+    System.setProperty("logging.agent.trace", "true");
+
+    Class<?> fixture = instrumentedFixture();
+    invoke(fixture, "viaBaseType", 7, "abc", 99L);
+    invoke(fixture, "viaImplicitThis", 7, "abc", 99L);
+
+    // viaImplicitThis is a single-line method, so its own first probe is site 0 again — a site is
+    // only meaningful together with the method that contains it.
+    assertEquals(List.of("14|0", "15|1"), lineAndSite("viaBaseType"));
+    assertEquals(List.of("19|0"), lineAndSite("viaImplicitThis"));
+  }
+
+  private List<String> lineAndSite(String method) {
+    return eventsOfMethod(method, "trace").stream()
+        .map(e -> numField(e, "l") + "|" + numField(e, "site"))
+        .toList();
+  }
+
+  private String numField(String event, String key) {
+    int start = event.indexOf("\"" + key + "\":") + key.length() + 3;
+    int end = start;
+    while (end < event.length()
+        && (Character.isDigit(event.charAt(end)) || event.charAt(end) == '-')) {
+      end++;
+    }
+    return event.substring(start, end);
+  }
+
   // -------------------------------------------------------------------------
   // Harness
   // -------------------------------------------------------------------------

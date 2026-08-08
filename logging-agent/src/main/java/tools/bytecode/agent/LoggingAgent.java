@@ -64,8 +64,9 @@ import org.objectweb.asm.Type;
  * Add -Dlogging.agent.stack=true to include the Java call stack in every
  * JSON event (up to 12 frames).
  *
- * Trace event:
- *   [J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":89,"depth":1,"stk":["..."]}
+ * Trace event ("site" is a per-method probe ordinal in bytecode order, not a bytecode offset;
+ * it tells apart several probes reporting one source line):
+ *   [J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":89,"site":3,"depth":1,"stk":["..."]}
  *
  * Branch event (single-int):
  *   [J] {"t":"branch","cls":"...","m":"...","l":111,"op":"IFEQ","val":1,"taken":false,"depth":1}
@@ -206,6 +207,7 @@ public class LoggingAgent {
     private static final String F_TARGET   = "target";
     private static final String F_H        = "h";
     private static final String F_FILE     = "file";
+    private static final String F_SITE     = "site";
 
     /** Per-thread call depth counter: incremented on method entry, decremented on exit. */
     static final ThreadLocal<Integer> DEPTH = ThreadLocal.withInitial(() -> 0);
@@ -527,12 +529,14 @@ public class LoggingAgent {
     }
 
     /** Mode 2: line execution trace. */
-    public static void logLine(String location, int line) {
+    public static void logLine(String location, int line, int site) {
         if (!isTraceEnabled()) return;
         guarded(() -> {
             int d = DEPTH.get();
             if (Boolean.getBoolean(PROP_JSON)) {
-                jsonEvent(T_TRACE, location, line).num(F_DEPTH, d).stack().emit();
+                jsonEvent(T_TRACE, location, line)
+                        .num(F_SITE, site)
+                        .num(F_DEPTH, d).stack().emit();
             } else if (Boolean.getBoolean(PROP_TRACE)) {
                 out().println("[Trace] " + location + ":" + line + " @D=" + d);
             }
@@ -848,7 +852,7 @@ public class LoggingAgent {
     static class LoggingMethodVisitor extends MethodVisitor {
         private static final String AGENT_CLASS            = "tools/bytecode/agent/LoggingAgent";
         private static final String LOG_CALL_DESC          = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V";
-        private static final String LOG_LINE_DESC          = "(Ljava/lang/String;I)V";
+        private static final String LOG_LINE_DESC          = "(Ljava/lang/String;II)V";
         private static final String LOG_BRANCH_DESC        = "(ILjava/lang/String;ILjava/lang/String;)V";
         private static final String LOG_NULL_BRANCH_DESC   = "(Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;)V";
         private static final String LOG_CMP_BRANCH_DESC    = "(IILjava/lang/String;ILjava/lang/String;)V";
@@ -870,6 +874,13 @@ public class LoggingAgent {
         private final boolean doEnterExit;
         private final CallHookBinding hook;
         private int currentLine = 0;
+
+        /**
+         * Per-method probe ordinal. Distinguishes several probes reporting the same source line —
+         * a short-circuit condition emits one per operand. Bytecode order, not source order: javac
+         * emits a for-loop's condition after its body.
+         */
+        private int nextSite = 0;
 
         LoggingMethodVisitor(MethodVisitor mv, Set<String> targetMethods,
                              String className, String methodName, String methodDesc,
@@ -929,6 +940,7 @@ public class LoggingAgent {
             currentLine = line;
             mv.visitLdcInsn(locationLabel);
             mv.visitIntInsn(Opcodes.SIPUSH, line);
+            mv.visitIntInsn(Opcodes.SIPUSH, nextSite++);
             mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logLine", LOG_LINE_DESC, false);
             super.visitLineNumber(line, start);
         }

@@ -12,6 +12,8 @@ from org.mojo.tools.trace_walk import (
     Step,
     build_walk,
     read_events,
+    source_files,
+    walk_to_json,
 )
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -248,3 +250,81 @@ class TestBuildWalk:
         (call,) = inv.body
         assert call.target == MethodId("", "", "")
         assert call.callees[0].method.method == "record"
+
+
+# ── output ────────────────────────────────────────────────────────────────────
+
+
+class TestOutput:
+    def test_class_events_become_a_class_to_file_mapping(self):
+        events = read_events(
+            _ndjson(
+                {"t": "class", "cls": "com.example.C", "file": "C.java"},
+                {"t": "class", "cls": "com.example.B", "file": "B.java"},
+                _enter(),
+            )
+        )
+        assert source_files(events) == {
+            "com.example.C": "C.java",
+            "com.example.B": "B.java",
+        }
+
+    def test_a_trace_with_no_class_events_yields_an_empty_mapping(self):
+        assert source_files(read_events(_ndjson(_enter(), _exit()))) == {}
+
+    def test_json_round_trips_the_whole_shape(self):
+        events = read_events(
+            _ndjson(
+                {"t": "class", "cls": "com.example.C", "file": "C.java"},
+                _enter(),
+                _step(14, 0),
+                _call(15, 1),
+                _enter(cls="com.example.B", m="record", depth=2),
+                _exit(cls="com.example.B", m="record", depth=2),
+                _exit(),
+            )
+        )
+        out = walk_to_json(build_walk(events), source_files(events))
+
+        assert out == {
+            "sources": {"com.example.C": "C.java"},
+            "roots": [
+                {
+                    "method": {
+                        "cls": "com.example.C",
+                        "method": "work",
+                        "desc": "(I)V",
+                    },
+                    "exitKind": "normal",
+                    "body": [
+                        {"what": "step", "line": 14, "site": 0},
+                        {
+                            "what": "call",
+                            "line": 15,
+                            "site": 1,
+                            "target": {
+                                "cls": "com/example/B",
+                                "method": "record",
+                                "desc": "(I)V",
+                            },
+                            "callees": [
+                                {
+                                    "method": {
+                                        "cls": "com.example.B",
+                                        "method": "record",
+                                        "desc": "(I)V",
+                                    },
+                                    "exitKind": "normal",
+                                    "body": [],
+                                }
+                            ],
+                        },
+                    ],
+                }
+            ],
+        }
+
+    def test_the_output_is_json_serialisable(self):
+        events = read_events(_ndjson(_enter(), _step(14, 0), _exit()))
+        text = json.dumps(walk_to_json(build_walk(events), source_files(events)))
+        assert json.loads(text)["roots"][0]["exitKind"] == "normal"

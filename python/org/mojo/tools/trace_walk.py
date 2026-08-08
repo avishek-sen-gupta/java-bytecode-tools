@@ -121,7 +121,6 @@ class _Frame:
 
     method: MethodId
     body: list
-    pending: MethodId
 
 
 def _close(frame: _Frame, exit_kind: ExitKind) -> Invocation:
@@ -157,7 +156,7 @@ def build_walk(events: Iterable[Event]) -> tuple[Invocation, ...]:
 
     for event in events:
         if event.kind is EventKind.ENTER:
-            stack.append(_Frame(event.method, [], NO_METHOD))
+            stack.append(_Frame(event.method, []))
         elif event.kind is EventKind.TRACE and stack:
             stack[-1].body.append(Step(event.line, event.site))
         elif event.kind is EventKind.CALL and stack:
@@ -170,3 +169,38 @@ def build_walk(events: Iterable[Event]) -> tuple[Invocation, ...]:
         _attach(stack[:-1], _close(stack.pop(), ExitKind.UNTERMINATED), roots)
 
     return tuple(roots)
+
+
+def source_files(events: Iterable[Event]) -> dict[str, str]:
+    """Class name to source file name, from the agent's class events."""
+    return {
+        e.method.cls: e.file for e in events if e.kind is EventKind.CLASS and e.file
+    }
+
+
+def _method_json(m: MethodId) -> dict:
+    return {"cls": m.cls, "method": m.method, "desc": m.desc}
+
+
+def _item_json(item) -> dict:
+    if isinstance(item, Step):
+        return {"what": "step", "line": item.line, "site": item.site}
+    return {
+        "what": "call",
+        "line": item.line,
+        "site": item.site,
+        "target": _method_json(item.target),
+        "callees": [_invocation_json(c) for c in item.callees],
+    }
+
+
+def _invocation_json(inv: Invocation) -> dict:
+    return {
+        "method": _method_json(inv.method),
+        "exitKind": inv.exit_kind.value,
+        "body": [_item_json(item) for item in inv.body],
+    }
+
+
+def walk_to_json(roots: tuple[Invocation, ...], sources: dict[str, str]) -> dict:
+    return {"sources": sources, "roots": [_invocation_json(r) for r in roots]}

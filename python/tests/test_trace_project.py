@@ -5,6 +5,7 @@ import pytest
 from org.mojo.tools.trace_project import (
     Cfg,
     Decision,
+    _decision_json,
     cfg_of,
     decisions_of,
     project_walk,
@@ -241,6 +242,139 @@ class TestDecisionsOf:
         assert decisions_of(structure, ("B0",)) == ()
 
 
+class TestPerIterationDecisions:
+    def _loop_with_if(self):
+        return _construct(
+            "method",
+            1,
+            {},
+            [
+                _construct(
+                    "loop:for",
+                    3,
+                    {"header": "B1", "body": "B2", "exit": "B9"},
+                    [_construct("if", 4, {"then": "B3", "else": "B4"})],
+                )
+            ],
+        )
+
+    def test_each_pass_reports_only_the_arms_that_ran_in_it(self):
+        # then, else, then -- the aggregate cannot say this, which is the whole point.
+        visited = (
+            "B1",
+            "B2",
+            "B3",
+            "B1",
+            "B2",
+            "B4",
+            "B1",
+            "B2",
+            "B3",
+            "B1",
+            "B9",
+        )
+
+        (loop,) = decisions_of(self._loop_with_if(), visited)
+
+        assert loop.iterations == 3
+        assert len(loop.passes) == 3
+        assert [p[0].taken for p in loop.passes] == [("then",), ("else",), ("then",)]
+
+    def test_the_aggregate_still_reports_both_arms(self):
+        visited = ("B1", "B2", "B3", "B1", "B2", "B4", "B1", "B9")
+
+        (loop,) = decisions_of(self._loop_with_if(), visited)
+
+        assert loop.children[0].taken == ("then", "else")
+
+    def test_the_final_header_evaluation_is_not_a_pass(self):
+        # The condition is evaluated once more to end the loop; that evaluation ran no body.
+        visited = ("B1", "B2", "B3", "B1", "B9")
+
+        (loop,) = decisions_of(self._loop_with_if(), visited)
+
+        assert len(loop.passes) == 1
+        assert loop.passes[0][0].taken == ("then",)
+
+    def test_a_non_loop_construct_has_no_passes(self):
+        structure = _construct(
+            "method", 1, {}, [_construct("if", 3, {"then": "B3", "else": "B4"})]
+        )
+
+        (decision,) = decisions_of(structure, ("B3",))
+
+        assert decision.passes == ()
+
+    def test_a_loop_that_never_ran_its_body_has_no_passes(self):
+        (loop,) = decisions_of(self._loop_with_if(), ("B1", "B9"))
+
+        assert loop.iterations == 0
+        assert loop.passes == ()
+
+    def test_a_nested_loop_segments_within_its_enclosing_pass(self):
+        structure = _construct(
+            "method",
+            1,
+            {},
+            [
+                _construct(
+                    "loop:for",
+                    3,
+                    {"header": "B1", "body": "B2", "exit": "B9"},
+                    [
+                        _construct(
+                            "loop:while",
+                            4,
+                            {"header": "B5", "body": "B6", "exit": "B8"},
+                        )
+                    ],
+                )
+            ],
+        )
+        # Outer pass 1 runs the inner body twice, outer pass 2 runs it once.
+        visited = (
+            "B1",
+            "B2",
+            "B5",
+            "B6",
+            "B5",
+            "B6",
+            "B5",
+            "B8",
+            "B1",
+            "B2",
+            "B5",
+            "B6",
+            "B5",
+            "B8",
+            "B1",
+            "B9",
+        )
+
+        (outer,) = decisions_of(structure, visited)
+
+        assert outer.iterations == 2
+        assert [p[0].iterations for p in outer.passes] == [2, 1]
+
+    def test_passes_appear_in_the_json(self):
+        visited = ("B1", "B2", "B3", "B1", "B9")
+
+        decision = _decision_json(decisions_of(self._loop_with_if(), visited)[0])
+
+        assert decision["passes"] == [
+            [
+                {
+                    "kind": "if",
+                    "line": 4,
+                    "taken": ["then"],
+                    "iterations": 0,
+                    "passes": [],
+                    "children": [],
+                }
+            ]
+        ]
+
+
 # ── project_walk ──────────────────────────────────────────────────────────────
 
 
@@ -283,6 +417,7 @@ class TestProjectWalk:
                 "line": 10,
                 "taken": ["else"],
                 "iterations": 0,
+                "passes": [],
                 "children": [],
             }
         ]

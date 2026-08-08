@@ -230,18 +230,35 @@ class Decision:
     taken: tuple[str, ...]
     iterations: int
     children: tuple["Decision", ...]
+    passes: tuple[tuple["Decision", ...], ...] = ()
+
+
+def _pass_slices(visited: tuple[str, ...], body: str) -> tuple[tuple[str, ...], ...]:
+    """One slice of `visited` per execution of a loop body.
+
+    A pass starts where the body's entry block appears and runs to the next such appearance, or to
+    the end. The condition evaluation that ends the loop falls outside every slice, which is right:
+    it ran no body.
+    """
+    starts = [i for i, block in enumerate(visited) if block == body]
+    bounds = starts[1:] + [len(visited)]
+    return tuple(visited[start:end] for start, end in zip(starts, bounds))
 
 
 def _decision_of(node: dict, visited: tuple[str, ...]) -> Decision:
     parts = node.get("parts", {})
     seen = set(visited)
+    children = node.get("children", [])
+    body = parts.get("body", NO_BLOCK)
+    slices = _pass_slices(visited, body) if body else ()
     return Decision(
         kind=node.get("kind", ""),
         line=node.get("line", 0),
         taken=tuple(role for role, block in parts.items() if block in seen),
-        iterations=visited.count(parts["body"]) if "body" in parts else 0,
-        children=tuple(
-            _decision_of(child, visited) for child in node.get("children", [])
+        iterations=len(slices),
+        children=tuple(_decision_of(child, visited) for child in children),
+        passes=tuple(
+            tuple(_decision_of(child, chunk) for child in children) for chunk in slices
         ),
     )
 
@@ -273,6 +290,7 @@ def _decision_json(d: Decision) -> dict:
         "line": d.line,
         "taken": list(d.taken),
         "iterations": d.iterations,
+        "passes": [[_decision_json(p) for p in group] for group in d.passes],
         "children": [_decision_json(c) for c in d.children],
     }
 

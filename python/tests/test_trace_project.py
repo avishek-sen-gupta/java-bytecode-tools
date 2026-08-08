@@ -1,0 +1,101 @@
+"""Tests for trace_project: resolving trace steps onto source CFG blocks."""
+
+from org.mojo.tools.trace_project import Cfg, cfg_of, resolve_blocks
+
+# ── helpers ───────────────────────────────────────────────────────────────────
+
+
+def _trace(blocks: dict[str, list[int]], edges: list[tuple[str, str]]) -> dict:
+    return {
+        "class": "C",
+        "method": "m",
+        "blocks": [
+            {"id": bid, "stmts": [{"line": n, "text": f"s{n}"} for n in lines]}
+            for bid, lines in blocks.items()
+        ],
+        "edges": [{"fromBlock": a, "toBlock": b} for a, b in edges],
+        "structure": {"kind": "method", "line": 1, "parts": {}, "children": []},
+    }
+
+
+# ── cfg_of ────────────────────────────────────────────────────────────────────
+
+
+class TestCfgOf:
+    def test_reads_blocks_edges_and_entry(self):
+        cfg = cfg_of(_trace({"B0": [10, 11], "B1": [12]}, [("B0", "B1")]))
+        assert cfg.entry == "B0"
+        assert cfg.lines == {"B0": frozenset({10, 11}), "B1": frozenset({12})}
+        assert cfg.successors == {"B0": ("B1",), "B1": ()}
+
+    def test_the_entry_is_the_first_block_in_declaration_order(self):
+        cfg = cfg_of(_trace({"B3": [10], "B0": [11]}, []))
+        assert cfg.entry == "B3"
+
+    def test_a_block_with_no_statements_has_no_lines(self):
+        cfg = cfg_of(_trace({"B0": []}, []))
+        assert cfg.lines == {"B0": frozenset()}
+
+
+# ── resolve_blocks ────────────────────────────────────────────────────────────
+
+
+class TestResolveBlocks:
+    def test_consecutive_lines_in_one_block_stay_in_that_block(self):
+        cfg = cfg_of(_trace({"B0": [10, 11, 12]}, []))
+        assert resolve_blocks(cfg, (10, 11, 12)) == ("B0", "B0", "B0")
+
+    def test_a_step_beyond_the_current_block_moves_to_the_matching_successor(self):
+        cfg = cfg_of(
+            _trace({"B0": [10], "B1": [11], "B2": [12]}, [("B0", "B1"), ("B0", "B2")])
+        )
+        assert resolve_blocks(cfg, (10, 12)) == ("B0", "B2")
+
+    def test_a_line_shared_by_two_blocks_resolves_to_the_reachable_one(self):
+        # B1 and B2 both report line 11 -- the short-circuit case. Only B2 is reachable from B0,
+        # so a global line lookup could pick B1 and claim a block ran that never did.
+        cfg = cfg_of(
+            _trace({"B0": [10], "B1": [11], "B2": [11]}, [("B0", "B2"), ("B1", "B2")])
+        )
+        assert resolve_blocks(cfg, (10, 11)) == ("B0", "B2")
+
+    def test_a_loop_revisits_its_header(self):
+        # B0 header, B1 body, back to B0, then exit B2.
+        cfg = cfg_of(
+            _trace(
+                {"B0": [10], "B1": [11], "B2": [12]},
+                [("B0", "B1"), ("B1", "B0"), ("B0", "B2")],
+            )
+        )
+        assert resolve_blocks(cfg, (10, 11, 10, 11, 10, 12)) == (
+            "B0",
+            "B1",
+            "B0",
+            "B1",
+            "B0",
+            "B2",
+        )
+
+    def test_the_nearest_matching_block_wins_when_several_are_reachable(self):
+        # Both B1 and B3 report line 11; B1 is one hop away, B3 is two.
+        cfg = cfg_of(
+            _trace(
+                {"B0": [10], "B1": [11], "B2": [99], "B3": [11]},
+                [("B0", "B1"), ("B0", "B2"), ("B2", "B3")],
+            )
+        )
+        assert resolve_blocks(cfg, (10, 11)) == ("B0", "B1")
+
+    def test_an_unresolvable_line_yields_the_empty_block_and_does_not_stop_the_walk(
+        self,
+    ):
+        cfg = cfg_of(_trace({"B0": [10], "B1": [11]}, [("B0", "B1")]))
+        assert resolve_blocks(cfg, (10, 999, 11)) == ("B0", "", "B1")
+
+    def test_an_unresolvable_line_does_not_move_the_cursor(self):
+        # After the unknown line the walk must still be at B0, so 11 resolves normally.
+        cfg = cfg_of(_trace({"B0": [10], "B1": [11]}, [("B0", "B1")]))
+        assert resolve_blocks(cfg, (999, 10, 11)) == ("", "B0", "B1")
+
+    def test_no_steps_resolves_to_nothing(self):
+        assert resolve_blocks(cfg_of(_trace({"B0": [10]}, [])), ()) == ()

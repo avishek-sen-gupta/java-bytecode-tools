@@ -127,25 +127,26 @@ Steps resolve by **following CFG successors from the block execution is currentl
 global line lookup: several blocks can report one source line, so `line -> block` is not a function
 and any global match could claim a block ran that never did.
 
-**Amendment: the projection must consume all three event streams, not just line steps.**
+**Amendment: the projection consumes all three event streams, not just line steps.**
 
 An earlier version resolved only `trace` (line) events and concluded that a one-line
-`if (c) { f(); }` was inherently ambiguous — the condition and the arm share a source line, javac
-emits a single `LineNumberTable` entry, so the arm's block never appeared in the resolved sequence.
-That conclusion was wrong. It was an artifact of reading one of the three streams the agent emits.
+`if (c) { f(); }` could not be settled — the condition and the arm share a source line, javac emits
+a single `LineNumberTable` entry, so the arm's block never appeared in the resolved sequence. That
+conclusion was wrong. It was an artifact of reading one of the three streams the agent emits.
 
 - **`call` events** name the invoked method. Only the arm's block invokes `f`, so the call resolves
   the arm exactly. Verified on a real trace: the call appears on precisely the three iterations
-  where the arm ran, and resolution now reports `taken: ["then"]`.
-- **`branch` events** carry the opcode, operand values and outcome, and settle even an arm with no
-  call in it — `IFNE val=0 taken=false` on the iterations that entered the arm, `taken=true` on
-  those that skipped it. Consuming them requires resolving bytecode-versus-source polarity (javac
-  inverts `if (x > 0)` to `IFLE`), which is a deliberate decision, not an inference to make casually.
+  where the arm ran, and resolution reports `taken: ["then"]`.
+- **`branch` events** settle even an arm with no call in it. The agent emits `targetLine` on each
+  one — the source line control reaches when the jump is taken — so the projection reads the
+  destination instead of assuming a polarity. That matters: javac's conditional jump leaves an `if`
+  by jumping past its body but re-enters a `do { } while (c)` by jumping into it, so any fixed
+  bytecode-to-source polarity rule is backwards for one of the two.
 
-The projection currently resolves `trace` and `call`. An `ambiguous` list survives for the narrow
-residue — a one-line arm containing no call, with branch mode off — but it is a statement about
-which streams were captured, never about the trace being indeterminate. A deterministic program and
-its source do not produce an ambiguous trace.
+There is therefore no indeterminacy to report. A deterministic program over known source has a
+definite path, and the projection resolves it. The one thing left to say is that a stream was not
+captured: a construct reports `undetermined: true` only when no role of it was reached *and* the
+invocation carried no branch events, which names `-Dlogging.agent.branch=true` as the fix.
 
 **Sign bottom-up**, in one post-order pass:
 

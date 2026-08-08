@@ -262,7 +262,7 @@ class TestProjectWalk:
                 "line": 10,
                 "taken": ["else"],
                 "iterations": 0,
-                "ambiguous": [],
+                "undetermined": False,
                 "children": [],
             }
         ]
@@ -304,61 +304,12 @@ class TestProjectWalk:
         assert callee["decisions"][0]["taken"] == ["then"]
 
 
-class TestAmbiguousArms:
-    """A role whose block the line-granular trace cannot distinguish from a visited one.
-
-    `if (c) { a(); }` written on one line puts the condition and the then-arm on the same source
-    line, so the trace emits one step and the arm's block never enters `visited`. Reporting that as
-    `taken: ()` would be indistinguishable from a branch that genuinely did not run.
-    """
-
-    def test_an_arm_sharing_its_lines_with_a_visited_block_is_ambiguous_not_untaken(
-        self,
-    ):
-        structure = _construct(
-            "method", 1, {}, [_construct("if", 7, {"then": "B4", "else": "B5"})]
-        )
-        lines = {"B2": frozenset({7}), "B4": frozenset({7}), "B5": frozenset({9})}
-
-        (decision,) = decisions_of(structure, ("B2",), lines)
-
-        assert decision.taken == ()
-        assert decision.ambiguous == ("then",)
-
-    def test_an_arm_on_its_own_unvisited_line_is_definitely_not_taken(self):
-        structure = _construct(
-            "method", 1, {}, [_construct("if", 7, {"then": "B4", "else": "B5"})]
-        )
-        lines = {"B2": frozenset({7}), "B4": frozenset({8}), "B5": frozenset({9})}
-
-        (decision,) = decisions_of(structure, ("B2",), lines)
-
-        assert decision.taken == ()
-        assert decision.ambiguous == ()
-
-    def test_a_visited_arm_is_taken_and_never_also_ambiguous(self):
-        structure = _construct("method", 1, {}, [_construct("if", 7, {"then": "B4"})])
-        lines = {"B2": frozenset({7}), "B4": frozenset({7})}
-
-        (decision,) = decisions_of(structure, ("B2", "B4"), lines)
-
-        assert decision.taken == ("then",)
-        assert decision.ambiguous == ()
-
-    def test_without_line_information_nothing_is_claimed_ambiguous(self):
-        structure = _construct("method", 1, {}, [_construct("if", 7, {"then": "B4"})])
-
-        (decision,) = decisions_of(structure, ("B2",))
-
-        assert decision.ambiguous == ()
-
-
 class TestCallsResolveBlocks:
     """Call events are evidence of block entry, not decoration.
 
     `if (c) { f(); }` on one line puts the condition and the arm on the same source line, so the
     line steps alone cannot separate them -- but the trace also carries a call event naming `f`,
-    and only the arm's block invokes `f`. The trace is not ambiguous; ignoring half of it was.
+    and only the arm's block invokes `f`. The trace settles it; reading half of it did not.
     """
 
     def _if_on_one_line(self):
@@ -471,3 +422,91 @@ class TestCallsResolveBlocks:
         }
         out = project_walk(walk, {("C", "m", "()V"): cfg})
         assert out["roots"][0]["visited"] == ["B0", "B0"]
+
+
+class TestBranchResolution:
+    """A branch event names where control went, so no polarity has to be assumed.
+
+    `taken` means the jump reached `targetLine`; javac jumps away from an `if`'s body but into a
+    `do-while`'s, so only the target line tells the two apart.
+    """
+
+    def _cfg(self):
+        # B0 cond@6, B1 then-arm@6 (same line, no call), B2 after@7.
+        return {
+            "class": "C",
+            "method": "m",
+            "blocks": [
+                {"id": "B0", "stmts": [{"line": 6, "text": "n > 0"}]},
+                {"id": "B1", "stmts": [{"line": 6, "text": "total = total + n;"}]},
+                {"id": "B2", "stmts": [{"line": 7, "text": "return total;"}]},
+            ],
+            "edges": [
+                {"fromBlock": "B0", "toBlock": "B1", "label": "T"},
+                {"fromBlock": "B0", "toBlock": "B2", "label": "F"},
+                {"fromBlock": "B1", "toBlock": "B2"},
+            ],
+            "structure": _construct(
+                "method", 5, {}, [_construct("if", 6, {"then": "B1"})]
+            ),
+        }
+
+    def _run(self, taken):
+        walk = {
+            "sources": {},
+            "roots": [
+                {
+                    "method": {"cls": "C", "method": "m", "desc": "(I)I"},
+                    "exitKind": "normal",
+                    "body": [
+                        {"what": "step", "line": 6, "site": 0},
+                        {"what": "branch", "line": 6, "taken": taken, "targetLine": 7},
+                        {"what": "step", "line": 7, "site": 1},
+                    ],
+                }
+            ],
+        }
+        return project_walk(walk, {("C", "m", "(I)I"): self._cfg()})["roots"][0]
+
+    def test_a_not_taken_jump_enters_the_guarded_arm(self):
+        # The jump targets line 7; not taking it means falling into the arm on line 6.
+        root = self._run(taken=False)
+        assert "B1" in root["visited"]
+        assert root["decisions"][0]["taken"] == ["then"]
+
+    def test_a_taken_jump_skips_the_guarded_arm(self):
+        root = self._run(taken=True)
+        assert "B1" not in root["visited"]
+        assert root["decisions"][0]["taken"] == []
+        assert root["decisions"][0]["undetermined"] is False
+
+    def test_the_decision_carries_no_undecidability_field_from_the_old_schema(self):
+        assert "ambiguous" not in self._run(taken=True)["decisions"][0]
+
+    def test_a_branch_item_is_not_turned_into_a_call(self):
+        assert self._run(taken=True)["body"][1] == {
+            "what": "branch",
+            "line": 6,
+            "taken": True,
+            "targetLine": 7,
+        }
+
+    def test_without_branch_data_an_unresolvable_arm_is_reported_undetermined(self):
+        walk = {
+            "sources": {},
+            "roots": [
+                {
+                    "method": {"cls": "C", "method": "m", "desc": "(I)I"},
+                    "exitKind": "normal",
+                    "body": [
+                        {"what": "step", "line": 6, "site": 0},
+                        {"what": "step", "line": 7, "site": 1},
+                    ],
+                }
+            ],
+        }
+        decision = project_walk(walk, {("C", "m", "(I)I"): self._cfg()})["roots"][0][
+            "decisions"
+        ][0]
+        assert decision["undetermined"] is True
+        assert decision["taken"] == []

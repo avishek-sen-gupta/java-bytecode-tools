@@ -112,18 +112,77 @@ def _nearest_calling(cfg: Cfg, start: str, line: int, name: str) -> str:
     return NO_BLOCK
 
 
+def _arrives_at(cfg: Cfg, start: str, line: int) -> bool:
+    """Whether `line` is the next source line executed on entering `start`.
+
+    True for the block reporting `line`, and for a statement-free block leading to it: java-src-cfg
+    emits empty join blocks between an if-arm and what follows, so a jump's landing block is often
+    a hop or two from the line the jump names. A block that reports lines of its own is not a
+    pass-through -- reaching `line` beyond it means executing those first.
+    """
+    seen: set[str] = set()
+    queue = deque([start])
+    while queue:
+        block = queue.popleft()
+        if block in seen:
+            continue
+        seen.add(block)
+        own = cfg.lines.get(block, frozenset())
+        if line in own:
+            return True
+        if not own:
+            queue.extend(cfg.successors.get(block, ()))
+    return False
+
+
+def _branch_destination(cfg: Cfg, condition: str, item: dict) -> str:
+    """Successor of `condition` that a conditional jump reached, or NO_BLOCK.
+
+    `taken` means control arrived at `targetLine`; a fall-through went to the other successor. The
+    target line is read rather than assumed because javac's jump polarity is construct-dependent:
+    an `if` jumps past its body, a `do { } while (c)` jumps back into it.
+
+    NO_BLOCK when the target line does not pick out exactly one successor -- a synthetic target
+    with no line information, or both successors arriving there. Guessing would silently swap the
+    arms of the construct, which is worse than declining to say.
+    """
+    successors = cfg.successors.get(condition, ())
+    target_line = item.get("targetLine", 0)
+    if len(successors) != 2 or not target_line:
+        return NO_BLOCK
+    at_target = [b for b in successors if _arrives_at(cfg, b, target_line)]
+    if len(at_target) != 1:
+        return NO_BLOCK
+    if item.get("taken", False):
+        return at_target[0]
+    return next(b for b in successors if b != at_target[0])
+
+
 def resolve_body(cfg: Cfg, items: Iterable[dict]) -> tuple[str, ...]:
-    """Resolve an invocation's body -- steps AND calls -- onto blocks.
+    """Resolve an invocation's body -- steps, calls AND branches -- onto blocks.
 
     A call event is evidence that a block was entered. Where a line step alone cannot separate two
     blocks reporting the same line, the call's target name usually can: only one of them invokes it.
     Resolving steps alone made a one-line `if (c) { f(); }` look untaken while `f` demonstrably ran.
+
+    A branch event settles the same case even when the arm calls nothing, by naming the successor
+    control moved to. Its destination joins `visited` only when it reports no line the condition
+    block does not -- otherwise the step that lands there records it, and recording it twice would
+    inflate a loop's iteration count.
     """
     resolved: list[str] = []
     current = cfg.entry
     for item in items:
         line = item.get("line", 0)
         name = item.get("target", {}).get("method", "")
+        if item.get("what", "") == "branch":
+            own = cfg.lines.get(current, frozenset())
+            destination = _branch_destination(cfg, current, item) if line in own else ""
+            if destination:
+                if cfg.lines.get(destination, frozenset()) <= own:
+                    resolved.append(destination)
+                current = destination
+            continue
         if item.get("what", "") == "call" and name:
             if line in cfg.lines.get(current, frozenset()) and name in cfg.calls.get(
                 current, frozenset()
@@ -171,51 +230,29 @@ class Decision:
     taken: tuple[str, ...]
     iterations: int
     children: tuple["Decision", ...]
-    ambiguous: tuple[str, ...] = ()
+    undetermined: bool = False
 
 
-def _is_ambiguous(block: str, seen: set[str], lines: dict[str, frozenset[int]]) -> bool:
-    """Whether a line-granular trace could have entered `block` without saying so.
-
-    True when every line the block reports is also reported by a block that was visited. The trace
-    records lines, not blocks, so such a block leaves no trace of its own -- `if (c) { a(); }` on
-    one line puts the condition and the arm on the same line, and only the condition resolves.
-    Reporting that as untaken would be indistinguishable from a branch that genuinely never ran.
-    """
-    own = lines.get(block, frozenset())
-    if not own:
-        return False
-    covered = frozenset().union(
-        *(lines.get(b, frozenset()) for b in seen or [NO_BLOCK])
-    )
-    return own <= covered
-
-
-def _decision_of(
-    node: dict, visited: tuple[str, ...], lines: dict[str, frozenset[int]]
-) -> Decision:
+def _decision_of(node: dict, visited: tuple[str, ...], branched: bool) -> Decision:
     parts = node.get("parts", {})
     seen = set(visited)
+    taken = tuple(role for role, block in parts.items() if block in seen)
     return Decision(
         kind=node.get("kind", ""),
         line=node.get("line", 0),
-        taken=tuple(role for role, block in parts.items() if block in seen),
+        taken=taken,
         iterations=visited.count(parts["header"]) if "header" in parts else 0,
         children=tuple(
-            _decision_of(child, visited, lines) for child in node.get("children", [])
+            _decision_of(child, visited, branched) for child in node.get("children", [])
         ),
-        ambiguous=tuple(
-            role
-            for role, block in parts.items()
-            if block not in seen and _is_ambiguous(block, seen, lines)
-        ),
+        undetermined=bool(parts) and not taken and not branched,
     )
 
 
 def decisions_of(
     structure: dict,
     visited: tuple[str, ...],
-    lines: dict[str, frozenset[int]] = {},
+    branched: bool = False,
 ) -> tuple[Decision, ...]:
     """Decisions for every construct beneath the method root, nesting preserved.
 
@@ -225,12 +262,13 @@ def decisions_of(
     A construct with no header role scores 0 iterations rather than counting NO_BLOCK: an
     unresolved step contributes "" to visited, so counting it would report phantom iterations.
 
-    `lines` supplies each block's source lines so a role the trace could not have distinguished is
-    reported as ambiguous rather than untaken. Omitting it claims no ambiguity, which is the honest
-    answer when there is nothing to judge against.
+    `branched` says the invocation carried branch events. Without them a construct whose arms share
+    a source line can reach no role at all, and the result is marked `undetermined` -- a report that
+    the capture was incomplete, not a claim about the run.
     """
     return tuple(
-        _decision_of(child, visited, lines) for child in structure.get("children", [])
+        _decision_of(child, visited, branched)
+        for child in structure.get("children", [])
     )
 
 
@@ -240,7 +278,7 @@ def _decision_json(d: Decision) -> dict:
         "line": d.line,
         "taken": list(d.taken),
         "iterations": d.iterations,
-        "ambiguous": list(d.ambiguous),
+        "undetermined": d.undetermined,
         "children": [_decision_json(c) for c in d.children],
     }
 
@@ -256,22 +294,24 @@ def method_key(method: dict) -> tuple[str, str, str]:
 
 def _project_invocation(inv: dict, cfgs: dict) -> dict:
     trace = cfgs.get(method_key(inv.get("method", {})), {})
+    items = inv.get("body", [])
     body = [
-        item if item.get("what", "") == "step" else _project_call(item, cfgs)
-        for item in inv.get("body", [])
+        _project_call(item, cfgs) if item.get("what", "") == "call" else item
+        for item in items
     ]
     if not trace:
         return {**inv, "body": body, "visited": [], "decisions": [], "cfgMissing": True}
 
     cfg = cfg_of(trace)
-    visited = resolve_body(cfg, inv.get("body", []))
+    visited = resolve_body(cfg, items)
+    branched = any(item.get("what", "") == "branch" for item in items)
     return {
         **inv,
         "body": body,
         "visited": list(visited),
         "decisions": [
             _decision_json(d)
-            for d in decisions_of(trace.get("structure", {}), visited, cfg.lines)
+            for d in decisions_of(trace.get("structure", {}), visited, branched)
         ],
         "cfgMissing": False,
     }
@@ -326,7 +366,7 @@ def source_path(cls: str, sources: dict, source_dirs: tuple[Path, ...]) -> Path:
 
 
 def _cfg_trace(tree, source: bytes, cls: str, method: str) -> dict:
-    """The java-src-cfg CFG for one method, or {} if it cannot be identified unambiguously.
+    """The java-src-cfg CFG for one method, or {} when its source declaration cannot be pinned down.
 
     An overloaded name cannot be matched to a bytecode descriptor from source alone, so no CFG is
     returned: the invocation is reported as cfgMissing rather than projected onto the wrong body.

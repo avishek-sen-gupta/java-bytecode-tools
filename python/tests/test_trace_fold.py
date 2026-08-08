@@ -1,6 +1,6 @@
 """Tests for trace_fold: signing and folding a projected trace."""
 
-from org.mojo.tools.trace_fold import signature
+from org.mojo.tools.trace_fold import Run, fold, runs_of, signature
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -100,3 +100,75 @@ class TestSignature:
         a = _inv(body=[{"what": "step", "line": 3, "site": 0, "block": "B0"}])
         b = _inv(body=[{"what": "step", "line": 99, "site": 4, "block": "B0"}])
         assert signature(a) == signature(b)
+
+
+class TestRuns:
+    def _loop(self, arms):
+        return _decision(
+            kind="loop:for",
+            iterations=len(arms),
+            passes=[[_decision(line=4, taken=list(a))] for a in arms],
+        )
+
+    def test_uniform_passes_collapse_to_one_run(self):
+        runs = runs_of(self._loop([["then"]] * 1000))
+        assert [(r.first, r.last) for r in runs] == [(1, 1000)]
+
+    def test_a_single_divergent_pass_is_broken_out_with_its_position(self):
+        arms = [["then"]] * 36 + [["else"]] + [["then"]] * 963
+        runs = runs_of(self._loop(arms))
+        assert [(r.first, r.last) for r in runs] == [(1, 36), (37, 37), (38, 1000)]
+
+    def test_runs_either_side_of_an_anomaly_share_a_signature(self):
+        arms = [["then"]] * 3 + [["else"]] + [["then"]] * 3
+        first, odd, last = runs_of(self._loop(arms))
+        assert first.signature == last.signature
+        assert odd.signature != first.signature
+
+    def test_a_loop_that_never_ran_has_no_runs(self):
+        assert runs_of(_decision(kind="loop:for", iterations=0)) == ()
+
+    def test_alternating_passes_produce_a_run_each(self):
+        runs = runs_of(self._loop([["then"], ["else"], ["then"], ["else"]]))
+        assert [(r.first, r.last) for r in runs] == [(1, 1), (2, 2), (3, 3), (4, 4)]
+
+
+class TestDegradation:
+    def _accumulator(self, n):
+        # Every pass differs from the last: the shape a stateful body produces.
+        return _decision(
+            kind="loop:for",
+            iterations=n,
+            passes=[[_decision(line=4, taken=[f"arm:{i}"])] for i in range(n)],
+        )
+
+    def test_a_loop_whose_passes_all_differ_is_reported_as_degraded(self):
+        folded = fold({"roots": [_inv(decisions=[self._accumulator(100)])]})
+        loop = folded["roots"][0]["decisions"][0]
+        assert loop["degraded"] is True
+        assert loop["distinctPasses"] == 100
+        assert loop["runs"] == []
+
+    def test_a_uniform_loop_is_not_degraded(self):
+        uniform = _decision(
+            kind="loop:for",
+            iterations=100,
+            passes=[[_decision(line=4, taken=["then"])] for _ in range(100)],
+        )
+        folded = fold({"roots": [_inv(decisions=[uniform])]})
+        loop = folded["roots"][0]["decisions"][0]
+        assert loop["degraded"] is False
+        assert len(loop["runs"]) == 1
+
+    def test_the_split_ratio_is_a_knob(self):
+        # Six passes in three runs: degraded at a strict threshold, not at a lax one.
+        arms = [["a"], ["a"], ["b"], ["b"], ["c"], ["c"]]
+        loop = _decision(
+            kind="loop:for",
+            iterations=6,
+            passes=[[_decision(line=4, taken=a)] for a in arms],
+        )
+        strict = fold({"roots": [_inv(decisions=[loop])]}, split_ratio=0.4)
+        lax = fold({"roots": [_inv(decisions=[loop])]}, split_ratio=0.9)
+        assert strict["roots"][0]["decisions"][0]["degraded"] is True
+        assert lax["roots"][0]["decisions"][0]["degraded"] is False

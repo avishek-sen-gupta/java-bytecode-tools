@@ -48,6 +48,7 @@ java-src-cfg = "org.mojo.tools.java_src_cfg:main"
 java-src-cfg-to-dot = "org.mojo.tools.java_src_cfg_to_dot:main"
 trace-walk = "org.mojo.tools.trace_walk:main"
 trace-project = "org.mojo.tools.trace_project:main"
+trace-fold = "org.mojo.tools.trace_fold:main"
 
 [build-system]
 requires = ["hatchling"]

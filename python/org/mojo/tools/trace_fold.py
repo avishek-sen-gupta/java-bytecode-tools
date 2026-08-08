@@ -9,11 +9,20 @@ Trip-count magnitude is deliberately excluded and only a ran/did-not-run bit is 
 the signature, no data-dependent loop would ever fold, and almost every real loop is data-dependent.
 """
 
+import argparse
 import hashlib
 import json
+import logging
+import sys
 from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+_log = logging.getLogger(__name__)
 
 _CALL = "call"
+
+DEFAULT_SPLIT_RATIO = 0.5
 
 
 def _calls(body: Iterable[dict]) -> list[dict]:
@@ -69,3 +78,185 @@ def signature(inv: dict) -> str:
     """A digest of an invocation's whole execution shape, computed bottom-up."""
     payload = json.dumps(_invocation_shape(inv), separators=(",", ":"), default=str)
     return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class Run:
+    """A maximal stretch of consecutive loop passes that all did the same thing.
+
+    `first` and `last` are 1-based and inclusive, so they read the way a person counts iterations:
+    the 38th pass of a `for (int i = 0; ...)` loop is the one where `i` is 37.
+    """
+
+    first: int
+    last: int
+    signature: str
+    decisions: tuple
+
+
+def _pass_signature(group: Iterable[dict]) -> str:
+    """A digest of one loop pass -- the decisions its body made, nested children included."""
+    payload = json.dumps(
+        tuple(decision_shape(d) for d in group), separators=(",", ":"), default=str
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+
+def runs_of(decision: dict) -> tuple[Run, ...]:
+    """Group a loop's consecutive identical passes into runs.
+
+    Consecutive rather than bucketed: `999x A, 1x B` says an anomaly existed, `1-36 A, 37 B,
+    38-1000 A` says where it was. A run carries the decisions of its first pass, which by
+    construction are the decisions of every pass in it.
+    """
+    groups = decision.get("passes", [])
+    signatures = [_pass_signature(group) for group in groups]
+    starts = [
+        i for i, sig in enumerate(signatures) if i == 0 or sig != signatures[i - 1]
+    ]
+    bounds = starts[1:] + [len(groups)]
+    return tuple(
+        Run(
+            first=start + 1,
+            last=end,
+            signature=signatures[start],
+            decisions=tuple(groups[start]),
+        )
+        for start, end in zip(starts, bounds)
+    )
+
+
+def _degraded(runs: tuple[Run, ...], passes: list, split_ratio: float) -> bool:
+    """Whether the fold should decline to summarise this loop.
+
+    A loop whose passes nearly all differ -- a stateful accumulator, say -- has no summary worth
+    printing: emitting a thousand runs drowns the reader, and folding them as though uniform lies.
+
+    The default ratio has no evidence behind it; it is a guess that half the passes differing is
+    already too many to be a summary. Tune it with --split-ratio.
+    """
+    return len(runs) > split_ratio * len(passes)
+
+
+def _fold_decision(decision: dict, split_ratio: float) -> dict:
+    runs = runs_of(decision)
+    degraded = _degraded(runs, decision.get("passes", []), split_ratio)
+    kept = {key: value for key, value in decision.items() if key != "passes"}
+    return {
+        **kept,
+        "children": [
+            _fold_decision(c, split_ratio) for c in decision.get("children", [])
+        ],
+        "runs": [] if degraded else [_run_json(run, split_ratio) for run in runs],
+        "degraded": degraded,
+        "distinctPasses": len(runs),
+    }
+
+
+def _run_json(run: Run, split_ratio: float) -> dict:
+    return {
+        "first": run.first,
+        "last": run.last,
+        "signature": run.signature,
+        "decisions": [_fold_decision(d, split_ratio) for d in run.decisions],
+    }
+
+
+def _fold_item(item: dict, split_ratio: float) -> dict:
+    if item.get("what", "") != _CALL:
+        return item
+    return {
+        **item,
+        "callees": [_fold_invocation(c, split_ratio) for c in item.get("callees", [])],
+    }
+
+
+def _fold_invocation(inv: dict, split_ratio: float) -> dict:
+    return {
+        **inv,
+        "signature": signature(inv),
+        "decisions": [_fold_decision(d, split_ratio) for d in inv.get("decisions", [])],
+        "body": [_fold_item(item, split_ratio) for item in inv.get("body", [])],
+    }
+
+
+def fold(projected: dict, split_ratio: float = DEFAULT_SPLIT_RATIO) -> dict:
+    """Sign every invocation in a projected walk and fold each loop's passes into runs."""
+    return {
+        **projected,
+        "roots": [_fold_invocation(r, split_ratio) for r in projected.get("roots", [])],
+    }
+
+
+def _folded_invocations(inv: dict) -> Iterable[dict]:
+    yield inv
+    for item in inv.get("body", []):
+        for callee in item.get("callees", []):
+            yield from _folded_invocations(callee)
+
+
+def _folded_decisions(decision: dict) -> Iterable[dict]:
+    yield decision
+    for child in decision.get("children", []):
+        yield from _folded_decisions(child)
+    for run in decision.get("runs", []):
+        for nested in run.get("decisions", []):
+            yield from _folded_decisions(nested)
+
+
+def _summary(folded: dict) -> tuple[int, int, int, int]:
+    """Invocations signed, distinct signatures, loops folded into runs, loops degraded."""
+    invocations = [
+        inv for root in folded.get("roots", []) for inv in _folded_invocations(root)
+    ]
+    decisions = [
+        d
+        for inv in invocations
+        for top in inv.get("decisions", [])
+        for d in _folded_decisions(top)
+    ]
+    return (
+        len(invocations),
+        len({inv.get("signature", "") for inv in invocations}),
+        len([d for d in decisions if d.get("runs", [])]),
+        len([d for d in decisions if d.get("degraded", False)]),
+    )
+
+
+def main(argv: list[str] = []) -> None:
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
+    parser = argparse.ArgumentParser(
+        description="Fold a projected trace into signed invocations and loop runs."
+    )
+    parser.add_argument("--projected", required=True, help="trace-project output JSON")
+    parser.add_argument(
+        "--output", default="", help="Write JSON here (stdout if omitted)"
+    )
+    parser.add_argument(
+        "--split-ratio",
+        type=float,
+        default=DEFAULT_SPLIT_RATIO,
+        metavar="RATIO",
+        help="Declare a loop degraded when distinct runs exceed RATIO x passes "
+        f"(default: {DEFAULT_SPLIT_RATIO})",
+    )
+    args = parser.parse_args(argv or None)
+
+    projected = json.loads(Path(args.projected).read_text())
+    folded = fold(projected, split_ratio=args.split_ratio)
+
+    signed, distinct, rolled, degraded = _summary(folded)
+    _log.info(
+        "%d invocations signed, %d distinct signatures, %d loops folded, %d degraded",
+        signed,
+        distinct,
+        rolled,
+        degraded,
+    )
+
+    payload = json.dumps(folded, indent=2)
+    if args.output:
+        Path(args.output).write_text(payload)
+        _log.info("wrote %s", args.output)
+    else:
+        print(payload)

@@ -27,6 +27,7 @@ class FileSinkTest {
   @TempDir Path tmp;
 
   private static final String LOCATION = "com.example.MyClass::myMethod";
+  private static final String DESC = "(I)Ljava/lang/String;";
 
   private PrintStream realErr;
   private ByteArrayOutputStream captured;
@@ -127,8 +128,8 @@ class FileSinkTest {
     LoggingAgent.openSink(out);
 
     LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ");
-    LoggingAgent.logEnter(LOCATION);
-    LoggingAgent.logExit(LOCATION);
+    LoggingAgent.logEnter(LOCATION, DESC);
+    LoggingAgent.logExit(LOCATION, DESC);
     LoggingAgent.closeSink();
 
     assertEquals("", captured.toString(StandardCharsets.UTF_8));

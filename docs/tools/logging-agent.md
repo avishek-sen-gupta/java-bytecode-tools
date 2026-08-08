@@ -155,7 +155,7 @@ Without `json=true`, events are human-readable lines on stderr:
 With `json=true`, each event is a JSON object on stderr, prefixed `[J]`:
 
 ```
-[J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","depth":1}
+[J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
 [J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":42,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":58,"op":"IFEQ","val":0,"taken":true,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"depth":1}
@@ -163,8 +163,12 @@ With `json=true`, each event is a JSON object on stderr, prefixed `[J]`:
 [J] {"t":"branch","cls":"...","m":"...","l":72,"op":"TABLESWITCH","key":2,"arm":1,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":81,"op":"LOOKUPSWITCH","key":22,"arm":-1,"depth":1}
 [J] {"t":"sql","method":"prepareStatement","sql":"SELECT ...","depth":1}
-[J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","depth":1}
+[J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
+[J] {"t":"throw","cls":"com.example.MyClass","m":"myMethod","l":123,"desc":"(I)Ljava/lang/String;","depth":1}
 ```
+
+The `desc` field on `enter`, `exit` and `throw` is the JVM method descriptor of the method the event
+came from, so overloads, lambdas and synthetic methods sharing a name are told apart without guessing.
 
 Note: the `"t":"sql"` event type and `"sql"` field name are legacy from the original JDBC use case — they carry the first String arg of any matched method, not necessarily SQL.
 

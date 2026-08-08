@@ -80,14 +80,17 @@ import org.objectweb.asm.Type;
  *   [J] {"t":"branch","cls":"...","m":"...","l":72,"op":"TABLESWITCH","key":2,"arm":1,"depth":1}
  *   [J] {"t":"branch","cls":"...","m":"...","l":81,"op":"LOOKUPSWITCH","key":22,"arm":-1,"depth":1}
  *
+ * "desc" is the JVM method descriptor of the enclosing method: it disambiguates overloads,
+ * lambdas and synthetics that share a name.
+ *
  * Enter event:
- *   [J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","depth":1}
+ *   [J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
  *
  * Exit event:
- *   [J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","depth":1}
+ *   [J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
  *
  * Throw event (emitted before every ATHROW — identifies throw site with line number):
- *   [J] {"t":"throw","cls":"com.example.MyClass","m":"myMethod","l":123,"depth":1}
+ *   [J] {"t":"throw","cls":"com.example.MyClass","m":"myMethod","l":123,"desc":"(I)Ljava/lang/String;","depth":1}
  *   Human-readable: [Throw] com.example.MyClass::myMethod:123 @D=1
  *
  * SQL event:
@@ -192,6 +195,7 @@ public class LoggingAgent {
     private static final String F_SQL      = "sql";
     private static final String F_STK      = "stk";
     private static final String F_SUBJECT  = "subject";
+    private static final String F_DESC     = "desc";
     private static final String F_TARGET   = "target";
     private static final String F_H        = "h";
 
@@ -444,7 +448,7 @@ public class LoggingAgent {
     }
 
     /** Mode enter: emitted at method entry. Increments depth before logging. */
-    public static void logEnter(String location) {
+    public static void logEnter(String location, String desc) {
         int d = DEPTH.get() + 1;
         DEPTH.set(d);
         guarded(() -> {
@@ -455,6 +459,7 @@ public class LoggingAgent {
                 JsonEvent ev = new JsonEvent(T_ENTER)
                         .str(F_CLS, cls)
                         .str(F_M, mth)
+                        .str(F_DESC, desc)
                         .num(F_DEPTH, d);
                 String subject = resolveSubjectClass(cls);
                 if (!subject.isEmpty()) {
@@ -468,11 +473,11 @@ public class LoggingAgent {
     }
 
     /** Emitted before every ATHROW: logs the throw site with line number and decrements call depth. */
-    public static void logThrow(String location, int line) {
+    public static void logThrow(String location, int line, String desc) {
         int d = DEPTH.get();
         guarded(() -> {
             if (Boolean.getBoolean(PROP_JSON)) {
-                jsonEvent(T_THROW, location, line).num(F_DEPTH, d).stack().emit();
+                jsonEvent(T_THROW, location, line).str(F_DESC, desc).num(F_DEPTH, d).stack().emit();
             } else if (isTraceOrBranchEnabled()) {
                 out().println("[Throw] " + location + ":" + line + " @D=" + d);
             }
@@ -481,7 +486,7 @@ public class LoggingAgent {
     }
 
     /** Mode exit: emitted at method exit (normal return only). Decrements depth after logging. */
-    public static void logExit(String location) {
+    public static void logExit(String location, String desc) {
         int d = DEPTH.get();
         guarded(() -> {
             if (Boolean.getBoolean(PROP_JSON)) {
@@ -489,6 +494,7 @@ public class LoggingAgent {
                 new JsonEvent(T_EXIT)
                         .str(F_CLS, sep >= 0 ? location.substring(0, sep)  : location)
                         .str(F_M,   sep >= 0 ? location.substring(sep + 2) : "")
+                        .str(F_DESC, desc)
                         .num(F_DEPTH, d).emit();
             } else if (isTraceOrBranchEnabled()) {
                 out().println("[Exit] " + location + " @D=" + d);
@@ -803,7 +809,8 @@ public class LoggingAgent {
             // Skip enter/exit instrumentation for synthetic/bridge methods and static initializers.
             boolean doEnterExit = !name.equals("<clinit>")
                     && (access & (Opcodes.ACC_SYNTHETIC | Opcodes.ACC_BRIDGE)) == 0;
-            return new LoggingMethodVisitor(mv, targetMethods, className, name, doEnterExit, hook);
+            return new LoggingMethodVisitor(
+                    mv, targetMethods, className, name, descriptor, doEnterExit, hook);
         }
     }
 
@@ -815,7 +822,8 @@ public class LoggingAgent {
         private static final String LOG_NULL_BRANCH_DESC   = "(Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;)V";
         private static final String LOG_CMP_BRANCH_DESC    = "(IILjava/lang/String;ILjava/lang/String;)V";
         private static final String LOG_REF_CMP_BRANCH_DESC = "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;)V";
-        private static final String LOG_ENTER_EXIT_DESC    = "(Ljava/lang/String;)V";
+        private static final String LOG_ENTER_EXIT_DESC    = "(Ljava/lang/String;Ljava/lang/String;)V";
+        private static final String LOG_THROW_DESC         = "(Ljava/lang/String;ILjava/lang/String;)V";
         private static final String LOG_TABLE_SWITCH_DESC  = "(ILjava/lang/String;III)V";
         // logLookupSwitch(int key, String location, int line, String keyList) — same shape as logBranch.
         private static final String LOG_LOOKUP_SWITCH_DESC  = LOG_BRANCH_DESC;
@@ -827,16 +835,18 @@ public class LoggingAgent {
 
         private final Set<String> targetMethods;
         private final String locationLabel;
+        private final String methodDesc;
         private final boolean doEnterExit;
         private final CallHookBinding hook;
         private int currentLine = 0;
 
         LoggingMethodVisitor(MethodVisitor mv, Set<String> targetMethods,
-                             String className, String methodName, boolean doEnterExit,
-                             CallHookBinding hook) {
+                             String className, String methodName, String methodDesc,
+                             boolean doEnterExit, CallHookBinding hook) {
             super(Opcodes.ASM9, mv);
             this.targetMethods = targetMethods;
             this.locationLabel = className + "::" + methodName;
+            this.methodDesc    = methodDesc;
             this.doEnterExit   = doEnterExit;
             this.hook          = hook;
         }
@@ -847,6 +857,7 @@ public class LoggingAgent {
             super.visitCode();
             if (doEnterExit) {
                 mv.visitLdcInsn(locationLabel);
+                mv.visitLdcInsn(methodDesc);
                 mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logEnter",
                         LOG_ENTER_EXIT_DESC, false);
             }
@@ -864,14 +875,16 @@ public class LoggingAgent {
                     case Opcodes.DRETURN:
                     case Opcodes.ARETURN:
                         mv.visitLdcInsn(locationLabel);
+                        mv.visitLdcInsn(methodDesc);
                         mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logExit",
                                 LOG_ENTER_EXIT_DESC, false);
                         break;
                     case Opcodes.ATHROW:
                         mv.visitLdcInsn(locationLabel);
                         mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                        mv.visitLdcInsn(methodDesc);
                         mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logThrow",
-                                LOG_LINE_DESC, false);
+                                LOG_THROW_DESC, false);
                         break;
                     default:
                         break;

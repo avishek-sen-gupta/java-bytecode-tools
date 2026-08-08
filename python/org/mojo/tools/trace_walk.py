@@ -86,3 +86,87 @@ def read_events(lines: Iterable[str]) -> tuple[Event, ...]:
     payloads = (_payload(line) for line in lines)
     objects = (p for p in payloads if p.startswith("{"))
     return tuple(_event_of(json.loads(p)) for p in objects)
+
+
+class ExitKind(Enum):
+    NORMAL = "normal"
+    THREW = "threw"
+    UNTERMINATED = "unterminated"
+
+
+@dataclass(frozen=True)
+class Step:
+    line: int
+    site: int
+
+
+@dataclass(frozen=True)
+class CallSite:
+    line: int
+    site: int
+    target: MethodId
+    callees: tuple["Invocation", ...] = ()
+
+
+@dataclass(frozen=True)
+class Invocation:
+    method: MethodId
+    body: tuple[Step | CallSite, ...] = ()
+    exit_kind: ExitKind = ExitKind.UNTERMINATED
+
+
+@dataclass
+class _Frame:
+    """One open invocation. Mutable by design: the imperative shell of the walk."""
+
+    method: MethodId
+    body: list
+    pending: MethodId
+
+
+def _close(frame: _Frame, exit_kind: ExitKind) -> Invocation:
+    return Invocation(frame.method, tuple(frame.body), exit_kind)
+
+
+def _attach(stack: list[_Frame], done: Invocation, roots: list[Invocation]) -> None:
+    """Hang a finished invocation on its caller's most recent call site, or on the roots."""
+    if not stack:
+        roots.append(done)
+        return
+    caller = stack[-1]
+    if (
+        caller.body
+        and isinstance(caller.body[-1], CallSite)
+        and not caller.body[-1].callees
+    ):
+        site = caller.body[-1]
+        caller.body[-1] = CallSite(site.line, site.site, site.target, (done,))
+        return
+    caller.body.append(CallSite(0, 0, NO_METHOD, (done,)))
+
+
+def build_walk(events: Iterable[Event]) -> tuple[Invocation, ...]:
+    """Reconstruct the invocation tree from an ordered event stream.
+
+    Frames left open at end of stream become UNTERMINATED rather than being dropped: a hard kill
+    loses the trace's buffered tail, and discarding those frames would hide the very execution
+    being investigated.
+    """
+    stack: list[_Frame] = []
+    roots: list[Invocation] = []
+
+    for event in events:
+        if event.kind is EventKind.ENTER:
+            stack.append(_Frame(event.method, [], NO_METHOD))
+        elif event.kind is EventKind.TRACE and stack:
+            stack[-1].body.append(Step(event.line, event.site))
+        elif event.kind is EventKind.CALL and stack:
+            stack[-1].body.append(CallSite(event.line, event.site, event.target, ()))
+        elif event.kind in (EventKind.EXIT, EventKind.THROW) and stack:
+            kind = ExitKind.THREW if event.kind is EventKind.THROW else ExitKind.NORMAL
+            _attach(stack[:-1], _close(stack.pop(), kind), roots)
+
+    while stack:
+        _attach(stack[:-1], _close(stack.pop(), ExitKind.UNTERMINATED), roots)
+
+    return tuple(roots)

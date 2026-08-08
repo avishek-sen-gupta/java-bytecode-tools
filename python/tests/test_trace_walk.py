@@ -3,9 +3,14 @@
 import json
 
 from org.mojo.tools.trace_walk import (
+    CallSite,
     Event,
     EventKind,
+    ExitKind,
+    Invocation,
     MethodId,
+    Step,
+    build_walk,
     read_events,
 )
 
@@ -109,3 +114,137 @@ class TestReadEvents:
             EventKind.CALL,
             EventKind.EXIT,
         )
+
+
+# ── build_walk ────────────────────────────────────────────────────────────────
+
+
+class TestBuildWalk:
+    def _walk(self, *raw: dict):
+        return build_walk(read_events(_ndjson(*raw)))
+
+    def test_a_single_invocation_keeps_its_steps_in_order(self):
+        (inv,) = self._walk(_enter(), _step(14, 0), _step(15, 1), _exit())
+        assert inv.method == MethodId("com.example.C", "work", "(I)V")
+        assert inv.exit_kind == ExitKind.NORMAL
+        assert inv.body == (Step(14, 0), Step(15, 1))
+
+    def test_a_call_to_an_instrumented_method_nests_the_callee_at_its_call_site(self):
+        (inv,) = self._walk(
+            _enter(),
+            _step(14, 0),
+            _call(15, 1),
+            _enter(cls="com.example.B", m="record", depth=2),
+            _step(20, 0, cls="com.example.B", m="record", depth=2),
+            _exit(cls="com.example.B", m="record", depth=2),
+            _exit(),
+        )
+        assert [type(item).__name__ for item in inv.body] == ["Step", "CallSite"]
+        call = inv.body[1]
+        assert (call.line, call.site) == (15, 1)
+        assert call.target == MethodId("com/example/B", "record", "(I)V")
+
+        (callee,) = call.callees
+        assert callee.method == MethodId("com.example.B", "record", "(I)V")
+        assert callee.body == (Step(20, 0),)
+
+    def test_a_call_to_an_uninstrumented_method_has_no_callee(self):
+        (inv,) = self._walk(
+            _enter(),
+            _call(15, 1, owner="java/io/PrintStream", name="println"),
+            _exit(),
+        )
+        call = inv.body[0]
+        assert call.target == MethodId("java/io/PrintStream", "println", "(I)V")
+        assert call.callees == ()
+
+    def test_the_runtime_class_of_a_callee_may_differ_from_the_call_sites_owner(self):
+        # Virtual dispatch: the call site names the static type, the callee its runtime class.
+        (inv,) = self._walk(
+            _enter(),
+            _call(
+                15, 1, owner="java/util/List", name="add", desc="(Ljava/lang/Object;)Z"
+            ),
+            _enter(
+                cls="java.util.ArrayList",
+                m="add",
+                desc="(Ljava/lang/Object;)Z",
+                depth=2,
+            ),
+            _exit(
+                cls="java.util.ArrayList",
+                m="add",
+                desc="(Ljava/lang/Object;)Z",
+                depth=2,
+            ),
+            _exit(),
+        )
+        call = inv.body[0]
+        assert call.target.cls == "java/util/List"
+        assert call.callees[0].method.cls == "java.util.ArrayList"
+
+    def test_a_throwing_invocation_is_marked_as_such(self):
+        (inv,) = self._walk(
+            _enter(),
+            _step(14, 0),
+            {
+                "t": "throw",
+                "cls": "com.example.C",
+                "m": "work",
+                "desc": "(I)V",
+                "l": 14,
+                "depth": 1,
+            },
+        )
+        assert inv.exit_kind == ExitKind.THREW
+        assert inv.body == (Step(14, 0),)
+
+    def test_a_frame_still_open_at_end_of_stream_is_kept_and_marked_unterminated(self):
+        # A hard kill loses the buffered tail. Dropping the frame would under-report exactly the
+        # crash being investigated.
+        (inv,) = self._walk(_enter(), _step(14, 0))
+        assert inv.exit_kind == ExitKind.UNTERMINATED
+        assert inv.body == (Step(14, 0),)
+
+    def test_an_unterminated_callee_stays_nested_under_its_caller(self):
+        (inv,) = self._walk(
+            _enter(),
+            _call(15, 1),
+            _enter(cls="com.example.B", m="record", depth=2),
+            _step(20, 0, cls="com.example.B", m="record", depth=2),
+        )
+        assert inv.exit_kind == ExitKind.UNTERMINATED
+        (callee,) = inv.body[0].callees
+        assert callee.exit_kind == ExitKind.UNTERMINATED
+        assert callee.body == (Step(20, 0),)
+
+    def test_repeated_calls_at_one_site_each_get_their_own_entry(self):
+        (inv,) = self._walk(
+            _enter(),
+            _call(15, 1),
+            _enter(cls="com.example.B", m="record", depth=2),
+            _exit(cls="com.example.B", m="record", depth=2),
+            _call(15, 1),
+            _enter(cls="com.example.B", m="record", depth=2),
+            _exit(cls="com.example.B", m="record", depth=2),
+            _exit(),
+        )
+        assert len(inv.body) == 2
+        assert all(c.site == 1 for c in inv.body)
+        assert all(len(c.callees) == 1 for c in inv.body)
+
+    def test_several_top_level_invocations_are_all_returned(self):
+        walk = self._walk(_enter(), _exit(), _enter(m="other"), _exit(m="other"))
+        assert [i.method.method for i in walk] == ["work", "other"]
+
+    def test_an_enter_with_no_preceding_call_still_nests_by_depth(self):
+        # Mode 1/7 probes and the first frame produce enters with no call event before them.
+        (inv,) = self._walk(
+            _enter(),
+            _enter(cls="com.example.B", m="record", depth=2),
+            _exit(cls="com.example.B", m="record", depth=2),
+            _exit(),
+        )
+        (call,) = inv.body
+        assert call.target == MethodId("", "", "")
+        assert call.callees[0].method.method == "record"

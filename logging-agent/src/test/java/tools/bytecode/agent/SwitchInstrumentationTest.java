@@ -36,6 +36,11 @@ class SwitchInstrumentationTest {
 
   private static final int SPARSE_SWITCH_LINE = 30;
 
+  /** Source line of the `default:` arm's statement — the label a switch jumps to when unmatched. */
+  private static final int DENSE_DEFAULT_LINE = 24;
+
+  private static final int SPARSE_DEFAULT_LINE = 38;
+
   private PrintStream realErr;
   private ByteArrayOutputStream captured;
 
@@ -82,7 +87,9 @@ class SwitchInstrumentationTest {
                 + FIXTURE
                 + "\",\"m\":\"dense\",\"l\":"
                 + DENSE_SWITCH_LINE
-                + ",\"op\":\"TABLESWITCH\",\"key\":2,\"arm\":1,\"depth\":1}"),
+                + ",\"op\":\"TABLESWITCH\",\"key\":2,\"arm\":1,\"targetLine\":"
+                + DENSE_DEFAULT_LINE
+                + ",\"depth\":1}"),
         branchEvents());
   }
 
@@ -99,7 +106,9 @@ class SwitchInstrumentationTest {
                 + FIXTURE
                 + "\",\"m\":\"dense\",\"l\":"
                 + DENSE_SWITCH_LINE
-                + ",\"op\":\"TABLESWITCH\",\"key\":9,\"arm\":-1,\"depth\":1}"),
+                + ",\"op\":\"TABLESWITCH\",\"key\":9,\"arm\":-1,\"targetLine\":"
+                + DENSE_DEFAULT_LINE
+                + ",\"depth\":1}"),
         branchEvents());
   }
 
@@ -111,7 +120,8 @@ class SwitchInstrumentationTest {
     invokeFixture("dense", 1);
 
     // case 1 is the first arm: min == 1, so arm == 0, not 1.
-    assertEquals(List.of("\"key\":1,\"arm\":0"), branchFields());
+    assertEquals(
+        List.of("\"key\":1,\"arm\":0,\"targetLine\":" + DENSE_DEFAULT_LINE), branchFields());
   }
 
   // --- LOOKUPSWITCH ---
@@ -129,7 +139,9 @@ class SwitchInstrumentationTest {
                 + FIXTURE
                 + "\",\"m\":\"sparse\",\"l\":"
                 + SPARSE_SWITCH_LINE
-                + ",\"op\":\"LOOKUPSWITCH\",\"key\":500,\"arm\":1,\"depth\":1}"),
+                + ",\"op\":\"LOOKUPSWITCH\",\"key\":500,\"arm\":1,\"targetLine\":"
+                + SPARSE_DEFAULT_LINE
+                + ",\"depth\":1}"),
         branchEvents());
   }
 
@@ -140,7 +152,8 @@ class SwitchInstrumentationTest {
 
     invokeFixture("sparse", 7);
 
-    assertEquals(List.of("\"key\":7,\"arm\":-1"), branchFields());
+    assertEquals(
+        List.of("\"key\":7,\"arm\":-1,\"targetLine\":" + SPARSE_DEFAULT_LINE), branchFields());
   }
 
   @Test
@@ -150,7 +163,8 @@ class SwitchInstrumentationTest {
 
     invokeFixture("sparse", 50000);
 
-    assertEquals(List.of("\"key\":50000,\"arm\":2"), branchFields());
+    assertEquals(
+        List.of("\"key\":50000,\"arm\":2,\"targetLine\":" + SPARSE_DEFAULT_LINE), branchFields());
   }
 
   // --- exactly one probe fires per switch execution ---
@@ -164,7 +178,11 @@ class SwitchInstrumentationTest {
     invoke(fixture, "dense", 3);
     invoke(fixture, "sparse", 5);
 
-    assertEquals(List.of("\"key\":3,\"arm\":2", "\"key\":5,\"arm\":0"), branchFields());
+    assertEquals(
+        List.of(
+            "\"key\":3,\"arm\":2,\"targetLine\":" + DENSE_DEFAULT_LINE,
+            "\"key\":5,\"arm\":0,\"targetLine\":" + SPARSE_DEFAULT_LINE),
+        branchFields());
   }
 
   // --- text mode ---
@@ -276,7 +294,7 @@ class SwitchInstrumentationTest {
         .toList();
   }
 
-  /** Just the key/arm fields of every branch event — for assertions where the line is incidental. */
+  /** The key/arm/targetLine fields of every branch event — where the source line is incidental. */
   private List<String> branchFields() {
     return branchEvents().stream()
         .map(

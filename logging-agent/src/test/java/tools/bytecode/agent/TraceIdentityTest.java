@@ -1,6 +1,7 @@
 package tools.bytecode.agent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -8,6 +9,8 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -43,6 +46,7 @@ class TraceIdentityTest {
     System.setErr(realErr);
     System.clearProperty("logging.agent.json");
     System.clearProperty("logging.agent.trace");
+    System.clearProperty("logging.agent.branch");
     LoggingAgent.HOOK = new NoCallHook();
     LoggingAgent.DEPTH.set(0);
   }
@@ -175,6 +179,59 @@ class TraceIdentityTest {
     assertEquals(sites.stream().distinct().toList(), sites, "sites must be distinct: " + sites);
   }
 
+  @Test
+  void branch_events_carry_the_line_control_reaches_when_the_jump_is_taken() throws Exception {
+    System.setProperty("logging.agent.json", "true");
+    System.setProperty("logging.agent.branch", "true");
+
+    Class<?> fixture = instrumentedFixture();
+    fixture
+        .getMethod("oneLineIf", int.class)
+        .invoke(fixture.getDeclaredConstructor().newInstance(), -1);
+
+    // n > 0 is false, so the jump IS taken and control reaches the `return total;` line.
+    List<String> events = eventsOfMethod("oneLineIf", "branch");
+    assertEquals(1, events.size(), String.join("\n", stderrLines()));
+    assertTrue(events.get(0).contains("\"taken\":true"), events.get(0));
+    assertEquals(
+        returnLineOf("oneLineIf"), Integer.parseInt(numField(events.get(0), "targetLine")));
+  }
+
+  @Test
+  void the_target_line_is_the_same_whichever_way_the_branch_goes() throws Exception {
+    System.setProperty("logging.agent.json", "true");
+    System.setProperty("logging.agent.branch", "true");
+
+    Class<?> fixture = instrumentedFixture();
+    fixture
+        .getMethod("oneLineIf", int.class)
+        .invoke(fixture.getDeclaredConstructor().newInstance(), 5);
+
+    // targetLine is a static property of the instruction; only `taken` varies at runtime.
+    List<String> events = eventsOfMethod("oneLineIf", "branch");
+    assertTrue(events.get(0).contains("\"taken\":false"), events.get(0));
+    assertEquals(
+        returnLineOf("oneLineIf"), Integer.parseInt(numField(events.get(0), "targetLine")));
+  }
+
+  /** Source line of `return total;` in the named fixture method. */
+  private int returnLineOf(String method) throws IOException {
+    List<String> src =
+        Files.readAllLines(Path.of("src/test/java/tools/bytecode/agent/fixtures/HookFixture.java"));
+    int start = 0;
+    for (int i = 0; i < src.size(); i++) {
+      if (src.get(i).contains(method + "(int n)")) {
+        start = i;
+      }
+    }
+    for (int i = start; i < src.size(); i++) {
+      if (src.get(i).contains("return total;")) {
+        return i + 1;
+      }
+    }
+    throw new IllegalStateException("no `return total;` after " + method);
+  }
+
   private String callTarget(String event) {
     return field(event, "targetOwner")
         + "|"
@@ -210,7 +267,8 @@ class TraceIdentityTest {
   }
 
   private Class<?> instrumentedFixture() throws IOException, ClassNotFoundException {
-    ClassReader cr = new ClassReader(fixtureBytes());
+    byte[] bytes = fixtureBytes();
+    ClassReader cr = new ClassReader(bytes);
     ClassWriter cw =
         new ClassWriter(ClassWriter.COMPUTE_FRAMES) {
           @Override
@@ -219,7 +277,8 @@ class TraceIdentityTest {
           }
         };
     cr.accept(
-        new LoggingAgent.LoggingClassVisitor(cw, Set.of(), new NoCallHook()),
+        new LoggingAgent.LoggingClassVisitor(
+            cw, Set.of(), new NoCallHook(), LoggingAgent.jumpTargetLines(bytes)),
         ClassReader.SKIP_FRAMES);
     return new FixtureLoader(getClass().getClassLoader(), FIXTURE, cw.toByteArray())
         .loadClass(FIXTURE);

@@ -23,4 +23,13 @@ public class HookFixture extends HookBase {
   public String nested(int id, String label, long size) {
     return record(id, record(id, label, size), size);
   }
+
+  /** A one-line if whose arm contains no call — the case line steps alone cannot resolve. */
+  public int oneLineIf(int n) {
+    int total = 0;
+    if (n > 0) {
+      total = total + n;
+    }
+    return total;
+  }
 }

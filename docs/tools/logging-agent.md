@@ -160,11 +160,11 @@ With `json=true`, each event is a JSON object on stderr, prefixed `[J]`:
 [J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
 [J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":42,"site":3,"depth":1}
 [J] {"t":"call","cls":"com.example.MyClass","m":"myMethod","l":88,"site":4,"targetOwner":"com/example/B","targetName":"record","targetDesc":"(ILjava/lang/String;J)Ljava/lang/String;","depth":2}
-[J] {"t":"branch","cls":"...","m":"...","l":58,"op":"IFEQ","val":0,"taken":true,"depth":1}
-[J] {"t":"branch","cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"depth":1}
-[J] {"t":"branch","cls":"...","m":"...","l":111,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"depth":1}
-[J] {"t":"branch","cls":"...","m":"...","l":72,"op":"TABLESWITCH","key":2,"arm":1,"depth":1}
-[J] {"t":"branch","cls":"...","m":"...","l":81,"op":"LOOKUPSWITCH","key":22,"arm":-1,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":58,"op":"IFEQ","val":0,"taken":true,"targetLine":63,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"targetLine":104,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":111,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"targetLine":118,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":72,"op":"TABLESWITCH","key":2,"arm":1,"targetLine":86,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":81,"op":"LOOKUPSWITCH","key":22,"arm":-1,"targetLine":95,"depth":1}
 [J] {"t":"sql","method":"prepareStatement","sql":"SELECT ...","depth":1}
 [J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
 [J] {"t":"throw","cls":"com.example.MyClass","m":"myMethod","l":123,"desc":"(I)Ljava/lang/String;","depth":1}
@@ -175,6 +175,16 @@ bytecode: the source file name is a property of the class, not of any execution 
 appears exactly once per instrumented class, however many times the class is used. A class compiled
 without debug information carries no `SourceFile` attribute and produces no `class` event — there is
 no source file to name. Its human-readable form is `[Class] com.example.MyClass MyClass.java`.
+
+The `targetLine` field on `branch` is the source line control reaches when the jump is taken, and
+`0` when the jump's target carries no line information (a synthetic tail). For a switch it is the
+line of the `default` label — the per-arm destinations are already conveyed by `arm`. It is a
+**static property of the instruction**: two executions of the same branch always report the same
+`targetLine`, and only `taken` varies. That removes the need to assume a jump polarity downstream —
+`taken: true` means control went to `targetLine`, `taken: false` means it fell through — which
+matters because javac's polarity is construct-dependent: an `if` and a `while` jump away from the
+guarded block, while a `do { } while (c)` back-edge jumps into it. `targetLine` is JSON-only; the
+human-readable branch line is unchanged.
 
 The `desc` field on `enter`, `exit` and `throw` is the JVM method descriptor of the method the event
 came from, so overloads, lambdas and synthetic methods sharing a name are told apart without guessing.

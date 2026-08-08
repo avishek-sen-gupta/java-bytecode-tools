@@ -8,6 +8,7 @@ from tree_sitter import Language, Parser
 
 from org.mojo.tools.java_src_cfg import (
     CfgBlock,
+    CfgConstruct,
     CfgEdge,
     MethodCfg,
     _BuildContext,
@@ -3538,3 +3539,72 @@ class TestAnonymousClassMethodIsAddressableViaLineHint:
         all_texts = [s["text"] for b in cfg.blocks for s in b.stmts]
         assert any("go" in t for t in all_texts)
         assert any("wait_" in t for t in all_texts)
+
+
+# ── structure tree ────────────────────────────────────────────────────────────
+
+
+class TestStructure:
+    def _cfg(self, src: str, method: str = "m"):
+        tree = _parse(src)
+        return build_method_cfg(tree.root_node, src.encode(), "C", method)
+
+    def test_a_method_with_no_control_flow_has_a_bare_method_root(self):
+        cfg = self._cfg(
+            "class C {\n"
+            "  void m() {\n"
+            "    int x = 1;\n"
+            "    foo(x);\n"
+            "  }\n"
+            "}\n"
+        )
+        assert cfg.structure.kind == "method"
+        assert cfg.structure.line == 2
+        assert cfg.structure.parts == ()
+        assert cfg.structure.children == ()
+
+    def test_structure_is_present_in_the_json_even_when_empty(self):
+        cfg = self._cfg("class C {\n  void m() {\n    foo();\n  }\n}\n")
+        structure = cfg_to_json(cfg)["trace"]["structure"]
+        assert structure == {
+            "kind": "method",
+            "line": 2,
+            "parts": {},
+            "children": [],
+        }
+
+    def test_open_and_close_nest_constructs_on_the_stack(self):
+        b = _Builder()
+        b.open_construct("method", 1)
+        b.open_construct("loop:while", 3)
+        b.set_part("body", "B2")
+        b.open_construct("if", 4)
+        b.set_part("then", "B3")
+        b.close_construct()
+        b.close_construct()
+        b.close_construct()
+
+        root = b.to_cfg("C", "m").structure
+        loop = root.children[0]
+        assert (loop.kind, loop.line, loop.parts) == (
+            "loop:while",
+            3,
+            (("body", "B2"),),
+        )
+        assert [c.kind for c in loop.children] == ["if"]
+        assert loop.children[0].parts == (("then", "B3"),)
+
+    def test_set_part_applies_to_the_innermost_open_construct(self):
+        b = _Builder()
+        b.open_construct("method", 1)
+        b.open_construct("loop:for", 2)
+        b.open_construct("if", 3)
+        b.set_part("then", "B9")
+        b.close_construct()
+        b.set_part("body", "B4")
+        b.close_construct()
+        b.close_construct()
+
+        loop = b.to_cfg("C", "m").structure.children[0]
+        assert loop.parts == (("body", "B4"),)
+        assert loop.children[0].parts == (("then", "B9"),)

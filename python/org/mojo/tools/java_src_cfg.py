@@ -66,12 +66,29 @@ class CfgRegion:
 
 
 @dataclass(frozen=True)
+class CfgConstruct:
+    """A source control-flow construct and its nesting.
+
+    Separate from CfgRegion because the two answer different questions. A region is a flat,
+    non-overlapping claim used to tag a block with one kind; constructs nest, so one block sits
+    inside a loop and an if at once. Merging them would make add_region's exclusive claim drop the
+    outer construct.
+    """
+
+    kind: str  # "method", "if", "switch", "loop:while", "loop:for", "loop:do"
+    line: int
+    parts: tuple[tuple[str, str], ...] = ()  # role -> entry block id
+    children: tuple["CfgConstruct", ...] = ()
+
+
+@dataclass(frozen=True)
 class MethodCfg:
     class_name: str
     method_name: str
     blocks: tuple[CfgBlock, ...]
     edges: tuple[CfgEdge, ...]
     regions: tuple[CfgRegion, ...] = ()
+    structure: CfgConstruct = CfgConstruct("method", 0)
 
 
 # ── Build context ─────────────────────────────────────────────────────────────
@@ -119,6 +136,8 @@ class _Builder:
         self._regions: list[CfgRegion] = []
         self._throwing: set[str] = set()
         self._claimed: set[str] = set()
+        self._construct_stack: list[dict] = []
+        self._structure = CfgConstruct("method", 0)
 
     def new_block(self) -> str:
         bid = f"B{self._counter}"
@@ -173,12 +192,39 @@ class _Builder:
         self._claimed.update(fresh)
         self._regions.append(CfgRegion(kind, tuple(fresh)))
 
+    def open_construct(self, kind: str, line: int) -> None:
+        self._construct_stack.append(
+            {"kind": kind, "line": line, "parts": [], "children": []}
+        )
+
+    def set_part(self, role: str, block_id: str) -> None:
+        """Bind a role to its entry block on the innermost open construct."""
+        self._construct_stack[-1]["parts"].append((role, block_id))
+
+    def close_construct(self) -> None:
+        frame = self._construct_stack.pop()
+        node = CfgConstruct(
+            frame["kind"],
+            frame["line"],
+            tuple(frame["parts"]),
+            tuple(frame["children"]),
+        )
+        if self._construct_stack:
+            self._construct_stack[-1]["children"].append(node)
+        else:
+            self._structure = node
+
     def to_cfg(self, class_name: str, method_name: str) -> MethodCfg:
         blocks = tuple(
             CfgBlock(bid, tuple(self._block_stmts[bid])) for bid in self._block_order
         )
         return MethodCfg(
-            class_name, method_name, blocks, tuple(self._edges), tuple(self._regions)
+            class_name,
+            method_name,
+            blocks,
+            tuple(self._edges),
+            tuple(self._regions),
+            self._structure,
         )
 
 
@@ -1385,6 +1431,7 @@ def build_method_cfg(
     builder = _Builder()
     entry = builder.new_block()
     ctx = _BuildContext(builder=builder, source=source)
+    ctx.builder.open_construct("method", method_node.start_point[0] + 1)
     if method_node.type == "lambda_expression" and body.type != "block":
         # Expression-bodied lambda (`x -> expr`): the expression is an implicit return.
         # Expand any branching it contains, then attach its text where evaluation lands.
@@ -1395,6 +1442,7 @@ def build_method_cfg(
         # `constructor_body` (whose statement children `_block_children` filters the same
         # way). A block-bodied lambda lands here too.
         _build_stmts(_block_children(body), entry, ctx)
+    ctx.builder.close_construct()
     return builder.to_cfg(class_name, method_name)
 
 
@@ -1403,6 +1451,15 @@ def _edge_dict(e: CfgEdge) -> dict:
     if e.label:
         d["label"] = e.label
     return d
+
+
+def _construct_json(c: CfgConstruct) -> dict:
+    return {
+        "kind": c.kind,
+        "line": c.line,
+        "parts": dict(c.parts),
+        "children": [_construct_json(child) for child in c.children],
+    }
 
 
 def cfg_to_json(cfg: MethodCfg) -> dict:
@@ -1417,6 +1474,7 @@ def cfg_to_json(cfg: MethodCfg) -> dict:
             "blocks": blocks,
             "edges": edges,
             "regions": regions,
+            "structure": _construct_json(cfg.structure),
             "traps": [],
             "children": [],
         }

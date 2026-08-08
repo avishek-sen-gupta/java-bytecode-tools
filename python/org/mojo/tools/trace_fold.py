@@ -99,23 +99,37 @@ class Run:
     decisions: tuple
 
 
-def _pass_signature(group: Iterable[dict]) -> str:
-    """A digest of one loop pass -- the decisions its body made, nested children included."""
+def _pass_signature(entry: dict, body: list[dict]) -> str:
+    """A digest of one loop pass -- the decisions it made and the calls it made.
+
+    The calls are part of it because two passes that took the same arm and called different methods
+    did not do the same thing. A decisions-only digest folds them into one run and the difference
+    disappears from the output entirely, which is the failure the deep signature exists to prevent.
+    """
+    items = [body[i] for i in entry.get("items", [])]
     payload = json.dumps(
-        tuple(decision_shape(d) for d in group), separators=(",", ":"), default=str
+        (
+            tuple(decision_shape(d) for d in _pass_decisions(entry)),
+            tuple(_call_shape(c) for c in _calls(items)),
+        ),
+        separators=(",", ":"),
+        default=str,
     )
     return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
-def runs_of(decision: dict) -> tuple[Run, ...]:
+def runs_of(decision: dict, body: list[dict]) -> tuple[Run, ...]:
     """Group a loop's consecutive identical passes into runs.
 
     Consecutive rather than bucketed: `999x A, 1x B` says an anomaly existed, `1-36 A, 37 B,
     38-1000 A` says where it was. A run carries the decisions of its first pass, which by
     construction are the decisions of every pass in it.
+
+    `body` is the enclosing invocation's, which each pass names by index -- that is where the calls
+    a pass made are read from.
     """
     groups = decision.get("passes", [])
-    signatures = [_pass_signature(_pass_decisions(p)) for p in groups]
+    signatures = [_pass_signature(entry, body) for entry in groups]
     starts = [
         i for i, sig in enumerate(signatures) if i == 0 or sig != signatures[i - 1]
     ]
@@ -143,27 +157,27 @@ def _degraded(runs: tuple[Run, ...], passes: list, split_ratio: float) -> bool:
     return len(runs) > split_ratio * len(passes)
 
 
-def _fold_decision(decision: dict, split_ratio: float) -> dict:
-    runs = runs_of(decision)
+def _fold_decision(decision: dict, body: list[dict], split_ratio: float) -> dict:
+    runs = runs_of(decision, body)
     degraded = _degraded(runs, decision.get("passes", []), split_ratio)
     kept = {key: value for key, value in decision.items() if key != "passes"}
     return {
         **kept,
         "children": [
-            _fold_decision(c, split_ratio) for c in decision.get("children", [])
+            _fold_decision(c, body, split_ratio) for c in decision.get("children", [])
         ],
-        "runs": [] if degraded else [_run_json(run, split_ratio) for run in runs],
+        "runs": [] if degraded else [_run_json(run, body, split_ratio) for run in runs],
         "degraded": degraded,
         "distinctPasses": len(runs),
     }
 
 
-def _run_json(run: Run, split_ratio: float) -> dict:
+def _run_json(run: Run, body: list[dict], split_ratio: float) -> dict:
     return {
         "first": run.first,
         "last": run.last,
         "signature": run.signature,
-        "decisions": [_fold_decision(d, split_ratio) for d in run.decisions],
+        "decisions": [_fold_decision(d, body, split_ratio) for d in run.decisions],
     }
 
 
@@ -177,10 +191,13 @@ def _fold_item(item: dict, split_ratio: float) -> dict:
 
 
 def _fold_invocation(inv: dict, split_ratio: float) -> dict:
+    body = inv.get("body", [])
     return {
         **inv,
         "signature": signature(inv),
-        "decisions": [_fold_decision(d, split_ratio) for d in inv.get("decisions", [])],
+        "decisions": [
+            _fold_decision(d, body, split_ratio) for d in inv.get("decisions", [])
+        ],
         "body": [_fold_item(item, split_ratio) for item in inv.get("body", [])],
     }
 

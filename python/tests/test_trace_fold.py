@@ -25,6 +25,11 @@ def _decision(kind="if", line=3, taken=(), iterations=0, passes=(), children=())
     }
 
 
+def _steps(n):
+    """A body of n items, one per loop pass, none of them calls."""
+    return [{"what": "step", "line": 4, "site": i, "block": "B1"} for i in range(n)]
+
+
 def _pass(decisions=(), items=()):
     return {"decisions": list(decisions), "items": list(items)}
 
@@ -118,25 +123,26 @@ class TestRuns:
         )
 
     def test_uniform_passes_collapse_to_one_run(self):
-        runs = runs_of(self._loop([["then"]] * 1000))
+        runs = runs_of(self._loop([["then"]] * 1000), _steps(1000))
         assert [(r.first, r.last) for r in runs] == [(1, 1000)]
 
     def test_a_single_divergent_pass_is_broken_out_with_its_position(self):
         arms = [["then"]] * 36 + [["else"]] + [["then"]] * 963
-        runs = runs_of(self._loop(arms))
+        runs = runs_of(self._loop(arms), _steps(len(arms)))
         assert [(r.first, r.last) for r in runs] == [(1, 36), (37, 37), (38, 1000)]
 
     def test_runs_either_side_of_an_anomaly_share_a_signature(self):
         arms = [["then"]] * 3 + [["else"]] + [["then"]] * 3
-        first, odd, last = runs_of(self._loop(arms))
+        first, odd, last = runs_of(self._loop(arms), _steps(len(arms)))
         assert first.signature == last.signature
         assert odd.signature != first.signature
 
     def test_a_loop_that_never_ran_has_no_runs(self):
-        assert runs_of(_decision(kind="loop:for", iterations=0)) == ()
+        assert runs_of(_decision(kind="loop:for", iterations=0), []) == ()
 
     def test_alternating_passes_produce_a_run_each(self):
-        runs = runs_of(self._loop([["then"], ["else"], ["then"], ["else"]]))
+        arms = [["then"], ["else"], ["then"], ["else"]]
+        runs = runs_of(self._loop(arms), _steps(len(arms)))
         assert [(r.first, r.last) for r in runs] == [(1, 1), (2, 2), (3, 3), (4, 4)]
 
 
@@ -152,7 +158,9 @@ class TestDegradation:
         )
 
     def test_a_loop_whose_passes_all_differ_is_reported_as_degraded(self):
-        folded = fold({"roots": [_inv(decisions=[self._accumulator(100)])]})
+        folded = fold(
+            {"roots": [_inv(decisions=[self._accumulator(100)], body=_steps(100))]}
+        )
         loop = folded["roots"][0]["decisions"][0]
         assert loop["degraded"] is True
         assert loop["distinctPasses"] == 100
@@ -166,7 +174,7 @@ class TestDegradation:
                 _pass([_decision(line=4, taken=["then"])], [i]) for i in range(100)
             ],
         )
-        folded = fold({"roots": [_inv(decisions=[uniform])]})
+        folded = fold({"roots": [_inv(decisions=[uniform], body=_steps(100))]})
         loop = folded["roots"][0]["decisions"][0]
         assert loop["degraded"] is False
         assert len(loop["runs"]) == 1
@@ -181,7 +189,45 @@ class TestDegradation:
                 _pass([_decision(line=4, taken=a)], [i]) for i, a in enumerate(arms)
             ],
         )
-        strict = fold({"roots": [_inv(decisions=[loop])]}, split_ratio=0.4)
-        lax = fold({"roots": [_inv(decisions=[loop])]}, split_ratio=0.9)
+        strict = fold(
+            {"roots": [_inv(decisions=[loop], body=_steps(6))]}, split_ratio=0.4
+        )
+        lax = fold({"roots": [_inv(decisions=[loop], body=_steps(6))]}, split_ratio=0.9)
         assert strict["roots"][0]["decisions"][0]["degraded"] is True
         assert lax["roots"][0]["decisions"][0]["degraded"] is False
+
+
+class TestPassCalls:
+    def _body(self, targets):
+        return [
+            {
+                "what": "call",
+                "line": 4,
+                "site": 0,
+                "block": "B1",
+                "target": {"cls": "C", "method": t, "desc": "()V"},
+                "callees": [],
+            }
+            for t in targets
+        ]
+
+    def _loop(self, targets):
+        return _decision(
+            kind="loop:for",
+            iterations=len(targets),
+            passes=[_pass([], [i]) for i in range(len(targets))],
+        )
+
+    def test_passes_calling_different_methods_do_not_fold_together(self):
+        # Same arm every pass; only the callee differs. A decisions-only signature would report
+        # one run and hide the anomaly entirely.
+        targets = ["step"] * 3 + ["hiccup"] + ["step"] * 3
+        runs = runs_of(self._loop(targets), self._body(targets))
+
+        assert [(r.first, r.last) for r in runs] == [(1, 3), (4, 4), (5, 7)]
+
+    def test_passes_calling_the_same_method_fold(self):
+        targets = ["step"] * 7
+        runs = runs_of(self._loop(targets), self._body(targets))
+
+        assert [(r.first, r.last) for r in runs] == [(1, 7)]

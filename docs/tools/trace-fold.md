@@ -16,7 +16,7 @@ It is pure computation over the projected JSON. No CFGs, no source, no trace.
 
 ## Input
 
-A `trace-project` output. Each body item's `block` and each loop decision's `passes` are what the fold reads; both are produced by `trace-project` and require nothing extra at capture time beyond what that tool already demands.
+A `trace-project` output. Each body item's `block` and each loop decision's `passes` — their `decisions` and the `items` they name in the invocation's `body` — are what the fold reads; both are produced by `trace-project` and require nothing extra at capture time beyond what that tool already demands.
 
 ## Output Schema
 
@@ -42,7 +42,7 @@ The projected walk, with `signature` added to every invocation and each decision
 ```
 
 - `signature` — a 16-hex-character digest of the invocation's whole execution shape.
-- `runs` — one entry per maximal stretch of consecutive passes sharing a pass signature. `first` and `last` are **1-based and inclusive**, so they read the way a person counts iterations. `decisions` holds the folded decisions of the run's first pass, which by construction are the decisions of every pass in it. Empty for a construct with no loop body, and empty when `degraded`.
+- `runs` — one entry per maximal stretch of consecutive passes sharing a pass signature. A pass signature covers the decisions the pass made **and the calls it made**, read from the body items the pass names in `items`: two passes that took the same arm but called different methods are not the same pass, and a decisions-only signature would fold them into one run and delete the difference from the output. `first` and `last` are **1-based and inclusive**, so they read the way a person counts iterations. `decisions` holds the folded decisions of the run's first pass, which by construction are the decisions of every pass in it. Empty for a construct with no loop body, and empty when `degraded`.
 - `degraded` — `true` when the fold **declined to summarise**. It does not mean the loop was uniform; it means the opposite, and `runs` is empty for that reason rather than for lack of iterations.
 - `distinctPasses` — the number of runs the loop would have produced, reported whether or not they were emitted, so a degraded loop still says how badly it fragmented.
 

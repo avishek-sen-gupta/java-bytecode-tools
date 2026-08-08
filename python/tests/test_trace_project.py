@@ -1,6 +1,12 @@
 """Tests for trace_project: resolving trace steps onto source CFG blocks."""
 
-from org.mojo.tools.trace_project import Cfg, cfg_of, resolve_blocks
+from org.mojo.tools.trace_project import (
+    Cfg,
+    Decision,
+    cfg_of,
+    decisions_of,
+    resolve_blocks,
+)
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -99,3 +105,115 @@ class TestResolveBlocks:
 
     def test_no_steps_resolves_to_nothing(self):
         assert resolve_blocks(cfg_of(_trace({"B0": [10]}, [])), ()) == ()
+
+
+# ── decisions_of ──────────────────────────────────────────────────────────────
+
+
+def _construct(kind, line, parts, children=()):
+    return {
+        "kind": kind,
+        "line": line,
+        "parts": parts,
+        "children": [dict(c) for c in children],
+    }
+
+
+class TestDecisionsOf:
+    def test_an_if_reports_the_arm_whose_entry_block_was_visited(self):
+        structure = _construct(
+            "method", 1, {}, [_construct("if", 3, {"then": "B3", "else": "B4"})]
+        )
+        (decision,) = decisions_of(structure, ("B0", "B3", "B5"))
+        assert (decision.kind, decision.line) == ("if", 3)
+        assert decision.taken == ("then",)
+
+    def test_an_if_taken_both_ways_across_the_invocation_reports_both(self):
+        structure = _construct(
+            "method", 1, {}, [_construct("if", 3, {"then": "B3", "else": "B4"})]
+        )
+        (decision,) = decisions_of(structure, ("B3", "B4"))
+        assert decision.taken == ("then", "else")
+
+    def test_a_construct_never_entered_is_reported_with_nothing_taken(self):
+        structure = _construct(
+            "method", 1, {}, [_construct("if", 3, {"then": "B3", "else": "B4"})]
+        )
+        (decision,) = decisions_of(structure, ("B0", "B9"))
+        assert decision.taken == ()
+        assert decision.iterations == 0
+
+    def test_a_loop_counts_header_visits_as_iterations(self):
+        structure = _construct(
+            "method",
+            1,
+            {},
+            [_construct("loop:while", 3, {"header": "B1", "body": "B2", "exit": "B7"})],
+        )
+        (decision,) = decisions_of(
+            structure, ("B0", "B1", "B2", "B1", "B2", "B1", "B7")
+        )
+        assert decision.kind == "loop:while"
+        assert decision.iterations == 3
+        assert set(decision.taken) == {"header", "body", "exit"}
+
+    def test_a_loop_whose_body_never_ran_reports_the_header_but_no_body(self):
+        structure = _construct(
+            "method",
+            1,
+            {},
+            [_construct("loop:while", 3, {"header": "B1", "body": "B2", "exit": "B7"})],
+        )
+        (decision,) = decisions_of(structure, ("B0", "B1", "B7"))
+        assert decision.iterations == 1
+        assert set(decision.taken) == {"header", "exit"}
+
+    def test_nesting_is_preserved(self):
+        structure = _construct(
+            "method",
+            1,
+            {},
+            [
+                _construct(
+                    "loop:while",
+                    3,
+                    {"header": "B1", "body": "B2", "exit": "B7"},
+                    [_construct("if", 4, {"then": "B3"})],
+                )
+            ],
+        )
+        (loop,) = decisions_of(structure, ("B1", "B2", "B3", "B1", "B7"))
+        assert loop.iterations == 2
+        (inner,) = loop.children
+        assert (inner.kind, inner.line, inner.taken) == ("if", 4, ("then",))
+
+    def test_a_switch_reports_only_the_arms_that_ran(self):
+        structure = _construct(
+            "method",
+            1,
+            {},
+            [_construct("switch", 3, {"arm:0": "B3", "arm:1": "B4", "default": "B5"})],
+        )
+        (decision,) = decisions_of(structure, ("B0", "B4"))
+        assert decision.taken == ("arm:1",)
+
+    def test_role_order_follows_the_structure_not_the_visit_order(self):
+        # parts are declared then/else; visiting else first must not reorder them, or two
+        # invocations taking the same arms in different orders would look different.
+        structure = _construct(
+            "method", 1, {}, [_construct("if", 3, {"then": "B3", "else": "B4"})]
+        )
+        assert decisions_of(structure, ("B4", "B3"))[0].taken == ("then", "else")
+
+    def test_unresolved_steps_do_not_inflate_a_non_loop_constructs_iterations(self):
+        # An unresolved step contributes "" to visited. A construct with no header role must not
+        # count those as iterations.
+        structure = _construct(
+            "method", 1, {}, [_construct("if", 3, {"then": "B3", "else": "B4"})]
+        )
+        (decision,) = decisions_of(structure, ("B3", "", "", ""))
+        assert decision.iterations == 0
+
+    def test_the_method_root_itself_produces_no_decision(self):
+        structure = _construct("method", 1, {}, [])
+        assert decisions_of(structure, ("B0",)) == ()

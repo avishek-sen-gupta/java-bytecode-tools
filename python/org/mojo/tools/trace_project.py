@@ -72,3 +72,40 @@ def resolve_blocks(cfg: Cfg, lines: Iterable[int]) -> tuple[str, ...]:
         if found:
             current = found
     return tuple(resolved)
+
+
+@dataclass(frozen=True)
+class Decision:
+    kind: str
+    line: int
+    taken: tuple[str, ...]
+    iterations: int
+    children: tuple["Decision", ...]
+
+
+def _decision_of(node: dict, visited: tuple[str, ...]) -> Decision:
+    parts = node.get("parts", {})
+    seen = set(visited)
+    return Decision(
+        kind=node.get("kind", ""),
+        line=node.get("line", 0),
+        taken=tuple(role for role, block in parts.items() if block in seen),
+        iterations=visited.count(parts["header"]) if "header" in parts else 0,
+        children=tuple(
+            _decision_of(child, visited) for child in node.get("children", [])
+        ),
+    )
+
+
+def decisions_of(structure: dict, visited: tuple[str, ...]) -> tuple[Decision, ...]:
+    """Decisions for every construct beneath the method root, nesting preserved.
+
+    A construct that was never entered is still reported, with taken=(). Dropping it would make
+    "this branch never ran" indistinguishable from "this branch does not exist".
+
+    A construct with no header role scores 0 iterations rather than counting NO_BLOCK: an
+    unresolved step contributes "" to visited, so counting it would report phantom iterations.
+    """
+    return tuple(
+        _decision_of(child, visited) for child in structure.get("children", [])
+    )

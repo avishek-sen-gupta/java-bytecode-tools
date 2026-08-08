@@ -1,6 +1,6 @@
 # trace-project — Invocation Tree onto Source CFG Blocks
 
-Takes a [`trace-walk`](trace-walk.md) invocation tree and resolves each invocation's line steps onto the blocks of that method's source CFG, built by [`java-src-cfg`](java-src-cfg.md). Every invocation gains a `visited` block sequence and a `decisions` list saying which if-arm ran, which switch-arm, and how many times each loop header was evaluated.
+Takes a [`trace-walk`](trace-walk.md) invocation tree and resolves each invocation's line steps onto the blocks of that method's source CFG, built by [`java-src-cfg`](java-src-cfg.md). Every invocation gains a `visited` block sequence and a `decisions` list saying which if-arm ran, which switch-arm, and how many times each loop body executed.
 
 **Invocation:** `uv run --project python trace-project --walk walk.json --source-dir src [options]`
 
@@ -34,7 +34,7 @@ The walk, unchanged, with three fields added to every invocation:
   "visited": ["B3", "B2", "B4", "B3", "B2", "B3", ""],
   "cfgMissing": false,
   "decisions": [
-    {"kind": "loop:for", "line": 6, "taken": ["header", "body"], "iterations": 6,
+    {"kind": "loop:for", "line": 6, "taken": ["header", "body"], "iterations": 5,
      "children": [{"kind": "if", "line": 7, "taken": ["then"], "iterations": 0,
                    "children": []}]}
   ]
@@ -42,7 +42,7 @@ The walk, unchanged, with three fields added to every invocation:
 ```
 
 - `visited` — the blocks execution passed through, in order. Every `step` in `body` contributes one entry; a `call` or a `branch` contributes one too when it identifies a block the steps alone did not reach, so a block can appear twice when two kinds of evidence name it.
-- `decisions` — one entry per construct in the CFG's `structure` tree, nesting preserved. `taken` lists the construct's role names (`then`, `else`, `arm:0`, `header`, `body`, `exit`, …) whose entry block appears in `visited`, in the order the structure declares them, not the order they were visited. `iterations` counts how many times a loop's `header` block appears in `visited`, and is `0` for anything without a `header` role. An empty `taken` means the construct did not run — see below on why it never means "could not tell".
+- `decisions` — one entry per construct in the CFG's `structure` tree, nesting preserved. `taken` lists the construct's role names (`then`, `else`, `arm:0`, `header`, `body`, `exit`, …) whose entry block appears in `visited`, in the order the structure declares them, not the order they were visited. `iterations` counts how many times the loop's **body** executed — occurrences of the `body` role's entry block in `visited` — and is `0` for anything without a `body` role. It is deliberately **fewer than the number of condition evaluations**: a loop tests its condition once more than it runs its body, and that final evaluation is what ends the loop, so it belongs to no iteration. An empty `taken` means the construct did not run — see below on why it never means "could not tell".
 - `cfgMissing` — `true` when no CFG could be built. The invocation is still emitted, with `visited: []` and `decisions: []`: a missing CFG must not delete evidence that the method ran. A CFG is missing when the source file cannot be found, or when the name is overloaded — a bytecode descriptor cannot be matched to a source declaration, and projecting onto the wrong overload is worse than reporting nothing.
 
 ### Steps resolve by following CFG successors, not by a line lookup
@@ -106,14 +106,15 @@ uv run --project python trace-project --walk walk.json --source-dir "$WORK" --ou
 `run`'s steps are `[6, 7, 6, 7, 6, 7, 6, 7, 6, 7, 6, 9]` and project to:
 
 ```
-visited   ['B3', 'B2', 'B4', 'B3', 'B2', 'B3', 'B2', 'B4', 'B3', 'B2', 'B3', 'B2', 'B4', 'B3', '']
-decisions loop:for@6  taken=[header, body]  iterations=6
+visited   ['B3', 'B2', 'B4', 'B4', 'B3', 'B2', 'B5', 'B3', 'B2', 'B4', 'B4', 'B3',
+           'B2', 'B5', 'B3', 'B2', 'B4', 'B4', 'B3', '']
+decisions loop:for@6  taken=[header, body]  iterations=5
             if@7      taken=[then]          iterations=0
 ```
 
 Three things in that output are worth reading carefully.
 
-**`iterations` is 6, not 5.** The header `i < limit` is evaluated once per iteration *plus* once more to fail the test, so six evaluations for `limit=5`. `javac` attributes both the condition and the `i++` update to line 6, and the agent emits one step per line change, so the trace carries exactly six line-6 steps — one per header evaluation.
+**`iterations` is 5, not 6.** The body ran five times, once per value of `i`. The header `i < limit` was evaluated *six* times — once per iteration plus once more to fail the test and end the loop — and the trace shows that: `javac` attributes both the condition and the `i++` update to line 6, and the agent emits one step per line change, so there are exactly six line-6 steps. `iterations` reports body executions, so it is one fewer.
 
 **The `if` reports `taken: ["then"]` from the call events, not the steps.** The condition `i % 2 == 0` and the body `add(i)` are both line 7, so the line-7 steps all resolve to the condition block and `B4` would never appear. The trace also carries a `call` naming `add` on exactly the three iterations the arm ran, and only `B4`'s source text invokes `add`. Had the arm called nothing, `-Dlogging.agent.branch=true` would have supplied the same answer from the branch events.
 

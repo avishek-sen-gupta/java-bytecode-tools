@@ -147,7 +147,8 @@ class TestDecisionsOf:
         assert decision.taken == ()
         assert decision.iterations == 0
 
-    def test_a_loop_counts_header_visits_as_iterations(self):
+    def test_a_loop_counts_body_entries_as_iterations(self):
+        # Three header evaluations, two body entries: the third evaluation is what ended the loop.
         structure = _construct(
             "method",
             1,
@@ -158,19 +159,8 @@ class TestDecisionsOf:
             structure, ("B0", "B1", "B2", "B1", "B2", "B1", "B7")
         )
         assert decision.kind == "loop:while"
-        assert decision.iterations == 3
+        assert decision.iterations == 2
         assert set(decision.taken) == {"header", "body", "exit"}
-
-    def test_a_loop_whose_body_never_ran_reports_the_header_but_no_body(self):
-        structure = _construct(
-            "method",
-            1,
-            {},
-            [_construct("loop:while", 3, {"header": "B1", "body": "B2", "exit": "B7"})],
-        )
-        (decision,) = decisions_of(structure, ("B0", "B1", "B7"))
-        assert decision.iterations == 1
-        assert set(decision.taken) == {"header", "exit"}
 
     def test_nesting_is_preserved(self):
         structure = _construct(
@@ -187,7 +177,7 @@ class TestDecisionsOf:
             ],
         )
         (loop,) = decisions_of(structure, ("B1", "B2", "B3", "B1", "B7"))
-        assert loop.iterations == 2
+        assert loop.iterations == 1
         (inner,) = loop.children
         assert (inner.kind, inner.line, inner.taken) == ("if", 4, ("then",))
 
@@ -217,6 +207,34 @@ class TestDecisionsOf:
         )
         (decision,) = decisions_of(structure, ("B3", "", "", ""))
         assert decision.iterations == 0
+
+    def test_iterations_counts_body_executions_not_header_evaluations(self):
+        # A for loop evaluates its condition once more than it runs its body -- the last evaluation
+        # is what ends the loop. Counting header visits reports one iteration too many.
+        structure = _construct(
+            "method",
+            1,
+            {},
+            [_construct("loop:for", 3, {"header": "B1", "body": "B2", "exit": "B7"})],
+        )
+        visited = ("B1", "B2", "B1", "B2", "B1", "B2", "B1", "B7")
+
+        (decision,) = decisions_of(structure, visited)
+
+        assert decision.iterations == 3
+
+    def test_a_loop_whose_body_never_ran_reports_zero_iterations(self):
+        structure = _construct(
+            "method",
+            1,
+            {},
+            [_construct("loop:while", 3, {"header": "B1", "body": "B2", "exit": "B7"})],
+        )
+
+        (decision,) = decisions_of(structure, ("B0", "B1", "B7"))
+
+        assert decision.iterations == 0
+        assert set(decision.taken) == {"header", "exit"}
 
     def test_the_method_root_itself_produces_no_decision(self):
         structure = _construct("method", 1, {}, [])

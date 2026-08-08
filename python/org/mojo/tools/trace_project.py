@@ -239,7 +239,7 @@ def _decision_of(node: dict, visited: tuple[str, ...]) -> Decision:
         kind=node.get("kind", ""),
         line=node.get("line", 0),
         taken=tuple(role for role, block in parts.items() if block in seen),
-        iterations=visited.count(parts["header"]) if "header" in parts else 0,
+        iterations=visited.count(parts["body"]) if "body" in parts else 0,
         children=tuple(
             _decision_of(child, visited) for child in node.get("children", [])
         ),
@@ -252,7 +252,10 @@ def decisions_of(structure: dict, visited: tuple[str, ...]) -> tuple[Decision, .
     A construct that was never entered is still reported, with taken=(). Dropping it would make
     "this branch never ran" indistinguishable from "this branch does not exist".
 
-    A construct with no header role scores 0 iterations rather than counting NO_BLOCK: an
+    `iterations` counts entries to the body, not evaluations of the header: a `for` loop tests its
+    condition once more than it runs its body, and that last test is what ends the loop.
+
+    A construct with no body role scores 0 iterations rather than counting NO_BLOCK: an
     unresolved step contributes "" to visited, so counting it would report phantom iterations.
 
     An empty `taken` means the construct did not run. It never means "could not tell": branch

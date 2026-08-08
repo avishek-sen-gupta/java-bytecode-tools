@@ -1,8 +1,8 @@
 """Turn the logging-agent's NDJSON trace into an invocation tree.
 
 The agent emits a flat, ordered event stream. This reconstructs the call structure that produced
-it: one node per invocation, carrying its ordered body of line steps and call sites, with callee
-invocations attached at the call site that produced them.
+it: one node per invocation, carrying its ordered body of line steps, call sites and branch
+outcomes, with callee invocations attached at the call site that produced them.
 
 Reading is deliberately tolerant of the stderr stream's framing -- the agent's own banner lines and
 the "[J] " prefix it uses when events share stderr with the traced application.
@@ -29,6 +29,7 @@ class EventKind(Enum):
     THROW = "throw"
     TRACE = "trace"
     CALL = "call"
+    BRANCH = "branch"
     OTHER = ""
 
 
@@ -54,6 +55,8 @@ class Event:
     depth: int
     target: MethodId
     file: str
+    taken: bool = False
+    target_line: int = 0
 
 
 def _method_of(raw: dict) -> MethodId:
@@ -77,6 +80,8 @@ def _event_of(raw: dict) -> Event:
         depth=raw.get("depth", 0),
         target=_target_of(raw),
         file=raw.get("file", ""),
+        taken=raw.get("taken", False),
+        target_line=raw.get("targetLine", 0),
     )
 
 
@@ -115,9 +120,16 @@ class CallSite:
 
 
 @dataclass(frozen=True)
+class Branch:
+    line: int
+    taken: bool
+    target_line: int
+
+
+@dataclass(frozen=True)
 class Invocation:
     method: MethodId
-    body: tuple[Step | CallSite, ...] = ()
+    body: tuple[Step | CallSite | Branch, ...] = ()
     exit_kind: ExitKind = ExitKind.UNTERMINATED
 
 
@@ -167,6 +179,8 @@ def build_walk(events: Iterable[Event]) -> tuple[Invocation, ...]:
             stack[-1].body.append(Step(event.line, event.site))
         elif event.kind is EventKind.CALL and stack:
             stack[-1].body.append(CallSite(event.line, event.site, event.target, ()))
+        elif event.kind is EventKind.BRANCH and stack:
+            stack[-1].body.append(Branch(event.line, event.taken, event.target_line))
         elif event.kind in (EventKind.EXIT, EventKind.THROW) and stack:
             kind = ExitKind.THREW if event.kind is EventKind.THROW else ExitKind.NORMAL
             _attach(stack[:-1], _close(stack.pop(), kind), roots)
@@ -191,6 +205,13 @@ def _method_json(m: MethodId) -> dict:
 def _item_json(item) -> dict:
     if isinstance(item, Step):
         return {"what": "step", "line": item.line, "site": item.site}
+    if isinstance(item, Branch):
+        return {
+            "what": "branch",
+            "line": item.line,
+            "taken": item.taken,
+            "targetLine": item.target_line,
+        }
     return {
         "what": "call",
         "line": item.line,

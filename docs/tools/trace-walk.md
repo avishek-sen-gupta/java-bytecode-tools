@@ -21,7 +21,7 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
      -cp classes demo.Demo 2> trace.ndjson
 ```
 
-The walk needs `enter`/`exit`/`throw` events for the frame structure, `trace` events for line steps, `call` events for call sites, and `class` events for the source-file mapping. The agent writes these to stderr interleaved with its own banner lines and a `[J] ` prefix; both are stripped on read, so the raw stderr capture can be passed straight in.
+The walk needs `enter`/`exit`/`throw` events for the frame structure, `trace` events for line steps, `call` events for call sites, `class` events for the source-file mapping, and — when branch mode was on — `branch` events for conditional-jump outcomes. The agent writes these to stderr interleaved with its own banner lines and a `[J] ` prefix; both are stripped on read, so the raw stderr capture can be passed straight in.
 
 ## Output Schema
 
@@ -34,6 +34,7 @@ The walk needs `enter`/`exit`/`throw` events for the frame structure, `trace` ev
       "exitKind": "normal",
       "body": [
         {"what": "step", "line": 14, "site": 0},
+        {"what": "branch", "line": 14, "taken": true, "targetLine": 20},
         {"what": "call", "line": 15, "site": 1,
          "target": {"cls": "com/example/B", "method": "record", "desc": "(I)V"},
          "callees": [ { "…nested invocation…" } ]}
@@ -48,6 +49,8 @@ The walk needs `enter`/`exit`/`throw` events for the frame structure, `trace` ev
 `exitKind` is one of `normal`, `threw`, or `unterminated`. An `unterminated` invocation is a frame still open when the stream ended: a hard kill loses the trace's buffered tail, and such frames are kept rather than dropped, because discarding them would hide exactly the execution being investigated.
 
 `callees` holds zero or one invocation. It is empty when the target was not instrumented — there is no `enter` event for it, so there is nothing to attach.
+
+A `branch` body item records one conditional jump: `taken` is that execution's outcome, and `targetLine` is the source line control reaches when the jump is taken (`0` when the target carries no line information). `targetLine` is a static property of the instruction — only `taken` varies between executions. Branch items appear **only** when the trace was captured with `-Dlogging.agent.branch=true`; without that flag the body contains steps and calls alone.
 
 ### `target.cls` and `method.cls` are different namings of different things
 

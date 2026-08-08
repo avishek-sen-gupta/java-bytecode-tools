@@ -3,6 +3,7 @@
 import json
 
 from org.mojo.tools.trace_walk import (
+    Branch,
     CallSite,
     Event,
     EventKind,
@@ -96,7 +97,7 @@ class TestReadEvents:
 
     def test_unknown_event_types_become_other_rather_than_failing(self):
         (event,) = read_events(
-            _ndjson({"t": "branch", "cls": "com.example.C", "m": "work"})
+            _ndjson({"t": "unheard-of", "cls": "com.example.C", "m": "work"})
         )
         assert event.kind == EventKind.OTHER
 
@@ -358,3 +359,45 @@ class TestCli:
         main(["--input", str(trace), "--output", str(out_path)])
 
         assert json.loads(out_path.read_text())["roots"][0]["exitKind"] == "normal"
+
+
+# ── branch events ─────────────────────────────────────────────────────────────
+
+
+def _branch(line, taken, target_line, cls="com.example.C", m="work", depth=1):
+    return {
+        "t": "branch",
+        "cls": cls,
+        "m": m,
+        "l": line,
+        "op": "IFNE",
+        "taken": taken,
+        "targetLine": target_line,
+        "depth": depth,
+    }
+
+
+class TestBranchEvents:
+    def test_a_branch_becomes_a_body_item_between_the_steps_around_it(self):
+        (inv,) = build_walk(
+            read_events(
+                _ndjson(
+                    _enter(), _step(14, 0), _branch(14, True, 20), _step(20, 1), _exit()
+                )
+            )
+        )
+        assert inv.body == (Step(14, 0), Branch(14, True, 20), Step(20, 1))
+
+    def test_the_outcome_and_target_are_both_kept(self):
+        (inv,) = build_walk(
+            read_events(_ndjson(_enter(), _branch(14, False, 20), _exit()))
+        )
+        (branch,) = inv.body
+        assert (branch.taken, branch.target_line) == (False, 20)
+
+    def test_a_branch_appears_in_the_json_body(self):
+        events = read_events(_ndjson(_enter(), _branch(14, True, 20), _exit()))
+        out = walk_to_json(build_walk(events), source_files(events))
+        assert out["roots"][0]["body"] == [
+            {"what": "branch", "line": 14, "taken": True, "targetLine": 20}
+        ]

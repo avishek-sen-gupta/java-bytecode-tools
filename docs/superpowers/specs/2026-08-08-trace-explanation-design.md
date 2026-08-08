@@ -127,22 +127,25 @@ Steps resolve by **following CFG successors from the block execution is currentl
 global line lookup: several blocks can report one source line, so `line -> block` is not a function
 and any global match could claim a block ran that never did.
 
-**Amendment: an arm can be unobservable, and that is not the same as untaken.** The trace records
-lines, not blocks. When a construct's arm shares every one of its lines with a block that *was*
-visited, the arm leaves no trace of its own. `if (c) { a(); }` written on one line puts the
-condition and the then-arm on line *n*; the single line-*n* step resolves to the condition, and the
-arm's block never appears. Observed on a real trace: the arm reported `taken: []` while `add(i)` had
-demonstrably executed three times.
+**Amendment: the projection must consume all three event streams, not just line steps.**
 
-Reporting that as untaken is a live defect, not a limitation — it makes "definitely did not run"
-and "cannot tell" the same value, and the fold downstream would sign them identically. Decisions
-therefore carry a separate `ambiguous` list: roles whose entry block was not visited but whose lines
-are wholly covered by visited blocks. Confirmed to discriminate — moving the same arm onto its own
-line yields `taken: ["then"], ambiguous: []`.
+An earlier version resolved only `trace` (line) events and concluded that a one-line
+`if (c) { f(); }` was inherently ambiguous — the condition and the arm share a source line, javac
+emits a single `LineNumberTable` entry, so the arm's block never appeared in the resolved sequence.
+That conclusion was wrong. It was an artifact of reading one of the three streams the agent emits.
 
-This is the `site` field's eventual purpose, but `site` cannot resolve it today: javac emits one
-`LineNumberTable` entry for the whole single-line statement, so only one probe fires and there is no
-second site to distinguish. The information is absent from the bytecode, not merely unread.
+- **`call` events** name the invoked method. Only the arm's block invokes `f`, so the call resolves
+  the arm exactly. Verified on a real trace: the call appears on precisely the three iterations
+  where the arm ran, and resolution now reports `taken: ["then"]`.
+- **`branch` events** carry the opcode, operand values and outcome, and settle even an arm with no
+  call in it — `IFNE val=0 taken=false` on the iterations that entered the arm, `taken=true` on
+  those that skipped it. Consuming them requires resolving bytecode-versus-source polarity (javac
+  inverts `if (x > 0)` to `IFLE`), which is a deliberate decision, not an inference to make casually.
+
+The projection currently resolves `trace` and `call`. An `ambiguous` list survives for the narrow
+residue — a one-line arm containing no call, with branch mode off — but it is a statement about
+which streams were captured, never about the trace being indeterminate. A deterministic program and
+its source do not produce an ambiguous trace.
 
 **Sign bottom-up**, in one post-order pass:
 

@@ -10,10 +10,11 @@ considered, and a loop's revisit of its header falls out naturally.
 import argparse
 import json
 import logging
+import re
 import sys
 from collections import deque
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from tree_sitter import Parser
@@ -36,11 +37,27 @@ NO_BLOCK = ""
 NO_PATH = Path("")
 
 
+_CALLED_NAME = re.compile(r"\b(\w+)\s*\(")
+
+
 @dataclass(frozen=True)
 class Cfg:
     entry: str
     lines: dict[str, frozenset[int]]
     successors: dict[str, tuple[str, ...]]
+    calls: dict[str, frozenset[str]] = field(default_factory=dict)
+
+
+def _called_names(stmts: list[dict]) -> frozenset[str]:
+    """Method names this block's source text invokes.
+
+    Lets a call event pick between blocks reporting the same source line: in
+    `if (c) { add(i); }` the condition and the arm are both on that line, but only the arm's text
+    invokes `add`.
+    """
+    return frozenset(
+        name for s in stmts for name in _CALLED_NAME.findall(s.get("text", ""))
+    )
 
 
 def cfg_of(trace: dict) -> Cfg:
@@ -54,6 +71,7 @@ def cfg_of(trace: dict) -> Cfg:
         entry=blocks[0]["id"] if blocks else NO_BLOCK,
         lines=lines,
         successors={bid: tuple(succ) for bid, succ in successors.items()},
+        calls={b["id"]: _called_names(b.get("stmts", [])) for b in blocks},
     )
 
 
@@ -75,6 +93,56 @@ def _nearest_with_line(cfg: Cfg, start: str, line: int) -> str:
             return block
         queue.extend(cfg.successors.get(block, ()))
     return NO_BLOCK
+
+
+def _nearest_calling(cfg: Cfg, start: str, line: int, name: str) -> str:
+    """Closest block reporting `line` whose source text invokes `name`."""
+    seen = {start}
+    queue = deque(cfg.successors.get(start, ()))
+    while queue:
+        block = queue.popleft()
+        if block in seen:
+            continue
+        seen.add(block)
+        if line in cfg.lines.get(block, frozenset()) and name in cfg.calls.get(
+            block, frozenset()
+        ):
+            return block
+        queue.extend(cfg.successors.get(block, ()))
+    return NO_BLOCK
+
+
+def resolve_body(cfg: Cfg, items: Iterable[dict]) -> tuple[str, ...]:
+    """Resolve an invocation's body -- steps AND calls -- onto blocks.
+
+    A call event is evidence that a block was entered. Where a line step alone cannot separate two
+    blocks reporting the same line, the call's target name usually can: only one of them invokes it.
+    Resolving steps alone made a one-line `if (c) { f(); }` look untaken while `f` demonstrably ran.
+    """
+    resolved: list[str] = []
+    current = cfg.entry
+    for item in items:
+        line = item.get("line", 0)
+        name = item.get("target", {}).get("method", "")
+        if item.get("what", "") == "call" and name:
+            if line in cfg.lines.get(current, frozenset()) and name in cfg.calls.get(
+                current, frozenset()
+            ):
+                resolved.append(current)
+                continue
+            found = _nearest_calling(cfg, current, line, name)
+            if found:
+                resolved.append(found)
+                current = found
+                continue
+        if line in cfg.lines.get(current, frozenset()):
+            resolved.append(current)
+            continue
+        found = _nearest_with_line(cfg, current, line)
+        resolved.append(found)
+        if found:
+            current = found
+    return tuple(resolved)
 
 
 def resolve_blocks(cfg: Cfg, lines: Iterable[int]) -> tuple[str, ...]:
@@ -195,11 +263,8 @@ def _project_invocation(inv: dict, cfgs: dict) -> dict:
     if not trace:
         return {**inv, "body": body, "visited": [], "decisions": [], "cfgMissing": True}
 
-    steps = tuple(
-        item["line"] for item in inv.get("body", []) if item.get("what", "") == "step"
-    )
     cfg = cfg_of(trace)
-    visited = resolve_blocks(cfg, steps)
+    visited = resolve_body(cfg, inv.get("body", []))
     return {
         **inv,
         "body": body,

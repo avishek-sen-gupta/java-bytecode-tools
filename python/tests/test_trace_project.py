@@ -351,3 +351,123 @@ class TestAmbiguousArms:
         (decision,) = decisions_of(structure, ("B2",))
 
         assert decision.ambiguous == ()
+
+
+class TestCallsResolveBlocks:
+    """Call events are evidence of block entry, not decoration.
+
+    `if (c) { f(); }` on one line puts the condition and the arm on the same source line, so the
+    line steps alone cannot separate them -- but the trace also carries a call event naming `f`,
+    and only the arm's block invokes `f`. The trace is not ambiguous; ignoring half of it was.
+    """
+
+    def _if_on_one_line(self):
+        # B0 header@6, B2 condition@7, B4 then-arm@7 calling add, B5 exit@9.
+        return {
+            "class": "C",
+            "method": "run",
+            "blocks": [
+                {"id": "B0", "stmts": [{"line": 6, "text": "i < limit"}]},
+                {"id": "B2", "stmts": [{"line": 7, "text": "i % 2 == 0"}]},
+                {"id": "B4", "stmts": [{"line": 7, "text": "add(i);"}]},
+                {"id": "B5", "stmts": [{"line": 9, "text": "return;"}]},
+            ],
+            "edges": [
+                {"fromBlock": "B0", "toBlock": "B2"},
+                {"fromBlock": "B2", "toBlock": "B4", "label": "T"},
+                {"fromBlock": "B2", "toBlock": "B0", "label": "F"},
+                {"fromBlock": "B4", "toBlock": "B0"},
+                {"fromBlock": "B0", "toBlock": "B5"},
+            ],
+            "structure": _construct(
+                "method",
+                5,
+                {},
+                [
+                    _construct(
+                        "loop:for",
+                        6,
+                        {"header": "B0", "body": "B2", "exit": "B5"},
+                        [_construct("if", 7, {"then": "B4"})],
+                    )
+                ],
+            ),
+        }
+
+    def _body(self, arm_ran: bool):
+        items = [
+            {"what": "step", "line": 6, "site": 0},
+            {"what": "step", "line": 7, "site": 1},
+        ]
+        if arm_ran:
+            items.append(
+                {
+                    "what": "call",
+                    "line": 7,
+                    "site": 2,
+                    "target": {"cls": "C", "method": "add", "desc": "(I)V"},
+                    "callees": [],
+                }
+            )
+        return items
+
+    def _decisions(self, arm_ran: bool):
+        walk = {
+            "sources": {},
+            "roots": [
+                {
+                    "method": {"cls": "C", "method": "run", "desc": "(I)V"},
+                    "exitKind": "normal",
+                    "body": self._body(arm_ran),
+                }
+            ],
+        }
+        out = project_walk(walk, {("C", "run", "(I)V"): self._if_on_one_line()})
+        return out["roots"][0]
+
+    def test_a_call_proves_the_one_line_arm_ran(self):
+        root = self._decisions(arm_ran=True)
+        assert "B4" in root["visited"]
+        if_decision = root["decisions"][0]["children"][0]
+        assert if_decision["taken"] == ["then"]
+
+    def test_without_the_call_the_arm_is_definitively_not_taken(self):
+        root = self._decisions(arm_ran=False)
+        assert "B4" not in root["visited"]
+        if_decision = root["decisions"][0]["children"][0]
+        assert if_decision["taken"] == []
+
+    def test_a_call_in_the_current_block_does_not_advance_the_cursor(self):
+        # `f();` alone emits a line step and a call event for the SAME statement. The block must
+        # absorb both rather than treating the call as evidence of moving on.
+        cfg = {
+            "class": "C",
+            "method": "m",
+            "blocks": [
+                {"id": "B0", "stmts": [{"line": 3, "text": "f();"}]},
+                {"id": "B1", "stmts": [{"line": 4, "text": "g();"}]},
+            ],
+            "edges": [{"fromBlock": "B0", "toBlock": "B1"}],
+            "structure": _construct("method", 2, {}, []),
+        }
+        walk = {
+            "sources": {},
+            "roots": [
+                {
+                    "method": {"cls": "C", "method": "m", "desc": "()V"},
+                    "exitKind": "normal",
+                    "body": [
+                        {"what": "step", "line": 3, "site": 0},
+                        {
+                            "what": "call",
+                            "line": 3,
+                            "site": 1,
+                            "target": {"cls": "C", "method": "f", "desc": "()V"},
+                            "callees": [],
+                        },
+                    ],
+                }
+            ],
+        }
+        out = project_walk(walk, {("C", "m", "()V"): cfg})
+        assert out["roots"][0]["visited"] == ["B0", "B0"]

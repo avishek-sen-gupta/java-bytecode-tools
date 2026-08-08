@@ -230,30 +230,23 @@ class Decision:
     taken: tuple[str, ...]
     iterations: int
     children: tuple["Decision", ...]
-    undetermined: bool = False
 
 
-def _decision_of(node: dict, visited: tuple[str, ...], branched: bool) -> Decision:
+def _decision_of(node: dict, visited: tuple[str, ...]) -> Decision:
     parts = node.get("parts", {})
     seen = set(visited)
-    taken = tuple(role for role, block in parts.items() if block in seen)
     return Decision(
         kind=node.get("kind", ""),
         line=node.get("line", 0),
-        taken=taken,
+        taken=tuple(role for role, block in parts.items() if block in seen),
         iterations=visited.count(parts["header"]) if "header" in parts else 0,
         children=tuple(
-            _decision_of(child, visited, branched) for child in node.get("children", [])
+            _decision_of(child, visited) for child in node.get("children", [])
         ),
-        undetermined=bool(parts) and not taken and not branched,
     )
 
 
-def decisions_of(
-    structure: dict,
-    visited: tuple[str, ...],
-    branched: bool = False,
-) -> tuple[Decision, ...]:
+def decisions_of(structure: dict, visited: tuple[str, ...]) -> tuple[Decision, ...]:
     """Decisions for every construct beneath the method root, nesting preserved.
 
     A construct that was never entered is still reported, with taken=(). Dropping it would make
@@ -262,13 +255,12 @@ def decisions_of(
     A construct with no header role scores 0 iterations rather than counting NO_BLOCK: an
     unresolved step contributes "" to visited, so counting it would report phantom iterations.
 
-    `branched` says the invocation carried branch events. Without them a construct whose arms share
-    a source line can reach no role at all, and the result is marked `undetermined` -- a report that
-    the capture was incomplete, not a claim about the run.
+    An empty `taken` means the construct did not run. It never means "could not tell": branch
+    capture is a precondition (see require_branch_capture), so a trace that reaches this point
+    carries everything needed to settle every outcome.
     """
     return tuple(
-        _decision_of(child, visited, branched)
-        for child in structure.get("children", [])
+        _decision_of(child, visited) for child in structure.get("children", [])
     )
 
 
@@ -278,9 +270,31 @@ def _decision_json(d: Decision) -> dict:
         "line": d.line,
         "taken": list(d.taken),
         "iterations": d.iterations,
-        "undetermined": d.undetermined,
         "children": [_decision_json(c) for c in d.children],
     }
+
+
+def _has_branch(inv: dict) -> bool:
+    return any(
+        item.get("what", "") == "branch"
+        or any(_has_branch(c) for c in item.get("callees", []))
+        for item in inv.get("body", [])
+    )
+
+
+def require_branch_capture(walk: dict) -> None:
+    """Reject a walk that cannot settle every branch outcome.
+
+    Where a construct's arms share a source line -- `if (c) { f(); }` -- only branch events say
+    which ran. A trace captured without them cannot answer, so it is refused at the door rather
+    than producing a result with a hole in it and a field describing the hole.
+    """
+    if any(_has_branch(root) for root in walk.get("roots", [])):
+        return
+    raise ValueError(
+        "trace carries no branch events; re-run the agent with -Dlogging.agent.branch=true "
+        "(with -Dlogging.agent.json=true and -Dlogging.agent.trace=true)"
+    )
 
 
 def method_key(method: dict) -> tuple[str, str, str]:
@@ -304,14 +318,12 @@ def _project_invocation(inv: dict, cfgs: dict) -> dict:
 
     cfg = cfg_of(trace)
     visited = resolve_body(cfg, items)
-    branched = any(item.get("what", "") == "branch" for item in items)
     return {
         **inv,
         "body": body,
         "visited": list(visited),
         "decisions": [
-            _decision_json(d)
-            for d in decisions_of(trace.get("structure", {}), visited, branched)
+            _decision_json(d) for d in decisions_of(trace.get("structure", {}), visited)
         ],
         "cfgMissing": False,
     }
@@ -442,6 +454,10 @@ def main(argv: list[str] = []) -> None:
         parser.error("at least one of --source-dir or --source-root is required")
 
     walk = json.loads(Path(args.walk).read_text())
+    try:
+        require_branch_capture(walk)
+    except ValueError as incomplete:
+        parser.error(str(incomplete))
     discovered = tuple(
         p
         for root in args.source_roots

@@ -35,15 +35,14 @@ The walk, unchanged, with three fields added to every invocation:
   "cfgMissing": false,
   "decisions": [
     {"kind": "loop:for", "line": 6, "taken": ["header", "body"], "iterations": 6,
-     "undetermined": false,
      "children": [{"kind": "if", "line": 7, "taken": ["then"], "iterations": 0,
-                   "undetermined": false, "children": []}]}
+                   "children": []}]}
   ]
 }
 ```
 
 - `visited` — the blocks execution passed through, in order. Every `step` in `body` contributes one entry; a `call` or a `branch` contributes one too when it identifies a block the steps alone did not reach, so a block can appear twice when two kinds of evidence name it.
-- `decisions` — one entry per construct in the CFG's `structure` tree, nesting preserved. `taken` lists the construct's role names (`then`, `else`, `arm:0`, `header`, `body`, `exit`, …) whose entry block appears in `visited`, in the order the structure declares them, not the order they were visited. `iterations` counts how many times a loop's `header` block appears in `visited`, and is `0` for anything without a `header` role. `undetermined` flags a construct no role of which could be reached, on a trace captured without branch events — see below.
+- `decisions` — one entry per construct in the CFG's `structure` tree, nesting preserved. `taken` lists the construct's role names (`then`, `else`, `arm:0`, `header`, `body`, `exit`, …) whose entry block appears in `visited`, in the order the structure declares them, not the order they were visited. `iterations` counts how many times a loop's `header` block appears in `visited`, and is `0` for anything without a `header` role. An empty `taken` means the construct did not run — see below on why it never means "could not tell".
 - `cfgMissing` — `true` when no CFG could be built. The invocation is still emitted, with `visited: []` and `decisions: []`: a missing CFG must not delete evidence that the method ran. A CFG is missing when the source file cannot be found, or when the name is overloaded — a bytecode descriptor cannot be matched to a source declaration, and projecting onto the wrong overload is worse than reporting nothing.
 
 ### Steps resolve by following CFG successors, not by a line lookup
@@ -62,11 +61,15 @@ The target line is read rather than inferred from the edge labels because javac'
 
 Branch events are only emitted under `-Dlogging.agent.branch=true`. **Capture with that flag whenever a construct's arms share a source line and contain no call** — it is the only evidence that resolves them.
 
-### `undetermined` is a capture gap, not an indeterminate trace
+### Branch capture is required, not optional
 
-A deterministic program running over known source has a definite path through it, so the projection never reports the trace itself as unclear. `undetermined: true` says something narrower: no role of this construct could be reached, *and* the invocation carried no branch events. Re-run the capture with `-Dlogging.agent.trace=true -Dlogging.agent.branch=true` and the construct resolves.
+Where a construct's arms share a source line — `if (c) { f(); }` — only branch events settle which ran. A trace captured without `-Dlogging.agent.branch=true` cannot answer that, so it is **rejected**:
 
-With branch events present, `undetermined` is always `false` and `taken: []` means the construct genuinely did not run.
+```
+trace carries no branch events; re-run the agent with -Dlogging.agent.branch=true
+```
+
+There is no third state in the output. A deterministic program traced against its own source has a determinate answer for every construct; if the tool cannot produce one, the input was incomplete, and saying so is more useful than a field describing the hole. `taken: []` therefore has exactly one meaning: the construct did not run.
 
 ### An unresolvable step yields `""`
 
@@ -104,8 +107,8 @@ uv run --project python trace-project --walk walk.json --source-dir "$WORK" --ou
 
 ```
 visited   ['B3', 'B2', 'B4', 'B3', 'B2', 'B3', 'B2', 'B4', 'B3', 'B2', 'B3', 'B2', 'B4', 'B3', '']
-decisions loop:for@6  taken=[header, body]  iterations=6  undetermined=false
-            if@7      taken=[then]          iterations=0  undetermined=false
+decisions loop:for@6  taken=[header, body]  iterations=6
+            if@7      taken=[then]          iterations=0
 ```
 
 Three things in that output are worth reading carefully.

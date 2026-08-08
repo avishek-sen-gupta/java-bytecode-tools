@@ -1,11 +1,14 @@
 """Tests for trace_project: resolving trace steps onto source CFG blocks."""
 
+import pytest
+
 from org.mojo.tools.trace_project import (
     Cfg,
     Decision,
     cfg_of,
     decisions_of,
     project_walk,
+    require_branch_capture,
     resolve_blocks,
 )
 
@@ -262,7 +265,6 @@ class TestProjectWalk:
                 "line": 10,
                 "taken": ["else"],
                 "iterations": 0,
-                "undetermined": False,
                 "children": [],
             }
         ]
@@ -478,7 +480,6 @@ class TestBranchResolution:
         root = self._run(taken=True)
         assert "B1" not in root["visited"]
         assert root["decisions"][0]["taken"] == []
-        assert root["decisions"][0]["undetermined"] is False
 
     def test_the_decision_carries_no_undecidability_field_from_the_old_schema(self):
         assert "ambiguous" not in self._run(taken=True)["decisions"][0]
@@ -491,22 +492,83 @@ class TestBranchResolution:
             "targetLine": 7,
         }
 
-    def test_without_branch_data_an_unresolvable_arm_is_reported_undetermined(self):
-        walk = {
+
+class TestBranchCaptureIsRequired:
+    """Missing branch data is a bad input, not a value in the output.
+
+    Where a construct's arms share a source line, only branch events settle which ran. If they were
+    not captured the tool cannot answer, and the honest response is to reject the input naming the
+    flag to re-run with -- not to emit a third state and let a consumer decide what it means.
+    """
+
+    def _walk(self, body):
+        return {
             "sources": {},
             "roots": [
                 {
-                    "method": {"cls": "C", "method": "m", "desc": "(I)I"},
+                    "method": {"cls": "C", "method": "m", "desc": "()V"},
                     "exitKind": "normal",
-                    "body": [
-                        {"what": "step", "line": 6, "site": 0},
-                        {"what": "step", "line": 7, "site": 1},
-                    ],
+                    "body": body,
                 }
             ],
         }
-        decision = project_walk(walk, {("C", "m", "(I)I"): self._cfg()})["roots"][0][
+
+    def test_a_walk_with_no_branch_events_is_rejected(self):
+        walk = self._walk([{"what": "step", "line": 3, "site": 0}])
+
+        with pytest.raises(ValueError) as excinfo:
+            require_branch_capture(walk)
+
+        assert "logging.agent.branch" in str(excinfo.value)
+
+    def test_a_walk_containing_branch_events_is_accepted(self):
+        walk = self._walk(
+            [
+                {"what": "step", "line": 3, "site": 0},
+                {"what": "branch", "line": 3, "taken": True, "targetLine": 5},
+            ]
+        )
+        require_branch_capture(walk)
+
+    def test_branch_events_nested_in_a_callee_count(self):
+        walk = self._walk(
+            [
+                {
+                    "what": "call",
+                    "line": 3,
+                    "site": 0,
+                    "target": {"cls": "C", "method": "n", "desc": "()V"},
+                    "callees": [
+                        {
+                            "method": {"cls": "C", "method": "n", "desc": "()V"},
+                            "exitKind": "normal",
+                            "body": [
+                                {
+                                    "what": "branch",
+                                    "line": 9,
+                                    "taken": False,
+                                    "targetLine": 11,
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        )
+        require_branch_capture(walk)
+
+    def test_no_decision_carries_an_undetermined_field(self):
+        cfg = {
+            "class": "C",
+            "method": "m",
+            "blocks": [{"id": "B0", "stmts": [{"line": 3, "text": "c"}]}],
+            "edges": [],
+            "structure": _construct(
+                "method", 2, {}, [_construct("if", 3, {"then": "B1"})]
+            ),
+        }
+        walk = self._walk([{"what": "step", "line": 3, "site": 0}])
+        decision = project_walk(walk, {("C", "m", "()V"): cfg})["roots"][0][
             "decisions"
         ][0]
-        assert decision["undetermined"] is True
-        assert decision["taken"] == []
+        assert "undetermined" not in decision

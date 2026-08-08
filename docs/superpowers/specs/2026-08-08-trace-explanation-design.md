@@ -145,7 +145,7 @@ conclusion was wrong. It was an artifact of reading one of the three streams the
 
 There is therefore no indeterminacy to report. A deterministic program over known source has a
 definite path, and the projection resolves it. The one thing left to say is that a stream was not
-captured: a construct reports `undetermined: true` only when no role of it was reached *and* the
+captured: a construct reports `rejected input: true` only when no role of it was reached *and* the
 invocation carried no branch events, which names `-Dlogging.agent.branch=true` as the fix.
 
 **Sign bottom-up**, in one post-order pass:

@@ -1,5 +1,10 @@
 # Eliminate Projection Ambiguity Implementation Plan
 
+> **STATUS: executed, then superseded in part.** Tasks 1-3 landed. The `undetermined` field this
+> plan introduced was itself removed immediately afterwards: it was the same error as `ambiguous`
+> under a new name. Missing branch capture is now rejected by `require_branch_capture` rather than
+> reported as a value. Read the tool docs, not this plan, for current behaviour.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Remove the `ambiguous` concept from `trace-project` entirely by making every branch outcome

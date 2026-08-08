@@ -78,8 +78,8 @@ Three field additions and one new probe. Output stays NDJSON, so existing consum
 | `call` event at each call site: `{line, site, targetOwner, targetName, targetDesc}` | Caller→callee linkage, currently inferred from "last line before the callee's `enter`", which cannot order the two calls in `f(g(x))`. |
 
 The `call` probe is *simpler* than the Mode 7 hook already implemented: owner, name and descriptor
-are compile-time constants, so it is three `LDC`s, a `SIPUSH` and an `INVOKESTATIC` emitted before
-the call, with the operand stack untouched. Mode 7's pop/box/rebuild dance exists solely to obtain
+are compile-time constants, so it is four `LDC`s, two `SIPUSH`es (line and `site`) and an
+`INVOKESTATIC` emitted before the call, with the operand stack untouched. Mode 7's pop/box/rebuild dance exists solely to obtain
 argument values, which a call event does not need.
 
 `site` is the only item that cannot be added retroactively. Every other gap can be filled by

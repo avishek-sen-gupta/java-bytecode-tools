@@ -129,6 +129,60 @@ class TraceIdentityTest {
     assertEquals(List.of("19|0"), lineAndSite("viaImplicitThis"));
   }
 
+  @Test
+  void a_call_event_names_the_target_of_every_invocation() throws Exception {
+    System.setProperty("logging.agent.json", "true");
+    System.setProperty("logging.agent.trace", "true");
+
+    invoke(instrumentedFixture(), "viaBaseType", 7, "abc", 99L);
+
+    assertEquals(
+        List.of("tools/bytecode/agent/fixtures/HookBase|record|" + SIG),
+        eventsOfMethod("viaBaseType", "call").stream().map(this::callTarget).toList());
+  }
+
+  @Test
+  void the_instrumented_constructor_reports_its_super_call() throws Exception {
+    System.setProperty("logging.agent.json", "true");
+    System.setProperty("logging.agent.trace", "true");
+
+    invoke(instrumentedFixture(), "viaBaseType", 7, "abc", 99L);
+
+    // <init> is instrumented too, and its implicit super() is a real INVOKESPECIAL. Asserting it
+    // here pins the fact that call events are not silently limited to "interesting" callees.
+    assertEquals(
+        List.of("tools/bytecode/agent/fixtures/HookBase|<init>|()V"),
+        eventsOfMethod("<init>", "call").stream().map(this::callTarget).toList());
+  }
+
+  @Test
+  void two_calls_on_one_line_are_ordered_and_distinguished_by_site() throws Exception {
+    System.setProperty("logging.agent.json", "true");
+    System.setProperty("logging.agent.trace", "true");
+
+    Class<?> fixture = instrumentedFixture();
+    Method m = fixture.getMethod("nested", int.class, String.class, long.class);
+    m.invoke(fixture.getDeclaredConstructor().newInstance(), 7, "abc", 99L);
+
+    // Both calls report the same line; only the site tells them apart, and emission order is
+    // inner-then-outer because the inner call's result is an argument to the outer one.
+    List<String> events = eventsOfMethod("nested", "call");
+    List<String> lines = events.stream().map(e -> numField(e, "l")).toList();
+    List<String> sites = events.stream().map(e -> numField(e, "site")).toList();
+
+    assertEquals(2, events.size(), String.join("\n", stderrLines()));
+    assertEquals(1, lines.stream().distinct().count(), "both calls are on one line: " + lines);
+    assertEquals(sites.stream().distinct().toList(), sites, "sites must be distinct: " + sites);
+  }
+
+  private String callTarget(String event) {
+    return field(event, "targetOwner")
+        + "|"
+        + field(event, "targetName")
+        + "|"
+        + field(event, "targetDesc");
+  }
+
   private List<String> lineAndSite(String method) {
     return eventsOfMethod(method, "trace").stream()
         .map(e -> numField(e, "l") + "|" + numField(e, "site"))

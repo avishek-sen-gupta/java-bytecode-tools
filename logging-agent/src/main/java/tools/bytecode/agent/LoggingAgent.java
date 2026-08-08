@@ -68,6 +68,16 @@ import org.objectweb.asm.Type;
  * it tells apart several probes reporting one source line):
  *   [J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":89,"site":3,"depth":1,"stk":["..."]}
  *
+ * Call event (emitted before every INVOKE* in an instrumented method; gated on trace mode, and
+ * sharing the per-method "site" counter with trace events). The target triple is the call site's
+ * *static* type, so it names the instruction rather than the method dispatched to; the callee's own
+ * enter event carries the runtime class. Distinct from the Mode 1 "sql" event, which logs a String
+ * argument of selected methods rather than a call identity:
+ *   [J] {"t":"call","cls":"...","m":"...","l":88,"site":4,
+ *        "targetOwner":"com/example/B","targetName":"record",
+ *        "targetDesc":"(ILjava/lang/String;J)Ljava/lang/String;","depth":2}
+ *   Human-readable: [Call] com.example.C::doWork:88 → com/example/B.record @D=2
+ *
  * Branch event (single-int):
  *   [J] {"t":"branch","cls":"...","m":"...","l":111,"op":"IFEQ","val":1,"taken":false,"depth":1}
  *
@@ -185,6 +195,7 @@ public class LoggingAgent {
     private static final String T_SQL    = "sql";
     private static final String T_HOOK   = "hook";
     private static final String T_CLASS  = "class";
+    private static final String T_CALL   = "call";
 
     // JSON field names
     private static final String F_CLS      = "cls";
@@ -208,6 +219,9 @@ public class LoggingAgent {
     private static final String F_H        = "h";
     private static final String F_FILE     = "file";
     private static final String F_SITE     = "site";
+    private static final String F_TARGET_OWNER = "targetOwner";
+    private static final String F_TARGET_NAME  = "targetName";
+    private static final String F_TARGET_DESC  = "targetDesc";
 
     /** Per-thread call depth counter: incremented on method entry, decremented on exit. */
     static final ThreadLocal<Integer> DEPTH = ThreadLocal.withInitial(() -> 0);
@@ -543,6 +557,35 @@ public class LoggingAgent {
         });
     }
 
+    /**
+     * Emitted before every INVOKE* in an instrumented method, naming the static call target.
+     * Makes caller→callee linkage observed rather than reconstructed from "the last line seen
+     * before the callee's enter" — an inference that cannot order the two calls in f(g(x)).
+     *
+     * <p>The target is the call site's static triple, so it identifies the *instruction*, not the
+     * dispatched method. The callee's own enter event carries the runtime class.
+     *
+     * <p>Distinct from logCallSite (Mode 1), which logs a String argument of selected methods.
+     */
+    public static void logInvoke(String location, int line, int site, String targetOwner,
+                                 String targetName, String targetDesc) {
+        if (!isTraceEnabled()) return;
+        guarded(() -> {
+            int d = DEPTH.get();
+            if (Boolean.getBoolean(PROP_JSON)) {
+                jsonEvent(T_CALL, location, line)
+                        .num(F_SITE, site)
+                        .str(F_TARGET_OWNER, targetOwner)
+                        .str(F_TARGET_NAME, targetName)
+                        .str(F_TARGET_DESC, targetDesc)
+                        .num(F_DEPTH, d).emit();
+            } else if (Boolean.getBoolean(PROP_TRACE)) {
+                out().println("[Call] " + location + ":" + line + " → "
+                        + targetOwner + "." + targetName + " @D=" + d);
+            }
+        });
+    }
+
     /** Mode 3a: single-int conditional jump (IFEQ, IFNE, IFLT, IFGE, IFGT, IFLE). */
     public static void logBranch(int val, String location, int line, String opcode) {
         if (!isBranchEnabled()) return;
@@ -853,6 +896,8 @@ public class LoggingAgent {
         private static final String AGENT_CLASS            = "tools/bytecode/agent/LoggingAgent";
         private static final String LOG_CALL_DESC          = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V";
         private static final String LOG_LINE_DESC          = "(Ljava/lang/String;II)V";
+        private static final String LOG_INVOKE_DESC =
+                "(Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V";
         private static final String LOG_BRANCH_DESC        = "(ILjava/lang/String;ILjava/lang/String;)V";
         private static final String LOG_NULL_BRANCH_DESC   = "(Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;)V";
         private static final String LOG_CMP_BRANCH_DESC    = "(IILjava/lang/String;ILjava/lang/String;)V";
@@ -1036,6 +1081,14 @@ public class LoggingAgent {
             if (hook.interestedIn(owner, name, descriptor)) {
                 weaveHookCapture(owner, name, descriptor);
             }
+            mv.visitLdcInsn(locationLabel);
+            mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+            mv.visitIntInsn(Opcodes.SIPUSH, nextSite++);
+            mv.visitLdcInsn(owner);
+            mv.visitLdcInsn(name);
+            mv.visitLdcInsn(descriptor);
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logInvoke",
+                    LOG_INVOKE_DESC, false);
             if (targetMethods.contains(name) && descriptor.startsWith("(Ljava/lang/String;")) {
                 if (descriptor.startsWith("(Ljava/lang/String;)")) {
                     mv.visitInsn(Opcodes.DUP);

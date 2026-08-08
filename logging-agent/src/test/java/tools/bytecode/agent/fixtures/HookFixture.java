@@ -18,4 +18,9 @@ public class HookFixture extends HookBase {
   public String viaImplicitThis(int id, String label, long size) {
     return record(id, label, size);
   }
+
+  /** Two calls on one source line — the case caller→callee inference cannot order. */
+  public String nested(int id, String label, long size) {
+    return record(id, record(id, label, size), size);
+  }
 }

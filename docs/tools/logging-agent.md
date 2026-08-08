@@ -145,6 +145,7 @@ Without `json=true`, events are human-readable lines on stderr:
 ```
 [Enter] com.example.MyClass::myMethod @D=1
 [Trace] com.example.MyClass::myMethod:42 @D=1
+[Call] com.example.MyClass::myMethod:88 → com/example/B.record @D=2
 [Branch] com.example.MyClass::myMethod:58 IFEQ val=0 → TAKEN @D=1
 [Branch] com.example.MyClass::myMethod:72 TABLESWITCH key=2 → ARM 1 @D=1
 [Branch] com.example.MyClass::myMethod:81 LOOKUPSWITCH key=22 → DEFAULT @D=1
@@ -158,6 +159,7 @@ With `json=true`, each event is a JSON object on stderr, prefixed `[J]`:
 [J] {"t":"class","cls":"com.example.MyClass","file":"MyClass.java"}
 [J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
 [J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":42,"site":3,"depth":1}
+[J] {"t":"call","cls":"com.example.MyClass","m":"myMethod","l":88,"site":4,"targetOwner":"com/example/B","targetName":"record","targetDesc":"(ILjava/lang/String;J)Ljava/lang/String;","depth":2}
 [J] {"t":"branch","cls":"...","m":"...","l":58,"op":"IFEQ","val":0,"taken":true,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":111,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"depth":1}
@@ -184,6 +186,17 @@ bytecode order, not source order: javac emits a for-loop's condition after its b
 bytecode offset; `Label.getOffset()` is unresolved during a `ClassReader`-driven visit, so a true
 offset is unavailable without ASM's tree API. `site` is JSON-only; the human-readable trace line is
 unchanged.
+
+A `call` event is emitted before every `INVOKE*` instruction in an instrumented method, naming the
+call target as `targetOwner`, `targetName` and `targetDesc`. That triple is the call site's *static*
+type as javac emitted it, so it names the instruction rather than the method actually dispatched to;
+the callee's own `enter` event carries the runtime class. This makes caller→callee linkage observed
+rather than reconstructed from "the last line seen before the callee's enter", an inference that
+cannot order the two calls in `f(g(x))`. The `site` field distinguishes them: both report the same
+line, and emission order is inner-then-outer. `call` shares the per-method `site` counter with
+`trace`, so a site is unique across both within one method. It is gated on trace mode, exactly as
+`trace` is — with `-Dlogging.agent.trace` unset, no `call` events appear. It is unrelated to the
+Mode 1 `sql` event, which logs a String *argument* of selected methods rather than a call identity.
 
 Note: the `"t":"sql"` event type and `"sql"` field name are legacy from the original JDBC use case — they carry the first String arg of any matched method, not necessarily SQL.
 

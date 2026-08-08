@@ -643,7 +643,14 @@ class TestBranchResolution:
             "line": 6,
             "taken": True,
             "targetLine": 7,
+            "block": "B2",
         }
+
+    def test_a_branch_records_its_destination_without_counting_it_as_a_visit(self):
+        # The step on line 7 records B2; counting the jump there too would double it.
+        root = self._run(taken=True)
+        assert [item["block"] for item in root["body"]] == ["B0", "B2", "B2"]
+        assert root["visited"] == ["B0", "B2"]
 
 
 class TestBranchCaptureIsRequired:
@@ -725,3 +732,65 @@ class TestBranchCaptureIsRequired:
             "decisions"
         ][0]
         assert "undetermined" not in decision
+
+
+class TestBodyItemBlocks:
+    def _cfg(self):
+        return {
+            "class": "C",
+            "method": "m",
+            "blocks": [
+                {"id": "B0", "stmts": [{"line": 3, "text": "f();"}]},
+                {"id": "B1", "stmts": [{"line": 4, "text": "g();"}]},
+            ],
+            "edges": [{"fromBlock": "B0", "toBlock": "B1"}],
+            "structure": _construct("method", 2, {}, []),
+        }
+
+    def test_each_body_item_records_the_block_it_resolved_to(self):
+        walk = {
+            "sources": {},
+            "roots": [
+                {
+                    "method": {"cls": "C", "method": "m", "desc": "()V"},
+                    "exitKind": "normal",
+                    "body": [
+                        {"what": "step", "line": 3, "site": 0},
+                        {"what": "step", "line": 4, "site": 1},
+                    ],
+                }
+            ],
+        }
+        body = project_walk(walk, {("C", "m", "()V"): self._cfg()})["roots"][0]["body"]
+        assert [item["block"] for item in body] == ["B0", "B1"]
+
+    def test_the_blocks_agree_with_visited(self):
+        walk = {
+            "sources": {},
+            "roots": [
+                {
+                    "method": {"cls": "C", "method": "m", "desc": "()V"},
+                    "exitKind": "normal",
+                    "body": [
+                        {"what": "step", "line": 3, "site": 0},
+                        {"what": "step", "line": 4, "site": 1},
+                    ],
+                }
+            ],
+        }
+        root = project_walk(walk, {("C", "m", "()V"): self._cfg()})["roots"][0]
+        assert [item["block"] for item in root["body"]] == root["visited"]
+
+    def test_an_unresolved_item_records_the_empty_block(self):
+        walk = {
+            "sources": {},
+            "roots": [
+                {
+                    "method": {"cls": "C", "method": "m", "desc": "()V"},
+                    "exitKind": "normal",
+                    "body": [{"what": "step", "line": 99, "site": 0}],
+                }
+            ],
+        }
+        body = project_walk(walk, {("C", "m", "()V"): self._cfg()})["roots"][0]["body"]
+        assert body[0]["block"] == ""

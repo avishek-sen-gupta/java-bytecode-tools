@@ -24,13 +24,13 @@ A CFG is built per distinct `(cls, method, desc)` in the walk, callees included.
 
 ## Output Schema
 
-The walk, unchanged, with three fields added to every invocation (`decisions` itself carrying `passes` per construct):
+The walk, with three fields added to every invocation (`decisions` itself carrying `passes` per construct) and a `block` added to every body item:
 
 ```json
 {
   "method": {"cls": "demo.Demo", "method": "run", "desc": "(I)V"},
   "exitKind": "normal",
-  "body": ["…unchanged…"],
+  "body": [{"what": "step", "line": 7, "site": 0, "block": "B3"}],
   "visited": ["B3", "B2", "B4", "B3", "B2", "B3", ""],
   "cfgMissing": false,
   "decisions": [
@@ -46,6 +46,7 @@ The walk, unchanged, with three fields added to every invocation (`decisions` it
 }
 ```
 
+- `block` — on every body item, the block that item resolved to, or `""` when it could not be resolved (and on every item when `cfgMissing`). One entry per item, so a callee can be attributed to the loop pass it ran in. It is **not** the same sequence as `visited`: a branch whose destination reports a line the condition block does not records that destination here but not in `visited`, because the step that lands there already records it and counting both would inflate the loop's iteration count. Both sequences are derived from one resolution pass, so they cannot drift apart.
 - `visited` — the blocks execution passed through, in order. Every `step` in `body` contributes one entry; a `call` or a `branch` contributes one too when it identifies a block the steps alone did not reach, so a block can appear twice when two kinds of evidence name it.
 - `decisions` — one entry per construct in the CFG's `structure` tree, nesting preserved. `taken` lists the construct's role names (`then`, `else`, `arm:0`, `header`, `body`, `exit`, …) whose entry block appears in `visited`, in the order the structure declares them, not the order they were visited. `iterations` counts how many times the loop's **body** executed — occurrences of the `body` role's entry block in `visited` — and is `0` for anything without a `body` role. It is deliberately **fewer than the number of condition evaluations**: a loop tests its condition once more than it runs its body, and that final evaluation is what ends the loop, so it belongs to no iteration. An empty `taken` means the construct did not run — see below on why it never means "could not tell".
 - `passes` — one entry per execution of the loop's body, each holding the decisions of the constructs nested in that loop **for that pass alone**. Empty for a construct with no `body` role. `len(passes) == iterations` by construction: both come from the same segmentation of `visited`, not from two computations that happen to agree. The condition evaluation that ends the loop belongs to no pass.

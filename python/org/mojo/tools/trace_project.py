@@ -158,50 +158,74 @@ def _branch_destination(cfg: Cfg, condition: str, item: dict) -> str:
     return next(b for b in successors if b != at_target[0])
 
 
-def resolve_body(cfg: Cfg, items: Iterable[dict]) -> tuple[str, ...]:
-    """Resolve an invocation's body -- steps, calls AND branches -- onto blocks.
+@dataclass(frozen=True)
+class Resolution:
+    """The block one body item ran in, and whether that counts as a visit.
+
+    A resolved branch destination is not always a visit: when it reports a line the condition block
+    does not, the step that lands there records it, and recording it twice would inflate a loop's
+    iteration count. The item still ran in that block, so annotation wants it and `visited` does not.
+    """
+
+    block: str
+    visited: bool
+
+
+def _resolve_item(cfg: Cfg, current: str, item: dict) -> Resolution:
+    own = cfg.lines.get(current, frozenset())
+    line = item.get("line", 0)
+    if item.get("what", "") == "branch":
+        destination = (
+            _branch_destination(cfg, current, item) if line in own else NO_BLOCK
+        )
+        return Resolution(
+            destination,
+            bool(destination) and cfg.lines.get(destination, frozenset()) <= own,
+        )
+    name = item.get("target", {}).get("method", "")
+    if item.get("what", "") == "call" and name:
+        if line in own and name in cfg.calls.get(current, frozenset()):
+            return Resolution(current, True)
+        calling = _nearest_calling(cfg, current, line, name)
+        if calling:
+            return Resolution(calling, True)
+    if line in own:
+        return Resolution(current, True)
+    return Resolution(_nearest_with_line(cfg, current, line), True)
+
+
+def resolve_body(cfg: Cfg, items: Iterable[dict]) -> tuple[Resolution, ...]:
+    """Resolve an invocation's body -- steps, calls AND branches -- onto blocks, one per item.
 
     A call event is evidence that a block was entered. Where a line step alone cannot separate two
     blocks reporting the same line, the call's target name usually can: only one of them invokes it.
     Resolving steps alone made a one-line `if (c) { f(); }` look untaken while `f` demonstrably ran.
 
     A branch event settles the same case even when the arm calls nothing, by naming the successor
-    control moved to. Its destination joins `visited` only when it reports no line the condition
-    block does not -- otherwise the step that lands there records it, and recording it twice would
-    inflate a loop's iteration count.
+    control moved to.
+
+    An item the CFG cannot place resolves to NO_BLOCK and leaves the cursor where it was.
     """
-    resolved: list[str] = []
+    resolutions: list[Resolution] = []
     current = cfg.entry
     for item in items:
-        line = item.get("line", 0)
-        name = item.get("target", {}).get("method", "")
-        if item.get("what", "") == "branch":
-            own = cfg.lines.get(current, frozenset())
-            destination = _branch_destination(cfg, current, item) if line in own else ""
-            if destination:
-                if cfg.lines.get(destination, frozenset()) <= own:
-                    resolved.append(destination)
-                current = destination
-            continue
-        if item.get("what", "") == "call" and name:
-            if line in cfg.lines.get(current, frozenset()) and name in cfg.calls.get(
-                current, frozenset()
-            ):
-                resolved.append(current)
-                continue
-            found = _nearest_calling(cfg, current, line, name)
-            if found:
-                resolved.append(found)
-                current = found
-                continue
-        if line in cfg.lines.get(current, frozenset()):
-            resolved.append(current)
-            continue
-        found = _nearest_with_line(cfg, current, line)
-        resolved.append(found)
-        if found:
-            current = found
-    return tuple(resolved)
+        resolution = _resolve_item(cfg, current, item)
+        resolutions.append(resolution)
+        current = resolution.block or current
+    return tuple(resolutions)
+
+
+def visited_blocks(resolutions: Iterable[Resolution]) -> tuple[str, ...]:
+    """The blocks execution is counted as having entered -- the sequence `decisions_of` reads."""
+    return tuple(r.block for r in resolutions if r.visited)
+
+
+def block_per_item(resolutions: Iterable[Resolution]) -> tuple[str, ...]:
+    """One block per body item, NO_BLOCK where the item did not resolve -- the annotation sequence.
+
+    Derived from the same resolutions as `visited_blocks` so the two cannot drift apart.
+    """
+    return tuple(r.block for r in resolutions)
 
 
 def resolve_blocks(cfg: Cfg, lines: Iterable[int]) -> tuple[str, ...]:
@@ -330,15 +354,25 @@ def method_key(method: dict) -> tuple[str, str, str]:
 def _project_invocation(inv: dict, cfgs: dict) -> dict:
     trace = cfgs.get(method_key(inv.get("method", {})), {})
     items = inv.get("body", [])
-    body = [
+    projected = [
         _project_call(item, cfgs) if item.get("what", "") == "call" else item
         for item in items
     ]
     if not trace:
-        return {**inv, "body": body, "visited": [], "decisions": [], "cfgMissing": True}
+        return {
+            **inv,
+            "body": [{**item, "block": NO_BLOCK} for item in projected],
+            "visited": [],
+            "decisions": [],
+            "cfgMissing": True,
+        }
 
-    cfg = cfg_of(trace)
-    visited = resolve_body(cfg, items)
+    resolutions = resolve_body(cfg_of(trace), items)
+    visited = visited_blocks(resolutions)
+    body = [
+        {**item, "block": block}
+        for item, block in zip(projected, block_per_item(resolutions))
+    ]
     return {
         **inv,
         "body": body,

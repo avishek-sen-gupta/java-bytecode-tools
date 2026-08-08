@@ -155,6 +155,7 @@ Without `json=true`, events are human-readable lines on stderr:
 With `json=true`, each event is a JSON object on stderr, prefixed `[J]`:
 
 ```
+[J] {"t":"class","cls":"com.example.MyClass","file":"MyClass.java"}
 [J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
 [J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":42,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":58,"op":"IFEQ","val":0,"taken":true,"depth":1}
@@ -166,6 +167,12 @@ With `json=true`, each event is a JSON object on stderr, prefixed `[J]`:
 [J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
 [J] {"t":"throw","cls":"com.example.MyClass","m":"myMethod","l":123,"desc":"(I)Ljava/lang/String;","depth":1}
 ```
+
+The `class` event is emitted at transform time from the class visitor rather than from woven
+bytecode: the source file name is a property of the class, not of any execution of it. It therefore
+appears exactly once per instrumented class, however many times the class is used. A class compiled
+without debug information carries no `SourceFile` attribute and produces no `class` event — there is
+no source file to name. Its human-readable form is `[Class] com.example.MyClass MyClass.java`.
 
 The `desc` field on `enter`, `exit` and `throw` is the JVM method descriptor of the method the event
 came from, so overloads, lambdas and synthetic methods sharing a name are told apart without guessing.

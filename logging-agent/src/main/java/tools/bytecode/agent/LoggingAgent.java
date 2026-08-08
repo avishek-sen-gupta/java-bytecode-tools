@@ -83,6 +83,12 @@ import org.objectweb.asm.Type;
  * "desc" is the JVM method descriptor of the enclosing method: it disambiguates overloads,
  * lambdas and synthetics that share a name.
  *
+ * Class event (emitted once per instrumented class, at transform time — not woven into any method,
+ * so it appears once however often the class is used; a class compiled without debug info has no
+ * SourceFile attribute and produces none):
+ *   [J] {"t":"class","cls":"com.example.MyClass","file":"MyClass.java"}
+ *   Human-readable: [Class] com.example.MyClass MyClass.java
+ *
  * Enter event:
  *   [J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
  *
@@ -177,6 +183,7 @@ public class LoggingAgent {
     private static final String T_BRANCH = "branch";
     private static final String T_SQL    = "sql";
     private static final String T_HOOK   = "hook";
+    private static final String T_CLASS  = "class";
 
     // JSON field names
     private static final String F_CLS      = "cls";
@@ -198,6 +205,7 @@ public class LoggingAgent {
     private static final String F_DESC     = "desc";
     private static final String F_TARGET   = "target";
     private static final String F_H        = "h";
+    private static final String F_FILE     = "file";
 
     /** Per-thread call depth counter: incremented on method entry, decremented on exit. */
     static final ThreadLocal<Integer> DEPTH = ThreadLocal.withInitial(() -> 0);
@@ -445,6 +453,21 @@ public class LoggingAgent {
         return new java.util.TreeSet<>(fields.keySet()).stream()
                 .map(k -> k + "=" + fields.get(k))
                 .collect(java.util.stream.Collectors.joining(" "));
+    }
+
+    /**
+     * Emitted once per instrumented class, at transform time rather than from woven bytecode —
+     * the SourceFile attribute is a property of the class, not of any execution of it. Consumers
+     * use this to locate the source without searching source roots for a matching file name.
+     */
+    public static void logClass(String cls, String file) {
+        guarded(() -> {
+            if (Boolean.getBoolean(PROP_JSON)) {
+                new JsonEvent(T_CLASS).str(F_CLS, cls).str(F_FILE, file).emit();
+            } else if (isTraceOrBranchEnabled()) {
+                out().println("[Class] " + cls + " " + file);
+            }
+        });
     }
 
     /** Mode enter: emitted at method entry. Increments depth before logging. */
@@ -799,6 +822,14 @@ public class LoggingAgent {
                           String superName, String[] interfaces) {
             this.className = name.replace('/', '.');
             super.visit(version, access, name, signature, superName, interfaces);
+        }
+
+        @Override
+        public void visitSource(String source, String debug) {
+            if (source != null && !source.isEmpty()) {
+                logClass(className, source);
+            }
+            super.visitSource(source, debug);
         }
 
         @Override

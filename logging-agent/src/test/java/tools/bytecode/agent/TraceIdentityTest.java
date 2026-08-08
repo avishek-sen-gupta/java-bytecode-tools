@@ -80,6 +80,29 @@ class TraceIdentityTest {
         eventsOfTypes("enter").stream().map(this::methodAndDesc).toList());
   }
 
+  @Test
+  void a_class_event_names_the_source_file_once_per_transformed_class() throws Exception {
+    System.setProperty("logging.agent.json", "true");
+
+    instrumentedFixture();
+
+    assertEquals(
+        List.of("{\"t\":\"class\",\"cls\":\"" + FIXTURE + "\",\"file\":\"HookFixture.java\"}"),
+        eventsOfTypes("class"));
+  }
+
+  @Test
+  void the_class_event_is_emitted_at_transform_time_not_on_invocation() throws Exception {
+    System.setProperty("logging.agent.json", "true");
+
+    Class<?> fixture = instrumentedFixture();
+    invoke(fixture, "viaBaseType", 7, "abc", 99L);
+    invoke(fixture, "viaBaseType", 8, "def", 11L);
+
+    // Two invocations, still exactly one class event — it is not woven into the method body.
+    assertEquals(1, eventsOfTypes("class").size(), String.join("\n", stderrLines()));
+  }
+
   // -------------------------------------------------------------------------
   // Harness
   // -------------------------------------------------------------------------

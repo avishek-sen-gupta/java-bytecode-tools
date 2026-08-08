@@ -912,6 +912,7 @@ def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
 def _build_while(
     node: Node, entry: str, ctx: _BuildContext, label: str = ""
 ) -> list[str]:
+    ctx.builder.open_construct("loop:while", node.start_point[0] + 1)
     after = ctx.builder.reserve_block()  # reserve before body so break_target is valid
     body_block = ctx.builder.reserve_block()
 
@@ -921,12 +922,14 @@ def _build_while(
     # well-formed and WRONG.
     header = ctx.builder.new_block()
     ctx.builder.add_edge(entry, header)
+    ctx.builder.set_part("header", header)
 
     cond = node.child_by_field_name("condition")
     assert cond is not None, "while_statement must have condition"
     _build_condition(cond, header, body_block, after, ctx)
 
     ctx.builder.register_block(body_block)
+    ctx.builder.set_part("body", body_block)
     body = node.child_by_field_name("body")
     assert body is not None, "while_statement must have body"
     brk, cont = _Target(after, ctx.finally_stack), _Target(header, ctx.finally_stack)
@@ -940,12 +943,15 @@ def _build_while(
     for ex in body_exits:
         ctx.builder.add_edge(ex, header)
     ctx.builder.register_block(after)  # after block appears after all body blocks
+    ctx.builder.set_part("exit", after)
+    ctx.builder.close_construct()
     return [after]
 
 
 def _build_for(
     node: Node, entry: str, ctx: _BuildContext, label: str = ""
 ) -> list[str]:
+    ctx.builder.open_construct("loop:for", node.start_point[0] + 1)
     after = ctx.builder.reserve_block()  # reserve before body so break_target is valid
     body_block = ctx.builder.reserve_block()
 
@@ -955,6 +961,7 @@ def _build_for(
     # which has none -- keeps the plain unconditional edge into the body.
     header = ctx.builder.new_block()
     ctx.builder.add_edge(entry, header)
+    ctx.builder.set_part("header", header)
 
     cond = node.child_by_field_name("condition")
     if cond is not None:
@@ -968,6 +975,7 @@ def _build_for(
         ctx.builder.add_edge(header, after, "F")
 
     ctx.builder.register_block(body_block)
+    ctx.builder.set_part("body", body_block)
     for_body = node.child_by_field_name("body")
     assert for_body is not None, "for_statement must have body"
     brk, cont = _Target(after, ctx.finally_stack), _Target(header, ctx.finally_stack)
@@ -981,6 +989,8 @@ def _build_for(
     for ex in body_exits:
         ctx.builder.add_edge(ex, header)
     ctx.builder.register_block(after)  # after block appears after all body blocks
+    ctx.builder.set_part("exit", after)
+    ctx.builder.close_construct()
     return [after]
 
 
@@ -1157,13 +1167,18 @@ def _guard_condition(guard: Node) -> Node | None:
 def _build_do_while(
     node: Node, entry: str, ctx: _BuildContext, label: str = ""
 ) -> list[str]:
+    ctx.builder.open_construct("loop:do", node.start_point[0] + 1)
     after = ctx.builder.reserve_block()
     # Reserve condition block now so continue_target can reference it,
     # but register it only after the body blocks are built.
     cond_block = ctx.builder.reserve_block()
+    # The back edge re-enters at the condition, so `cond_block` is this loop's header even
+    # though it is emitted after the body.
+    ctx.builder.set_part("header", cond_block)
 
     body_block = ctx.builder.new_block()
     ctx.builder.add_edge(entry, body_block)
+    ctx.builder.set_part("body", body_block)
 
     body = node.child_by_field_name("body")
     assert body is not None, "do_statement must have body"
@@ -1189,6 +1204,8 @@ def _build_do_while(
         ctx.builder.add_edge(ex, cond_block)  # re-enter at the START of the condition
 
     ctx.builder.register_block(after)
+    ctx.builder.set_part("exit", after)
+    ctx.builder.close_construct()
     return [after]
 
 

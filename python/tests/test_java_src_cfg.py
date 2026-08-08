@@ -3661,3 +3661,63 @@ class TestStructure:
         )
         assert [c.kind for c in cfg.structure.children] == ["if", "if"]
         assert [c.line for c in cfg.structure.children] == [3, 4]
+
+    def test_a_while_loop_records_header_body_and_exit(self):
+        cfg = self._cfg(
+            "class C {\n"
+            "  void m(int n) {\n"
+            "    while (n > 0) {\n"
+            "      a();\n"
+            "    }\n"
+            "    done();\n"
+            "  }\n"
+            "}\n"
+        )
+        node = cfg.structure.children[0]
+        assert (node.kind, node.line) == ("loop:while", 3)
+        roles = dict(node.parts)
+        assert set(roles) == {"header", "body", "exit"}
+
+        text_of = {b.id: [s["text"] for s in b.stmts] for b in cfg.blocks}
+        assert text_of[roles["body"]] == ["a();"]
+        assert text_of[roles["exit"]] == ["done();"]
+        # The header carries the condition and is the target of the back edge.
+        assert any(
+            e.from_id != roles["header"] and e.to_id == roles["header"]
+            for e in cfg.edges
+        )
+
+    @pytest.mark.parametrize(
+        "src,kind",
+        [
+            ("for (int i = 0; i < n; i++) { a(); }", "loop:for"),
+            ("for (String s : list) { a(); }", "loop:for"),
+            ("do { a(); } while (n > 0);", "loop:do"),
+        ],
+    )
+    def test_every_loop_form_is_recorded_with_its_kind(self, src, kind):
+        cfg = self._cfg("class C {\n  void m(int n) {\n    " + src + "\n  }\n}\n")
+        node = cfg.structure.children[0]
+        assert (node.kind, node.line) == (kind, 3)
+        assert set(dict(node.parts)) == {"header", "body", "exit"}
+
+    def test_a_loop_containing_an_if_nests_the_if_beneath_it(self):
+        cfg = self._cfg(
+            "class C {\n"
+            "  void m(int n) {\n"
+            "    while (n > 0) {\n"
+            "      if (n > 5) {\n"
+            "        a();\n"
+            "      }\n"
+            "      b();\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
+        )
+        assert [c.kind for c in cfg.structure.children] == ["loop:while"]
+        loop = cfg.structure.children[0]
+        assert [c.kind for c in loop.children] == ["if"]
+        assert loop.children[0].line == 4
+        # The if's then-block is a different block from the loop's body entry — nesting is real,
+        # not two constructs pointing at the same block.
+        assert dict(loop.children[0].parts)["then"] != dict(loop.parts)["body"]

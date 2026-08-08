@@ -883,6 +883,8 @@ def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     cond = node.child_by_field_name("condition")
     assert cond is not None, "if_statement must have condition"
 
+    ctx.builder.open_construct("if", node.start_point[0] + 1)
+
     t_block = ctx.builder.reserve_block()
     f_block = ctx.builder.reserve_block()
     # The condition may itself branch (`a && b`, a ternary, a switch expression). This emits
@@ -892,14 +894,18 @@ def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     ctx.builder.register_block(t_block)
     consequence = node.child_by_field_name("consequence")
     assert consequence is not None, "if_statement must have consequence"
+    ctx.builder.set_part("then", t_block)
     t_exits = _build_stmts(_body_stmts(consequence), t_block, ctx)
 
     ctx.builder.register_block(f_block)
     alternative = node.child_by_field_name("alternative")
     if alternative is None:
+        ctx.builder.close_construct()
         return t_exits + [f_block]
     alt_stmts = _body_stmts(alternative)
+    ctx.builder.set_part("else", f_block)
     f_exits = _build_stmts(alt_stmts, f_block, ctx)
+    ctx.builder.close_construct()
     return t_exits + f_exits
 
 

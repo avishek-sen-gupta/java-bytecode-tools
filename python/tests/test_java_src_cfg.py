@@ -3608,3 +3608,56 @@ class TestStructure:
         loop = b.to_cfg("C", "m").structure.children[0]
         assert loop.parts == (("body", "B4"),)
         assert loop.children[0].parts == (("then", "B9"),)
+
+    def test_an_if_records_its_then_and_else_entry_blocks(self):
+        cfg = self._cfg(
+            "class C {\n"
+            "  void m(int x) {\n"
+            "    if (x > 0) {\n"
+            "      a();\n"
+            "    } else {\n"
+            "      b();\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
+        )
+        node = cfg.structure.children[0]
+        assert node.kind == "if"
+        assert node.line == 3
+        roles = dict(node.parts)
+        assert set(roles) == {"then", "else"}
+
+        # The recorded blocks must be the real arms: the then-block holds a(), the else-block b().
+        text_of = {b.id: [s["text"] for s in b.stmts] for b in cfg.blocks}
+        assert text_of[roles["then"]] == ["a();"]
+        assert text_of[roles["else"]] == ["b();"]
+
+    def test_an_if_without_an_else_records_only_then(self):
+        cfg = self._cfg(
+            "class C {\n"
+            "  void m(int x) {\n"
+            "    if (x > 0) {\n"
+            "      a();\n"
+            "    }\n"
+            "    c();\n"
+            "  }\n"
+            "}\n"
+        )
+        node = cfg.structure.children[0]
+        roles = dict(node.parts)
+        assert set(roles) == {"then"}
+
+        text_of = {b.id: [s["text"] for s in b.stmts] for b in cfg.blocks}
+        assert text_of[roles["then"]] == ["a();"]
+
+    def test_sibling_ifs_are_siblings_in_the_tree(self):
+        cfg = self._cfg(
+            "class C {\n"
+            "  void m(int x) {\n"
+            "    if (x > 0) { a(); }\n"
+            "    if (x > 1) { b(); }\n"
+            "  }\n"
+            "}\n"
+        )
+        assert [c.kind for c in cfg.structure.children] == ["if", "if"]
+        assert [c.line for c in cfg.structure.children] == [3, 4]

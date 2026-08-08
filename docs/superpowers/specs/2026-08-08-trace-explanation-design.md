@@ -48,7 +48,7 @@ observed step sequence, never from the branch flag.
 diamonds, and short-circuit operands split with a deliberate skip edge. `if (a && b)` on line 42
 produces two condition blocks both reporting line 42. Fatlining every block claiming line 42 would
 assert that `b` was evaluated when a false `a` skipped it — destroying the exact fact the split was
-built to record. Resolved by the agent emitting `bcOffset` (see below).
+built to record. Resolved by the agent emitting `site` (see below).
 
 **Loop and if structure is discarded by the CFG builder.** The only `add_region` calls in
 `java_src_cfg.py` are `try`, `catch:<Type>` and `finally`. The builder dispatches on
@@ -74,16 +74,27 @@ Three field additions and one new probe. Output stays NDJSON, so existing consum
 |---|---|
 | `desc` on `enter` / `exit` | Overload identity. The weaver has the descriptor at `visitMethod` and currently drops it. Also gives lambdas their real bytecode identity (`lambda$process$0`). |
 | `file` from the `SourceFile` attribute | Source-root discovery, and the failure mode where two same-named classes resolve to the wrong file. |
-| `bcOffset` on line events | Which of several same-line blocks ran — the `&&` / `\|\|` case above. |
-| `call` event at each call site: `{line, bcOffset, targetOwner, targetName, targetDesc}` | Caller→callee linkage, currently inferred from "last line before the callee's `enter`", which cannot order the two calls in `f(g(x))`. |
+| `site` on line events | Which of several same-line blocks ran — the `&&` / `\|\|` case above. |
+| `call` event at each call site: `{line, site, targetOwner, targetName, targetDesc}` | Caller→callee linkage, currently inferred from "last line before the callee's `enter`", which cannot order the two calls in `f(g(x))`. |
 
 The `call` probe is *simpler* than the Mode 7 hook already implemented: owner, name and descriptor
 are compile-time constants, so it is three `LDC`s, a `SIPUSH` and an `INVOKESTATIC` emitted before
 the call, with the operand stack untouched. Mode 7's pop/box/rebuild dance exists solely to obtain
 argument values, which a call event does not need.
 
-`bcOffset` is the only item that cannot be added retroactively. Every other gap can be filled by
-re-running a static tool over the same trace; a missing offset means re-running the program.
+`site` is the only item that cannot be added retroactively. Every other gap can be filled by
+re-running a static tool over the same trace; a missing site means re-running the program.
+
+**Amendment: `site`, not `bcOffset`.** This design originally called for a true bytecode offset. A
+spike found `Label.getOffset()` throws `IllegalStateException` during a `ClassReader`-driven visit —
+labels are unresolved while the class is being streamed — so a real offset is unobtainable without
+moving the transformer to ASM's tree API. `site` replaces it: a per-method monotonic probe ordinal,
+counted from 0 at the start of each method and shared between line and `call` probes, so it is
+unique within a method and meaningful only together with the enclosing method. It serves the same
+purpose — a stable discriminator between several probes reporting one source line — with one
+consequence to carry downstream: **`site` is bytecode order, not source order.** javac emits a
+for-loop's condition after its body, so ascending `site` within a method does not imply ascending
+source position, and nothing may sort by it as a proxy for source layout.
 
 ### 2. `java-src-cfg`: structural regions
 
@@ -103,7 +114,7 @@ Consumes the trace and the per-method CFGs; produces an annotated region tree as
 judgement call.
 
 **Build the walk.** One pass over the NDJSON with a frame stack. `enter` pushes a frame; line events
-append `(line, bcOffset)` steps resolved to blocks; `call` records the pending call site;
+append `(line, site)` steps resolved to blocks; `call` records the pending call site;
 `exit`/`throw` pops and attaches the finished frame to the caller's pending site. Result: an
 invocation tree, each node carrying an ordered step list with children hanging off the call sites
 that produced them. Nothing is discarded at this stage.
@@ -145,7 +156,7 @@ Deliberately **out**:
   data-dependent, almost nothing would fold at all. The count becomes an annotation:
   *"trip count 10–11 across 2 invocations."* Zero-versus-nonzero is a shape difference and stays in;
   ten-versus-eleven is a magnitude and does not.
-- Line numbers and `bcOffset` (implied by the decisions), `depth`, ordering index, and values.
+- Line numbers and `site` (implied by the decisions), `depth`, ordering index, and values.
 
 Recursion terminates because `decision(call)` and `runGroupSig` both descend strictly over a finite
 invocation tree.
@@ -221,5 +232,5 @@ folds both satisfy a weak suite.
   computations that make identical decisions and identical calls fold together. The signature
   answers "same control flow", not "same computation". This is correct under the definition and
   must be stated wherever the output is read.
-- **`&&` / `||` decomposition is deferred.** `bcOffset` is emitted so the data exists, but
+- **`&&` / `||` decomposition is deferred.** `site` is emitted so the data exists, but
   distinguishing short-circuit operands in the narrative is out of scope for this design.

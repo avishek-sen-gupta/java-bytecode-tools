@@ -319,6 +319,44 @@ class TraceIdentityTest {
     throw new IllegalStateException("not found: " + needle);
   }
 
+  @Test
+  void branch_events_carry_a_site_so_conditions_sharing_a_line_are_distinguishable() throws Exception {
+    // `if (a) { if (b) ... }` on one line emits two branches with the same line number. Without an
+    // ordinal nothing says which condition each came from, and both constructs claim both events.
+    System.setProperty("logging.agent.json", "true");
+    System.setProperty("logging.agent.branch", "true");
+
+    Class<?> fixture = instrumentedFixture();
+    fixture
+        .getMethod("nestedOneLine", int.class)
+        .invoke(fixture.getDeclaredConstructor().newInstance(), 20);
+
+    List<String> events = eventsOfMethod("nestedOneLine", "branch");
+    assertEquals(2, events.size(), String.join("\n", stderrLines()));
+    List<String> sites = events.stream().map(e -> numField(e, "site")).toList();
+    assertEquals(sites.stream().distinct().toList(), sites, "sites must differ: " + sites);
+  }
+
+  @Test
+  void a_branch_site_is_stable_across_invocations_of_the_same_method() throws Exception {
+    // The ordinal identifies a program point, so the same condition reports the same site every
+    // time -- that is what lets outcomes be grouped by condition.
+    System.setProperty("logging.agent.json", "true");
+    System.setProperty("logging.agent.branch", "true");
+
+    Class<?> fixture = instrumentedFixture();
+    Object subject = fixture.getDeclaredConstructor().newInstance();
+    fixture.getMethod("nestedOneLine", int.class).invoke(subject, 20);
+    fixture.getMethod("nestedOneLine", int.class).invoke(subject, 3);
+
+    List<String> sites =
+        eventsOfMethod("nestedOneLine", "branch").stream()
+            .map(e -> numField(e, "site"))
+            .toList();
+    assertEquals(4, sites.size(), String.join("\n", stderrLines()));
+    assertEquals(sites.subList(0, 2), sites.subList(2, 4), "same conditions, same sites");
+  }
+
   // -------------------------------------------------------------------------
   // Harness
   // -------------------------------------------------------------------------

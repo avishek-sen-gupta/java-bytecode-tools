@@ -38,4 +38,10 @@ public class HookFixture extends HookBase {
     String r = n > 0 ? "pos" : "neg";
     return r;
   }
+
+  /** Two conditions on one line: only a per-branch ordinal can tell their branches apart. */
+  public int nestedOneLine(int k) {
+    if (k > 0) { if (k > 10) { return 100; } else { return 5; } }
+    return 0;
+  }
 }

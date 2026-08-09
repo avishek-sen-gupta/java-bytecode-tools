@@ -59,12 +59,12 @@ class FileSinkTest {
     Path out = tmp.resolve("trace.ndjson");
     LoggingAgent.openSink(out);
 
-    LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ", 60);
+    LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ", 60, 0);
     LoggingAgent.closeSink();
 
     assertEquals(
         List.of(
-            "{\"t\":\"branch\",\"cls\":\"com.example.MyClass\",\"m\":\"myMethod\",\"l\":58,"
+            "{\"t\":\"branch\",\"cls\":\"com.example.MyClass\",\"m\":\"myMethod\",\"l\":58,\"site\":0,"
                 + "\"op\":\"IFEQ\",\"val\":0,\"taken\":true,\"targetLine\":60,\"depth\":0}"),
         Files.readAllLines(out));
   }
@@ -76,9 +76,9 @@ class FileSinkTest {
     Path out = tmp.resolve("trace.ndjson");
     LoggingAgent.openSink(out);
 
-    LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ", 60);
-    LoggingAgent.logCmpBranch(10, 6, LOCATION, 111, "IF_ICMPNE", 113);
-    LoggingAgent.logTableSwitch(2, LOCATION, 72, 1, 3, 78);
+    LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ", 60, 0);
+    LoggingAgent.logCmpBranch(10, 6, LOCATION, 111, "IF_ICMPNE", 113, 0);
+    LoggingAgent.logTableSwitch(2, LOCATION, 72, 1, 3, 78, 0);
     LoggingAgent.closeSink();
 
     List<String> lines = Files.readAllLines(out);
@@ -98,7 +98,7 @@ class FileSinkTest {
     Path out = tmp.resolve("trace.log");
     LoggingAgent.openSink(out);
 
-    LoggingAgent.logTableSwitch(2, LOCATION, 72, 1, 3, 78);
+    LoggingAgent.logTableSwitch(2, LOCATION, 72, 1, 3, 78, 0);
     LoggingAgent.closeSink();
 
     assertEquals(
@@ -127,7 +127,7 @@ class FileSinkTest {
     Path out = tmp.resolve("trace.ndjson");
     LoggingAgent.openSink(out);
 
-    LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ", 60);
+    LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ", 60, 0);
     LoggingAgent.logEnter(LOCATION, DESC);
     LoggingAgent.logExit(LOCATION, DESC);
     LoggingAgent.closeSink();
@@ -158,7 +158,7 @@ class FileSinkTest {
     Path out = tmp.resolve("trace.ndjson");
     LoggingAgent.openSink(out);
 
-    LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ", 60);
+    LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ", 60, 0);
     assertEquals(List.of(), Files.readAllLines(out), "expected the write to still be buffered");
 
     LoggingAgent.closeSink();
@@ -180,11 +180,11 @@ class FileSinkTest {
     System.setProperty("logging.agent.branch", "true");
     System.setProperty("logging.agent.json", "true");
 
-    LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ", 60);
+    LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ", 60, 0);
 
     assertEquals(
         List.of(
-            "[J] {\"t\":\"branch\",\"cls\":\"com.example.MyClass\",\"m\":\"myMethod\",\"l\":58,"
+            "[J] {\"t\":\"branch\",\"cls\":\"com.example.MyClass\",\"m\":\"myMethod\",\"l\":58,\"site\":0,"
                 + "\"op\":\"IFEQ\",\"val\":0,\"taken\":true,\"targetLine\":60,\"depth\":0}"),
         stderrLines());
   }
@@ -193,7 +193,7 @@ class FileSinkTest {
   void without_a_file_sink_text_events_still_go_to_stderr() {
     System.setProperty("logging.agent.branch", "true");
 
-    LoggingAgent.logTableSwitch(2, LOCATION, 72, 1, 3, 78);
+    LoggingAgent.logTableSwitch(2, LOCATION, 72, 1, 3, 78, 0);
 
     assertEquals(
         List.of("[Branch] " + LOCATION + ":72 TABLESWITCH key=2 → ARM 1 @D=0"), stderrLines());
@@ -206,7 +206,7 @@ class FileSinkTest {
     LoggingAgent.openSink(tmp.resolve("trace.ndjson"));
     LoggingAgent.closeSink();
 
-    LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ", 60);
+    LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ", 60, 0);
 
     assertEquals(1, stderrLines().size());
     assertTrue(stderrLines().get(0).startsWith("[J] {"), stderrLines().toString());

@@ -160,11 +160,11 @@ With `json=true`, each event is a JSON object on stderr, prefixed `[J]`:
 [J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
 [J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":42,"site":3,"depth":1}
 [J] {"t":"call","cls":"com.example.MyClass","m":"myMethod","l":88,"site":4,"targetOwner":"com/example/B","targetName":"record","targetDesc":"(ILjava/lang/String;J)Ljava/lang/String;","depth":2}
-[J] {"t":"branch","cls":"...","m":"...","l":58,"op":"IFEQ","val":0,"taken":true,"targetLine":63,"depth":1}
-[J] {"t":"branch","cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"targetLine":104,"depth":1}
-[J] {"t":"branch","cls":"...","m":"...","l":111,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"targetLine":118,"depth":1}
-[J] {"t":"branch","cls":"...","m":"...","l":72,"op":"TABLESWITCH","key":2,"arm":1,"targetLine":86,"depth":1}
-[J] {"t":"branch","cls":"...","m":"...","l":81,"op":"LOOKUPSWITCH","key":22,"arm":-1,"targetLine":95,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":58,"site":3,"op":"IFEQ","val":0,"taken":true,"targetLine":63,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":96,"site":3,"op":"IFNONNULL","ref_null":false,"taken":true,"targetLine":104,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":111,"site":3,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"targetLine":118,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":72,"site":3,"op":"TABLESWITCH","key":2,"arm":1,"targetLine":86,"depth":1}
+[J] {"t":"branch","cls":"...","m":"...","l":81,"site":3,"op":"LOOKUPSWITCH","key":22,"arm":-1,"targetLine":95,"depth":1}
 [J] {"t":"sql","method":"prepareStatement","sql":"SELECT ...","depth":1}
 [J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
 [J] {"t":"throw","cls":"com.example.MyClass","m":"myMethod","l":123,"desc":"(I)Ljava/lang/String;","depth":1}

@@ -87,7 +87,7 @@ class SwitchInstrumentationTest {
                 + FIXTURE
                 + "\",\"m\":\"dense\",\"l\":"
                 + DENSE_SWITCH_LINE
-                + ",\"op\":\"TABLESWITCH\",\"key\":2,\"arm\":1,\"targetLine\":"
+                + ",\"site\":1,\"op\":\"TABLESWITCH\",\"key\":2,\"arm\":1,\"targetLine\":"
                 + DENSE_DEFAULT_LINE
                 + ",\"depth\":1}"),
         branchEvents());
@@ -106,7 +106,7 @@ class SwitchInstrumentationTest {
                 + FIXTURE
                 + "\",\"m\":\"dense\",\"l\":"
                 + DENSE_SWITCH_LINE
-                + ",\"op\":\"TABLESWITCH\",\"key\":9,\"arm\":-1,\"targetLine\":"
+                + ",\"site\":1,\"op\":\"TABLESWITCH\",\"key\":9,\"arm\":-1,\"targetLine\":"
                 + DENSE_DEFAULT_LINE
                 + ",\"depth\":1}"),
         branchEvents());
@@ -139,7 +139,7 @@ class SwitchInstrumentationTest {
                 + FIXTURE
                 + "\",\"m\":\"sparse\",\"l\":"
                 + SPARSE_SWITCH_LINE
-                + ",\"op\":\"LOOKUPSWITCH\",\"key\":500,\"arm\":1,\"targetLine\":"
+                + ",\"site\":1,\"op\":\"LOOKUPSWITCH\",\"key\":500,\"arm\":1,\"targetLine\":"
                 + SPARSE_DEFAULT_LINE
                 + ",\"depth\":1}"),
         branchEvents());

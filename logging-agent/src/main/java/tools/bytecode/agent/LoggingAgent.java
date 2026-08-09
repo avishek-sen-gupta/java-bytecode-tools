@@ -605,13 +605,13 @@ public class LoggingAgent {
     }
 
     /** Mode 3a: single-int conditional jump (IFEQ, IFNE, IFLT, IFGE, IFGT, IFLE). */
-    public static void logBranch(int val, String location, int line, String opcode, int targetLine) {
+    public static void logBranch(int val, String location, int line, String opcode, int targetLine, int site) {
         if (!isBranchEnabled()) return;
         guarded(() -> {
             boolean taken = evalSingleInt(opcode, val);
             int d = DEPTH.get();
             if (Boolean.getBoolean(PROP_JSON)) {
-                jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).num(F_VAL, val).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
+                jsonEvent(T_BRANCH, location, line).num(F_SITE, site).str(F_OP, opcode).num(F_VAL, val).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
             } else if (isBranchEnabled()) {
                 out().println("[Branch] " + location + ":" + line
                         + " " + opcode + " val=" + val + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
@@ -620,14 +620,14 @@ public class LoggingAgent {
     }
 
     /** Mode 3b: null-check jump (IFNULL, IFNONNULL). */
-    public static void logNullBranch(Object ref, String location, int line, String opcode, int targetLine) {
+    public static void logNullBranch(Object ref, String location, int line, String opcode, int targetLine, int site) {
         if (!isBranchEnabled()) return;
         guarded(() -> {
             boolean isNull = ref == null;
             boolean taken  = opcode.equals("IFNULL") ? isNull : !isNull;
             int d = DEPTH.get();
             if (Boolean.getBoolean(PROP_JSON)) {
-                jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).bool(F_REF_NULL, isNull).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
+                jsonEvent(T_BRANCH, location, line).num(F_SITE, site).str(F_OP, opcode).bool(F_REF_NULL, isNull).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
             } else if (isBranchEnabled()) {
                 out().println("[Branch] " + location + ":" + line
                         + " " + opcode + " ref=" + (isNull ? "null" : "non-null")
@@ -637,7 +637,7 @@ public class LoggingAgent {
     }
 
     /** Mode 3d: reference comparison jump (IF_ACMPEQ, IF_ACMPNE). */
-    public static void logRefCmpBranch(Object lhs, Object rhs, String location, int line, String opcode, int targetLine) {
+    public static void logRefCmpBranch(Object lhs, Object rhs, String location, int line, String opcode, int targetLine, int site) {
         if (!isBranchEnabled()) return;
         guarded(() -> {
             boolean taken = opcode.equals("IF_ACMPEQ") ? (lhs == rhs) : (lhs != rhs);
@@ -645,7 +645,7 @@ public class LoggingAgent {
             String lhsStr = lhs == null ? "null" : lhs.getClass().getSimpleName() + "@" + System.identityHashCode(lhs) + "=" + safeToString(lhs);
             String rhsStr = rhs == null ? "null" : rhs.getClass().getSimpleName() + "@" + System.identityHashCode(rhs) + "=" + safeToString(rhs);
             if (Boolean.getBoolean(PROP_JSON)) {
-                jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).str("lhs_ref", lhsStr).str("rhs_ref", rhsStr).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
+                jsonEvent(T_BRANCH, location, line).num(F_SITE, site).str(F_OP, opcode).str("lhs_ref", lhsStr).str("rhs_ref", rhsStr).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
             } else if (isBranchEnabled()) {
                 out().println("[Branch] " + location + ":" + line
                         + " " + opcode + " lhs=" + lhsStr + " rhs=" + rhsStr
@@ -665,13 +665,13 @@ public class LoggingAgent {
     }
 
     /** Mode 3c: two-int comparison jump (IF_ICMPEQ, IF_ICMPNE, etc.). */
-    public static void logCmpBranch(int lhs, int rhs, String location, int line, String opcode, int targetLine) {
+    public static void logCmpBranch(int lhs, int rhs, String location, int line, String opcode, int targetLine, int site) {
         if (!isBranchEnabled()) return;
         guarded(() -> {
             boolean taken = evalCmp(opcode, lhs, rhs);
             int d = DEPTH.get();
             if (Boolean.getBoolean(PROP_JSON)) {
-                jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).num(F_LHS, lhs).num(F_RHS, rhs).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
+                jsonEvent(T_BRANCH, location, line).num(F_SITE, site).str(F_OP, opcode).num(F_LHS, lhs).num(F_RHS, rhs).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
             } else if (isBranchEnabled()) {
                 out().println("[Branch] " + location + ":" + line
                         + " " + opcode + " lhs=" + lhs + " rhs=" + rhs
@@ -684,11 +684,11 @@ public class LoggingAgent {
      * Mode 3e: tableswitch — contiguous case labels [min..max].
      * arm is the index into the switch's label array (key - min), or -1 when the default was taken.
      */
-    public static void logTableSwitch(int key, String location, int line, int min, int max, int targetLine) {
+    public static void logTableSwitch(int key, String location, int line, int min, int max, int targetLine, int site) {
         if (!isBranchEnabled()) return;
         guarded(() -> {
             int arm = (key >= min && key <= max) ? key - min : -1;
-            emitSwitch("TABLESWITCH", key, arm, location, line, targetLine);
+            emitSwitch("TABLESWITCH", key, arm, location, line, targetLine, site);
         });
     }
 
@@ -696,11 +696,11 @@ public class LoggingAgent {
      * Mode 3f: lookupswitch — sparse case labels, comma-joined at instrumentation time.
      * arm is the index of key within keyList, or -1 when the default was taken.
      */
-    public static void logLookupSwitch(int key, String location, int line, String keyList, int targetLine) {
+    public static void logLookupSwitch(int key, String location, int line, String keyList, int targetLine, int site) {
         if (!isBranchEnabled()) return;
         guarded(() -> {
             int[] keys = SWITCH_KEYS.computeIfAbsent(keyList, LoggingAgent::parseKeys);
-            emitSwitch("LOOKUPSWITCH", key, indexOf(keys, key), location, line, targetLine);
+            emitSwitch("LOOKUPSWITCH", key, indexOf(keys, key), location, line, targetLine, site);
         });
     }
 
@@ -715,10 +715,10 @@ public class LoggingAgent {
         return -1;
     }
 
-    private static void emitSwitch(String opcode, int key, int arm, String location, int line, int targetLine) {
+    private static void emitSwitch(String opcode, int key, int arm, String location, int line, int targetLine, int site) {
         int d = DEPTH.get();
         if (Boolean.getBoolean(PROP_JSON)) {
-            jsonEvent(T_BRANCH, location, line).str(F_OP, opcode).num(F_KEY, key).num(F_ARM, arm).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
+            jsonEvent(T_BRANCH, location, line).num(F_SITE, site).str(F_OP, opcode).num(F_KEY, key).num(F_ARM, arm).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
         } else if (isBranchEnabled()) {
             out().println("[Branch] " + location + ":" + line
                     + " " + opcode + " key=" + key
@@ -988,13 +988,13 @@ public class LoggingAgent {
         private static final String LOG_LINE_DESC          = "(Ljava/lang/String;II)V";
         private static final String LOG_INVOKE_DESC =
                 "(Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V";
-        private static final String LOG_BRANCH_DESC        = "(ILjava/lang/String;ILjava/lang/String;I)V";
-        private static final String LOG_NULL_BRANCH_DESC   = "(Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;I)V";
-        private static final String LOG_CMP_BRANCH_DESC    = "(IILjava/lang/String;ILjava/lang/String;I)V";
-        private static final String LOG_REF_CMP_BRANCH_DESC = "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;I)V";
+        private static final String LOG_BRANCH_DESC        = "(ILjava/lang/String;ILjava/lang/String;II)V";
+        private static final String LOG_NULL_BRANCH_DESC   = "(Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;II)V";
+        private static final String LOG_CMP_BRANCH_DESC    = "(IILjava/lang/String;ILjava/lang/String;II)V";
+        private static final String LOG_REF_CMP_BRANCH_DESC = "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;ILjava/lang/String;II)V";
         private static final String LOG_ENTER_EXIT_DESC    = "(Ljava/lang/String;Ljava/lang/String;)V";
         private static final String LOG_THROW_DESC         = "(Ljava/lang/String;ILjava/lang/String;)V";
-        private static final String LOG_TABLE_SWITCH_DESC  = "(ILjava/lang/String;IIII)V";
+        private static final String LOG_TABLE_SWITCH_DESC  = "(ILjava/lang/String;IIIII)V";
         // logLookupSwitch(int key, String location, int line, String keyList) — same shape as logBranch.
         private static final String LOG_LOOKUP_SWITCH_DESC  = LOG_BRANCH_DESC;
         private static final String HOOK_CALL_DESC =
@@ -1101,6 +1101,7 @@ public class LoggingAgent {
         @Override
         public void visitJumpInsn(int opcode, Label label) {
             int targetLine = takeJumpTarget();
+            int site = nextSite++;
             switch (opcode) {
                 case Opcodes.IFEQ: case Opcodes.IFNE:
                 case Opcodes.IFLT: case Opcodes.IFGE:
@@ -1110,6 +1111,7 @@ public class LoggingAgent {
                     mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
                     mv.visitLdcInsn(opcodeName(opcode));
                     mv.visitIntInsn(Opcodes.SIPUSH, targetLine);
+                    mv.visitIntInsn(Opcodes.SIPUSH, site);
                     mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logBranch",
                             LOG_BRANCH_DESC, false);
                     break;
@@ -1120,6 +1122,7 @@ public class LoggingAgent {
                     mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
                     mv.visitLdcInsn(opcodeName(opcode));
                     mv.visitIntInsn(Opcodes.SIPUSH, targetLine);
+                    mv.visitIntInsn(Opcodes.SIPUSH, site);
                     mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logNullBranch",
                             LOG_NULL_BRANCH_DESC, false);
                     break;
@@ -1132,6 +1135,7 @@ public class LoggingAgent {
                     mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
                     mv.visitLdcInsn(opcodeName(opcode));
                     mv.visitIntInsn(Opcodes.SIPUSH, targetLine);
+                    mv.visitIntInsn(Opcodes.SIPUSH, site);
                     mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logCmpBranch",
                             LOG_CMP_BRANCH_DESC, false);
                     break;
@@ -1142,6 +1146,7 @@ public class LoggingAgent {
                     mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
                     mv.visitLdcInsn(opcodeName(opcode));
                     mv.visitIntInsn(Opcodes.SIPUSH, targetLine);
+                    mv.visitIntInsn(Opcodes.SIPUSH, site);
                     mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logRefCmpBranch",
                             LOG_REF_CMP_BRANCH_DESC, false);
                     break;
@@ -1165,6 +1170,7 @@ public class LoggingAgent {
             mv.visitLdcInsn(min);
             mv.visitLdcInsn(max);
             mv.visitIntInsn(Opcodes.SIPUSH, takeJumpTarget());
+            mv.visitIntInsn(Opcodes.SIPUSH, nextSite++);
             mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logTableSwitch",
                     LOG_TABLE_SWITCH_DESC, false);
             super.visitTableSwitchInsn(min, max, dflt, labels);
@@ -1178,6 +1184,7 @@ public class LoggingAgent {
             mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
             mv.visitLdcInsn(joinKeys(keys));
             mv.visitIntInsn(Opcodes.SIPUSH, takeJumpTarget());
+            mv.visitIntInsn(Opcodes.SIPUSH, nextSite++);
             mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logLookupSwitch",
                     LOG_LOOKUP_SWITCH_DESC, false);
             super.visitLookupSwitchInsn(dflt, keys, labels);

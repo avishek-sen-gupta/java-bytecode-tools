@@ -76,26 +76,38 @@ def _ordered(values: Iterable[str]) -> list[str]:
 
 def _pass_windows(
     construct: Construct, mine: list[tuple[int, dict]], events: list[dict]
-) -> list[list[dict]]:
-    """Events belonging to each execution of a loop body.
+) -> list[tuple[int, int]]:
+    """The (start, end) span of body events for each execution of a loop body.
 
     A pass opens where the body is entered and closes at the construct's next evaluation -- the
     condition test that ends the loop closes the last pass and opens none.
 
-    Positions are carried rather than looked up: identical branch events compare equal, so a
+    A do-while runs its body before its first test, so that first pass opens at the start of the
+    invocation rather than at an evaluation. Without it `iterations` and `passes` disagree, and the
+    fold divides one by the other.
+
+    Spans are carried rather than looked up: identical branch events compare equal, so a
     value-based search would hand every pass the same window.
     """
     bounds = [i for i, _ in mine]
-    return [
-        events[start + 1 : next(iter([b for b in bounds if b > start]), len(events))]
-        for start, event in mine
-        if _outcome(construct, event) == THEN
-    ]
+    spans = []
+    if construct.kind == DO_WHILE and mine:
+        spans.append((0, bounds[0]))
+    for start, event in mine:
+        if _outcome(construct, event) != THEN:
+            continue
+        later = [b for b in bounds if b > start]
+        spans.append((start + 1, later[0] if later else len(events)))
+    return spans
 
 
 def _decision(construct: Construct, events: list[dict], sites: dict) -> dict:
     owned = sites.get(id(construct), ())
-    mine = [(i, e) for i, e in enumerate(events) if e.get("site") in owned]
+    mine = [
+        (i, e)
+        for i, e in enumerate(events)
+        if e.get("what") == BRANCH and e.get("site") in owned
+    ]
     outcomes = [_outcome(construct, e) for _, e in mine]
     entries = outcomes.count(THEN)
     windows = _pass_windows(construct, mine, events) if construct.kind in LOOPS else []
@@ -113,8 +125,13 @@ def _decision(construct: Construct, events: list[dict], sites: dict) -> dict:
         ),
         "children": [_decision(c, events, sites) for c in construct.children],
         "passes": [
-            {"decisions": [_decision(c, window, sites) for c in construct.children]}
-            for window in windows
+            {
+                "decisions": [
+                    _decision(c, events[start:end], sites) for c in construct.children
+                ],
+                "items": list(range(start, end)),
+            }
+            for start, end in windows
         ],
     }
 
@@ -122,7 +139,13 @@ def _decision(construct: Construct, events: list[dict], sites: dict) -> dict:
 def decisions_for(
     constructs: tuple[Construct, ...], events: Iterable[dict]
 ) -> list[dict]:
-    """One decision per construct, nesting preserved, from an invocation's branch events."""
-    branches = [e for e in events if e.get("what") == BRANCH]
-    sites = _sites_by_construct(constructs, branches)
-    return [_decision(c, branches, sites) for c in constructs]
+    """One decision per construct, nesting preserved, from an invocation's body.
+
+    The whole body is walked, not just its branch events, so a pass's `items` index the body the
+    renderer will reach into -- that is what puts a call inside the pass it ran in.
+    """
+    body = list(events)
+    sites = _sites_by_construct(
+        constructs, [e for e in body if e.get("what") == BRANCH]
+    )
+    return [_decision(c, body, sites) for c in constructs]

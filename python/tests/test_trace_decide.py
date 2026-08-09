@@ -220,3 +220,54 @@ class TestPasses:
         (loop,) = self._decide(events)
         assert loop["passes"] == []
         assert loop["children"][0]["passes"] == []
+
+
+class TestPassInvariants:
+    """`iterations` and `passes` must agree: the fold divides one by the other."""
+
+    DO = (
+        "class C {\n"
+        "  void m(int k) {\n"
+        "    do {\n"
+        "      a();\n"
+        "    } while (k > 0);\n"
+        "  }\n"
+        "}\n"
+    )
+
+    WHILE = (
+        "class C {\n"
+        "  void m(int k) {\n"
+        "    while (k > 0) {\n"
+        "      a();\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+
+    def test_a_do_while_reports_a_pass_for_the_body_that_ran_before_the_first_test(
+        self,
+    ):
+        cs = constructs_of(self.DO.encode(), "C", "m", ("int",))
+        (d,) = decisions_for(cs, [_branch(5, 0, True, 3), _branch(5, 0, False, 3)])
+        assert d["iterations"] == 2
+        assert len(d["passes"]) == 2
+
+    def test_every_loop_has_one_pass_per_iteration(self):
+        cs = constructs_of(self.WHILE.encode(), "C", "m", ("int",))
+        events = [_branch(3, 0, False, 5)] * 3 + [_branch(3, 0, True, 5)]
+        (d,) = decisions_for(cs, events)
+        assert d["iterations"] == len(d["passes"]) == 3
+
+    def test_each_pass_names_the_body_items_that_ran_in_it(self):
+        cs = constructs_of(self.WHILE.encode(), "C", "m", ("int",))
+        call = {"what": "call", "line": 4, "site": 9, "target": {"method": "a"}}
+        events = [
+            _branch(3, 0, False, 5),
+            call,
+            _branch(3, 0, False, 5),
+            call,
+            _branch(3, 0, True, 5),
+        ]
+        (d,) = decisions_for(cs, events)
+        assert [p["items"] for p in d["passes"]] == [[1], [3]]

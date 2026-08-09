@@ -32,4 +32,10 @@ public class HookFixture extends HookBase {
     }
     return total;
   }
+
+  /** A ternary: both arms live inside the condition's own line range, not at a line boundary. */
+  public String ternary(int n) {
+    String r = n > 0 ? "pos" : "neg";
+    return r;
+  }
 }

@@ -285,6 +285,40 @@ class TraceIdentityTest {
     assertEquals(List.of(), eventsOfMethod("oneLineIf", "branch"));
   }
 
+  @Test
+  void a_jump_landing_mid_line_reports_the_line_it_lands_in() throws Exception {
+    // A ternary's arms are compiled inside the condition's own LineNumberTable range: the jump
+    // target is not the start of a line entry. Walking forward to the next LineNumberNode names
+    // the FOLLOWING line -- a real line of the same method, so the wrong answer looks right.
+    System.setProperty("logging.agent.json", "true");
+    System.setProperty("logging.agent.branch", "true");
+
+    Class<?> fixture = instrumentedFixture();
+    fixture
+        .getMethod("ternary", int.class)
+        .invoke(fixture.getDeclaredConstructor().newInstance(), 5);
+
+    List<String> events = eventsOfMethod("ternary", "branch");
+    int ternaryLine = lineOf("n > 0 ? ");
+    assertEquals(
+        ternaryLine,
+        Integer.parseInt(numField(events.get(0), "targetLine")),
+        "the arm is inside the ternary's own line: " + events.get(0));
+  }
+
+  /** Source line of the first fixture line containing `needle`. */
+  private int lineOf(String needle) throws IOException {
+    List<String> src =
+        Files.readAllLines(
+            Path.of("src/test/java/tools/bytecode/agent/fixtures/HookFixture.java"));
+    for (int i = 0; i < src.size(); i++) {
+      if (src.get(i).contains(needle)) {
+        return i + 1;
+      }
+    }
+    throw new IllegalStateException("not found: " + needle);
+  }
+
   // -------------------------------------------------------------------------
   // Harness
   // -------------------------------------------------------------------------

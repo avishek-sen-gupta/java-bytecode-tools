@@ -899,11 +899,11 @@ public class LoggingAgent {
             List<Integer> targets = new ArrayList<>();
             for (AbstractInsnNode insn : m.instructions) {
                 if (insn instanceof JumpInsnNode jump) {
-                    targets.add(lineAtOrAfter(jump.label));
+                    targets.add(lineOf(jump.label));
                 } else if (insn instanceof TableSwitchInsnNode table) {
-                    targets.add(lineAtOrAfter(table.dflt));
+                    targets.add(lineOf(table.dflt));
                 } else if (insn instanceof LookupSwitchInsnNode lookup) {
-                    targets.add(lineAtOrAfter(lookup.dflt));
+                    targets.add(lineOf(lookup.dflt));
                 }
             }
             byMethod.put(m.name + m.desc, targets);
@@ -911,9 +911,27 @@ public class LoggingAgent {
         return byMethod;
     }
 
-    /** First line number at or after a label; 0 when the target has no line information. */
-    private static int lineAtOrAfter(LabelNode label) {
+    /**
+     * The source line a label belongs to; 0 when the method carries no line information.
+     *
+     * A LineNumberNode follows the LabelNode it annotates, so a target that opens a line is found
+     * by looking forward -- but only as far as the first real instruction. Past that, the target
+     * sits inside a range that an earlier entry opened, and the answer lies backwards.
+     *
+     * Getting this wrong is not obviously wrong: `if (s == null || !s.startsWith("<")) return "";`
+     * puts its first jump on the `return`, mid-range, and a forward-only search named the
+     * following line -- a real line of the same method, and so a plausible wrong answer.
+     */
+    private static int lineOf(LabelNode label) {
         for (AbstractInsnNode insn = label; insn != null; insn = insn.getNext()) {
+            if (insn instanceof LineNumberNode line) {
+                return line.line;
+            }
+            if (insn.getOpcode() >= 0) {
+                break;
+            }
+        }
+        for (AbstractInsnNode insn = label; insn != null; insn = insn.getPrevious()) {
             if (insn instanceof LineNumberNode line) {
                 return line.line;
             }

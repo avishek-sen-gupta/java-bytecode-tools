@@ -34,6 +34,7 @@ def decision_shape(decision: dict) -> tuple:
     return (
         decision.get("kind", ""),
         decision.get("line", 0),
+        decision.get("text", ""),
         tuple(decision.get("taken", [])),
         decision.get("iterations", 0) > 0,
         tuple(_run_shapes(decision)),

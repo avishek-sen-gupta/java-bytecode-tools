@@ -294,3 +294,54 @@ class TestRepetitionCollapses:
 
     def test_a_single_occurrence_carries_no_count(self):
         assert narrate({"roots": [self._inv("m")]}) == "C.m()V"
+
+
+class TestConditionText:
+    """A construct prints what it tested, not just where it was.
+
+    "if @45 → not taken" tells a reader nothing about the program. "if (cls.isEmpty()) → not taken"
+    tells them the thing they came to find out.
+    """
+
+    def _root(self, decision):
+        return {
+            "roots": [
+                {
+                    "method": {"cls": "C", "method": "m", "desc": "()V"},
+                    "exitKind": "normal",
+                    "decisions": [decision],
+                    "body": [],
+                    "signature": "s",
+                }
+            ]
+        }
+
+    def _decision(self, kind="if", text="", taken=(), **kw):
+        base = {
+            "kind": kind,
+            "line": 45,
+            "text": text,
+            "taken": list(taken),
+            "iterations": 0,
+            "passes": [],
+            "runs": [],
+            "degraded": False,
+            "items": [],
+            "children": [],
+        }
+        base.update(kw)
+        return base
+
+    def test_an_if_prints_its_condition(self):
+        out = narrate(self._root(self._decision(text="cls.isEmpty()", taken=["then"])))
+        assert out == "C.m()V\n  if (cls.isEmpty()) @45 → then"
+
+    def test_a_condition_free_construct_omits_the_parentheses(self):
+        out = narrate(self._root(self._decision(taken=["then"])))
+        assert out == "C.m()V\n  if @45 → then"
+
+    def test_a_loop_prints_its_condition(self):
+        out = narrate(
+            self._root(self._decision(kind="loop:for", text="i < limit", iterations=3))
+        )
+        assert out.splitlines()[1] == "  loop:for (i < limit) @45 ×3"

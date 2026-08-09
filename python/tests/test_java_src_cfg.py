@@ -23,6 +23,7 @@ from org.mojo.tools.java_src_cfg import (
     build_method_cfg,
     cfg_to_json,
     find_method_overload_lines,
+    find_method_param_types,
 )
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -3569,6 +3570,7 @@ class TestStructure:
         assert structure == {
             "kind": "method",
             "line": 2,
+            "text": "",
             "parts": {},
             "children": [],
         }
@@ -3811,3 +3813,87 @@ class TestStatementSpan:
         cfg = self._cfg("class C {\n  void m() {\n    foo();\n  }\n}\n")
         stmts = cfg_to_json(cfg)["trace"]["blocks"][0]["stmts"]
         assert stmts[0]["endLine"] == 3
+
+
+class TestConstructText:
+    """A construct records the source of the thing it tests.
+
+    "if @45 → not taken" tells a reader nothing: a line number is not a condition. The text is
+    known when the construct is built, so it is recorded there rather than looked up later.
+    """
+
+    def _cfg(self, src: str):
+        tree = _parse(src)
+        return build_method_cfg(tree.root_node, src.encode(), "C", "m")
+
+    def test_an_if_records_its_condition(self):
+        cfg = self._cfg(
+            "class C {\n  void m(int x) {\n    if (x > 0) { a(); }\n  }\n}\n"
+        )
+        assert cfg.structure.children[0].text == "x > 0"
+
+    def test_a_while_records_its_condition(self):
+        cfg = self._cfg(
+            "class C {\n  void m(int n) {\n    while (n > 0) { a(); }\n  }\n}\n"
+        )
+        assert cfg.structure.children[0].text == "n > 0"
+
+    def test_a_for_records_its_condition(self):
+        cfg = self._cfg(
+            "class C {\n"
+            "  void m(int n) {\n"
+            "    for (int i = 0; i < n; i++) { a(); }\n"
+            "  }\n"
+            "}\n"
+        )
+        assert cfg.structure.children[0].text == "i < n"
+
+    def test_a_switch_records_its_selector(self):
+        cfg = self._cfg(
+            "class C {\n"
+            "  void m(int k) {\n"
+            "    switch (k) {\n      case 1: a(); break;\n    }\n"
+            "  }\n"
+            "}\n"
+        )
+        assert cfg.structure.children[0].text == "k"
+
+    def test_the_text_is_in_the_json(self):
+        cfg = self._cfg(
+            "class C {\n  void m(int x) {\n    if (x > 0) { a(); }\n  }\n}\n"
+        )
+        node = cfg_to_json(cfg)["trace"]["structure"]["children"][0]
+        assert node["text"] == "x > 0"
+
+
+class TestOverloadParamTypes:
+    """Declaration lines paired with their parameter type names, to match a bytecode descriptor."""
+
+    SRC = (
+        "class C {\n"
+        "  int f(String s) { return 1; }\n"
+        "  int f(Optional<Integer> o) { return 2; }\n"
+        "  int f(int a, long[] b) { return 3; }\n"
+        "  int g() { return 4; }\n"
+        "}\n"
+    )
+
+    def _types(self, method):
+        tree = _parse(self.SRC)
+        return find_method_param_types(tree.root_node, method, "C")
+
+    def test_each_overload_is_paired_with_its_parameter_types(self):
+        assert self._types("f") == {
+            2: ("String",),
+            3: ("Optional",),
+            4: ("int", "long"),
+        }
+
+    def test_generics_are_reduced_to_the_base_type(self):
+        assert self._types("f")[3] == ("Optional",)
+
+    def test_an_array_parameter_reports_its_element_type(self):
+        assert self._types("f")[4] == ("int", "long")
+
+    def test_a_method_with_no_parameters_reports_an_empty_tuple(self):
+        assert self._types("g") == {5: ()}

@@ -24,6 +24,7 @@ from org.mojo.tools.java_src_cfg import (
     build_method_cfg,
     cfg_to_json,
     find_method_overload_lines,
+    find_method_param_types,
 )
 from org.mojo.tools.xtrace_source_enrich import (
     DEFAULT_SOURCE_PATTERN,
@@ -275,6 +276,7 @@ class Pass:
 class Decision:
     kind: str
     line: int
+    text: str
     taken: tuple[str, ...]
     iterations: int
     children: tuple["Decision", ...]
@@ -338,6 +340,7 @@ def _decision_of(node: dict, resolutions: tuple[Resolution, ...]) -> Decision:
     return Decision(
         kind=node.get("kind", ""),
         line=node.get("line", 0),
+        text=node.get("text", ""),
         taken=tuple(role for role, block in parts.items() if block in seen),
         iterations=len(spans),
         children=tuple(_decision_of(child, resolutions) for child in children),
@@ -381,6 +384,7 @@ def _decision_json(d: Decision) -> dict:
     return {
         "kind": d.kind,
         "line": d.line,
+        "text": d.text,
         "taken": list(d.taken),
         "iterations": d.iterations,
         "passes": [_pass_json(p) for p in d.passes],
@@ -502,17 +506,67 @@ def source_path(cls: str, sources: dict, source_dirs: tuple[Path, ...]) -> Path:
     )
 
 
-def _cfg_trace(tree, source: bytes, cls: str, method: str) -> dict:
-    """The java-src-cfg CFG for one method, or {} when its source declaration cannot be pinned down.
+_PRIMITIVES = {
+    "B": "byte",
+    "C": "char",
+    "D": "double",
+    "F": "float",
+    "I": "int",
+    "J": "long",
+    "S": "short",
+    "Z": "boolean",
+    "V": "void",
+}
 
-    An overloaded name cannot be matched to a bytecode descriptor from source alone, so no CFG is
-    returned: the invocation is reported as cfgMissing rather than projected onto the wrong body.
+
+def descriptor_params(descriptor: str) -> tuple[str, ...]:
+    """Simple type names of a JVM descriptor's parameters, in order.
+
+    Simple names, and array depth dropped, so they can be compared with what a source declaration
+    says -- `Ljava/lang/String;` and a declared `String` must match.
+    """
+    inner = descriptor[descriptor.find("(") + 1 : descriptor.rfind(")")]
+    names: list[str] = []
+    i = 0
+    while i < len(inner):
+        while i < len(inner) and inner[i] == "[":
+            i += 1
+        if inner[i] == "L":
+            end = inner.index(";", i)
+            names.append(inner[i + 1 : end].rsplit("/", 1)[-1])
+            i = end + 1
+        else:
+            names.append(_PRIMITIVES.get(inner[i], inner[i]))
+            i += 1
+    return tuple(names)
+
+
+def _declaration_line(tree, cls: str, method: str, descriptor: str) -> int:
+    """Source line of the declaration matching `descriptor`, or 0 when it cannot be pinned down.
+
+    A single declaration needs no matching. Overloads are matched on parameter type names, which
+    separates every overload except ones distinguished purely by a generic argument -- and bytecode
+    erases those too, so they are genuinely indistinguishable rather than merely unhandled.
     """
     declarations = find_method_overload_lines(tree.root_node, method, cls)
-    if len(declarations) != 1:
-        _log.debug("[skip] %s.%s has %d declarations", cls, method, len(declarations))
+    if len(declarations) == 1:
+        return declarations[0]
+    wanted = descriptor_params(descriptor)
+    matches = [
+        line
+        for line, params in find_method_param_types(tree.root_node, method, cls).items()
+        if params == wanted
+    ]
+    return matches[0] if len(matches) == 1 else 0
+
+
+def _cfg_trace(tree, source: bytes, cls: str, method: str, descriptor: str) -> dict:
+    """The java-src-cfg CFG for one method, or {} when its source declaration cannot be pinned down."""
+    line = _declaration_line(tree, cls, method, descriptor)
+    if not line:
+        _log.debug("[skip] %s.%s%s: no unique declaration", cls, method, descriptor)
         return {}
-    cfg = build_method_cfg(tree.root_node, source, cls, method, declarations[0])
+    cfg = build_method_cfg(tree.root_node, source, cls, method, line)
     return cfg_to_json(cfg)["trace"]
 
 
@@ -524,7 +578,7 @@ def build_cfgs(walk: dict, source_dirs: tuple[Path, ...]) -> dict:
     texts = {cls: path.read_bytes() for cls, path in paths.items() if path.name}
     trees = {cls: Parser(JAVA_LANGUAGE).parse(text) for cls, text in texts.items()}
     built = {
-        key: _cfg_trace(trees[key[0]], texts[key[0]], key[0], key[1])
+        key: _cfg_trace(trees[key[0]], texts[key[0]], key[0], key[1], key[2])
         for key in keys
         if key[0] in trees
     }

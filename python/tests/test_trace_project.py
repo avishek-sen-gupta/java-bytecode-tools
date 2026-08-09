@@ -8,6 +8,7 @@ from org.mojo.tools.trace_project import (
     Resolution,
     _decision_json,
     cfg_of,
+    descriptor_params,
     decisions_of,
     project_walk,
     require_branch_capture,
@@ -391,6 +392,7 @@ class TestPerIterationDecisions:
                     {
                         "kind": "if",
                         "line": 4,
+                        "text": "",
                         "taken": ["then"],
                         "iterations": 0,
                         "passes": [],
@@ -442,6 +444,7 @@ class TestProjectWalk:
             {
                 "kind": "if",
                 "line": 10,
+                "text": "",
                 "taken": ["else"],
                 "iterations": 0,
                 "passes": [],
@@ -910,3 +913,25 @@ class TestPassItems:
     def test_passes_still_carry_their_decisions(self):
         root = project_walk(self._walk(), {("C", "m", "()V"): self._cfg()})["roots"][0]
         assert root["decisions"][0]["passes"][0]["decisions"] == []
+
+
+class TestDescriptorParams:
+    """Simple type names from a JVM descriptor, to match against a source declaration."""
+
+    def test_object_parameters_reduce_to_their_simple_name(self):
+        assert descriptor_params("(Ljava/lang/String;)Lorg/x/Y;") == ("String",)
+
+    def test_several_parameters_keep_their_order(self):
+        assert descriptor_params("(Ljava/util/Optional;Ljava/lang/String;)V") == (
+            "Optional",
+            "String",
+        )
+
+    def test_primitives_use_their_java_names(self):
+        assert descriptor_params("(IJZD)V") == ("int", "long", "boolean", "double")
+
+    def test_arrays_report_their_element_type(self):
+        assert descriptor_params("([Ljava/lang/String;[I)V") == ("String", "int")
+
+    def test_no_parameters_is_an_empty_tuple(self):
+        assert descriptor_params("()V") == ()

@@ -78,6 +78,7 @@ class CfgConstruct:
 
     kind: str  # "method", "if", "switch", "loop:while", "loop:for", "loop:do"
     line: int
+    text: str = ""  # the condition or selector source, so a reader sees what was tested
     parts: tuple[tuple[str, str], ...] = ()  # role -> entry block id
     children: tuple["CfgConstruct", ...] = ()
 
@@ -195,9 +196,9 @@ class _Builder:
         self._claimed.update(fresh)
         self._regions.append(CfgRegion(kind, tuple(fresh)))
 
-    def open_construct(self, kind: str, line: int) -> None:
+    def open_construct(self, kind: str, line: int, text: str = "") -> None:
         self._construct_stack.append(
-            {"kind": kind, "line": line, "parts": [], "children": []}
+            {"kind": kind, "line": line, "text": text, "parts": [], "children": []}
         )
 
     def set_part(self, role: str, block_id: str) -> None:
@@ -209,6 +210,7 @@ class _Builder:
         node = CfgConstruct(
             frame["kind"],
             frame["line"],
+            frame["text"],
             tuple(frame["parts"]),
             tuple(frame["children"]),
         )
@@ -371,6 +373,36 @@ def find_method_overload_lines(
     return sorted(
         m.start_point[0] + 1 for m in _find_all_methods(root, method_name, class_name)
     )
+
+
+def _base_type_name(text: str) -> str:
+    """`Optional<Integer>` -> `Optional`, `long[]` -> `long`, `java.util.List` -> `List`."""
+    bare = text.split("<")[0].replace("[", "").replace("]", "").strip()
+    return bare.rsplit(".", 1)[-1]
+
+
+def find_method_param_types(
+    root: Node, method_name: str, class_name: str = ""
+) -> dict[int, tuple[str, ...]]:
+    """Declaration line -> parameter type names, for every overload of class_name.method_name.
+
+    Base names only, so they can be compared with the simple names a bytecode descriptor yields.
+    Two overloads distinguished solely by a generic argument are indistinguishable here -- and are
+    also indistinguishable in bytecode, which erases them.
+    """
+    return {
+        m.start_point[0]
+        + 1: tuple(
+            _base_type_name(_stmt_text(t, root.text or b""))
+            for p in (m.child_by_field_name("parameters"),)
+            if p is not None
+            for c in p.named_children
+            if c.type in ("formal_parameter", "spread_parameter")
+            for t in (c.child_by_field_name("type"),)
+            if t is not None
+        )
+        for m in _find_all_methods(root, method_name, class_name)
+    }
 
 
 def _stmt_text(node: Node, source: bytes) -> str:
@@ -554,6 +586,19 @@ def _continue_target(node: Node, ctx: _BuildContext) -> _Target:
 
 
 # ── Statement emission ────────────────────────────────────────────────────────
+
+
+def _condition_text(node, source: bytes) -> str:
+    """Source of a condition or selector, parentheses stripped; "" when there is none.
+
+    A `for` may omit its condition, and a synthetic construct has no node at all.
+    """
+    if node is None:
+        return ""
+    # Only an if/while/switch wraps its condition in parentheses; a for's is a bare expression,
+    # and _paren_inner would reduce `i < n` to its first child.
+    inner = _paren_inner(node) if node.type == "parenthesized_expression" else None
+    return _stmt_text(inner if inner is not None else node, source)
 
 
 def _add_stmt(block_id: str, node: Node, ctx: _BuildContext, text: str = "") -> None:
@@ -889,7 +934,9 @@ def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
     cond = node.child_by_field_name("condition")
     assert cond is not None, "if_statement must have condition"
 
-    ctx.builder.open_construct("if", node.start_point[0] + 1)
+    ctx.builder.open_construct(
+        "if", node.start_point[0] + 1, _condition_text(cond, ctx.source)
+    )
 
     t_block = ctx.builder.reserve_block()
     f_block = ctx.builder.reserve_block()
@@ -918,7 +965,11 @@ def _build_if(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
 def _build_while(
     node: Node, entry: str, ctx: _BuildContext, label: str = ""
 ) -> list[str]:
-    ctx.builder.open_construct("loop:while", node.start_point[0] + 1)
+    ctx.builder.open_construct(
+        "loop:while",
+        node.start_point[0] + 1,
+        _condition_text(node.child_by_field_name("condition"), ctx.source),
+    )
     after = ctx.builder.reserve_block()  # reserve before body so break_target is valid
     body_block = ctx.builder.reserve_block()
 
@@ -957,7 +1008,11 @@ def _build_while(
 def _build_for(
     node: Node, entry: str, ctx: _BuildContext, label: str = ""
 ) -> list[str]:
-    ctx.builder.open_construct("loop:for", node.start_point[0] + 1)
+    ctx.builder.open_construct(
+        "loop:for",
+        node.start_point[0] + 1,
+        _condition_text(node.child_by_field_name("condition"), ctx.source),
+    )
     after = ctx.builder.reserve_block()  # reserve before body so break_target is valid
     body_block = ctx.builder.reserve_block()
 
@@ -1189,7 +1244,11 @@ def _guard_condition(guard: Node) -> Node | None:
 def _build_do_while(
     node: Node, entry: str, ctx: _BuildContext, label: str = ""
 ) -> list[str]:
-    ctx.builder.open_construct("loop:do", node.start_point[0] + 1)
+    ctx.builder.open_construct(
+        "loop:do",
+        node.start_point[0] + 1,
+        _condition_text(node.child_by_field_name("condition"), ctx.source),
+    )
     after = ctx.builder.reserve_block()
     # Reserve condition block now so continue_target can reference it,
     # but register it only after the body blocks are built.
@@ -1232,7 +1291,11 @@ def _build_do_while(
 
 
 def _build_switch(node: Node, entry: str, ctx: _BuildContext) -> list[str]:
-    ctx.builder.open_construct("switch", node.start_point[0] + 1)
+    ctx.builder.open_construct(
+        "switch",
+        node.start_point[0] + 1,
+        _condition_text(node.child_by_field_name("condition"), ctx.source),
+    )
     after = ctx.builder.reserve_block()
 
     # Condition block: switch (expr)
@@ -1513,6 +1576,7 @@ def _construct_json(c: CfgConstruct) -> dict:
     return {
         "kind": c.kind,
         "line": c.line,
+        "text": c.text,
         "parts": dict(c.parts),
         "children": [_construct_json(child) for child in c.children],
     }

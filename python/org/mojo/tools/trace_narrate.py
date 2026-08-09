@@ -52,6 +52,16 @@ def _method_line(inv: dict) -> str:
     return _qualified(inv.get("method", {})) + _exit_marker(inv) + source
 
 
+def _tested(decision: dict) -> str:
+    """The construct's condition in parentheses, or nothing when it has none.
+
+    A line number says where to look; the condition says what was being decided, which is what the
+    reader actually wants.
+    """
+    text = decision.get("text", "")
+    return f" ({text})" if text else ""
+
+
 def _arms(decision: dict) -> str:
     return ", ".join(decision.get("taken", [])) or NOT_TAKEN
 
@@ -114,8 +124,8 @@ def _run_lines(run: dict, body: list[dict], depth: int) -> list[str]:
 
 def _loop_lines(decision: dict, body: list[dict], depth: int) -> list[str]:
     header = (
-        f"{_indent(depth)}{decision.get('kind', '')} @{decision.get('line', 0)}"
-        f" ×{decision.get('iterations', 0)}"
+        f"{_indent(depth)}{decision.get('kind', '')}{_tested(decision)}"
+        f" @{decision.get('line', 0)} ×{decision.get('iterations', 0)}"
     )
     if decision.get("degraded", False):
         distinct = decision.get("distinctPasses", 0)
@@ -131,8 +141,8 @@ def _decision_lines(decision: dict, body: list[dict], depth: int) -> list[str]:
     if decision.get("kind", "").startswith(LOOP_PREFIX):
         return _loop_lines(decision, body, depth)
     head = (
-        f"{_indent(depth)}{decision.get('kind', '')} @{decision.get('line', 0)}"
-        f" → {_arms(decision)}"
+        f"{_indent(depth)}{decision.get('kind', '')}{_tested(decision)}"
+        f" @{decision.get('line', 0)} → {_arms(decision)}"
     )
     return [head] + [
         line

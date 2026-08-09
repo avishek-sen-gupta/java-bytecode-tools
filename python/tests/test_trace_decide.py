@@ -1,0 +1,222 @@
+"""Tests for trace_decide: outcomes from branch events and source constructs."""
+
+from org.mojo.tools.trace_ast import constructs_of
+from org.mojo.tools.trace_decide import decisions_for
+
+
+def _branch(line, site, taken, target):
+    return {
+        "what": "branch",
+        "line": line,
+        "site": site,
+        "taken": taken,
+        "targetLine": target,
+    }
+
+
+def _switch(line, site, key, arm):
+    return {"what": "branch", "line": line, "site": site, "key": key, "arm": arm}
+
+
+SRC_IF = (
+    "class C {\n"
+    "  void m(int x) {\n"
+    "    if (x > 0) {\n"
+    "      a();\n"
+    "    } else {\n"
+    "      b();\n"
+    "    }\n"
+    "    c();\n"
+    "  }\n"
+    "}\n"
+)
+
+
+class TestIf:
+    def _decide(self, events):
+        return decisions_for(constructs_of(SRC_IF.encode(), "C", "m", ("int",)), events)
+
+    def test_falling_through_reaches_the_first_arm(self):
+        # The jump guards the then-arm, so not taking it means the then-arm ran.
+        (d,) = self._decide([_branch(3, 0, False, 6)])
+        assert (d["kind"], d["text"], d["taken"]) == ("if", "x > 0", ["then"])
+
+    def test_taking_the_jump_reaches_the_else_arm(self):
+        (d,) = self._decide([_branch(3, 0, True, 6)])
+        assert d["taken"] == ["else"]
+
+    def test_both_arms_across_two_evaluations(self):
+        (d,) = self._decide([_branch(3, 0, False, 6), _branch(3, 0, True, 6)])
+        assert d["taken"] == ["then", "else"]
+
+    def test_a_construct_with_no_branch_event_never_ran(self):
+        (d,) = self._decide([])
+        assert d["taken"] == []
+        assert d["ran"] is False
+
+    def test_a_construct_with_a_branch_event_ran(self):
+        (d,) = self._decide([_branch(3, 0, False, 6)])
+        assert d["ran"] is True
+
+
+class TestSameLine:
+    SRC = (
+        "class C {\n"
+        "  void m(int k) {\n"
+        "    if (k > 0) { if (k > 10) { a(); } }\n"
+        "  }\n"
+        "}\n"
+    )
+
+    def _decide(self, events):
+        return decisions_for(
+            constructs_of(self.SRC.encode(), "C", "m", ("int",)), events
+        )
+
+    def test_sites_separate_two_conditions_on_one_line(self):
+        # Ascending sites match conditions left to right. Outer is site 1, inner site 2.
+        (outer,) = self._decide([_branch(3, 1, False, 4), _branch(3, 2, True, 3)])
+        assert (outer.get("text"), outer["taken"]) == ("k > 0", ["then"])
+        (inner,) = outer["children"]
+        assert (inner["text"], inner["taken"]) == ("k > 10", ["skip"])
+
+    def test_the_inner_condition_can_run_more_often_than_it_is_reached(self):
+        events = [
+            _branch(3, 1, False, 4),
+            _branch(3, 2, False, 3),
+            _branch(3, 1, False, 4),
+            _branch(3, 2, True, 3),
+        ]
+        (outer,) = self._decide(events)
+        assert outer["taken"] == ["then"]
+        assert outer["children"][0]["taken"] == ["then", "skip"]
+
+
+class TestLoops:
+    SRC = (
+        "class C {\n"
+        "  void m(int k) {\n"
+        "    while (k > 0) {\n"
+        "      a();\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+
+    def _decide(self, events):
+        return decisions_for(
+            constructs_of(self.SRC.encode(), "C", "m", ("int",)), events
+        )
+
+    def test_body_entries_are_counted_not_condition_evaluations(self):
+        # Three passes: the condition is evaluated four times, the last one ending the loop.
+        events = [_branch(3, 0, False, 5)] * 3 + [_branch(3, 0, True, 5)]
+        (d,) = self._decide(events)
+        assert d["kind"] == "loop:while"
+        assert d["iterations"] == 3
+        assert d["evaluations"] == 4
+
+    def test_a_loop_whose_body_never_ran(self):
+        (d,) = self._decide([_branch(3, 0, True, 5)])
+        assert d["iterations"] == 0
+        assert d["ran"] is True
+
+
+class TestDoWhile:
+    SRC = (
+        "class C {\n"
+        "  void m(int k) {\n"
+        "    do {\n"
+        "      a();\n"
+        "    } while (k > 0);\n"
+        "  }\n"
+        "}\n"
+    )
+
+    def test_the_body_runs_before_the_first_test(self):
+        # A do-while body runs once more than its back-edge is taken.
+        cs = constructs_of(self.SRC.encode(), "C", "m", ("int",))
+        (d,) = decisions_for(cs, [_branch(5, 0, True, 3), _branch(5, 0, False, 3)])
+        assert d["kind"] == "loop:do"
+        assert d["iterations"] == 2
+
+
+class TestSwitch:
+    SRC = (
+        "class C {\n"
+        "  void m(int k) {\n"
+        "    switch (k) {\n"
+        "      case 1: a(); break;\n"
+        "      case 2: b(); break;\n"
+        "      default: c();\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+
+    def _decide(self, events):
+        return decisions_for(
+            constructs_of(self.SRC.encode(), "C", "m", ("int",)), events
+        )
+
+    def test_the_key_names_the_case_that_ran(self):
+        (d,) = self._decide([_switch(3, 0, 2, 1)])
+        assert d["kind"] == "switch"
+        assert d["taken"] == ["key:2"]
+
+    def test_a_default_arm_is_named_as_such(self):
+        (d,) = self._decide([_switch(3, 0, 7, -1)])
+        assert d["taken"] == ["default"]
+
+
+class TestPasses:
+    SRC = (
+        "class C {\n"
+        "  void m(int k) {\n"
+        "    for (int i = 0; i < k; i++) {\n"
+        "      if (i > 1) {\n"
+        "        a();\n"
+        "      }\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+
+    def _decide(self, events):
+        return decisions_for(
+            constructs_of(self.SRC.encode(), "C", "m", ("int",)), events
+        )
+
+    def test_each_pass_reports_only_what_happened_in_it(self):
+        # Three passes; the inner if takes its arm only on the last one.
+        events = [
+            _branch(3, 0, False, 7),
+            _branch(4, 1, True, 6),
+            _branch(3, 0, False, 7),
+            _branch(4, 1, True, 6),
+            _branch(3, 0, False, 7),
+            _branch(4, 1, False, 6),
+            _branch(3, 0, True, 7),
+        ]
+        (loop,) = self._decide(events)
+        assert loop["iterations"] == 3
+        assert [p["decisions"][0]["taken"] for p in loop["passes"]] == [
+            ["skip"],
+            ["skip"],
+            ["then"],
+        ]
+
+    def test_the_final_evaluation_that_ends_the_loop_is_not_a_pass(self):
+        events = [
+            _branch(3, 0, False, 7),
+            _branch(4, 1, True, 6),
+            _branch(3, 0, True, 7),
+        ]
+        (loop,) = self._decide(events)
+        assert len(loop["passes"]) == 1
+
+    def test_a_non_loop_construct_has_no_passes(self):
+        events = [_branch(3, 0, True, 7)]
+        (loop,) = self._decide(events)
+        assert loop["passes"] == []
+        assert loop["children"][0]["passes"] == []

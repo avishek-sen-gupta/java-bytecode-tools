@@ -189,7 +189,11 @@ def _decision(construct: Construct, events: list[dict], sites: dict) -> dict:
         "iterations": (
             (entries + 1 if mine else 0) if construct.kind == DO_WHILE else entries
         ),
-        "children": [_decision(c, events, sites) for c in construct.children],
+        # A loop's nested constructs live in its passes. Emitting them here as well doubles the
+        # tree at every nesting level, which a deeply nested legacy method turns into gigabytes.
+        "children": (
+            [] if windows else [_decision(c, events, sites) for c in construct.children]
+        ),
         "passes": [
             {
                 "decisions": [

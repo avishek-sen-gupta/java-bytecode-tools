@@ -361,3 +361,73 @@ class TestShortCircuit:
         )
         assert d["evaluations"] == 2
         assert d["taken"] == ["else", "then"]
+
+
+class TestNoSubtreeDuplication:
+    """A loop's children live in its passes, not alongside them.
+
+    Emitting both doubles the decision tree at every nesting level. A converted legacy program
+    nests else-if chains twenty deep, which turned 1682 trace events into 92MB of JSON.
+    """
+
+    SRC = (
+        "class C {\n"
+        "  void m(int k) {\n"
+        "    for (int i = 0; i < k; i++) {\n"
+        "      if (i > 1) {\n"
+        "        a();\n"
+        "      }\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+
+    def _decide(self, events):
+        return decisions_for(
+            constructs_of(self.SRC.encode(), "C", "m", ("int",)), events
+        )
+
+    def test_a_loop_carries_its_nested_constructs_only_in_its_passes(self):
+        events = [
+            _branch(3, 0, False, 7),
+            _branch(4, 1, True, 6),
+            _branch(3, 0, True, 7),
+        ]
+        (loop,) = self._decide(events)
+
+        assert loop["children"] == []
+        assert [d["kind"] for d in loop["passes"][0]["decisions"]] == ["if"]
+
+    def test_a_non_loop_construct_still_carries_its_children(self):
+        src = (
+            "class C {\n"
+            "  void m(int k) {\n"
+            "    if (k > 0) {\n"
+            "      if (k > 5) { a(); }\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
+        )
+        (outer,) = decisions_for(constructs_of(src.encode(), "C", "m", ("int",)), [])
+        assert [c["kind"] for c in outer["children"]] == ["if"]
+
+    def test_the_tree_stays_linear_in_nesting_depth(self):
+        # Twelve nested ifs inside a loop. With children duplicated per pass this is 2**12 nodes.
+        body = "".join(f"{'  ' * (i + 3)}if (k > {i}) {{\n" for i in range(12))
+        close = "".join(f"{'  ' * (14 - i)}}}\n" for i in range(12))
+        src = (
+            "class C {\n  void m(int k) {\n    for (int i = 0; i < k; i++) {\n"
+            + body
+            + close
+            + "    }\n  }\n}\n"
+        )
+        (loop,) = decisions_for(constructs_of(src.encode(), "C", "m", ("int",)), [])
+
+        def count(d):
+            return (
+                1
+                + sum(count(c) for c in d["children"])
+                + sum(count(x) for p in d["passes"] for x in p["decisions"])
+            )
+
+        assert count(loop) < 30

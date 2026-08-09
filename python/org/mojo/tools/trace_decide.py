@@ -56,16 +56,56 @@ def _sites_by_construct(
     return assigned
 
 
-def _outcome(construct: Construct, event: dict) -> str:
-    """Which arm one evaluation reached."""
+def _within(span: tuple[int, ...], line: int) -> bool:
+    return bool(span) and span[0] <= line <= span[1]
+
+
+def _evaluations(
+    construct: Construct, mine: list[tuple[int, dict]]
+) -> list[list[tuple[int, dict]]]:
+    """Group a construct's branch events into one group per evaluation of its condition.
+
+    A short-circuit condition fires one branch per operand, in ascending site order, and stops as
+    soon as one decides. So an evaluation is a maximal run of strictly increasing sites: a site
+    that does not advance means the condition is being evaluated again.
+    """
+    groups: list[list[tuple[int, dict]]] = []
+    for entry in mine:
+        site = entry[1].get("site", 0)
+        if groups and site > groups[-1][-1][1].get("site", 0):
+            groups[-1].append(entry)
+        else:
+            groups.append([entry])
+    return groups
+
+
+def _outcome(construct: Construct, group: list[tuple[int, dict]]) -> str:
+    """Which arm one evaluation of the condition reached.
+
+    The first branch that is taken names the arm, via the line it jumps to. If none is taken,
+    control fell through past the last operand into the first arm. This holds for `&&` and `||`
+    alike -- an operand that decides the whole condition jumps straight to its arm -- and for a
+    loop, where the back edge jumps into the body.
+    """
     if construct.kind == "switch":
+        event = group[-1][1]
         return DEFAULT if event.get("arm", -1) < 0 else f"key:{event.get('key', 0)}"
-    backward = event.get("targetLine", 0) and event["targetLine"] < construct.line
-    if construct.kind in LOOPS:
-        return THEN if bool(event.get("taken")) == bool(backward) else SKIP
-    if not event.get("taken"):
-        return THEN
-    return ELSE if construct.second else SKIP
+    for _, event in group:
+        if not event.get("taken"):
+            continue
+        target = event.get("targetLine", 0)
+        # A jump landing on the condition's own line says nothing: a wholly one-line construct
+        # puts its arms there too. Only a target elsewhere identifies where control went.
+        if target and target != construct.line:
+            if _within(construct.first, target):
+                return THEN
+            if _within(construct.second, target):
+                return ELSE
+        return ELSE if construct.second else SKIP
+    # Nothing jumped, so control fell through. That enters the first arm when the arm follows the
+    # condition -- but a do-while tests at the bottom, and falling through its condition leaves.
+    follows = bool(construct.first) and construct.first[0] >= construct.line
+    return THEN if follows else SKIP
 
 
 def _ordered(values: Iterable[str]) -> list[str]:
@@ -78,7 +118,9 @@ def _ordered(values: Iterable[str]) -> list[str]:
 
 
 def _pass_windows(
-    construct: Construct, mine: list[tuple[int, dict]], events: list[dict]
+    construct: Construct,
+    groups: list[list[tuple[int, dict]]],
+    events: list[dict],
 ) -> list[tuple[int, int]]:
     """The (start, end) span of body events for each execution of a loop body.
 
@@ -92,13 +134,14 @@ def _pass_windows(
     Spans are carried rather than looked up: identical branch events compare equal, so a
     value-based search would hand every pass the same window.
     """
-    bounds = [i for i, _ in mine]
+    bounds = [group[0][0] for group in groups]
     spans = []
-    if construct.kind == DO_WHILE and mine:
+    if construct.kind == DO_WHILE and groups:
         spans.append((0, bounds[0]))
-    for start, event in mine:
-        if _outcome(construct, event) != THEN:
+    for group in groups:
+        if _outcome(construct, group) != THEN:
             continue
+        start = group[-1][0]
         later = [b for b in bounds if b > start]
         spans.append((start + 1, later[0] if later else len(events)))
     return spans
@@ -128,16 +171,19 @@ def _decision(construct: Construct, events: list[dict], sites: dict) -> dict:
         for i, e in enumerate(events)
         if e.get("what") == BRANCH and e.get("site") in owned
     ]
-    outcomes = [_outcome(construct, e) for _, e in mine]
+    groups = _evaluations(construct, mine)
+    outcomes = [_outcome(construct, g) for g in groups]
     entries = outcomes.count(THEN)
-    windows = _pass_windows(construct, mine, events) if construct.kind in LOOPS else []
+    windows = (
+        _pass_windows(construct, groups, events) if construct.kind in LOOPS else []
+    )
     return {
         "kind": construct.kind,
         "line": construct.line,
         "text": construct.text,
         "ran": bool(mine),
         "taken": _ordered(outcomes),
-        "evaluations": len(mine),
+        "evaluations": len(groups),
         # A do-while runs its body before the first test, so it runs once more than the back edge
         # is taken. Every other loop enters its body only by taking one.
         "iterations": (

@@ -21,8 +21,10 @@ class TestConstructs:
             "}\n"
         )
         assert (c.kind, c.line, c.text) == ("if", 3, "x > 0")
-        assert c.first == (3, 5)
-        assert c.second == (5, 7)
+        # Statements, not braces: a jump past an arm is attributed to its closing brace, so a
+        # brace-inclusive range makes leaving an arm look like entering it.
+        assert c.first == (4, 4)
+        assert c.second == (6, 6)
 
     def test_an_if_without_an_else_has_no_second_arm(self):
         (c,) = _of("class C {\n  void m(int x) {\n    if (x > 0) { a(); }\n  }\n}\n")
@@ -172,3 +174,21 @@ class TestTryCatch:
         )
         (t,) = _of(src)
         assert [c.kind for c in t.children] == ["if", "catch:Exception"]
+
+
+class TestConditionText:
+    def test_a_condition_wrapped_over_lines_is_collapsed(self):
+        # Real code wraps long conditions. Raw text would break the rendered layout.
+        src = (
+            "class C {\n"
+            "  void m(String a, String b) {\n"
+            "    if (isEmpty(a)\n"
+            "\t\t\t|| (isNotEmpty(b)\n"
+            "\t\t\t\t\t&& !equals(a, b))) {\n"
+            "      x();\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
+        )
+        (c,) = _of(src, "m")
+        assert c.text == "isEmpty(a) || (isNotEmpty(b) && !equals(a, b))"

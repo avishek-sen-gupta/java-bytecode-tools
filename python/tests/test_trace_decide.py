@@ -136,7 +136,7 @@ class TestDoWhile:
     def test_the_body_runs_before_the_first_test(self):
         # A do-while body runs once more than its back-edge is taken.
         cs = constructs_of(self.SRC.encode(), "C", "m", ("int",))
-        (d,) = decisions_for(cs, [_branch(5, 0, True, 3), _branch(5, 0, False, 3)])
+        (d,) = decisions_for(cs, [_branch(5, 0, True, 4), _branch(5, 0, False, 4)])
         assert d["kind"] == "loop:do"
         assert d["iterations"] == 2
 
@@ -249,7 +249,7 @@ class TestPassInvariants:
         self,
     ):
         cs = constructs_of(self.DO.encode(), "C", "m", ("int",))
-        (d,) = decisions_for(cs, [_branch(5, 0, True, 3), _branch(5, 0, False, 3)])
+        (d,) = decisions_for(cs, [_branch(5, 0, True, 4), _branch(5, 0, False, 4)])
         assert d["iterations"] == 2
         assert len(d["passes"]) == 2
 
@@ -312,3 +312,52 @@ class TestTryCatch:
         (t,) = self._decide([])
         assert t["ran"] is False
         assert t["children"][0]["ran"] is False
+
+
+class TestShortCircuit:
+    """`a || b` is one construct, two branch events, and ONE outcome per evaluation."""
+
+    SRC = (
+        "class C {\n"
+        "  void m(String a, String b) {\n"
+        "    if (a == null || b == null) {\n"
+        "      x();\n"
+        "    } else {\n"
+        "      y();\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+
+    def _decide(self, events):
+        return decisions_for(
+            constructs_of(self.SRC.encode(), "C", "m", ("String", "String")), events
+        )
+
+    def test_a_short_circuit_on_the_first_operand_reports_one_arm(self):
+        # `a == null` true jumps straight to the then-arm; the second operand never runs.
+        (d,) = self._decide([_branch(3, 0, True, 4)])
+        assert d["taken"] == ["then"]
+        assert d["evaluations"] == 1
+
+    def test_both_operands_evaluated_still_reports_one_arm(self):
+        # Neither jumps: control falls through into the then-arm.
+        (d,) = self._decide([_branch(3, 0, False, 4), _branch(3, 1, False, 4)])
+        assert d["taken"] == ["then"]
+        assert d["evaluations"] == 1
+
+    def test_the_second_operand_deciding_against_reports_the_else_arm(self):
+        (d,) = self._decide([_branch(3, 0, False, 4), _branch(3, 1, True, 6)])
+        assert d["taken"] == ["else"]
+        assert d["evaluations"] == 1
+
+    def test_two_invocations_are_two_evaluations(self):
+        (d,) = self._decide(
+            [
+                _branch(3, 0, False, 4),
+                _branch(3, 1, True, 6),
+                _branch(3, 0, True, 4),
+            ]
+        )
+        assert d["evaluations"] == 2
+        assert d["taken"] == ["else", "then"]

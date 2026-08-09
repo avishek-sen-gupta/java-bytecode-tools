@@ -63,7 +63,9 @@ def _optional(node: Node, name: str) -> tuple[Node, ...]:
 
 
 def _text(node: Node, source: bytes) -> str:
-    return source[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
+    """A node's source, collapsed onto one line -- real code wraps long conditions."""
+    raw = source[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
+    return " ".join(raw.split())
 
 
 def _range(node: Node) -> tuple[int, ...]:
@@ -80,6 +82,15 @@ def _statements(block: Node) -> tuple[int, ...]:
     if not inner:
         return NO_RANGE
     return (inner[0].start_point[0] + 1, inner[-1].end_point[0] + 1)
+
+
+def _arm(node: Node) -> tuple[int, ...]:
+    """The lines an arm occupies. A braced arm spans its statements, not its braces.
+
+    javac attributes a jump past a block to that block's closing brace, so a brace-inclusive range
+    makes leaving an arm look like entering it.
+    """
+    return _statements(node) if node.type == "block" else _range(node)
 
 
 def _unwrap(node: Node) -> Node:
@@ -120,8 +131,8 @@ def _construct(node: Node, source: bytes) -> dict:
         return dict(
             kind="if",
             cond=_unwrap(_field(node, "condition")),
-            first=_range(_field(node, "consequence")),
-            second=_range(alt[0]) if alt else NO_RANGE,
+            first=_arm(_field(node, "consequence")),
+            second=_arm(alt[0]) if alt else NO_RANGE,
         )
     if node.type in _LOOPS:
         # A `for` may omit its condition; a for-each tests the iterable instead.
@@ -129,7 +140,7 @@ def _construct(node: Node, source: bytes) -> dict:
         return dict(
             kind=_LOOPS[node.type],
             cond=_unwrap(cond[0]) if cond else node,
-            first=_range(_field(node, "body")),
+            first=_arm(_field(node, "body")),
             second=NO_RANGE,
         )
     if node.type in _SWITCHES:
@@ -166,7 +177,7 @@ def _construct(node: Node, source: bytes) -> dict:
         return dict(
             kind="ternary",
             cond=_unwrap(_field(node, "condition")),
-            first=_range(_field(node, "consequence")),
+            first=_arm(_field(node, "consequence")),
             second=_range(_field(node, "alternative")),
         )
     return {}

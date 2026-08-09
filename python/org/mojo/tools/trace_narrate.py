@@ -20,6 +20,7 @@ _log = logging.getLogger(__name__)
 INDENT = "  "
 CALL = "call"
 LOOP_PREFIX = "loop:"
+UNCONDITIONAL = ("try", "catch", "finally")
 NORMAL_EXIT = "normal"
 UNTERMINATED_EXIT = "unterminated"
 
@@ -136,12 +137,17 @@ def _decision_lines(decision: dict, body: list[dict], depth: int) -> list[str]:
     if decision.get("kind", "").startswith(LOOP_PREFIX):
         return _loop_lines(decision, body, depth)
     taken = decision.get("taken", [])
-    # `ran` is observed: a construct with no branch event was never reached.
-    outcome = (
-        f" → {', '.join(taken)}"
-        if taken
-        else ("" if decision.get("ran", True) else " [never ran]")
-    )
+    ran = decision.get("ran", True)
+    # `ran` is observed: a construct with no branch event was never reached. A try or catch has no
+    # arm to report, so whether it ran is the whole of what there is to say.
+    if taken:
+        outcome = f" → {', '.join(taken)}"
+    elif not ran:
+        outcome = " [never ran]"
+    elif decision.get("kind", "").startswith(UNCONDITIONAL):
+        outcome = " → ran"
+    else:
+        outcome = ""
     head = (
         f"{_indent(depth)}{decision.get('kind', '')}{_tested(decision)}"
         f" @{decision.get('line', 0)}{outcome}"

@@ -424,3 +424,42 @@ class TestNeverRan:
 
     def test_a_construct_that_ran_states_its_arm(self):
         assert narrate(self._root(True, ["then"])) == "C.m()V\n  if (c) @52 → then"
+
+
+class TestUnconditionalConstructs:
+    """A try or catch has no arm to report, so the fact worth stating is whether it ran."""
+
+    def _root(self, kind, ran):
+        return {
+            "roots": [
+                {
+                    "method": {"cls": "C", "method": "m", "desc": "()V"},
+                    "exitKind": "normal",
+                    "decisions": [
+                        {
+                            "kind": kind,
+                            "line": 48,
+                            "text": "",
+                            "ran": ran,
+                            "taken": [],
+                            "iterations": 0,
+                            "passes": [],
+                            "runs": [],
+                            "degraded": False,
+                            "items": [],
+                            "children": [],
+                        }
+                    ],
+                    "body": [],
+                    "signature": "s",
+                }
+            ]
+        }
+
+    def test_a_catch_that_ran_says_so(self):
+        assert narrate(self._root("catch:E", True)) == "C.m()V\n  catch:E @48 → ran"
+
+    def test_a_catch_that_did_not_run_says_so(self):
+        assert (
+            narrate(self._root("catch:E", False)) == "C.m()V\n  catch:E @48 [never ran]"
+        )

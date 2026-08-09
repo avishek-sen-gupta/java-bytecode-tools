@@ -113,3 +113,62 @@ class TestConstructs:
         assert by_int.kind == "loop:while"
         (by_str,) = constructs_of(src.encode(), "C", "m", ("String",))
         assert by_str.kind == "if"
+
+
+class TestTryCatch:
+    SRC = (
+        "class C {\n"
+        "  void m(int k) {\n"
+        "    try {\n"
+        "      a();\n"
+        "    } catch (ArithmeticException e) {\n"
+        "      b();\n"
+        "    } finally {\n"
+        "      c();\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+
+    def test_a_try_carries_its_catches_and_finally_as_children(self):
+        (t,) = _of(self.SRC)
+        assert (t.kind, t.line) == ("try", 3)
+        assert [c.kind for c in t.children] == [
+            "catch:ArithmeticException",
+            "finally",
+        ]
+
+    def test_each_part_spans_its_statements_not_its_braces(self):
+        # javac attributes the normal path's jump past a catch to the catch's closing brace, so a
+        # range covering the braces would report every catch as having run.
+        (t,) = _of(self.SRC)
+        catch, finally_ = t.children
+        assert t.first == (4, 4)
+        assert catch.first == (6, 6)
+        assert finally_.first == (8, 8)
+
+    def test_a_try_with_no_finally_has_only_catches(self):
+        src = (
+            "class C {\n"
+            "  void m() {\n"
+            "    try { a(); } catch (Exception e) { b(); }\n"
+            "  }\n"
+            "}\n"
+        )
+        (t,) = _of(src)
+        assert [c.kind for c in t.children] == ["catch:Exception"]
+
+    def test_constructs_inside_the_try_body_are_still_found(self):
+        src = (
+            "class C {\n"
+            "  void m(int k) {\n"
+            "    try {\n"
+            "      if (k > 0) { a(); }\n"
+            "    } catch (Exception e) {\n"
+            "      b();\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
+        )
+        (t,) = _of(src)
+        assert [c.kind for c in t.children] == ["if", "catch:Exception"]

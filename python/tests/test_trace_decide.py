@@ -271,3 +271,44 @@ class TestPassInvariants:
         ]
         (d,) = decisions_for(cs, events)
         assert [p["items"] for p in d["passes"]] == [[1], [3]]
+
+
+class TestTryCatch:
+    SRC = (
+        "class C {\n"
+        "  void m(int k) {\n"
+        "    try {\n"
+        "      a();\n"
+        "    } catch (ArithmeticException e) {\n"
+        "      b();\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+
+    def _decide(self, events):
+        return decisions_for(
+            constructs_of(self.SRC.encode(), "C", "m", ("int",)), events
+        )
+
+    def _step(self, line):
+        return {"what": "step", "line": line, "site": 0}
+
+    def test_a_catch_that_ran_is_reported_from_the_lines_that_ran(self):
+        # Entering a handler is exception dispatch, not a jump: there is no branch event. The
+        # catch body's own line events are what say it ran.
+        (t,) = self._decide([self._step(4), self._step(5), self._step(6)])
+        assert t["kind"] == "try"
+        assert t["ran"] is True
+        (catch,) = t["children"]
+        assert (catch["kind"], catch["ran"]) == ("catch:ArithmeticException", True)
+
+    def test_a_catch_that_did_not_run_says_so(self):
+        (t,) = self._decide([self._step(4)])
+        assert t["ran"] is True
+        assert t["children"][0]["ran"] is False
+
+    def test_a_try_that_was_never_reached_says_so(self):
+        (t,) = self._decide([])
+        assert t["ran"] is False
+        assert t["children"][0]["ran"] is False

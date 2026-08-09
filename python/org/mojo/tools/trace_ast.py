@@ -23,7 +23,11 @@ _LOOPS = {
 }
 _SWITCHES = ("switch_statement", "switch_expression")
 _METHODS = ("method_declaration", "constructor_declaration")
+_TRIES = ("try_statement", "try_with_resources_statement")
 _SHORT_CIRCUIT = ("&&", "||")
+# Constructs entered by exception dispatch or by falling off the try body: no condition is
+# evaluated, so nothing branches and their execution is read from the lines that ran.
+_NO_CONDITION = ("try", "catch", "finally")
 
 
 @dataclass(frozen=True)
@@ -66,6 +70,18 @@ def _range(node: Node) -> tuple[int, ...]:
     return (node.start_point[0] + 1, node.end_point[0] + 1)
 
 
+def _statements(block: Node) -> tuple[int, ...]:
+    """The lines a block's statements occupy, excluding its braces.
+
+    javac attributes the normal path's `goto` past a catch to the catch's closing brace, so a range
+    that included the braces reported every catch as having run.
+    """
+    inner = [c for c in block.named_children]
+    if not inner:
+        return NO_RANGE
+    return (inner[0].start_point[0] + 1, inner[-1].end_point[0] + 1)
+
+
 def _unwrap(node: Node) -> Node:
     """A condition minus its parentheses: `(x > 0)` reads better as `x > 0`."""
     if node.type == "parenthesized_expression":
@@ -83,6 +99,18 @@ def _operands(node: Node) -> int:
     if node.type == "parenthesized_expression":
         return _operands(_unwrap(node))
     return 1
+
+
+def _caught_type(clause: Node) -> str:
+    """The exception type a catch clause names, as written."""
+    for child in clause.named_children:
+        if child.type == "catch_formal_parameter":
+            for grandchild in child.named_children:
+                if grandchild.type in ("type_identifier", "scoped_type_identifier"):
+                    return grandchild.text.decode() if grandchild.text else ""
+                if grandchild.type == "catch_type":
+                    return grandchild.text.decode() if grandchild.text else ""
+    return ""
 
 
 def _construct(node: Node, source: bytes) -> dict:
@@ -111,6 +139,29 @@ def _construct(node: Node, source: bytes) -> dict:
             first=_range(node),
             second=NO_RANGE,
         )
+    if node.type in _TRIES:
+        return dict(
+            kind="try",
+            cond=node,
+            first=_statements(_field(node, "body")),
+            second=NO_RANGE,
+        )
+    if node.type == "catch_clause":
+        return dict(
+            kind=f"catch:{_caught_type(node)}",
+            cond=node,
+            first=_statements(_field(node, "body")),
+            second=NO_RANGE,
+        )
+    if node.type == "finally_clause":
+        # A finally_clause holds its block as a plain child, not under a `body` field.
+        blocks = [c for c in node.named_children if c.type == "block"]
+        return dict(
+            kind="finally",
+            cond=node,
+            first=_statements(blocks[0]) if blocks else NO_RANGE,
+            second=NO_RANGE,
+        )
     if node.type == "ternary_expression":
         return dict(
             kind="ternary",
@@ -131,7 +182,11 @@ def _walk(node: Node, source: bytes) -> tuple[Construct, ...]:
                 kind=found["kind"],
                 line=cond.start_point[0] + 1,
                 column=cond.start_point[1] + 1,
-                text=_text(cond, source),
+                text=(
+                    ""
+                    if found["kind"].startswith(_NO_CONDITION)
+                    else _text(cond, source)
+                ),
                 first=found["first"],
                 second=found["second"],
                 operands=_operands(cond),

@@ -21,6 +21,9 @@ ELSE = "else"
 SKIP = "skip"
 DEFAULT = "default"
 DO_WHILE = "loop:do"
+# Entered by exception dispatch or by falling into the block: no condition is evaluated, so no
+# branch event exists and execution is read from the lines that ran.
+UNCONDITIONAL = ("try", "catch", "finally")
 LOOPS = ("loop:while", "loop:for", "loop:for-each", DO_WHILE)
 
 
@@ -101,7 +104,24 @@ def _pass_windows(
     return spans
 
 
+def _covers(construct: Construct, event: dict) -> bool:
+    span = construct.first
+    return bool(span) and span[0] <= event.get("line", 0) <= span[1]
+
+
 def _decision(construct: Construct, events: list[dict], sites: dict) -> dict:
+    if construct.kind.startswith(UNCONDITIONAL):
+        return {
+            "kind": construct.kind,
+            "line": construct.line,
+            "text": construct.text,
+            "ran": any(_covers(construct, e) for e in events),
+            "taken": [],
+            "evaluations": 0,
+            "iterations": 0,
+            "children": [_decision(c, events, sites) for c in construct.children],
+            "passes": [],
+        }
     owned = sites.get(id(construct), ())
     mine = [
         (i, e)

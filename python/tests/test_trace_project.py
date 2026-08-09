@@ -11,7 +11,6 @@ from org.mojo.tools.trace_project import (
     descriptor_params,
     decisions_of,
     project_walk,
-    require_branch_capture,
     resolve_blocks,
 )
 
@@ -40,15 +39,9 @@ def _visits(blocks: tuple[str, ...]) -> tuple[Resolution, ...]:
 
 
 class TestCfgOf:
-    def test_reads_blocks_edges_and_entry(self):
+    def test_reads_the_lines_each_block_covers(self):
         cfg = cfg_of(_trace({"B0": [10, 11], "B1": [12]}, [("B0", "B1")]))
-        assert cfg.entry == "B0"
         assert cfg.lines == {"B0": frozenset({10, 11}), "B1": frozenset({12})}
-        assert cfg.successors == {"B0": ("B1",), "B1": ()}
-
-    def test_the_entry_is_the_first_block_in_declaration_order(self):
-        cfg = cfg_of(_trace({"B3": [10], "B0": [11]}, []))
-        assert cfg.entry == "B3"
 
     def test_a_block_with_no_statements_has_no_lines(self):
         cfg = cfg_of(_trace({"B0": []}, []))
@@ -69,13 +62,14 @@ class TestResolveBlocks:
         )
         assert resolve_blocks(cfg, (10, 12)) == ("B0", "B2")
 
-    def test_a_line_shared_by_two_blocks_resolves_to_the_reachable_one(self):
-        # B1 and B2 both report line 11 -- the short-circuit case. Only B2 is reachable from B0,
-        # so a global line lookup could pick B1 and claim a block ran that never did.
+    def test_a_line_shared_by_two_blocks_resolves_to_neither(self):
+        # The short-circuit case: `a && b` splits its operands, both reporting one line. Nothing
+        # in the source says which ran -- source order and bytecode order disagree within a line --
+        # so picking either would be a guess dressed as a fact.
         cfg = cfg_of(
             _trace({"B0": [10], "B1": [11], "B2": [11]}, [("B0", "B2"), ("B1", "B2")])
         )
-        assert resolve_blocks(cfg, (10, 11)) == ("B0", "B2")
+        assert resolve_blocks(cfg, (10, 11)) == ("B0", "")
 
     def test_a_loop_revisits_its_header(self):
         # B0 header, B1 body, back to B0, then exit B2.
@@ -94,15 +88,16 @@ class TestResolveBlocks:
             "B2",
         )
 
-    def test_the_nearest_matching_block_wins_when_several_are_reachable(self):
-        # Both B1 and B3 report line 11; B1 is one hop away, B3 is two.
+    def test_proximity_in_the_graph_does_not_break_the_tie(self):
+        # B1 is one hop from B0 and B3 is two, but both report line 11. Distance is not evidence:
+        # a loop reaches its own header in one hop and the block after it in one hop too.
         cfg = cfg_of(
             _trace(
                 {"B0": [10], "B1": [11], "B2": [99], "B3": [11]},
                 [("B0", "B1"), ("B0", "B2"), ("B2", "B3")],
             )
         )
-        assert resolve_blocks(cfg, (10, 11)) == ("B0", "B1")
+        assert resolve_blocks(cfg, (10, 11)) == ("B0", "")
 
     def test_an_unresolvable_line_yields_the_empty_block_and_does_not_stop_the_walk(
         self,
@@ -487,281 +482,6 @@ class TestProjectWalk:
         callee = out["roots"][0]["body"][0]["callees"][0]
         assert callee["visited"] == ["B1"]
         assert callee["decisions"][0]["taken"] == ["then"]
-
-
-class TestCallsResolveBlocks:
-    """Call events are evidence of block entry, not decoration.
-
-    `if (c) { f(); }` on one line puts the condition and the arm on the same source line, so the
-    line steps alone cannot separate them -- but the trace also carries a call event naming `f`,
-    and only the arm's block invokes `f`. The trace settles it; reading half of it did not.
-    """
-
-    def _if_on_one_line(self):
-        # B0 header@6, B2 condition@7, B4 then-arm@7 calling add, B5 exit@9.
-        return {
-            "class": "C",
-            "method": "run",
-            "blocks": [
-                {"id": "B0", "stmts": [{"line": 6, "text": "i < limit"}]},
-                {"id": "B2", "stmts": [{"line": 7, "text": "i % 2 == 0"}]},
-                {"id": "B4", "stmts": [{"line": 7, "text": "add(i);"}]},
-                {"id": "B5", "stmts": [{"line": 9, "text": "return;"}]},
-            ],
-            "edges": [
-                {"fromBlock": "B0", "toBlock": "B2"},
-                {"fromBlock": "B2", "toBlock": "B4", "label": "T"},
-                {"fromBlock": "B2", "toBlock": "B0", "label": "F"},
-                {"fromBlock": "B4", "toBlock": "B0"},
-                {"fromBlock": "B0", "toBlock": "B5"},
-            ],
-            "structure": _construct(
-                "method",
-                5,
-                {},
-                [
-                    _construct(
-                        "loop:for",
-                        6,
-                        {"header": "B0", "body": "B2", "exit": "B5"},
-                        [_construct("if", 7, {"then": "B4"})],
-                    )
-                ],
-            ),
-        }
-
-    def _body(self, arm_ran: bool):
-        items = [
-            {"what": "step", "line": 6, "site": 0},
-            {"what": "step", "line": 7, "site": 1},
-        ]
-        if arm_ran:
-            items.append(
-                {
-                    "what": "call",
-                    "line": 7,
-                    "site": 2,
-                    "target": {"cls": "C", "method": "add", "desc": "(I)V"},
-                    "callees": [],
-                }
-            )
-        return items
-
-    def _decisions(self, arm_ran: bool):
-        walk = {
-            "sources": {},
-            "roots": [
-                {
-                    "method": {"cls": "C", "method": "run", "desc": "(I)V"},
-                    "exitKind": "normal",
-                    "body": self._body(arm_ran),
-                }
-            ],
-        }
-        out = project_walk(walk, {("C", "run", "(I)V"): self._if_on_one_line()})
-        return out["roots"][0]
-
-    def test_a_call_proves_the_one_line_arm_ran(self):
-        root = self._decisions(arm_ran=True)
-        assert "B4" in root["visited"]
-        if_decision = root["decisions"][0]["children"][0]
-        assert if_decision["taken"] == ["then"]
-
-    def test_without_the_call_the_arm_is_definitively_not_taken(self):
-        root = self._decisions(arm_ran=False)
-        assert "B4" not in root["visited"]
-        if_decision = root["decisions"][0]["children"][0]
-        assert if_decision["taken"] == []
-
-    def test_a_call_in_the_current_block_does_not_advance_the_cursor(self):
-        # `f();` alone emits a line step and a call event for the SAME statement. The block must
-        # absorb both rather than treating the call as evidence of moving on.
-        cfg = {
-            "class": "C",
-            "method": "m",
-            "blocks": [
-                {"id": "B0", "stmts": [{"line": 3, "text": "f();"}]},
-                {"id": "B1", "stmts": [{"line": 4, "text": "g();"}]},
-            ],
-            "edges": [{"fromBlock": "B0", "toBlock": "B1"}],
-            "structure": _construct("method", 2, {}, []),
-        }
-        walk = {
-            "sources": {},
-            "roots": [
-                {
-                    "method": {"cls": "C", "method": "m", "desc": "()V"},
-                    "exitKind": "normal",
-                    "body": [
-                        {"what": "step", "line": 3, "site": 0},
-                        {
-                            "what": "call",
-                            "line": 3,
-                            "site": 1,
-                            "target": {"cls": "C", "method": "f", "desc": "()V"},
-                            "callees": [],
-                        },
-                    ],
-                }
-            ],
-        }
-        out = project_walk(walk, {("C", "m", "()V"): cfg})
-        assert out["roots"][0]["visited"] == ["B0", "B0"]
-
-
-class TestBranchResolution:
-    """A branch event names where control went, so no polarity has to be assumed.
-
-    `taken` means the jump reached `targetLine`; javac jumps away from an `if`'s body but into a
-    `do-while`'s, so only the target line tells the two apart.
-    """
-
-    def _cfg(self):
-        # B0 cond@6, B1 then-arm@6 (same line, no call), B2 after@7.
-        return {
-            "class": "C",
-            "method": "m",
-            "blocks": [
-                {"id": "B0", "stmts": [{"line": 6, "text": "n > 0"}]},
-                {"id": "B1", "stmts": [{"line": 6, "text": "total = total + n;"}]},
-                {"id": "B2", "stmts": [{"line": 7, "text": "return total;"}]},
-            ],
-            "edges": [
-                {"fromBlock": "B0", "toBlock": "B1", "label": "T"},
-                {"fromBlock": "B0", "toBlock": "B2", "label": "F"},
-                {"fromBlock": "B1", "toBlock": "B2"},
-            ],
-            "structure": _construct(
-                "method", 5, {}, [_construct("if", 6, {"then": "B1"})]
-            ),
-        }
-
-    def _run(self, taken):
-        walk = {
-            "sources": {},
-            "roots": [
-                {
-                    "method": {"cls": "C", "method": "m", "desc": "(I)I"},
-                    "exitKind": "normal",
-                    "body": [
-                        {"what": "step", "line": 6, "site": 0},
-                        {"what": "branch", "line": 6, "taken": taken, "targetLine": 7},
-                        {"what": "step", "line": 7, "site": 1},
-                    ],
-                }
-            ],
-        }
-        return project_walk(walk, {("C", "m", "(I)I"): self._cfg()})["roots"][0]
-
-    def test_a_not_taken_jump_enters_the_guarded_arm(self):
-        # The jump targets line 7; not taking it means falling into the arm on line 6.
-        root = self._run(taken=False)
-        assert "B1" in root["visited"]
-        assert root["decisions"][0]["taken"] == ["then"]
-
-    def test_a_taken_jump_skips_the_guarded_arm(self):
-        root = self._run(taken=True)
-        assert "B1" not in root["visited"]
-        assert root["decisions"][0]["taken"] == []
-
-    def test_the_decision_carries_no_undecidability_field_from_the_old_schema(self):
-        assert "ambiguous" not in self._run(taken=True)["decisions"][0]
-
-    def test_a_branch_item_is_not_turned_into_a_call(self):
-        assert self._run(taken=True)["body"][1] == {
-            "what": "branch",
-            "line": 6,
-            "taken": True,
-            "targetLine": 7,
-            "block": "B2",
-        }
-
-    def test_a_branch_records_its_destination_without_counting_it_as_a_visit(self):
-        # The step on line 7 records B2; counting the jump there too would double it.
-        root = self._run(taken=True)
-        assert [item["block"] for item in root["body"]] == ["B0", "B2", "B2"]
-        assert root["visited"] == ["B0", "B2"]
-
-
-class TestBranchCaptureIsRequired:
-    """Missing branch data is a bad input, not a value in the output.
-
-    Where a construct's arms share a source line, only branch events settle which ran. If they were
-    not captured the tool cannot answer, and the honest response is to reject the input naming the
-    flag to re-run with -- not to emit a third state and let a consumer decide what it means.
-    """
-
-    def _walk(self, body):
-        return {
-            "sources": {},
-            "roots": [
-                {
-                    "method": {"cls": "C", "method": "m", "desc": "()V"},
-                    "exitKind": "normal",
-                    "body": body,
-                }
-            ],
-        }
-
-    def test_a_walk_with_no_branch_events_is_rejected(self):
-        walk = self._walk([{"what": "step", "line": 3, "site": 0}])
-
-        with pytest.raises(ValueError) as excinfo:
-            require_branch_capture(walk)
-
-        assert "logging.agent.branch" in str(excinfo.value)
-
-    def test_a_walk_containing_branch_events_is_accepted(self):
-        walk = self._walk(
-            [
-                {"what": "step", "line": 3, "site": 0},
-                {"what": "branch", "line": 3, "taken": True, "targetLine": 5},
-            ]
-        )
-        require_branch_capture(walk)
-
-    def test_branch_events_nested_in_a_callee_count(self):
-        walk = self._walk(
-            [
-                {
-                    "what": "call",
-                    "line": 3,
-                    "site": 0,
-                    "target": {"cls": "C", "method": "n", "desc": "()V"},
-                    "callees": [
-                        {
-                            "method": {"cls": "C", "method": "n", "desc": "()V"},
-                            "exitKind": "normal",
-                            "body": [
-                                {
-                                    "what": "branch",
-                                    "line": 9,
-                                    "taken": False,
-                                    "targetLine": 11,
-                                }
-                            ],
-                        }
-                    ],
-                }
-            ]
-        )
-        require_branch_capture(walk)
-
-    def test_no_decision_carries_an_undetermined_field(self):
-        cfg = {
-            "class": "C",
-            "method": "m",
-            "blocks": [{"id": "B0", "stmts": [{"line": 3, "text": "c"}]}],
-            "edges": [],
-            "structure": _construct(
-                "method", 2, {}, [_construct("if", 3, {"then": "B1"})]
-            ),
-        }
-        walk = self._walk([{"what": "step", "line": 3, "site": 0}])
-        decision = project_walk(walk, {("C", "m", "()V"): cfg})["roots"][0][
-            "decisions"
-        ][0]
-        assert "undetermined" not in decision
 
 
 class TestBodyItemBlocks:

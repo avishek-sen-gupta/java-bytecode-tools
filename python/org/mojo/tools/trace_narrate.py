@@ -22,7 +22,6 @@ CALL = "call"
 LOOP_PREFIX = "loop:"
 NORMAL_EXIT = "normal"
 UNTERMINATED_EXIT = "unterminated"
-NOT_TAKEN = "(not taken)"
 
 
 def _indent(depth: int) -> str:
@@ -60,10 +59,6 @@ def _tested(decision: dict) -> str:
     """
     text = decision.get("text", "")
     return f" ({text})" if text else ""
-
-
-def _arms(decision: dict) -> str:
-    return ", ".join(decision.get("taken", [])) or NOT_TAKEN
 
 
 def _covered(decisions: Iterable[dict]) -> frozenset[int]:
@@ -140,9 +135,11 @@ def _loop_lines(decision: dict, body: list[dict], depth: int) -> list[str]:
 def _decision_lines(decision: dict, body: list[dict], depth: int) -> list[str]:
     if decision.get("kind", "").startswith(LOOP_PREFIX):
         return _loop_lines(decision, body, depth)
+    taken = decision.get("taken", [])
+    outcome = f" → {', '.join(taken)}" if taken else ""
     head = (
         f"{_indent(depth)}{decision.get('kind', '')}{_tested(decision)}"
-        f" @{decision.get('line', 0)} → {_arms(decision)}"
+        f" @{decision.get('line', 0)}{outcome}"
     )
     return [head] + [
         line

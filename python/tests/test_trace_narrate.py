@@ -209,11 +209,13 @@ class TestNarrate:
 
         assert narrate(folded) == expected
 
-    def test_a_construct_that_never_ran_says_so(self):
+    def test_a_construct_with_no_resolved_arm_claims_nothing_about_it(self):
+        # An empty `taken` cannot distinguish "ran and took no arm" from "no arm block could be
+        # placed", so the line states the construct and stops there.
         folded = {"roots": [_inv(decisions=[_if(taken=[])])]}
         expected = dedent("""\
             demo.Demo.m()V
-              if @8 → (not taken)""")
+              if @8""")
 
         assert narrate(folded) == expected
 
@@ -345,3 +347,43 @@ class TestConditionText:
             self._root(self._decision(kind="loop:for", text="i < limit", iterations=3))
         )
         assert out.splitlines()[1] == "  loop:for (i < limit) @45 ×3"
+
+
+class TestUnclaimedArms:
+    """With no arm resolved, the line states the construct and claims nothing about it.
+
+    "-> (not taken)" is a finding: it says the branch ran and went the other way. When no arm block
+    could be placed at all, printing it asserts something the data does not support.
+    """
+
+    def _root(self, taken):
+        return {
+            "roots": [
+                {
+                    "method": {"cls": "C", "method": "m", "desc": "()V"},
+                    "exitKind": "normal",
+                    "decisions": [
+                        {
+                            "kind": "if",
+                            "line": 52,
+                            "text": "c",
+                            "taken": list(taken),
+                            "iterations": 0,
+                            "passes": [],
+                            "runs": [],
+                            "degraded": False,
+                            "items": [],
+                            "children": [],
+                        }
+                    ],
+                    "body": [],
+                    "signature": "s",
+                }
+            ]
+        }
+
+    def test_a_resolved_arm_is_still_stated(self):
+        assert narrate(self._root(["then"])) == "C.m()V\n  if (c) @52 → then"
+
+    def test_no_resolved_arm_claims_nothing(self):
+        assert narrate(self._root([])) == "C.m()V\n  if (c) @52"

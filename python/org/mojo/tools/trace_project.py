@@ -10,11 +10,10 @@ considered, and a loop's revisit of its header falls out naturally.
 import argparse
 import json
 import logging
-import re
 import sys
 from collections import deque
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from tree_sitter import Parser
@@ -38,132 +37,34 @@ NO_BLOCK = ""
 NO_PATH = Path("")
 
 
-_CALLED_NAME = re.compile(r"\b(\w+)\s*\(")
-
-
 @dataclass(frozen=True)
 class Cfg:
-    entry: str
-    lines: dict[str, frozenset[int]]
-    successors: dict[str, tuple[str, ...]]
-    calls: dict[str, frozenset[str]] = field(default_factory=dict)
+    """The lines each block covers. Edges and an entry block are not needed to place a line.
 
-
-def _called_names(stmts: list[dict]) -> frozenset[str]:
-    """Method names this block's source text invokes.
-
-    Lets a call event pick between blocks reporting the same source line: in
-    `if (c) { add(i); }` the condition and the arm are both on that line, but only the arm's text
-    invokes `add`.
+    Resolution used to walk the graph from a cursor, which is how a line that several blocks report
+    got resolved to one of them by proximity rather than by fact. Placing a line is a lookup or it
+    is nothing.
     """
-    return frozenset(
-        name for s in stmts for name in _CALLED_NAME.findall(s.get("text", ""))
-    )
+
+    lines: dict[str, frozenset[int]]
 
 
 def cfg_of(trace: dict) -> Cfg:
-    """Read the blocks and edges of one java-src-cfg method CFG."""
-    blocks = trace.get("blocks", [])
-    lines = {
-        b["id"]: frozenset(
-            n
-            for s in b.get("stmts", [])
-            for n in range(s["line"], s.get("endLine", s["line"]) + 1)
-        )
-        for b in blocks
-    }
-    successors: dict[str, list[str]] = {b["id"]: [] for b in blocks}
-    for edge in trace.get("edges", []):
-        successors.setdefault(edge["fromBlock"], []).append(edge["toBlock"])
+    """The line coverage of each block in one java-src-cfg method CFG.
+
+    A statement spans `line`..`endLine`, so a chain written across five lines covers all five --
+    javac attributes bytecode to each chained call's own line.
+    """
     return Cfg(
-        entry=blocks[0]["id"] if blocks else NO_BLOCK,
-        lines=lines,
-        successors={bid: tuple(succ) for bid, succ in successors.items()},
-        calls={b["id"]: _called_names(b.get("stmts", [])) for b in blocks},
+        lines={
+            b["id"]: frozenset(
+                n
+                for s in b.get("stmts", [])
+                for n in range(s["line"], s.get("endLine", s["line"]) + 1)
+            )
+            for b in trace.get("blocks", [])
+        }
     )
-
-
-def _nearest_with_line(cfg: Cfg, start: str, line: int) -> str:
-    """Breadth-first search from start for the closest block reporting line.
-
-    Breadth-first so that "nearest" means fewest edges, and edges are followed in declaration
-    order, which makes the choice deterministic when two candidates sit at the same distance.
-    The start block is not a candidate -- the caller has already checked it.
-    """
-    seen = {start}
-    queue = deque(cfg.successors.get(start, ()))
-    while queue:
-        block = queue.popleft()
-        if block in seen:
-            continue
-        seen.add(block)
-        if line in cfg.lines.get(block, frozenset()):
-            return block
-        queue.extend(cfg.successors.get(block, ()))
-    return NO_BLOCK
-
-
-def _nearest_calling(cfg: Cfg, start: str, line: int, name: str) -> str:
-    """Closest block reporting `line` whose source text invokes `name`."""
-    seen = {start}
-    queue = deque(cfg.successors.get(start, ()))
-    while queue:
-        block = queue.popleft()
-        if block in seen:
-            continue
-        seen.add(block)
-        if line in cfg.lines.get(block, frozenset()) and name in cfg.calls.get(
-            block, frozenset()
-        ):
-            return block
-        queue.extend(cfg.successors.get(block, ()))
-    return NO_BLOCK
-
-
-def _arrives_at(cfg: Cfg, start: str, line: int) -> bool:
-    """Whether `line` is the next source line executed on entering `start`.
-
-    True for the block reporting `line`, and for a statement-free block leading to it: java-src-cfg
-    emits empty join blocks between an if-arm and what follows, so a jump's landing block is often
-    a hop or two from the line the jump names. A block that reports lines of its own is not a
-    pass-through -- reaching `line` beyond it means executing those first.
-    """
-    seen: set[str] = set()
-    queue = deque([start])
-    while queue:
-        block = queue.popleft()
-        if block in seen:
-            continue
-        seen.add(block)
-        own = cfg.lines.get(block, frozenset())
-        if line in own:
-            return True
-        if not own:
-            queue.extend(cfg.successors.get(block, ()))
-    return False
-
-
-def _branch_destination(cfg: Cfg, condition: str, item: dict) -> str:
-    """Successor of `condition` that a conditional jump reached, or NO_BLOCK.
-
-    `taken` means control arrived at `targetLine`; a fall-through went to the other successor. The
-    target line is read rather than assumed because javac's jump polarity is construct-dependent:
-    an `if` jumps past its body, a `do { } while (c)` jumps back into it.
-
-    NO_BLOCK when the target line does not pick out exactly one successor -- a synthetic target
-    with no line information, or both successors arriving there. Guessing would silently swap the
-    arms of the construct, which is worse than declining to say.
-    """
-    successors = cfg.successors.get(condition, ())
-    target_line = item.get("targetLine", 0)
-    if len(successors) != 2 or not target_line:
-        return NO_BLOCK
-    at_target = [b for b in successors if _arrives_at(cfg, b, target_line)]
-    if len(at_target) != 1:
-        return NO_BLOCK
-    if item.get("taken", False):
-        return at_target[0]
-    return next(b for b in successors if b != at_target[0])
 
 
 @dataclass(frozen=True)
@@ -183,49 +84,31 @@ class Resolution:
     visited: bool
 
 
-def _resolve_item(cfg: Cfg, current: str, index: int, item: dict) -> Resolution:
-    own = cfg.lines.get(current, frozenset())
-    line = item.get("line", 0)
-    if item.get("what", "") == "branch":
-        destination = (
-            _branch_destination(cfg, current, item) if line in own else NO_BLOCK
-        )
-        return Resolution(
-            index,
-            destination,
-            bool(destination) and cfg.lines.get(destination, frozenset()) <= own,
-        )
-    name = item.get("target", {}).get("method", "")
-    if item.get("what", "") == "call" and name:
-        if line in own and name in cfg.calls.get(current, frozenset()):
-            return Resolution(index, current, True)
-        calling = _nearest_calling(cfg, current, line, name)
-        if calling:
-            return Resolution(index, calling, True)
-    if line in own:
-        return Resolution(index, current, True)
-    return Resolution(index, _nearest_with_line(cfg, current, line), True)
+def _block_of(cfg: Cfg, line: int) -> str:
+    """The block containing `line`, or NO_BLOCK when the line does not pick out exactly one.
+
+    Several blocks can report one source line -- a short-circuit splits its operands, a ternary
+    expands to a diamond, a one-line `if` puts the condition and the arm together. The line is then
+    not a key, and no amount of context makes it one: bytecode order and source order disagree
+    inside a line (javac emits a `for`'s update after its body), so neither position nor a search
+    from the previous block can pick correctly. Reporting nothing is the only honest answer.
+    """
+    holders = [block for block, lines in cfg.lines.items() if line in lines]
+    return holders[0] if len(holders) == 1 else NO_BLOCK
 
 
 def resolve_body(cfg: Cfg, items: Iterable[dict]) -> tuple[Resolution, ...]:
-    """Resolve an invocation's body -- steps, calls AND branches -- onto blocks, one per item.
+    """Place each body item in the block that reports its line, one Resolution per item.
 
-    A call event is evidence that a block was entered. Where a line step alone cannot separate two
-    blocks reporting the same line, the call's target name usually can: only one of them invokes it.
-    Resolving steps alone made a one-line `if (c) { f(); }` look untaken while `f` demonstrably ran.
-
-    A branch event settles the same case even when the arm calls nothing, by naming the successor
-    control moved to.
-
-    An item the CFG cannot place resolves to NO_BLOCK and leaves the cursor where it was.
+    A pure lookup: no cursor, no successor search, no matching a call's name against block text.
+    Every one of those was a tie-breaker for a key that does not identify a program point, and each
+    was wrong in a different place. What this reports is what the source says; what it cannot place,
+    it says it cannot place.
     """
-    resolutions: list[Resolution] = []
-    current = cfg.entry
-    for index, item in enumerate(items):
-        resolution = _resolve_item(cfg, current, index, item)
-        resolutions.append(resolution)
-        current = resolution.block or current
-    return tuple(resolutions)
+    return tuple(
+        Resolution(index, _block_of(cfg, item.get("line", 0)), True)
+        for index, item in enumerate(items)
+    )
 
 
 def visited_blocks(resolutions: Iterable[Resolution]) -> tuple[str, ...]:
@@ -242,22 +125,8 @@ def block_per_item(resolutions: Iterable[Resolution]) -> tuple[str, ...]:
 
 
 def resolve_blocks(cfg: Cfg, lines: Iterable[int]) -> tuple[str, ...]:
-    """Map each executed line to the block it ran in, following the CFG.
-
-    An unresolvable line yields NO_BLOCK and leaves the cursor where it was: a trace can carry lines
-    the CFG does not model, and neither raising nor guessing a block is acceptable there.
-    """
-    resolved: list[str] = []
-    current = cfg.entry
-    for line in lines:
-        if line in cfg.lines.get(current, frozenset()):
-            resolved.append(current)
-            continue
-        found = _nearest_with_line(cfg, current, line)
-        resolved.append(found)
-        if found:
-            current = found
-    return tuple(resolved)
+    """The block each executed line ran in; NO_BLOCK where the line does not identify one."""
+    return tuple(_block_of(cfg, line) for line in lines)
 
 
 @dataclass(frozen=True)
@@ -365,8 +234,7 @@ def decisions_of(
     unresolved step contributes "" to visited, so counting it would report phantom iterations.
 
     An empty `taken` means the construct did not run. It never means "could not tell": branch
-    capture is a precondition (see require_branch_capture), so a trace that reaches this point
-    carries everything needed to settle every outcome.
+    An empty `taken` means the construct did not run.
     """
     return tuple(
         _decision_of(child, resolutions) for child in structure.get("children", [])
@@ -390,29 +258,6 @@ def _decision_json(d: Decision) -> dict:
         "passes": [_pass_json(p) for p in d.passes],
         "children": [_decision_json(c) for c in d.children],
     }
-
-
-def _has_branch(inv: dict) -> bool:
-    return any(
-        item.get("what", "") == "branch"
-        or any(_has_branch(c) for c in item.get("callees", []))
-        for item in inv.get("body", [])
-    )
-
-
-def require_branch_capture(walk: dict) -> None:
-    """Reject a walk that cannot settle every branch outcome.
-
-    Where a construct's arms share a source line -- `if (c) { f(); }` -- only branch events say
-    which ran. A trace captured without them cannot answer, so it is refused at the door rather
-    than producing a result with a hole in it and a field describing the hole.
-    """
-    if any(_has_branch(root) for root in walk.get("roots", [])):
-        return
-    raise ValueError(
-        "trace carries no branch events; re-run the agent with -Dlogging.agent.branch=true "
-        "(with -Dlogging.agent.json=true and -Dlogging.agent.trace=true)"
-    )
 
 
 def method_key(method: dict) -> tuple[str, str, str]:
@@ -633,10 +478,6 @@ def main(argv: list[str] = []) -> None:
         parser.error("at least one of --source-dir or --source-root is required")
 
     walk = json.loads(Path(args.walk).read_text())
-    try:
-        require_branch_capture(walk)
-    except ValueError as incomplete:
-        parser.error(str(incomplete))
     discovered = tuple(
         p
         for root in args.source_roots

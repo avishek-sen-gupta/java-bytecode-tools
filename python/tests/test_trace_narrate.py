@@ -387,3 +387,40 @@ class TestUnclaimedArms:
 
     def test_no_resolved_arm_claims_nothing(self):
         assert narrate(self._root([])) == "C.m()V\n  if (c) @52"
+
+
+class TestNeverRan:
+    """`ran` is a fact from the trace: a construct with no branch event never executed."""
+
+    def _root(self, ran, taken):
+        return {
+            "roots": [
+                {
+                    "method": {"cls": "C", "method": "m", "desc": "()V"},
+                    "exitKind": "normal",
+                    "decisions": [
+                        {
+                            "kind": "if",
+                            "line": 52,
+                            "text": "c",
+                            "ran": ran,
+                            "taken": list(taken),
+                            "iterations": 0,
+                            "passes": [],
+                            "runs": [],
+                            "degraded": False,
+                            "items": [],
+                            "children": [],
+                        }
+                    ],
+                    "body": [],
+                    "signature": "s",
+                }
+            ]
+        }
+
+    def test_a_construct_that_never_ran_says_so(self):
+        assert narrate(self._root(False, [])) == "C.m()V\n  if (c) @52 [never ran]"
+
+    def test_a_construct_that_ran_states_its_arm(self):
+        assert narrate(self._root(True, ["then"])) == "C.m()V\n  if (c) @52 → then"

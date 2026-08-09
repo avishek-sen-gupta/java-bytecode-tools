@@ -136,7 +136,12 @@ def _decision_lines(decision: dict, body: list[dict], depth: int) -> list[str]:
     if decision.get("kind", "").startswith(LOOP_PREFIX):
         return _loop_lines(decision, body, depth)
     taken = decision.get("taken", [])
-    outcome = f" → {', '.join(taken)}" if taken else ""
+    # `ran` is observed: a construct with no branch event was never reached.
+    outcome = (
+        f" → {', '.join(taken)}"
+        if taken
+        else ("" if decision.get("ran", True) else " [never ran]")
+    )
     head = (
         f"{_indent(depth)}{decision.get('kind', '')}{_tested(decision)}"
         f" @{decision.get('line', 0)}{outcome}"

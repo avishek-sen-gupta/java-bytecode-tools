@@ -13,6 +13,7 @@ from org.mojo.tools.trace_walk import (
     Step,
     build_walk,
     main,
+    NO_ARM as _NO_ARM,
     read_events,
     source_files,
     walk_to_json,
@@ -386,7 +387,7 @@ class TestBranchEvents:
                 )
             )
         )
-        assert inv.body == (Step(14, 0), Branch(14, True, 20), Step(20, 1))
+        assert inv.body == (Step(14, 0), Branch(14, 0, True, 20), Step(20, 1))
 
     def test_the_outcome_and_target_are_both_kept(self):
         (inv,) = build_walk(
@@ -399,5 +400,89 @@ class TestBranchEvents:
         events = read_events(_ndjson(_enter(), _branch(14, True, 20), _exit()))
         out = walk_to_json(build_walk(events), source_files(events))
         assert out["roots"][0]["body"] == [
-            {"what": "branch", "line": 14, "taken": True, "targetLine": 20}
+            {"what": "branch", "line": 14, "site": 0, "taken": True, "targetLine": 20}
         ]
+
+
+class TestBranchSite:
+    def test_a_branch_keeps_its_site(self):
+        # The site is what attributes a branch to one of several conditions on a line; dropping it
+        # here makes every downstream construct claim every branch.
+        raw = {
+            "t": "branch",
+            "cls": "com.example.C",
+            "m": "work",
+            "l": 14,
+            "site": 3,
+            "op": "IFNE",
+            "taken": True,
+            "targetLine": 20,
+            "depth": 1,
+        }
+        (inv,) = build_walk(read_events(_ndjson(_enter(), raw, _exit())))
+        (branch,) = inv.body
+        assert branch.site == 3
+
+    def test_the_site_survives_into_the_json(self):
+        raw = {
+            "t": "branch",
+            "cls": "com.example.C",
+            "m": "work",
+            "l": 14,
+            "site": 3,
+            "op": "IFNE",
+            "taken": True,
+            "targetLine": 20,
+            "depth": 1,
+        }
+        events = read_events(_ndjson(_enter(), raw, _exit()))
+        out = walk_to_json(build_walk(events), source_files(events))
+        assert out["roots"][0]["body"] == [
+            {"what": "branch", "line": 14, "site": 3, "taken": True, "targetLine": 20}
+        ]
+
+
+class TestSwitchBranch:
+    def test_a_switch_branch_keeps_its_key_and_arm(self):
+        # The key names the source case; without it every switch reads as taking the default.
+        raw = {
+            "t": "branch",
+            "cls": "com.example.C",
+            "m": "work",
+            "l": 14,
+            "site": 2,
+            "op": "LOOKUPSWITCH",
+            "key": 5,
+            "arm": 1,
+            "targetLine": 20,
+            "depth": 1,
+        }
+        events = read_events(_ndjson(_enter(), raw, _exit()))
+        out = walk_to_json(build_walk(events), source_files(events))
+        assert out["roots"][0]["body"] == [
+            {
+                "what": "branch",
+                "line": 14,
+                "site": 2,
+                "taken": False,
+                "targetLine": 20,
+                "key": 5,
+                "arm": 1,
+            }
+        ]
+
+    def test_a_conditional_branch_reports_no_arm(self):
+        # -1 would mean "default taken"; a plain conditional has no arm at all.
+        raw = {
+            "t": "branch",
+            "cls": "com.example.C",
+            "m": "work",
+            "l": 14,
+            "site": 0,
+            "op": "IFNE",
+            "taken": True,
+            "targetLine": 20,
+            "depth": 1,
+        }
+        (inv,) = build_walk(read_events(_ndjson(_enter(), raw, _exit())))
+        assert inv.body[0].arm == _NO_ARM

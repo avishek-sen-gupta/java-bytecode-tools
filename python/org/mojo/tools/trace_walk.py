@@ -44,6 +44,7 @@ class MethodId:
 
 
 NO_METHOD = MethodId("", "", "")
+NO_ARM = -2  # a switch uses -1 for its default; a conditional has no arm at all
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,8 @@ class Event:
     depth: int
     target: MethodId
     file: str
+    key: int = 0
+    arm: int = NO_ARM
     taken: bool = False
     target_line: int = 0
 
@@ -82,6 +85,8 @@ def _event_of(raw: dict) -> Event:
         file=raw.get("file", ""),
         taken=raw.get("taken", False),
         target_line=raw.get("targetLine", 0),
+        key=raw.get("key", 0),
+        arm=raw.get("arm", NO_ARM),
     )
 
 
@@ -121,9 +126,18 @@ class CallSite:
 
 @dataclass(frozen=True)
 class Branch:
+    """A conditional jump or a switch dispatch.
+
+    A switch reports `key` (the value dispatched on, which names the source case) and `arm`; a
+    plain conditional reports NO_ARM, which is distinct from the -1 a switch uses for its default.
+    """
+
     line: int
+    site: int
     taken: bool
     target_line: int
+    key: int = 0
+    arm: int = NO_ARM
 
 
 @dataclass(frozen=True)
@@ -180,7 +194,16 @@ def build_walk(events: Iterable[Event]) -> tuple[Invocation, ...]:
         elif event.kind is EventKind.CALL and stack:
             stack[-1].body.append(CallSite(event.line, event.site, event.target, ()))
         elif event.kind is EventKind.BRANCH and stack:
-            stack[-1].body.append(Branch(event.line, event.taken, event.target_line))
+            stack[-1].body.append(
+                Branch(
+                    event.line,
+                    event.site,
+                    event.taken,
+                    event.target_line,
+                    event.key,
+                    event.arm,
+                )
+            )
         elif event.kind in (EventKind.EXIT, EventKind.THROW) and stack:
             kind = ExitKind.THREW if event.kind is EventKind.THROW else ExitKind.NORMAL
             _attach(stack[:-1], _close(stack.pop(), kind), roots)
@@ -209,8 +232,10 @@ def _item_json(item) -> dict:
         return {
             "what": "branch",
             "line": item.line,
+            "site": item.site,
             "taken": item.taken,
             "targetLine": item.target_line,
+            **({} if item.arm == NO_ARM else {"key": item.key, "arm": item.arm}),
         }
     return {
         "what": "call",

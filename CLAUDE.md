@@ -190,6 +190,27 @@ already handles both. Say so.
   suite, plus pyright and the formatters. A breaking cross-language schema change therefore cannot
   be split across commits — it must land as one commit.
 
+## Client Confidentiality
+
+This repo's tools are run against client codebases. **Nothing identifying a client may enter this
+repository** — not in code, tests, fixtures, docs, or commit messages.
+
+- **Describe findings from client codebases generically.** Name the class of bug, never the class.
+  "Running the pipeline over an unrelated production codebase surfaced …", not the project name;
+  "a large generated legacy class", not its fully-qualified name. This applies to commit messages
+  as much as to code — a commit message is permanent and is the easiest place to leak by accident.
+- **Reproduce findings on a synthetic fixture** before committing them. If a client construct
+  exposed a bug, write the minimal `demo.*` equivalent and cite that. Never paste client source,
+  even a single line, even as illustration.
+- **Client output stays in the scratchpad.** Never write traces, projections or narratives derived
+  from a client codebase into the repo tree.
+- A terminology guard blocks known client terms in both staged diffs and commit messages
+  (`precommit-scripts/`, blocklist at `~/.config/git/blocklist.txt`). It is a backstop, not a
+  licence to paste and let the hook decide. Both hook types must be installed:
+  `pre-commit install && pre-commit install --hook-type commit-msg` — the commit-message guard is a
+  separate hook type and does nothing if only the default is installed.
+- If the guard fires, **stop and prompt** rather than rewording until it passes.
+
 ## Talisman (Secret Detection)
 
 - If Talisman detects a potential secret, **stop** and prompt for guidance before updating `.talismanrc`.

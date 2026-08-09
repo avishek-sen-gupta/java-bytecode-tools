@@ -243,3 +243,54 @@ class TestCli:
             "demo.Demo.main([Ljava/lang/String;)V",
             "  call demo.Demo.<init>()V [no source]",
         ]
+
+
+class TestRepetitionCollapses:
+    """Consecutive identical siblings print once with a count.
+
+    A test driver calling the same method 9 times produced 9 identical blocks. Repeating them is
+    a transcript, not an explanation -- the point of the tool is that the reader does not drown.
+    """
+
+    def _inv(self, name):
+        return {
+            "method": {"cls": "C", "method": name, "desc": "()V"},
+            "exitKind": "normal",
+            "decisions": [],
+            "body": [],
+            "signature": "s" + name,
+        }
+
+    def test_identical_consecutive_roots_collapse(self):
+        folded = {"roots": [self._inv("m"), self._inv("m"), self._inv("m")]}
+        assert narrate(folded) == "C.m()V ×3"
+
+    def test_different_roots_are_kept_apart(self):
+        folded = {"roots": [self._inv("m"), self._inv("n")]}
+        assert narrate(folded) == "C.m()V\nC.n()V"
+
+    def test_a_repeat_after_a_gap_is_not_merged_with_the_earlier_one(self):
+        # Position is information: m,n,m is not "m x2 then n".
+        folded = {"roots": [self._inv("m"), self._inv("n"), self._inv("m")]}
+        assert narrate(folded) == "C.m()V\nC.n()V\nC.m()V"
+
+    def test_identical_consecutive_calls_collapse(self):
+        call = {
+            "what": "call",
+            "line": 3,
+            "site": 0,
+            "block": "B0",
+            "target": {"cls": "C", "method": "f", "desc": "()V"},
+            "callees": [],
+        }
+        root = {
+            "method": {"cls": "C", "method": "m", "desc": "()V"},
+            "exitKind": "normal",
+            "decisions": [],
+            "body": [call, call, call, call],
+            "signature": "sm",
+        }
+        assert narrate({"roots": [root]}) == "C.m()V\n  call C.f()V [uninstrumented] ×4"
+
+    def test_a_single_occurrence_carries_no_count(self):
+        assert narrate({"roots": [self._inv("m")]}) == "C.m()V"

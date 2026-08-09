@@ -141,13 +141,51 @@ def _decision_lines(decision: dict, body: list[dict], depth: int) -> list[str]:
     ]
 
 
+def _collapse(blocks: list[list[str]]) -> list[str]:
+    """Print consecutive identical blocks once, with a count.
+
+    Only consecutive ones: m, n, m is three things that happened in that order, not "m twice then
+    n". Comparing rendered text rather than signatures keeps this a formatting concern -- two
+    blocks that read identically are identical to the reader.
+    """
+    lines: list[str] = []
+    for block in blocks:
+        if not block:
+            continue
+        if lines and lines[-len(block) :] == block:
+            lines[-len(block)] += " \u00d72"
+        elif lines and _repeat_of(lines, block):
+            lines[-len(block)] = _bump(lines[-len(block)])
+        else:
+            lines.extend(block)
+    return lines
+
+
+def _repeat_of(lines: list[str], block: list[str]) -> bool:
+    """Whether the tail of `lines` is `block` already carrying a count."""
+    if len(lines) < len(block):
+        return False
+    tail = lines[-len(block) :]
+    return _strip_count(tail[0]) == block[0] and tail[1:] == block[1:]
+
+
+def _strip_count(line: str) -> str:
+    head, sep, tail = line.rpartition(" \u00d7")
+    return head if sep and tail.isdigit() else line
+
+
+def _bump(line: str) -> str:
+    head, sep, tail = line.rpartition(" \u00d7")
+    return f"{head} \u00d7{int(tail) + 1}" if sep and tail.isdigit() else line
+
+
 def _content_lines(inv: dict, depth: int) -> list[str]:
     decisions = inv.get("decisions", [])
     body = inv.get("body", [])
     uncovered = [i for i in range(len(body)) if i not in _covered(decisions)]
-    return [line for d in decisions for line in _decision_lines(d, body, depth)] + [
-        line for item in _calls(body, uncovered) for line in _call_lines(item, depth)
-    ]
+    return [
+        line for d in decisions for line in _decision_lines(d, body, depth)
+    ] + _collapse([_call_lines(item, depth) for item in _calls(body, uncovered)])
 
 
 def _invocation_lines(inv: dict, depth: int) -> list[str]:
@@ -157,7 +195,7 @@ def _invocation_lines(inv: dict, depth: int) -> list[str]:
 def narrate(folded: dict) -> str:
     """Render a folded walk as indented pseudocode, one line per thing that happened."""
     return "\n".join(
-        line for root in folded.get("roots", []) for line in _invocation_lines(root, 0)
+        _collapse([_invocation_lines(root, 0) for root in folded.get("roots", [])])
     )
 
 

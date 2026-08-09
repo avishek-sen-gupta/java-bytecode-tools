@@ -158,8 +158,10 @@ class _Builder:
         """Add a previously reserved block to the block order."""
         self._block_order.append(bid)
 
-    def add_stmt(self, block_id: str, line: int, text: str) -> None:
-        self._block_stmts[block_id].append({"line": line, "text": text})
+    def add_stmt(self, block_id: str, line: int, text: str, end_line: int = 0) -> None:
+        self._block_stmts[block_id].append(
+            {"line": line, "endLine": end_line or line, "text": text}
+        )
 
     def mark_throwing(self, block_id: str) -> None:
         """Record that this block holds a statement that can raise."""
@@ -561,7 +563,10 @@ def _add_stmt(block_id: str, node: Node, ctx: _BuildContext, text: str = "") -> 
     in the try, rather than only from its entry block.
     """
     ctx.builder.add_stmt(
-        block_id, node.start_point[0] + 1, text or _stmt_text(node, ctx.source)
+        block_id,
+        node.start_point[0] + 1,
+        text or _stmt_text(node, ctx.source),
+        node.end_point[0] + 1,
     )
     if _can_throw(node):
         ctx.builder.mark_throwing(block_id)

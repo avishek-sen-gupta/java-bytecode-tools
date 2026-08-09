@@ -63,7 +63,14 @@ def _called_names(stmts: list[dict]) -> frozenset[str]:
 def cfg_of(trace: dict) -> Cfg:
     """Read the blocks and edges of one java-src-cfg method CFG."""
     blocks = trace.get("blocks", [])
-    lines = {b["id"]: frozenset(s["line"] for s in b.get("stmts", [])) for b in blocks}
+    lines = {
+        b["id"]: frozenset(
+            n
+            for s in b.get("stmts", [])
+            for n in range(s["line"], s.get("endLine", s["line"]) + 1)
+        )
+        for b in blocks
+    }
     successors: dict[str, list[str]] = {b["id"]: [] for b in blocks}
     for edge in trace.get("edges", []):
         successors.setdefault(edge["fromBlock"], []).append(edge["toBlock"])

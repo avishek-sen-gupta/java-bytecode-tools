@@ -48,7 +48,7 @@ class TestBuilder:
         bid = b.new_block()
         b.add_stmt(bid, 5, "foo()")
         cfg = b.to_cfg("C", "m")
-        assert cfg.blocks[0].stmts == ({"line": 5, "text": "foo()"},)
+        assert cfg.blocks[0].stmts == ({"line": 5, "endLine": 5, "text": "foo()"},)
 
     def test_add_edge_unlabelled(self):
         b = _Builder()
@@ -3775,3 +3775,39 @@ class TestStructure:
         assert text_of[roles["arm:0"]][0] == "a();"
         assert text_of[roles["arm:1"]][0] == "b();"
         assert text_of[roles["default"]][0] == "c();"
+
+
+class TestStatementSpan:
+    """A statement spanning several lines must claim all of them.
+
+    javac attributes bytecode to each chained call's own line, so a fluent chain written across
+    five lines produces events on all five. Recording only the start line left every interior line
+    unmatchable -- 37% of body items on a real class.
+    """
+
+    def _cfg(self, src: str):
+        tree = _parse(src)
+        return build_method_cfg(tree.root_node, src.encode(), "C", "m")
+
+    def test_a_multi_line_chain_records_its_last_line(self):
+        cfg = self._cfg(
+            "class C {\n"
+            "  void m() {\n"
+            "    return list.stream()\n"
+            "        .filter(x -> x > 0)\n"
+            "        .findFirst();\n"
+            "  }\n"
+            "}\n"
+        )
+        stmt = cfg.blocks[0].stmts[0]
+        assert (stmt["line"], stmt["endLine"]) == (3, 5)
+
+    def test_a_single_line_statement_starts_and_ends_on_it(self):
+        cfg = self._cfg("class C {\n  void m() {\n    foo();\n  }\n}\n")
+        stmt = cfg.blocks[0].stmts[0]
+        assert (stmt["line"], stmt["endLine"]) == (3, 3)
+
+    def test_the_span_is_in_the_json(self):
+        cfg = self._cfg("class C {\n  void m() {\n    foo();\n  }\n}\n")
+        stmts = cfg_to_json(cfg)["trace"]["blocks"][0]["stmts"]
+        assert stmts[0]["endLine"] == 3

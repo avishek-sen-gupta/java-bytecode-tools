@@ -160,6 +160,10 @@ def _degraded(runs: tuple[Run, ...], passes: list, split_ratio: float) -> bool:
     The default ratio has no evidence behind it; it is a guess that half the passes differing is
     already too many to be a summary. Tune it with --split-ratio.
     """
+    # One run is the most folded a loop can be, whatever the pass count. Without this floor the
+    # ratio reports every single-iteration loop as unfoldable, since 1 > 0.5 * 1.
+    if len(runs) <= 1:
+        return False
     return len(runs) > split_ratio * len(passes)
 
 

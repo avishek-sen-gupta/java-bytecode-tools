@@ -279,3 +279,34 @@ class TestFoldedItems:
 
         assert loop["degraded"] is True
         assert loop["items"] == [0, 1, 2]
+
+
+class TestDegradationFloor:
+    """One run is the most folded a loop can be, whatever the pass count."""
+
+    def _loop(self, arms):
+        return _decision(
+            kind="loop:for",
+            iterations=len(arms),
+            passes=[
+                {"decisions": [_decision(line=4, taken=list(a))], "items": []}
+                for a in arms
+            ],
+        )
+
+    def test_a_single_pass_loop_is_not_degraded(self):
+        # len(runs) > ratio * len(passes) is 1 > 0.5 for one pass, which reported every
+        # single-iteration loop as unfoldable.
+        folded = fold({"roots": [_inv(decisions=[self._loop([["then"]])])]})
+        loop = folded["roots"][0]["decisions"][0]
+        assert loop["degraded"] is False
+        assert [(r["first"], r["last"]) for r in loop["runs"]] == [(1, 1)]
+
+    def test_a_uniform_two_pass_loop_is_not_degraded(self):
+        folded = fold({"roots": [_inv(decisions=[self._loop([["then"], ["then"]])])]})
+        assert folded["roots"][0]["decisions"][0]["degraded"] is False
+
+    def test_a_loop_whose_every_pass_differs_is_still_degraded(self):
+        arms = [[f"arm:{i}"] for i in range(20)]
+        folded = fold({"roots": [_inv(decisions=[self._loop(arms)])]})
+        assert folded["roots"][0]["decisions"][0]["degraded"] is True

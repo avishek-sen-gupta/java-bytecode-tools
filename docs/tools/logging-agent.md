@@ -57,10 +57,31 @@ the patterns; every command below assumes you have saved yours as `patterns.json
 
 ```bash
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=/path/to/patterns.json \
+     -Xbootclasspath/a:logging-agent/target/logging-agent-1.0.jar \
      -jar your-app.jar
 ```
 
 The agent fails with an error if no config file is provided.
+
+**`-Xbootclasspath/a:` is not optional if `class_patterns` matches a JDK class.** A probe woven into,
+say, `java.sql.DriverManager` calls back into `tools.bytecode.agent.LoggingAgent`, which the platform
+classloader cannot see on the application classpath — the class is instrumented, the run then dies
+with `NoClassDefFoundError: tools/bytecode/agent/LoggingAgent` the moment a probe fires. Putting the
+agent jar on the bootstrap search path as well is the whole fix. It is harmless when you are
+instrumenting only application classes, so every example in these docs carries it.
+
+Two things this does *not* buy you:
+
+- **Interfaces have no bodies.** `java.sql.Connection`, `Statement` and `ResultSet` are interfaces.
+  The code that runs belongs to the JDBC driver's implementation classes, which are ordinary
+  application-classpath classes — name those in `class_patterns` and no bootstrap trick is needed.
+- **Going deeper than the platform is a different problem.** `java.sql` is safe because nothing on
+  the agent's own write path uses it. `java.lang.*` and `java.util.*` are not: probes fire during VM
+  startup, and anything the logging path itself touches recurses.
+
+Instrumenting a JDK class this way is caller-independent, which a call probe is not: `enter`/`exit`
+is woven into the callee, so it records the call whoever made it — including callers you never
+instrumented. Their frames are absent from the trace, so such an `enter` has no parent.
 
 ## Feature Flags (all default off)
 
@@ -137,6 +158,7 @@ public class DemoHook {
 
 ```bash
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
+     -Xbootclasspath/a:logging-agent/target/logging-agent-1.0.jar \
     -Dlogging.agent.json=true \
     -Dlogging.agent.hook=demo.DemoHook \
     -cp . demo.Child
@@ -253,6 +275,7 @@ NDJSON that `jq` reads directly:
 
 ```bash
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
+     -Xbootclasspath/a:logging-agent/target/logging-agent-1.0.jar \
     -Dlogging.agent.branch=true -Dlogging.agent.json=true \
     -Dlogging.agent.output=trace.ndjson \
     -jar myapp.jar
@@ -345,21 +368,25 @@ logged to stderr (`[LoggingAgent] JFR recording started → ...` and `... JFR re
 ```bash
 # JSON trace with call stacks
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
+     -Xbootclasspath/a:logging-agent/target/logging-agent-1.0.jar \
     -Dlogging.agent.json=true -Dlogging.agent.stack=true \
     -jar myapp.jar
 
 # Human-readable line + branch trace
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
+     -Xbootclasspath/a:logging-agent/target/logging-agent-1.0.jar \
     -Dlogging.agent.trace=true -Dlogging.agent.branch=true \
     -jar myapp.jar
 
 # Call-site argument logging
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
+     -Xbootclasspath/a:logging-agent/target/logging-agent-1.0.jar \
     -Dlogging.agent.enabled=true \
     -jar myapp.jar
 
 # Parse JSON events
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
+     -Xbootclasspath/a:logging-agent/target/logging-agent-1.0.jar \
     -Dlogging.agent.branch=true \
     -Dlogging.agent.json=true \
     -jar myapp.jar \
@@ -367,6 +394,7 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
 
 # JFR exception recording (independent of the other modes)
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
+     -Xbootclasspath/a:logging-agent/target/logging-agent-1.0.jar \
     -Dlogging.agent.jfr=true \
     -Dlogging.agent.jfr.output=/tmp/myapp-exceptions.jfr \
     -Dlogging.agent.jfr.json.output=/tmp/myapp-throws.json \

@@ -713,6 +713,7 @@ Attach to any JVM process (prefix filters which packages are instrumented):
 
 ```bash
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
+     -Xbootclasspath/a:logging-agent/target/logging-agent-1.0.jar \
      -jar your-app.jar
 ```
 
@@ -739,6 +740,7 @@ Full example — branch trace as NDJSON in a file:
 ```bash
 # patterns.json: copy logging-agent/example-patterns.json and edit the patterns
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
+     -Xbootclasspath/a:logging-agent/target/logging-agent-1.0.jar \
      -Dlogging.agent.branch=true \
      -Dlogging.agent.json=true \
      -Dlogging.agent.output=trace.ndjson \
@@ -751,6 +753,7 @@ Same trace on stderr instead — events are `[J]`-framed there, so they need unw
 
 ```bash
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
+     -Xbootclasspath/a:logging-agent/target/logging-agent-1.0.jar \
      -Dlogging.agent.branch=true \
      -Dlogging.agent.json=true \
      -jar your-app.jar \

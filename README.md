@@ -230,7 +230,7 @@ Full pipeline guide: [docs/j2ee-pipeline.md](docs/j2ee-pipeline.md)
 | `cfg-ui` (interactive CFG web UI) | [docs/tools/cfg-ui.md](docs/tools/cfg-ui.md) |
 | `logging-agent` (JVM instrumentation agent) | [docs/tools/logging-agent.md](docs/tools/logging-agent.md) |
 | `trace-walk` (agent trace to invocation tree) | [docs/tools/trace-walk.md](docs/tools/trace-walk.md) |
-| `trace-project` (project a walk onto source CFG blocks) | [docs/tools/trace-project.md](docs/tools/trace-project.md) |
+| `trace-project` (what each source construct decided) | [docs/tools/trace-project.md](docs/tools/trace-project.md) |
 | `trace-fold` (sign invocations, fold loop passes into runs) | [docs/tools/trace-fold.md](docs/tools/trace-fold.md) |
 | `trace-narrate` (render the folded trace as pseudocode) | [docs/tools/trace-narrate.md](docs/tools/trace-narrate.md) |
 

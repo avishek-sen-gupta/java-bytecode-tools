@@ -44,7 +44,7 @@ demo.Demo.main([Ljava/lang/String;)V
 | `call cls.method desc` | A call, named by the invocation that **answered** it — the runtime class, which is what the signature covers, not the call site's static type. |
 | `… [threw]` | The invocation ended by throwing. |
 | `… [unterminated]` | The trace ran out while the frame was still open — a fact about the capture, not the program. |
-| `… [no source]` | `cfgMissing`: no CFG was built for the method, so its calls are shown but no constructs. |
+| `… [no source]` | `sourceMissing`: the source could not be read, so calls are shown but no constructs. |
 | `… [uninstrumented]` | The call had no traced callee. The static target is named instead. |
 | `kind @line ×N` | A loop and its iteration count, followed by its runs. |
 | `passes N-M` / `pass N` | One run. A single-pass run says `pass`. Bounds are **1-based and inclusive**. |
@@ -55,25 +55,36 @@ Reading the runs: `pass 38` is the pass where `i` is 37, because `i` starts at 0
 
 ## The whole pipeline
 
-`trace-narrate` is the last of five stages, each of which writes a file the next one reads:
+`trace-narrate` is the last of five stages. Every stage reads stdin when `--input` is omitted and
+writes stdout when `--output` is, so the four chain directly — diagnostics go to stderr and do not
+corrupt the pipe.
 
 ```bash
 # 1. capture
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
-     -Dlogging.agent.json=true -Dlogging.agent.trace=true -Dlogging.agent.branch=true \
+     -Dlogging.agent.json=true -Dlogging.agent.trace=true \
      -Dlogging.agent.output=trace.ndjson -cp classes demo.Demo
 
-# 2. events → invocation tree
-uv run --project python trace-walk    --input trace.ndjson    --output walk.json
-# 3. tree → source CFG blocks and per-construct decisions
-uv run --project python trace-project --input walk.json --source-dir src --output projected.json
-# 4. sign invocations, fold loop passes into runs
-uv run --project python trace-fold    --input projected.json --output folded.json
-# 5. render
-uv run --project python trace-narrate --input folded.json --output narrated.txt
+# 2-5. events -> invocation tree -> per-construct decisions -> folded runs -> text
+uv run --project python trace-walk --input trace.ndjson \
+  | uv run --project python trace-project --source-dir src \
+  | uv run --project python trace-fold \
+  | uv run --project python trace-narrate
 ```
 
-`-Dlogging.agent.branch=true` is not optional: `trace-project` refuses a walk without branch events, because a construct whose arms share a source line cannot otherwise be settled.
+`-Dlogging.agent.trace=true` implies branch capture, so no separate flag is needed: a construct
+whose arms share a source line is settled from branch events. Passing
+`-Dlogging.agent.branch=false` disables them and leaves those constructs unresolved.
+
+Each stage also takes `--output`, which is what you want when inspecting an intermediate — the
+projected JSON is how a subtree-duplication bug was found that the rendered text could not show:
+
+```bash
+uv run --project python trace-walk    --input trace.ndjson    --output walk.json
+uv run --project python trace-project --input walk.json --source-dir src --output projected.json
+uv run --project python trace-fold    --input projected.json --output folded.json
+uv run --project python trace-narrate --input folded.json    --output narrated.txt
+```
 
 ## Worked example
 

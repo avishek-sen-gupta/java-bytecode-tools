@@ -709,20 +709,17 @@ cd logging-agent && mvn package
 # produces: logging-agent/target/logging-agent-1.0.jar
 ```
 
-Attach to any JVM process (prefix filters which packages are instrumented):
+Attach to any JVM process. The config file is required and names which classes are instrumented —
+copy `logging-agent/example-patterns.json` and edit the patterns:
 
 ```bash
-java -javaagent:logging-agent/target/logging-agent-1.0.jar=prefix=com/example \
+java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
      -Xbootclasspath/a:logging-agent/target/logging-agent-1.0.jar \
      -jar your-app.jar
 ```
 
-Multiple prefixes:
-
-```bash
-java -javaagent:logging-agent.jar=prefix=com/example,com/other \
-     -jar your-app.jar
-```
+`-Xbootclasspath/a:` is required when `class_patterns` matches a JDK class and harmless otherwise;
+see [docs/tools/logging-agent.md](docs/tools/logging-agent.md).
 
 Feature flags (all default off):
 

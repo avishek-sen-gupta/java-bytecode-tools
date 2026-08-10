@@ -172,21 +172,26 @@ import org.objectweb.asm.tree.TableSwitchInsnNode;
  *
  * --- Required configuration ---
  *
- *   prefix=com/example,com/other
- *       Comma-separated slash-separated class name prefixes of classes to instrument.
- *       REQUIRED — no default. The agent instruments nothing if prefix is not set.
+ *   class_patterns=/path/to/patterns.json
+ *       Path to the JSON config: class_patterns, opaque_call_patterns and
+ *       method_patterns. REQUIRED — no default; premain throws without it.
+ *       See docs/tools/logging-agent.md and logging-agent/example-patterns.json.
  *
  * --- Usage examples ---
  *
  *   # JSON trace + stack:
- *   java -javaagent:logging-agent.jar=prefix=com/example \
+ *   java -javaagent:logging-agent.jar=class_patterns=patterns.json \
  *       -Dlogging.agent.json=true -Dlogging.agent.stack=true \
  *       -jar myapp.jar
  *
  *   # Human-readable combined trace:
- *   java -javaagent:logging-agent.jar=prefix=com/example \
+ *   java -javaagent:logging-agent.jar=class_patterns=patterns.json \
  *       -Dlogging.agent.trace=true -Dlogging.agent.branch=true \
  *       -jar myapp.jar
+ *
+ * Add -Xbootclasspath/a:<the agent jar> when class_patterns matches a JDK
+ * class: the woven probe calls back into this class, which the platform
+ * classloader cannot see on the application classpath.
  */
 public class LoggingAgent {
 

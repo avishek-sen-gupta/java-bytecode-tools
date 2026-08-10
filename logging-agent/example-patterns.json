@@ -4,6 +4,8 @@
     "com\\.example\\.service\\.(Order|Payment).*"
   ],
   "opaque_call_patterns": [
+    "java\\..*",
+    "javax\\..*",
     "com\\.vendor\\.lib\\..*"
   ],
   "method_patterns": [

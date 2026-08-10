@@ -177,23 +177,21 @@ class TracePatternsTest {
   }
 
   @Test
-  void an_empty_list_still_probes_the_jdk(@TempDir Path dir) throws IOException {
-    // The JDK is always opaque: you can never step into it, so a call there is the only record
-    // of it happening. An empty list asks for the minimum, not for nothing.
+  void an_empty_list_probes_nothing(@TempDir Path dir) throws IOException {
+    // Nothing is opaque by default, the JDK included. With the key mandatory, an empty list is a
+    // stated choice rather than an oversight: no call probes at all.
     TracePatterns p =
         write(
             dir,
             "{\"class_patterns\": [\"com\\\\.acme\\\\..*\"],"
                 + " \"opaque_call_patterns\": []}");
 
-    assertTrue(p.matchesOpaqueCall("java/lang/String"));
-    assertTrue(p.matchesOpaqueCall("javax/sql/DataSource"));
-    assertTrue(p.matchesOpaqueCall("jdk/internal/Thing"));
+    assertFalse(p.matchesOpaqueCall("java/lang/String"));
     assertFalse(p.matchesOpaqueCall("com/acme/Thing"));
   }
 
   @Test
-  void configured_patterns_are_added_to_the_jdk_minimum(@TempDir Path dir) throws IOException {
+  void the_jdk_is_opaque_only_when_listed(@TempDir Path dir) throws IOException {
     TracePatterns p =
         write(
             dir,
@@ -201,7 +199,7 @@ class TracePatternsTest {
                 + " \"opaque_call_patterns\": [\"com\\\\.vendor\\\\..*\"]}");
 
     assertTrue(p.matchesOpaqueCall("com/vendor/lib/Widget"));
-    assertTrue(p.matchesOpaqueCall("java/lang/String"));
+    assertFalse(p.matchesOpaqueCall("java/lang/String"));
     assertFalse(p.matchesOpaqueCall("com/acme/Thing"));
   }
 

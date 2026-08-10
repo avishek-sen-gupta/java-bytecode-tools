@@ -24,7 +24,9 @@ the patterns; every command below assumes you have saved yours as `patterns.json
     "com\\.example\\.service\\.(Order|Payment).*"
   ],
   "opaque_call_patterns": [
-    "com\\.vendor\\..*"
+    "java\\..*",
+    "javax\\..*",
+    "com\\.vendor\\.lib\\..*"
   ],
   "method_patterns": [
     "prepareStatement",
@@ -37,11 +39,13 @@ the patterns; every command below assumes you have saved yours as `patterns.json
 
   A call probe is the only evidence available for a callee you are not instrumenting: it emits no `enter` event, so without the probe the call is invisible. For a callee you *are* instrumenting the probe is redundant — its own `enter` already records the call. Probing every call site is also what pushes a call-heavy method past the 64K bytecode limit, so the choice is made explicitly rather than defaulted into.
 
-  **The JDK is always opaque**, whatever the config says: `java.*`, `javax.*`, `jdk.*`, `sun.*` and `com.sun.*` are added to whatever you list. You can never step into them, so their probes are never redundant. An empty list therefore means "the JDK and nothing else", which is the minimum, not nothing:
+  Nothing is opaque by default, the JDK included — list `java\..*` and friends if you want to see those calls:
 
   ```json
-  {"class_patterns": ["com\\.acme\\..*"], "opaque_call_patterns": []}
+  {"class_patterns": ["com\\.acme\\..*"], "opaque_call_patterns": ["java\\..*", "javax\\..*"]}
   ```
+
+  An empty list is legal and means no call probes at all.
 
   Listing an owner in **both** lists is fatal: it asks for the same call to be recorded twice.
 

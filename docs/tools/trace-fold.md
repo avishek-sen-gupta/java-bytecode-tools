@@ -95,6 +95,7 @@ public class Demo {
 ```
 
 ```bash
+# patterns.json: copy logging-agent/example-patterns.json and edit the patterns
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
      -Dlogging.agent.json=true -Dlogging.agent.trace=true \
      -Dlogging.agent.output=trace.ndjson -cp classes demo.Demo

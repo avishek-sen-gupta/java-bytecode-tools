@@ -737,6 +737,7 @@ Feature flags (all default off):
 Full example — branch trace as NDJSON in a file:
 
 ```bash
+# patterns.json: copy logging-agent/example-patterns.json and edit the patterns
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
      -Dlogging.agent.branch=true \
      -Dlogging.agent.json=true \

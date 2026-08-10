@@ -13,7 +13,9 @@ cd logging-agent && mvn package
 
 ## Config File (required)
 
-The agent requires a JSON config file. It is the single source of truth for all instrumentation parameters.
+The agent requires a JSON config file. It is the single source of truth for all instrumentation
+parameters. A working one is committed at `logging-agent/example-patterns.json` — copy it and edit
+the patterns; every command below assumes you have saved yours as `patterns.json`.
 
 ```json
 {

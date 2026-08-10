@@ -16,6 +16,7 @@ Turns the [`logging-agent`](logging-agent.md)'s flat NDJSON event stream into an
 A trace produced by `logging-agent` with both JSON and line tracing enabled:
 
 ```bash
+# patterns.json: copy logging-agent/example-patterns.json and edit the patterns
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
      -Dlogging.agent.json=true -Dlogging.agent.trace=true \
      -cp classes demo.Demo 2> trace.ndjson

@@ -1,0 +1,13 @@
+{
+  "class_patterns": [
+    "com\\.example\\.app\\..*",
+    "com\\.example\\.service\\.(Order|Payment).*"
+  ],
+  "opaque_call_patterns": [
+    "com\\.vendor\\.lib\\..*"
+  ],
+  "method_patterns": [
+    "prepareStatement",
+    "executeQuery"
+  ]
+}

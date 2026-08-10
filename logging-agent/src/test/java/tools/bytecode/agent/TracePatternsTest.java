@@ -15,6 +15,18 @@ class TracePatternsTest {
 
   @TempDir Path tmp;
 
+  @Test
+  void the_committed_example_config_loads() throws IOException {
+    // The docs tell a reader to copy this file. A rule change that invalidates it has to break
+    // here rather than in their first run.
+    var tp = TracePatterns.fromJson(Path.of("example-patterns.json"));
+
+    assertTrue(tp.matchesClass("com/example/app/Order"));
+    assertTrue(tp.matchesOpaqueCall("com/vendor/lib/Widget"));
+    assertTrue(tp.matchesOpaqueCall("java/lang/String"));
+    assertEquals(List.of("prepareStatement", "executeQuery"), tp.methods());
+  }
+
   // --- matchesClass ---
 
   @Test

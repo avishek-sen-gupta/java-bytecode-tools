@@ -21,6 +21,9 @@ The agent requires a JSON config file. It is the single source of truth for all 
     "com\\.example\\.app\\..*",
     "com\\.example\\.service\\.(Order|Payment).*"
   ],
+  "opaque_call_patterns": [
+    "com\\.vendor\\..*"
+  ],
   "method_patterns": [
     "prepareStatement",
     "executeQuery"
@@ -28,15 +31,17 @@ The agent requires a JSON config file. It is the single source of truth for all 
 }
 ```
 
-- `opaque_call_patterns` — optional. Java regexes matched against a **call target's owner**, in dot notation. When absent, every call site carries an invoke probe. When present, only matching owners do.
+- `opaque_call_patterns` — required. Java regexes matched against a **call target's owner**, in dot notation. Only matching owners carry an invoke probe.
 
-  A call probe is the only evidence available for a callee you are not instrumenting: it emits no `enter` event, so without the probe the call is invisible. For a callee you *are* instrumenting the probe is redundant — its own `enter` already records the call. Narrowing to the owners you cannot step into is therefore both cleaner and much smaller:
+  A call probe is the only evidence available for a callee you are not instrumenting: it emits no `enter` event, so without the probe the call is invisible. For a callee you *are* instrumenting the probe is redundant — its own `enter` already records the call. Probing every call site is also what pushes a call-heavy method past the 64K bytecode limit, so the choice is made explicitly rather than defaulted into.
+
+  **The JDK is always opaque**, whatever the config says: `java.*`, `javax.*`, `jdk.*`, `sun.*` and `com.sun.*` are added to whatever you list. You can never step into them, so their probes are never redundant. An empty list therefore means "the JDK and nothing else", which is the minimum, not nothing:
 
   ```json
-  {"class_patterns": ["com\\.acme\\..*"], "opaque_call_patterns": ["java\\..*", "javax\\..*"]}
+  {"class_patterns": ["com\\.acme\\..*"], "opaque_call_patterns": []}
   ```
 
-  Listing an owner in **both** lists is fatal: it asks for the same call to be recorded twice. An empty list is also rejected — omit the key to probe everything.
+  Listing an owner in **both** lists is fatal: it asks for the same call to be recorded twice.
 
   Caveat: the signal is the call site's *declared* owner, which is not always where the method lives. A call to a method inherited from a class you are not instrumenting looks instrumented here and is not; exclude such an owner explicitly.
 - `class_patterns` — required, non-empty. Java regexes matched against FQCNs in dot notation.
@@ -379,6 +384,6 @@ from that class, with nothing in the output to say so — a partial trace that l
 The `-D` flags gate *output*, not weaving: line and branch probes are woven whether or not you
 enable trace mode, so turning it off does not shrink the method. Two things do:
 
-- `opaque_call_patterns` — removes call probes for owners you can step into. Helps a call-heavy
-  method; will not help one that is simply very long.
+- `opaque_call_patterns` — narrowing it removes call probes for owners you can step into. Helps a
+  call-heavy method; will not help one that is simply very long.
 - `class_patterns` — stop instrumenting the class. The only option when the length is the problem.

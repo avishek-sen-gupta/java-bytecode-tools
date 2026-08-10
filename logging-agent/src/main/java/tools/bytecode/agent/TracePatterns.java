@@ -37,6 +37,20 @@ final class TracePatterns {
 
   private static final Pattern JSON_STRING = Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"");
 
+  /**
+   * Always-opaque owners, added to whatever the config asks for.
+   *
+   * <p>You can never step into the JDK, so a call probe is the only record that such a call
+   * happened. Leaving it to configuration would let a run silently lose every JDK call.
+   */
+  private static final List<Pattern> JDK_OPAQUE =
+      List.of(
+          Pattern.compile("java\\..*"),
+          Pattern.compile("javax\\..*"),
+          Pattern.compile("jdk\\..*"),
+          Pattern.compile("sun\\..*"),
+          Pattern.compile("com\\.sun\\..*"));
+
   private final List<Pattern> classPatterns;
   private final List<String> methodPatterns;
   private final List<Pattern> opaqueCallPatterns;
@@ -91,22 +105,13 @@ final class TracePatterns {
    * such a callee emits no enter event, so without the probe the call is invisible. For a callee
    * that IS instrumented the probe is redundant, since its own enter already records the call.
    *
-   * <p>With no {@code opaque_call_patterns} configured every call site is probed, which is the
-   * behaviour every existing config already has. Configuring it narrows probing to the owners
-   * named, which is how a method with thousands of call sites is kept under the 64K bytecode
-   * limit.
+   * <p>The JDK is always opaque. Beyond that, only the owners named by {@code
+   * opaque_call_patterns} are probed, which is how a method with thousands of call sites is kept
+   * under the 64K bytecode limit.
    */
   boolean matchesOpaqueCall(String owner) {
-    if (opaqueCallPatterns.isEmpty()) {
-      return true;
-    }
     String dotName = owner.replace('/', '.');
     return opaqueCallPatterns.stream().anyMatch(p -> p.matcher(dotName).matches());
-  }
-
-  /** Whether opaque_call_patterns was configured at all, as opposed to defaulting to everything. */
-  boolean hasOpaqueCallPatterns() {
-    return !opaqueCallPatterns.isEmpty();
   }
 
   /** Returns the configured method names for call-site interception. May be empty. */
@@ -129,19 +134,26 @@ final class TracePatterns {
         .toList();
   }
 
+  /**
+   * Parses opaque_call_patterns, which is required, and adds the JDK minimum.
+   *
+   * <p>Required because probing every call site is what pushes a call-heavy method past the 64K
+   * bytecode limit; the choice has to be made rather than defaulted into. An empty list is
+   * allowed and means "the JDK and nothing else".
+   */
   private static List<Pattern> parseOpaqueCallPatterns(String json, Path configFile) {
     int keyIdx = json.indexOf("\"opaque_call_patterns\"");
     if (keyIdx < 0) {
-      return List.of();
-    }
-    List<String> raw = extractStringArray(json, keyIdx);
-    if (raw.isEmpty()) {
       throw new IllegalArgumentException(
-          "opaque_call_patterns is present but empty in: "
+          "Config file missing \"opaque_call_patterns\" key: "
               + configFile
-              + " — omit the key to probe every call site");
+              + " — use [] for the JDK alone, or list the owners you cannot step into");
     }
-    return raw.stream().map(Pattern::compile).toList();
+    List<Pattern> configured =
+        extractStringArray(json, keyIdx).stream().map(Pattern::compile).toList();
+    List<Pattern> all = new ArrayList<>(JDK_OPAQUE);
+    all.addAll(configured);
+    return List.copyOf(all);
   }
 
   private static List<String> parseMethodPatterns(String json, Path configFile) {

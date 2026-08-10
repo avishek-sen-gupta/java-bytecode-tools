@@ -347,9 +347,6 @@ public class LoggingAgent {
         }
 
         boolean probe(String owner) {
-            if (!patterns.hasOpaqueCallPatterns()) {
-                return true;
-            }
             if (!patterns.matchesOpaqueCall(owner)) {
                 return false;
             }

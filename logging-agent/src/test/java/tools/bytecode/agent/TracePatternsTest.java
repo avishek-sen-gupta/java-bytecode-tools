@@ -95,7 +95,8 @@ class TracePatternsTest {
           "class_patterns": [
             "com\\\\.example\\\\..*",
             "org\\\\.other\\\\..*"
-          ]
+          ],
+          "opaque_call_patterns": []
         }
         """);
     var tp = TracePatterns.fromJson(config);
@@ -112,6 +113,7 @@ class TracePatternsTest {
         """
         {
           "class_patterns": ["com\\\\.example\\\\..*"],
+          "opaque_call_patterns": [],
           "method_patterns": ["prepareStatement", "executeQuery"]
         }
         """);
@@ -144,7 +146,9 @@ class TracePatternsTest {
   @Test
   void absent_method_patterns_key_returns_empty_methods() throws IOException {
     Path config = tmp.resolve("patterns.json");
-    Files.writeString(config, "{\"class_patterns\": [\"com\\\\.example\\\\..*\"]}");
+    Files.writeString(
+        config,
+        "{\"class_patterns\": [\"com\\\\.example\\\\..*\"], \"opaque_call_patterns\": []}");
     var tp = TracePatterns.fromJson(config);
     assertTrue(tp.methods().isEmpty());
   }
@@ -152,12 +156,41 @@ class TracePatternsTest {
   // --- opaque_call_patterns ---
 
   @Test
-  void without_the_key_every_call_site_is_opaque(@TempDir Path dir) throws IOException {
-    // Backward compatible: an existing config keeps probing every call.
-    TracePatterns p = write(dir, "{\"class_patterns\": [\"com\\\\.acme\\\\..*\"]}");
+  void the_key_is_mandatory(@TempDir Path dir) {
+    // Probing every call site by default is what pushes a call-heavy method past the 64K limit,
+    // so the choice has to be made explicitly rather than defaulted into.
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> write(dir, "{\"class_patterns\": [\"com\\\\.acme\\\\..*\"]}"));
+  }
+
+  @Test
+  void an_empty_list_still_probes_the_jdk(@TempDir Path dir) throws IOException {
+    // The JDK is always opaque: you can never step into it, so a call there is the only record
+    // of it happening. An empty list asks for the minimum, not for nothing.
+    TracePatterns p =
+        write(
+            dir,
+            "{\"class_patterns\": [\"com\\\\.acme\\\\..*\"],"
+                + " \"opaque_call_patterns\": []}");
 
     assertTrue(p.matchesOpaqueCall("java/lang/String"));
-    assertTrue(p.matchesOpaqueCall("com/acme/Thing"));
+    assertTrue(p.matchesOpaqueCall("javax/sql/DataSource"));
+    assertTrue(p.matchesOpaqueCall("jdk/internal/Thing"));
+    assertFalse(p.matchesOpaqueCall("com/acme/Thing"));
+  }
+
+  @Test
+  void configured_patterns_are_added_to_the_jdk_minimum(@TempDir Path dir) throws IOException {
+    TracePatterns p =
+        write(
+            dir,
+            "{\"class_patterns\": [\"com\\\\.acme\\\\..*\"],"
+                + " \"opaque_call_patterns\": [\"com\\\\.vendor\\\\..*\"]}");
+
+    assertTrue(p.matchesOpaqueCall("com/vendor/lib/Widget"));
+    assertTrue(p.matchesOpaqueCall("java/lang/String"));
+    assertFalse(p.matchesOpaqueCall("com/acme/Thing"));
   }
 
   @Test
@@ -186,19 +219,6 @@ class TracePatternsTest {
 
     assertTrue(p.matchesOpaqueCall("java/lang/String"));
     assertTrue(p.matchesOpaqueCall("java.lang.String"));
-  }
-
-  @Test
-  void an_empty_list_is_rejected_rather_than_silently_probing_nothing(@TempDir Path dir) {
-    // Empty would mean "probe no call at all", which is almost certainly a config mistake;
-    // omitting the key is how you ask for everything.
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            write(
-                dir,
-                "{\"class_patterns\": [\"com\\\\.acme\\\\..*\"],"
-                    + " \"opaque_call_patterns\": []}"));
   }
 
   private TracePatterns write(Path dir, String json) throws IOException {

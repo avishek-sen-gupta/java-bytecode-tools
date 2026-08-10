@@ -39,13 +39,22 @@ final class TracePatterns {
 
   private final List<Pattern> classPatterns;
   private final List<String> methodPatterns;
+  private final List<Pattern> opaqueCallPatterns;
 
   TracePatterns(List<Pattern> classPatterns, List<String> methodPatterns) {
+    this(classPatterns, methodPatterns, List.of());
+  }
+
+  TracePatterns(
+      List<Pattern> classPatterns,
+      List<String> methodPatterns,
+      List<Pattern> opaqueCallPatterns) {
     if (classPatterns.isEmpty()) {
       throw new IllegalArgumentException("class_patterns cannot be empty");
     }
     this.classPatterns = List.copyOf(classPatterns);
     this.methodPatterns = List.copyOf(methodPatterns);
+    this.opaqueCallPatterns = List.copyOf(opaqueCallPatterns);
   }
 
   /**
@@ -57,11 +66,12 @@ final class TracePatterns {
 
     List<Pattern> classPatterns = parseClassPatterns(json, configFile);
     List<String> methodPatterns = parseMethodPatterns(json, configFile);
+    List<Pattern> opaqueCallPatterns = parseOpaqueCallPatterns(json, configFile);
 
     if (classPatterns.isEmpty()) {
       throw new IllegalArgumentException("class_patterns cannot be empty in: " + configFile);
     }
-    return new TracePatterns(classPatterns, methodPatterns);
+    return new TracePatterns(classPatterns, methodPatterns, opaqueCallPatterns);
   }
 
   /**
@@ -72,6 +82,31 @@ final class TracePatterns {
   boolean matchesClass(String className) {
     String dotName = className.replace('/', '.');
     return classPatterns.stream().anyMatch(p -> p.matcher(dotName).matches());
+  }
+
+  /**
+   * Whether a call to {@code owner} should carry an invoke probe.
+   *
+   * <p>A call probe is the only evidence available for a callee that is not itself instrumented:
+   * such a callee emits no enter event, so without the probe the call is invisible. For a callee
+   * that IS instrumented the probe is redundant, since its own enter already records the call.
+   *
+   * <p>With no {@code opaque_call_patterns} configured every call site is probed, which is the
+   * behaviour every existing config already has. Configuring it narrows probing to the owners
+   * named, which is how a method with thousands of call sites is kept under the 64K bytecode
+   * limit.
+   */
+  boolean matchesOpaqueCall(String owner) {
+    if (opaqueCallPatterns.isEmpty()) {
+      return true;
+    }
+    String dotName = owner.replace('/', '.');
+    return opaqueCallPatterns.stream().anyMatch(p -> p.matcher(dotName).matches());
+  }
+
+  /** Whether opaque_call_patterns was configured at all, as opposed to defaulting to everything. */
+  boolean hasOpaqueCallPatterns() {
+    return !opaqueCallPatterns.isEmpty();
   }
 
   /** Returns the configured method names for call-site interception. May be empty. */
@@ -92,6 +127,21 @@ final class TracePatterns {
     return extractStringArray(json, keyIdx).stream()
         .map(Pattern::compile)
         .toList();
+  }
+
+  private static List<Pattern> parseOpaqueCallPatterns(String json, Path configFile) {
+    int keyIdx = json.indexOf("\"opaque_call_patterns\"");
+    if (keyIdx < 0) {
+      return List.of();
+    }
+    List<String> raw = extractStringArray(json, keyIdx);
+    if (raw.isEmpty()) {
+      throw new IllegalArgumentException(
+          "opaque_call_patterns is present but empty in: "
+              + configFile
+              + " — omit the key to probe every call site");
+    }
+    return raw.stream().map(Pattern::compile).toList();
   }
 
   private static List<String> parseMethodPatterns(String json, Path configFile) {

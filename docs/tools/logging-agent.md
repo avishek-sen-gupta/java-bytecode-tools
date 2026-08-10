@@ -28,6 +28,17 @@ The agent requires a JSON config file. It is the single source of truth for all 
 }
 ```
 
+- `opaque_call_patterns` — optional. Java regexes matched against a **call target's owner**, in dot notation. When absent, every call site carries an invoke probe. When present, only matching owners do.
+
+  A call probe is the only evidence available for a callee you are not instrumenting: it emits no `enter` event, so without the probe the call is invisible. For a callee you *are* instrumenting the probe is redundant — its own `enter` already records the call. Narrowing to the owners you cannot step into is therefore both cleaner and much smaller:
+
+  ```json
+  {"class_patterns": ["com\\.acme\\..*"], "opaque_call_patterns": ["java\\..*", "javax\\..*"]}
+  ```
+
+  Listing an owner in **both** lists is fatal: it asks for the same call to be recorded twice. An empty list is also rejected — omit the key to probe everything.
+
+  Caveat: the signal is the call site's *declared* owner, which is not always where the method lives. A call to a method inherited from a class you are not instrumenting looks instrumented here and is not; exclude such an owner explicitly.
 - `class_patterns` — required, non-empty. Java regexes matched against FQCNs in dot notation.
 - `method_patterns` — optional. If present, must be non-empty. Method names intercepted by `enabled` mode.
 
@@ -355,3 +366,19 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
 
 - Bytecode compatibility: the agent uses ASM 9.10.1 which supports up to Java 27 (bytecode major version 71).
 - `class_patterns` regexes are matched against dot-separated FQCNs; slash notation is also accepted.
+
+## When a method exceeds the 64K bytecode limit
+
+Instrumentation adds bytecode: a probe per source line, per conditional, and per call site. On a
+long or call-heavy method that can push it past the JVM's 64K per-method limit.
+
+The agent **halts the JVM** rather than loading the class untransformed. A transformer that throws
+is ignored by the JVM, so the run would otherwise continue and produce a trace missing every event
+from that class, with nothing in the output to say so — a partial trace that looks complete.
+
+The `-D` flags gate *output*, not weaving: line and branch probes are woven whether or not you
+enable trace mode, so turning it off does not shrink the method. Two things do:
+
+- `opaque_call_patterns` — removes call probes for owners you can step into. Helps a call-heavy
+  method; will not help one that is simply very long.
+- `class_patterns` — stop instrumenting the class. The only option when the length is the problem.

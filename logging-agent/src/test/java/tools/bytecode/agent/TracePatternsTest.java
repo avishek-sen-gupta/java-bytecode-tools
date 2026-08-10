@@ -148,4 +148,62 @@ class TracePatternsTest {
     var tp = TracePatterns.fromJson(config);
     assertTrue(tp.methods().isEmpty());
   }
+
+  // --- opaque_call_patterns ---
+
+  @Test
+  void without_the_key_every_call_site_is_opaque(@TempDir Path dir) throws IOException {
+    // Backward compatible: an existing config keeps probing every call.
+    TracePatterns p = write(dir, "{\"class_patterns\": [\"com\\\\.acme\\\\..*\"]}");
+
+    assertTrue(p.matchesOpaqueCall("java/lang/String"));
+    assertTrue(p.matchesOpaqueCall("com/acme/Thing"));
+  }
+
+  @Test
+  void with_the_key_only_matching_owners_are_opaque(@TempDir Path dir) throws IOException {
+    TracePatterns p =
+        write(
+            dir,
+            "{\"class_patterns\": [\"com\\\\.acme\\\\..*\"],"
+                + " \"opaque_call_patterns\": [\"java\\\\..*\", \"javax\\\\..*\"]}");
+
+    assertTrue(p.matchesOpaqueCall("java/lang/String"));
+    assertTrue(p.matchesOpaqueCall("javax/sql/DataSource"));
+    assertFalse(p.matchesOpaqueCall("com/acme/Thing"));
+    assertFalse(p.matchesOpaqueCall("com/vendor/lib/Widget"));
+  }
+
+  @Test
+  void an_owner_is_matched_in_dot_notation_like_class_patterns(@TempDir Path dir)
+      throws IOException {
+    // Bytecode gives slash-separated owners; patterns are written the same way as class_patterns.
+    TracePatterns p =
+        write(
+            dir,
+            "{\"class_patterns\": [\"com\\\\.acme\\\\..*\"],"
+                + " \"opaque_call_patterns\": [\"java\\\\.lang\\\\.String\"]}");
+
+    assertTrue(p.matchesOpaqueCall("java/lang/String"));
+    assertTrue(p.matchesOpaqueCall("java.lang.String"));
+  }
+
+  @Test
+  void an_empty_list_is_rejected_rather_than_silently_probing_nothing(@TempDir Path dir) {
+    // Empty would mean "probe no call at all", which is almost certainly a config mistake;
+    // omitting the key is how you ask for everything.
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            write(
+                dir,
+                "{\"class_patterns\": [\"com\\\\.acme\\\\..*\"],"
+                    + " \"opaque_call_patterns\": []}"));
+  }
+
+  private TracePatterns write(Path dir, String json) throws IOException {
+    Path f = dir.resolve("patterns.json");
+    Files.writeString(f, json);
+    return TracePatterns.fromJson(f);
+  }
 }

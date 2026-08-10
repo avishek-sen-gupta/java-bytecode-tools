@@ -18,6 +18,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassTooLargeException;
+import org.objectweb.asm.MethodTooLargeException;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Label;
@@ -329,6 +331,86 @@ public class LoggingAgent {
         sink.close();
     }
 
+    /**
+     * Decides whether a call site carries an invoke probe, and rejects a contradictory config.
+     *
+     * <p>An owner listed in BOTH class_patterns and opaque_call_patterns asks for two records of
+     * one call: the callee's own enter, and a probe at the call site. That is a config mistake
+     * rather than a preference -- opaque means "I cannot step into this" -- so it is fatal rather
+     * than silently doubled.
+     */
+    static final class CallProbePolicy {
+        private final TracePatterns patterns;
+
+        CallProbePolicy(TracePatterns patterns) {
+            this.patterns = patterns;
+        }
+
+        boolean probe(String owner) {
+            if (!patterns.hasOpaqueCallPatterns()) {
+                return true;
+            }
+            if (!patterns.matchesOpaqueCall(owner)) {
+                return false;
+            }
+            if (patterns.matchesClass(owner)) {
+                abortOverlap(owner);
+            }
+            return true;
+        }
+    }
+
+    /**
+     * Aborts the JVM when an owner is claimed by both class_patterns and opaque_call_patterns.
+     *
+     * <p>Fatal for the same reason MethodTooLarge is: continuing would produce a trace that looks
+     * complete and is not what was asked for. Note the signal is the call site's declared owner,
+     * which is not always where the method lives -- a call to a method inherited from an
+     * uninstrumented supertype looks instrumented here and is not. Exclude such an owner from
+     * opaque_call_patterns explicitly if that is the case.
+     */
+    private static void abortOverlap(String owner) {
+        String dotted = owner.replace('/', '.');
+        System.err.println();
+        System.err.println("[LoggingAgent] FATAL: " + dotted
+                + " matches both class_patterns and opaque_call_patterns.");
+        System.err.println("[LoggingAgent] An instrumented callee already reports its own enter, so "
+                + "a call probe there records the same call twice.");
+        System.err.println("[LoggingAgent] Remove " + dotted + " from one of the two lists. If the "
+                + "call is to a method inherited from a class you are NOT");
+        System.err.println("[LoggingAgent] instrumenting, narrow class_patterns so this owner no "
+                + "longer matches it.");
+        System.err.flush();
+        Runtime.getRuntime().halt(1);
+    }
+
+    /**
+     * Aborts the JVM when instrumentation pushes a method past the 64K bytecode limit.
+     *
+     * <p>Deliberately fatal. A transformer that throws is ignored by the JVM and the class loads
+     * untransformed, so the run would continue and produce a trace with a silent hole in it --
+     * every enter, line and branch of that class missing, with nothing in the output to say so.
+     * A partial trace that looks complete is worse than no trace.
+     *
+     * <p>The fix is to narrow instrumentation: fewer classes in class_patterns, or an
+     * opaque_call_patterns list so only calls worth recording carry a probe.
+     */
+    private static void abortTooLarge(String className, String method) {
+        System.err.println();
+        System.err.println("[LoggingAgent] FATAL: instrumenting " + className.replace('/', '.')
+                + " pushed " + method + " past the 64K bytecode limit.");
+        System.err.println("[LoggingAgent] Loading it untransformed would leave a silent hole in "
+                + "the trace, so the JVM is being stopped instead.");
+        System.err.println("[LoggingAgent] Note the -D flags gate OUTPUT, not weaving: line and "
+                + "branch probes are woven either way, so turning");
+        System.err.println("[LoggingAgent] trace off does not shrink the method. Two things do:");
+        System.err.println("[LoggingAgent]   - opaque_call_patterns, so only calls you cannot step "
+                + "into carry a probe (helps a call-heavy method)");
+        System.err.println("[LoggingAgent]   - class_patterns, so this class is not instrumented at "
+                + "all (the only option for a method that is simply very long)");
+        Runtime.getRuntime().halt(1);
+    }
+
     public static void premain(String agentArgs, Instrumentation inst) throws Exception {
         String classPatternsPath = null;
 
@@ -348,6 +430,7 @@ public class LoggingAgent {
         }
 
         final TracePatterns tracePatterns = TracePatterns.fromJson(Path.of(classPatternsPath));
+        final CallProbePolicy policy = new CallProbePolicy(tracePatterns);
         final Set<String> methods = new HashSet<>(tracePatterns.methods());
 
         System.err.println("[LoggingAgent] loaded — call-site methods: " + methods
@@ -411,7 +494,13 @@ public class LoggingAgent {
                 if (className.startsWith("tools/bytecode/agent/")) return null;
 
                 try {
-                    return instrument(loader, classfileBuffer, methods, hook);
+                    return instrument(loader, classfileBuffer, methods, hook, policy::probe);
+                } catch (MethodTooLargeException e) {
+                    abortTooLarge(className, e.getMethodName() + e.getDescriptor());
+                    return null;
+                } catch (ClassTooLargeException e) {
+                    abortTooLarge(className, "<the class as a whole>");
+                    return null;
                 } catch (ArrayIndexOutOfBoundsException e) {
                     // Bytecode too large or malformed; skip gracefully
                     System.err.println("[LoggingAgent] skipped " + className + " (bytecode too large)");
@@ -432,10 +521,18 @@ public class LoggingAgent {
     /** Throws TypeNotPresentException when loader cannot resolve a merged type; caller skips. */
     static byte[] instrument(ClassLoader loader, byte[] classfileBuffer,
                              Set<String> methods, CallHookBinding hook) {
+        return instrument(loader, classfileBuffer, methods, hook, owner -> true);
+    }
+
+    static byte[] instrument(ClassLoader loader, byte[] classfileBuffer,
+                             Set<String> methods, CallHookBinding hook,
+                             java.util.function.Predicate<String> opaque) {
         ClassReader cr = new ClassReader(classfileBuffer);
         ClassWriter cw = new FrameComputingClassWriter(loader);
         Map<String, List<Integer>> targets = jumpTargetLines(classfileBuffer);
-        cr.accept(new LoggingClassVisitor(cw, methods, hook, targets), ClassReader.SKIP_FRAMES);
+        cr.accept(
+                new LoggingClassVisitor(cw, methods, hook, targets, opaque),
+                ClassReader.SKIP_FRAMES);
         return cw.toByteArray();
     }
 
@@ -945,12 +1042,21 @@ public class LoggingAgent {
         private final Map<String, List<Integer>> jumpTargets;
         private String className;
 
+        private final java.util.function.Predicate<String> opaque;
+
         LoggingClassVisitor(ClassWriter cw, Set<String> targetMethods, CallHookBinding hook,
                             Map<String, List<Integer>> jumpTargets) {
+            this(cw, targetMethods, hook, jumpTargets, owner -> true);
+        }
+
+        LoggingClassVisitor(ClassWriter cw, Set<String> targetMethods, CallHookBinding hook,
+                            Map<String, List<Integer>> jumpTargets,
+                            java.util.function.Predicate<String> opaque) {
             super(Opcodes.ASM9, cw);
             this.targetMethods = targetMethods;
             this.hook = hook;
             this.jumpTargets = jumpTargets;
+            this.opaque = opaque;
         }
 
         @Override
@@ -978,7 +1084,7 @@ public class LoggingAgent {
                     && (access & (Opcodes.ACC_SYNTHETIC | Opcodes.ACC_BRIDGE)) == 0;
             return new LoggingMethodVisitor(
                     mv, targetMethods, className, name, descriptor, doEnterExit, hook,
-                    jumpTargets.getOrDefault(name + descriptor, List.of()));
+                    jumpTargets.getOrDefault(name + descriptor, List.of()), opaque);
         }
     }
 
@@ -1022,10 +1128,21 @@ public class LoggingAgent {
 
         private int nextJump = 0;
 
+        private final java.util.function.Predicate<String> opaque;
+
         LoggingMethodVisitor(MethodVisitor mv, Set<String> targetMethods,
                              String className, String methodName, String methodDesc,
                              boolean doEnterExit, CallHookBinding hook,
                              List<Integer> jumpTargets) {
+            this(mv, targetMethods, className, methodName, methodDesc, doEnterExit, hook,
+                    jumpTargets, owner -> true);
+        }
+
+        LoggingMethodVisitor(MethodVisitor mv, Set<String> targetMethods,
+                             String className, String methodName, String methodDesc,
+                             boolean doEnterExit, CallHookBinding hook,
+                             List<Integer> jumpTargets,
+                             java.util.function.Predicate<String> opaque) {
             super(Opcodes.ASM9, mv);
             this.targetMethods = targetMethods;
             this.locationLabel = className + "::" + methodName;
@@ -1033,6 +1150,7 @@ public class LoggingAgent {
             this.doEnterExit   = doEnterExit;
             this.hook          = hook;
             this.jumpTargets   = jumpTargets;
+            this.opaque        = opaque;
         }
 
         /**
@@ -1203,14 +1321,19 @@ public class LoggingAgent {
             if (hook.interestedIn(owner, name, descriptor)) {
                 weaveHookCapture(owner, name, descriptor);
             }
-            mv.visitLdcInsn(locationLabel);
-            mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
-            mv.visitIntInsn(Opcodes.SIPUSH, nextSite++);
-            mv.visitLdcInsn(owner);
-            mv.visitLdcInsn(name);
-            mv.visitLdcInsn(descriptor);
-            mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logInvoke",
-                    LOG_INVOKE_DESC, false);
+            // Only calls the run cannot step into are worth a probe: an instrumented callee
+            // reports its own enter. Skipping the rest is what keeps a call-heavy method under
+            // the 64K bytecode limit.
+            if (opaque.test(owner)) {
+                mv.visitLdcInsn(locationLabel);
+                mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                mv.visitIntInsn(Opcodes.SIPUSH, nextSite++);
+                mv.visitLdcInsn(owner);
+                mv.visitLdcInsn(name);
+                mv.visitLdcInsn(descriptor);
+                mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logInvoke",
+                        LOG_INVOKE_DESC, false);
+            }
             if (targetMethods.contains(name) && descriptor.startsWith("(Ljava/lang/String;")) {
                 if (descriptor.startsWith("(Ljava/lang/String;)")) {
                     mv.visitInsn(Opcodes.DUP);

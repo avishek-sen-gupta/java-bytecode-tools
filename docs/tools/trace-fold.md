@@ -4,13 +4,13 @@ Takes a [`trace-project`](trace-project.md) output and collapses it into a summa
 
 It is pure computation over the projected JSON. No CFGs, no source, no trace.
 
-**Invocation:** `uv run --project python trace-fold --projected projected.json [options]`
+**Invocation:** `uv run --project python trace-fold --input projected.json [options]`
 
 ## Options
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--projected <file>` | yes | `trace-project` output JSON |
+| `--input <file>` | no | `trace-project` output JSON (stdin if omitted) |
 | `--output <file>` | no | Write the folded JSON to file (writes stdout if omitted) |
 | `--split-ratio <float>` | no | Declare a loop degraded when distinct runs exceed `RATIO × passes` (default `0.5`) |
 
@@ -100,8 +100,8 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
      -Dlogging.agent.output=trace.ndjson -cp classes demo.Demo
 
 uv run --project python trace-walk    --input trace.ndjson    --output walk.json
-uv run --project python trace-project --walk walk.json --source-dir src --output projected.json
-uv run --project python trace-fold    --projected projected.json --output folded.json
+uv run --project python trace-project --input walk.json --source-dir src --output projected.json
+uv run --project python trace-fold    --input projected.json --output folded.json
 # 103 invocations signed, 5 distinct signatures, 1 loops folded, 0 degraded
 ```
 

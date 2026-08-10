@@ -20,6 +20,10 @@ from pathlib import Path
 
 _log = logging.getLogger(__name__)
 
+# Distinguishes "no argv given, read the command line" from "argv given and empty".
+# `argv or None` conflates them, so main([]) parsed the host process's arguments.
+NO_ARGS: list[str] = []
+
 _CALL = "call"
 
 DEFAULT_SPLIT_RATIO = 0.5
@@ -266,12 +270,19 @@ def _summary(folded: dict) -> tuple[int, int, int, int]:
     )
 
 
-def main(argv: list[str] = []) -> None:
+def _read(path: str) -> str:
+    """The named file, or stdin when no path was given, so the stages pipe."""
+    return Path(path).read_text() if path else sys.stdin.read()
+
+
+def main(argv: list[str] = NO_ARGS) -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
     parser = argparse.ArgumentParser(
         description="Fold a projected trace into signed invocations and loop runs."
     )
-    parser.add_argument("--projected", required=True, help="trace-project output JSON")
+    parser.add_argument(
+        "--input", default="", help="trace-project output JSON (reads stdin if omitted)"
+    )
     parser.add_argument(
         "--output", default="", help="Write JSON here (stdout if omitted)"
     )
@@ -283,9 +294,9 @@ def main(argv: list[str] = []) -> None:
         help="Declare a loop degraded when distinct runs exceed RATIO x passes "
         f"(default: {DEFAULT_SPLIT_RATIO})",
     )
-    args = parser.parse_args(argv or None)
+    args = parser.parse_args(sys.argv[1:] if argv is NO_ARGS else argv)
 
-    projected = json.loads(Path(args.projected).read_text())
+    projected = json.loads(_read(args.input))
     folded = fold(projected, split_ratio=args.split_ratio)
 
     signed, distinct, rolled, degraded = _summary(folded)

@@ -17,6 +17,10 @@ from pathlib import Path
 
 _log = logging.getLogger(__name__)
 
+# Distinguishes "no argv given, read the command line" from "argv given and empty".
+# `argv or None` conflates them, so main([]) parsed the host process's arguments.
+NO_ARGS: list[str] = []
+
 INDENT = "  "
 CALL = "call"
 LOOP_PREFIX = "loop:"
@@ -217,18 +221,25 @@ def narrate(folded: dict) -> str:
     )
 
 
-def main(argv: list[str] = []) -> None:
+def _read(path: str) -> str:
+    """The named file, or stdin when no path was given, so the stages pipe."""
+    return Path(path).read_text() if path else sys.stdin.read()
+
+
+def main(argv: list[str] = NO_ARGS) -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
     parser = argparse.ArgumentParser(
         description="Render a folded trace as indented pseudocode."
     )
-    parser.add_argument("--folded", required=True, help="trace-fold output JSON")
+    parser.add_argument(
+        "--input", default="", help="trace-fold output JSON (reads stdin if omitted)"
+    )
     parser.add_argument(
         "--output", default="", help="Write the rendering here (stdout if omitted)"
     )
-    args = parser.parse_args(argv or None)
+    args = parser.parse_args(sys.argv[1:] if argv is NO_ARGS else argv)
 
-    folded = json.loads(Path(args.folded).read_text())
+    folded = json.loads(_read(args.input))
     rendered = narrate(folded)
 
     _log.info(

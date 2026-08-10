@@ -4,13 +4,13 @@ Takes a [`trace-fold`](trace-fold.md) output and prints it as indented pseudocod
 
 It performs **no analysis**. Every number on the page — iteration counts, run bounds, the calls shown inside a run — is read from the folded JSON. If a rendering ever disagrees with the fold, the renderer is not the place to look.
 
-**Invocation:** `uv run --project python trace-narrate --folded folded.json [options]`
+**Invocation:** `uv run --project python trace-narrate --input folded.json [options]`
 
 ## Options
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--folded <file>` | yes | `trace-fold` output JSON |
+| `--input <file>` | no | `trace-fold` output JSON (stdin if omitted) |
 | `--output <file>` | no | Write the rendering to file (writes stdout if omitted) |
 
 ## Input
@@ -66,11 +66,11 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
 # 2. events → invocation tree
 uv run --project python trace-walk    --input trace.ndjson    --output walk.json
 # 3. tree → source CFG blocks and per-construct decisions
-uv run --project python trace-project --walk walk.json --source-dir src --output projected.json
+uv run --project python trace-project --input walk.json --source-dir src --output projected.json
 # 4. sign invocations, fold loop passes into runs
-uv run --project python trace-fold    --projected projected.json --output folded.json
+uv run --project python trace-fold    --input projected.json --output folded.json
 # 5. render
-uv run --project python trace-narrate --folded folded.json --output narrated.txt
+uv run --project python trace-narrate --input folded.json --output narrated.txt
 ```
 
 `-Dlogging.agent.branch=true` is not optional: `trace-project` refuses a walk without branch events, because a construct whose arms share a source line cannot otherwise be settled.

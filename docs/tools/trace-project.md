@@ -2,13 +2,13 @@
 
 Takes a [`trace-walk`](trace-walk.md) invocation tree and resolves each invocation's line steps onto the blocks of that method's source CFG, built by [`java-src-cfg`](java-src-cfg.md). Every invocation gains a `visited` block sequence and a `decisions` list saying which if-arm ran, which switch-arm, and how many times each loop body executed.
 
-**Invocation:** `uv run --project python trace-project --walk walk.json --source-dir src [options]`
+**Invocation:** `uv run --project python trace-project --input walk.json --source-dir src [options]`
 
 ## Options
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--walk <file>` | yes | `trace-walk` output JSON |
+| `--input <file>` | no | `trace-walk` output JSON (stdin if omitted) |
 | `--source-dir <dir>` | one of | Root of a Java source tree (repeatable for multi-module projects) |
 | `--source-root <dir>` | one of | Project root to search for source directories (repeatable) |
 | `--source-pattern <glob>` | no | Glob for source-root discovery (default `src/main/java`) |
@@ -120,7 +120,7 @@ Using the `Demo` fixture from [`trace-walk`](trace-walk.md):
 
 ```bash
 uv run --project python trace-walk --input trace.ndjson --output walk.json
-uv run --project python trace-project --walk walk.json --source-dir "$WORK" --output projected.json
+uv run --project python trace-project --input walk.json --source-dir "$WORK" --output projected.json
 # 3/4 methods resolved, 1 missing a CFG, 2 steps unresolved
 ```
 

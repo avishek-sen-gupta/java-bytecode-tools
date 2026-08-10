@@ -19,6 +19,10 @@ from pathlib import Path
 
 _log = logging.getLogger(__name__)
 
+# Distinguishes "no argv given, read the command line" from "argv given and empty".
+# `argv or None` conflates them, so main([]) parsed the host process's arguments.
+NO_ARGS: list[str] = []
+
 _JSON_PREFIX = "[J] "
 
 
@@ -258,7 +262,7 @@ def walk_to_json(roots: tuple[Invocation, ...], sources: dict[str, str]) -> dict
     return {"sources": sources, "roots": [_invocation_json(r) for r in roots]}
 
 
-def main(argv: list[str] = []) -> None:
+def main(argv: list[str] = NO_ARGS) -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
     parser = argparse.ArgumentParser(
         description="Turn a logging-agent NDJSON trace into an invocation tree."
@@ -269,7 +273,7 @@ def main(argv: list[str] = []) -> None:
     parser.add_argument(
         "--output", default="", help="Write JSON here (stdout if omitted)"
     )
-    args = parser.parse_args(argv or None)
+    args = parser.parse_args(sys.argv[1:] if argv is NO_ARGS else argv)
 
     lines = (
         Path(args.input).read_text().splitlines()

@@ -239,7 +239,7 @@ class TestCli:
         folded.write_text(json.dumps(_demo()))
         output = tmp_path / "narrated.txt"
 
-        main(["--folded", str(folded), "--output", str(output)])
+        main(["--input", str(folded), "--output", str(output)])
 
         assert output.read_text().splitlines()[:2] == [
             "demo.Demo.main([Ljava/lang/String;)V",

@@ -23,6 +23,10 @@ from org.mojo.tools.xtrace_source_enrich import (
 
 _log = logging.getLogger(__name__)
 
+# Distinguishes "no argv given, read the command line" from "argv given and empty".
+# `argv or None` conflates them, so main([]) parsed the host process's arguments.
+NO_ARGS: list[str] = []
+
 NO_BLOCK = ""
 NO_PATH = Path("")
 
@@ -149,12 +153,19 @@ def project_walk(walk: dict, constructs: dict) -> dict:
     }
 
 
-def main(argv: list[str] = []) -> None:
+def _read(path: str) -> str:
+    """The named file, or stdin when no path was given, so the stages pipe."""
+    return Path(path).read_text() if path else sys.stdin.read()
+
+
+def main(argv: list[str] = NO_ARGS) -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
     parser = argparse.ArgumentParser(
         description="Attach each source construct's outcome to a trace-walk invocation tree."
     )
-    parser.add_argument("--walk", required=True, help="trace-walk output JSON")
+    parser.add_argument(
+        "--input", default="", help="trace-walk output JSON (reads stdin if omitted)"
+    )
     parser.add_argument(
         "--output", default="", help="Write JSON here (stdout if omitted)"
     )
@@ -180,12 +191,12 @@ def main(argv: list[str] = []) -> None:
         metavar="GLOB",
         help=f"Glob pattern for source root discovery (default: {DEFAULT_SOURCE_PATTERN!r})",
     )
-    args = parser.parse_args(argv or None)
+    args = parser.parse_args(sys.argv[1:] if argv is NO_ARGS else argv)
 
     if not args.source_dirs and not args.source_roots:
         parser.error("at least one of --source-dir or --source-root is required")
 
-    walk = json.loads(Path(args.walk).read_text())
+    walk = json.loads(_read(args.input))
     discovered = tuple(
         p
         for root in args.source_roots

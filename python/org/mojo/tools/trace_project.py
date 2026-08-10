@@ -119,7 +119,10 @@ def constructs_for(walk: dict, source_dirs: tuple[Path, ...]) -> dict:
         for key in keys
         if key[0] in texts
     }
-    return {key: cs for key, cs in built.items() if cs}
+    # Kept even when empty: a branch-free method has nothing to report, which is not the same
+    # as its source being unreadable. Dropping it here made every straight-line method report
+    # sourceMissing, and the run summary counted them as failures.
+    return built
 
 
 def _project_invocation(inv: dict, constructs: dict) -> dict:

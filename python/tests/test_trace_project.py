@@ -148,3 +148,51 @@ class TestSourcePath:
 
     def test_an_unknown_class_yields_no_path(self, tmp_path):
         assert source_path("demo.Absent", {}, (tmp_path,)).name == ""
+
+
+class TestSourceMissingMeaning:
+    """`sourceMissing` means the source could not be read, not that the method is branch-free."""
+
+    STRAIGHT_LINE = (
+        "package demo;\n"
+        "class C {\n"
+        "  int m(int x) {\n"
+        "    return x + 1;\n"
+        "  }\n"
+        "}\n"
+    )
+
+    def _dirs(self, tmp_path):
+        pkg = tmp_path / "demo"
+        pkg.mkdir()
+        (pkg / "C.java").write_text(self.STRAIGHT_LINE)
+        return (tmp_path,)
+
+    def _walk(self):
+        return {
+            "sources": {"demo.C": "C.java"},
+            "roots": [
+                {
+                    "method": {"cls": "demo.C", "method": "m", "desc": "(I)I"},
+                    "exitKind": "normal",
+                    "body": [{"what": "step", "line": 4, "site": 0}],
+                }
+            ],
+        }
+
+    def test_a_method_with_no_constructs_is_not_reported_as_missing_source(
+        self, tmp_path
+    ):
+        walk = self._walk()
+        constructs = constructs_for(walk, self._dirs(tmp_path))
+
+        root = project_walk(walk, constructs)["roots"][0]
+
+        assert root["sourceMissing"] is False
+        assert root["decisions"] == []
+
+    def test_a_method_whose_source_is_absent_is_reported_as_missing(self, tmp_path):
+        walk = self._walk()
+        root = project_walk(walk, {})["roots"][0]
+
+        assert root["sourceMissing"] is True

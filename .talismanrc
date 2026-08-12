@@ -53,3 +53,5 @@ fileignoreconfig:
     checksum: b15236ff7d74aecdedebf51b4ddb620a17ca9d4360c3c823fad2e8dcf1679365
   - filename: docs/superpowers/plans/2026-08-12-streaming-trace-graph-format.md
     checksum: 8124b31b08bc6368c65d6622500e6a018a87b72806af0bb48bf76121401c09b3
+  - filename: python/org/mojo/tools/trace_stream.py
+    checksum: d1b854896af792356b39a4ef1aae1ea0873965ce0da59d4cd7d11e5b940f1919

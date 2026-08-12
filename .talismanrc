@@ -51,3 +51,5 @@ fileignoreconfig:
     checksum: b3dfa1504e724c7b01e2b1604acf4d3bf11ee115be4b2a3ae6f015008f558d3f
   - filename: docs/superpowers/specs/2026-08-12-streaming-trace-graph-format-design.md
     checksum: b15236ff7d74aecdedebf51b4ddb620a17ca9d4360c3c823fad2e8dcf1679365
+  - filename: docs/superpowers/plans/2026-08-12-streaming-trace-graph-format.md
+    checksum: 8124b31b08bc6368c65d6622500e6a018a87b72806af0bb48bf76121401c09b3

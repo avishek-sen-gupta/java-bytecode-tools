@@ -10,11 +10,13 @@ import argparse
 import json
 import logging
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from functools import lru_cache
 from pathlib import Path
 
 from org.mojo.tools.trace_ast import constructs_of
 from org.mojo.tools.trace_decide import decisions_for
+from org.mojo.tools.trace_stream import NodeKind, is_node, read_records
 from org.mojo.tools.xtrace_source_enrich import (
     DEFAULT_SOURCE_PATTERN,
     discover_source_dirs,
@@ -40,18 +42,40 @@ def method_key(method: dict) -> tuple[str, str, str]:
     )
 
 
-def method_keys(walk: dict) -> frozenset[tuple[str, str, str]]:
-    """Every distinct method identity in the walk, callees included."""
-    return frozenset(
-        key for root in walk.get("roots", []) for key in _keys_of_invocation(root)
+@lru_cache(maxsize=None)
+def constructs_for_method(
+    key: tuple[str, str, str], file: str, source_dirs: tuple[Path, ...]
+) -> tuple[bool, tuple]:
+    """This method's source constructs, and whether its source was readable at all.
+
+    The two are returned together because emptiness does not distinguish them: a branch-free method
+    has no constructs and is not missing, and collapsing the two made every straight-line method
+    report sourceMissing.
+    """
+    cls, name, desc = key
+    path = source_path(cls, {cls: file}, source_dirs)
+    if not path.name:
+        return (False, ())
+    return (True, constructs_of(path.read_bytes(), cls, name, descriptor_params(desc)))
+
+
+def project_node(node: dict, source_dirs: tuple[Path, ...]) -> dict:
+    found, constructs = constructs_for_method(
+        method_key(node.get("method", {})), node.get("file", ""), source_dirs
     )
+    return {
+        **node,
+        "decisions": decisions_for(constructs, node.get("body", [])),
+        "sourceMissing": not found,
+    }
 
 
-def _keys_of_invocation(inv: dict) -> Iterable[tuple[str, str, str]]:
-    yield method_key(inv.get("method", {}))
-    for item in inv.get("body", []):
-        for callee in item.get("callees", []):
-            yield from _keys_of_invocation(callee)
+def project_lines(lines: Iterable[str], source_dirs: tuple[Path, ...]) -> Iterator[str]:
+    for record in read_records(lines):
+        if is_node(record) and record["n"] == NodeKind.INVOCATION.value:
+            yield json.dumps(project_node(record, source_dirs))
+        else:
+            yield json.dumps(record)
 
 
 def source_path(cls: str, sources: dict, source_dirs: tuple[Path, ...]) -> Path:
@@ -108,69 +132,16 @@ def descriptor_params(descriptor: str) -> tuple[str, ...]:
     return tuple(names)
 
 
-def constructs_for(walk: dict, source_dirs: tuple[Path, ...]) -> dict:
-    """Source constructs per method identity in the walk, for identities whose source was found."""
-    sources = walk.get("sources", {})
-    keys = sorted(method_keys(walk))
-    paths = {cls: source_path(cls, sources, source_dirs) for cls, _, _ in keys if cls}
-    texts = {cls: path.read_bytes() for cls, path in paths.items() if path.name}
-    built = {
-        key: constructs_of(texts[key[0]], key[0], key[1], descriptor_params(key[2]))
-        for key in keys
-        if key[0] in texts
-    }
-    # Kept even when empty: a branch-free method has nothing to report, which is not the same
-    # as its source being unreadable. Dropping it here made every straight-line method report
-    # sourceMissing, and the run summary counted them as failures.
-    return built
-
-
-def _project_invocation(inv: dict, constructs: dict) -> dict:
-    """Attach a decision per construct, recursing into callees."""
-    key = method_key(inv.get("method", {}))
-    body = [
-        item if item.get("what", "") != "call" else _project_call(item, constructs)
-        for item in inv.get("body", [])
-    ]
-    return {
-        **inv,
-        "body": body,
-        "decisions": decisions_for(constructs.get(key, ()), inv.get("body", [])),
-        "sourceMissing": key not in constructs,
-    }
-
-
-def _project_call(item: dict, constructs: dict) -> dict:
-    return {
-        **item,
-        "callees": [
-            _project_invocation(c, constructs) for c in item.get("callees", [])
-        ],
-    }
-
-
-def project_walk(walk: dict, constructs: dict) -> dict:
-    return {
-        **walk,
-        "roots": [_project_invocation(r, constructs) for r in walk.get("roots", [])],
-    }
-
-
-def _read(path: str) -> str:
-    """The named file, or stdin when no path was given, so the stages pipe."""
-    return Path(path).read_text() if path else sys.stdin.read()
-
-
 def main(argv: list[str] = NO_ARGS) -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
     parser = argparse.ArgumentParser(
-        description="Attach each source construct's outcome to a trace-walk invocation tree."
+        description="Attach each source construct's outcome to a trace-walk invocation graph."
     )
     parser.add_argument(
-        "--input", default="", help="trace-walk output JSON (reads stdin if omitted)"
+        "--input", default="", help="trace-walk output lines (reads stdin if omitted)"
     )
     parser.add_argument(
-        "--output", default="", help="Write JSON here (stdout if omitted)"
+        "--output", default="", help="Write lines here (stdout if omitted)"
     )
     parser.add_argument(
         "--source-dir",
@@ -199,7 +170,6 @@ def main(argv: list[str] = NO_ARGS) -> None:
     if not args.source_dirs and not args.source_roots:
         parser.error("at least one of --source-dir or --source-root is required")
 
-    walk = json.loads(_read(args.input))
     discovered = tuple(
         p
         for root in args.source_roots
@@ -207,20 +177,18 @@ def main(argv: list[str] = NO_ARGS) -> None:
     )
     source_dirs = tuple(Path(d) for d in args.source_dirs) + discovered
 
-    constructs = constructs_for(walk, source_dirs)
-    projected = project_walk(walk, constructs)
+    lines = Path(args.input).open() if args.input else sys.stdin
+    out = Path(args.output).open("w") if args.output else sys.stdout
 
-    wanted = len(method_keys(walk))
-    _log.info(
-        "%d/%d methods have source, %d missing",
-        len(constructs),
-        wanted,
-        wanted - len(constructs),
-    )
+    projected = 0
+    missing = 0
+    for line in project_lines(lines, source_dirs):
+        out.write(line + "\n")
+        record = json.loads(line)
+        if is_node(record) and record["n"] == NodeKind.INVOCATION.value:
+            projected += 1
+            if record.get("sourceMissing", False):
+                missing += 1
 
-    payload = json.dumps(projected, indent=2)
-    if args.output:
-        Path(args.output).write_text(payload)
-        _log.info("wrote %s", args.output)
-    else:
-        print(payload)
+    out.flush()
+    _log.info("%d missing / %d projected", missing, projected)

@@ -55,3 +55,21 @@ fileignoreconfig:
     checksum: 8124b31b08bc6368c65d6622500e6a018a87b72806af0bb48bf76121401c09b3
   - filename: python/org/mojo/tools/trace_stream.py
     checksum: d1b854896af792356b39a4ef1aae1ea0873965ce0da59d4cd7d11e5b940f1919
+  - filename: docs/tools/trace-project.md
+    checksum: 24b5cb9839f0117ecdd18969c4c368078c946a9bfadb1e00a41f5193a5c3be70
+  - filename: python/tests/test_trace_project.py
+    checksum: beb129809e7d8e12f3d2c551dbe776b2f7a91c1a415aa500b0ae477f02ffe440
+  - filename: docs/tools/trace-walk.md
+    checksum: 92954f7f8c9a8663c9b5b3506b75dd0d6049591b3b0ba34d461c042adab7dfa5
+  - filename: python/tests/test_pipeline_io.py
+    checksum: 0192b5edc9f6a3a34b841682539b8b4cf389151ba87ec9f6fa410aad37a565df
+  - filename: docs/tools/trace-fold.md
+    checksum: 77020f30c0e1fcc0cfa28c81ce2dd72aeed3a7ef6a793714d1328bff979a6c9e
+  - filename: python/org/mojo/tools/trace_fold.py
+    checksum: 69293789abf83c11c3f37fd0f99d1b3155dd1d1180d2ae08eff8fb773c233e0c
+  - filename: python/org/mojo/tools/trace_project.py
+    checksum: 157dab3732bb1d64dcb53feff7c41fc14ea5c05aa4762a980a41b109692cbc11
+  - filename: test-fixtures/tests/test_trace_pipeline.sh
+    checksum: d86f0218e3b512b6c1d889726fc4700a19088ee18e63538e34f519bc40c4be16
+  - filename: python/tests/test_trace_fold.py
+    checksum: 6cae0f96194b6a1bb36db0aaf9f984d26626dbf651a03206645cd67c3132c4a9

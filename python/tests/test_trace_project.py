@@ -1,13 +1,21 @@
-"""Tests for trace_project: wiring source constructs onto a trace-walk invocation tree."""
+"""Tests for trace_project: wiring source constructs onto a trace-walk invocation graph."""
 
+import pytest
 from pathlib import Path
 
 from org.mojo.tools.trace_project import (
-    constructs_for,
+    constructs_for_method,
     descriptor_params,
-    method_keys,
-    project_walk,
+    project_lines,
+    project_node,
     source_path,
+)
+from org.mojo.tools.trace_stream import (
+    EdgeKind,
+    NodeKind,
+    edge_line,
+    node_line,
+    read_records,
 )
 
 SRC = (
@@ -21,18 +29,26 @@ SRC = (
     "}\n"
 )
 
+PLAIN_SRC = (
+    "package demo;\n"
+    "class C {\n"
+    "  int plain(int x) {\n"
+    "    return x + 1;\n"
+    "  }\n"
+    "}\n"
+)
 
-def _walk(body):
-    return {
-        "sources": {"demo.C": "C.java"},
-        "roots": [
-            {
-                "method": {"cls": "demo.C", "method": "m", "desc": "(I)V"},
-                "exitKind": "normal",
-                "body": body,
-            }
-        ],
-    }
+METHOD = {"cls": "demo.C", "method": "m", "desc": "(I)V"}
+PLAIN_METHOD = {"cls": "demo.C", "method": "plain", "desc": "(I)I"}
+BRANCH_ITEM = {"what": "branch", "line": 4, "site": 0, "taken": False, "targetLine": 6}
+
+
+@pytest.fixture
+def source_dir(tmp_path):
+    pkg = tmp_path / "demo"
+    pkg.mkdir()
+    (pkg / "C.java").write_text(SRC + "\n" + PLAIN_SRC)
+    return tmp_path
 
 
 class TestDescriptorParams:
@@ -55,85 +71,66 @@ class TestDescriptorParams:
         assert descriptor_params("()V") == ()
 
 
-class TestMethodKeys:
-    def test_callees_are_included(self):
-        walk = _walk(
-            [
+class TestProjectNode:
+    def test_an_invocation_gains_a_decision_per_construct(self, source_dir):
+        node = {
+            "n": "inv",
+            "id": 1,
+            "depth": 0,
+            "method": METHOD,
+            "file": "C.java",
+            "exitKind": "normal",
+            "body": [
                 {
-                    "what": "call",
-                    "line": 5,
-                    "callees": [
-                        {
-                            "method": {"cls": "demo.C", "method": "a", "desc": "()V"},
-                            "exitKind": "normal",
-                            "body": [],
-                        }
-                    ],
+                    "what": "branch",
+                    "line": 4,
+                    "site": 0,
+                    "taken": False,
+                    "targetLine": 6,
                 }
-            ]
-        )
-        assert method_keys(walk) == frozenset(
-            {("demo.C", "m", "(I)V"), ("demo.C", "a", "()V")}
-        )
+            ],
+        }
 
+        projected = project_node(node, (Path(source_dir),))
 
-class TestProjectWalk:
-    def _dirs(self, tmp_path: Path) -> tuple[Path, ...]:
-        pkg = tmp_path / "demo"
-        pkg.mkdir()
-        (pkg / "C.java").write_text(SRC)
-        return (tmp_path,)
-
-    def test_an_invocation_gains_a_decision_per_construct(self, tmp_path):
-        walk = _walk(
-            [{"what": "branch", "line": 4, "site": 0, "taken": False, "targetLine": 6}]
-        )
-        constructs = constructs_for(walk, self._dirs(tmp_path))
-
-        root = project_walk(walk, constructs)["roots"][0]
-
-        assert root["sourceMissing"] is False
-        assert [(d["kind"], d["text"], d["taken"]) for d in root["decisions"]] == [
+        assert projected["sourceMissing"] is False
+        assert [(d["kind"], d["text"], d["taken"]) for d in projected["decisions"]] == [
             ("if", "x > 0", ["then"])
         ]
 
     def test_a_method_with_no_source_is_marked_rather_than_dropped(self, tmp_path):
-        walk = _walk([])
-        root = project_walk(walk, {})["roots"][0]
+        node = {
+            "n": "inv",
+            "id": 1,
+            "depth": 0,
+            "method": METHOD,
+            "file": "",
+            "exitKind": "normal",
+            "body": [],
+        }
 
-        assert root["sourceMissing"] is True
-        assert root["decisions"] == []
-        assert root["method"]["method"] == "m"
+        projected = project_node(node, (tmp_path,))
 
-    def test_callees_are_projected_too(self, tmp_path):
-        walk = _walk(
-            [
-                {
-                    "what": "call",
-                    "line": 5,
-                    "callees": [
-                        {
-                            "method": {"cls": "demo.C", "method": "m", "desc": "(I)V"},
-                            "exitKind": "normal",
-                            "body": [
-                                {
-                                    "what": "branch",
-                                    "line": 4,
-                                    "site": 0,
-                                    "taken": True,
-                                    "targetLine": 6,
-                                }
-                            ],
-                        }
-                    ],
-                }
-            ]
-        )
-        constructs = constructs_for(walk, self._dirs(tmp_path))
+        assert projected["sourceMissing"] is True
+        assert projected["decisions"] == []
+        assert projected["method"]["method"] == "m"
 
-        callee = project_walk(walk, constructs)["roots"][0]["body"][0]["callees"][0]
+    def test_a_branch_taken_yields_skip(self, source_dir):
+        node = {
+            "n": "inv",
+            "id": 1,
+            "depth": 0,
+            "method": METHOD,
+            "file": "C.java",
+            "exitKind": "normal",
+            "body": [
+                {"what": "branch", "line": 4, "site": 0, "taken": True, "targetLine": 6}
+            ],
+        }
 
-        assert callee["decisions"][0]["taken"] == ["skip"]
+        projected = project_node(node, (Path(source_dir),))
+
+        assert projected["decisions"][0]["taken"] == ["skip"]
 
 
 class TestSourcePath:
@@ -150,8 +147,8 @@ class TestSourcePath:
         assert source_path("demo.Absent", {}, (tmp_path,)).name == ""
 
 
-class TestSourceMissingMeaning:
-    """`sourceMissing` means the source could not be read, not that the method is branch-free."""
+class TestConstructsForMethod:
+    """`constructs_for_method` returns (found, constructs) so emptiness can be distinguished."""
 
     STRAIGHT_LINE = (
         "package demo;\n"
@@ -168,31 +165,102 @@ class TestSourceMissingMeaning:
         (pkg / "C.java").write_text(self.STRAIGHT_LINE)
         return (tmp_path,)
 
-    def _walk(self):
-        return {
-            "sources": {"demo.C": "C.java"},
-            "roots": [
+    def test_a_branch_free_method_is_found_with_empty_constructs(self, tmp_path):
+        found, constructs = constructs_for_method(
+            ("demo.C", "m", "(I)I"), "C.java", self._dirs(tmp_path)
+        )
+
+        assert found is True
+        assert constructs == ()
+
+    def test_an_unreadable_source_is_not_found(self, tmp_path):
+        found, constructs = constructs_for_method(
+            ("demo.Absent", "m", "()V"), "", (tmp_path,)
+        )
+
+        assert found is False
+        assert constructs == ()
+
+
+class TestProjectLines:
+    def test_projects_an_invocation_node_and_leaves_edges_alone(self, source_dir):
+        lines = [
+            node_line(
+                NodeKind.INVOCATION,
+                2,
                 {
-                    "method": {"cls": "demo.C", "method": "m", "desc": "(I)I"},
+                    "depth": 1,
+                    "method": METHOD,
+                    "file": "C.java",
                     "exitKind": "normal",
-                    "body": [{"what": "step", "line": 4, "site": 0}],
-                }
-            ],
-        }
+                    "body": [BRANCH_ITEM],
+                },
+            ),
+            edge_line(EdgeKind.CALL, 1, 2, 0),
+        ]
+        out = list(read_records(project_lines(lines, (Path(source_dir),))))
+        assert out[0]["decisions"][0]["taken"] == ["then"]
+        assert out[0]["sourceMissing"] is False
+        assert out[1] == {"e": "call", "from": 1, "to": 2, "slot": 0}
 
-    def test_a_method_with_no_constructs_is_not_reported_as_missing_source(
-        self, tmp_path
-    ):
-        walk = self._walk()
-        constructs = constructs_for(walk, self._dirs(tmp_path))
+    def test_a_branch_free_method_is_not_source_missing(self, source_dir):
+        lines = [
+            node_line(
+                NodeKind.INVOCATION,
+                1,
+                {
+                    "depth": 0,
+                    "method": PLAIN_METHOD,
+                    "file": "C.java",
+                    "exitKind": "normal",
+                    "body": [{"what": "step", "line": 8, "site": 0}],
+                },
+            )
+        ]
+        out = list(read_records(project_lines(lines, (Path(source_dir),))))
+        assert (out[0]["sourceMissing"], out[0]["decisions"]) == (False, [])
 
-        root = project_walk(walk, constructs)["roots"][0]
+    def test_an_unreadable_source_is_source_missing(self, tmp_path):
+        lines = [
+            node_line(
+                NodeKind.INVOCATION,
+                1,
+                {
+                    "depth": 0,
+                    "method": {"cls": "demo.Absent", "method": "m", "desc": "()V"},
+                    "file": "",
+                    "exitKind": "normal",
+                    "body": [],
+                },
+            )
+        ]
+        out = list(read_records(project_lines(lines, (tmp_path,))))
+        assert out[0]["sourceMissing"] is True
 
-        assert root["sourceMissing"] is False
-        assert root["decisions"] == []
+    def test_a_payload_node_passes_through_untouched(self, source_dir):
+        sql = node_line(
+            NodeKind.SQL, 1, {"line": 30, "method": "q", "text": "select 1"}
+        )
+        assert list(project_lines([sql], (Path(source_dir),))) == [sql]
 
-    def test_a_method_whose_source_is_absent_is_reported_as_missing(self, tmp_path):
-        walk = self._walk()
-        root = project_walk(walk, {})["roots"][0]
+    def test_is_lazy(self, source_dir):
+        pulled = []
 
-        assert root["sourceMissing"] is True
+        def lines():
+            for node_id in (1, 2):
+                pulled.append(node_id)
+                yield node_line(
+                    NodeKind.INVOCATION,
+                    node_id,
+                    {
+                        "depth": 0,
+                        "method": METHOD,
+                        "file": "C.java",
+                        "exitKind": "normal",
+                        "body": [],
+                    },
+                )
+
+        stream = project_lines(lines(), (Path(source_dir),))
+        next(stream)
+        assert pulled == [1]

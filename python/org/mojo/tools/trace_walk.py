@@ -1,8 +1,8 @@
-"""Turn the logging-agent's NDJSON trace into an invocation tree.
+"""Turn the logging-agent's NDJSON trace into invocation node and edge lines.
 
 The agent emits a flat, ordered event stream. This reconstructs the call structure that produced
 it: one node per invocation, carrying its ordered body of line steps, call sites and branch
-outcomes, with callee invocations attached at the call site that produced them.
+outcomes, plus a `call` edge from each caller to each callee naming the body slot it hangs from.
 
 Reading is deliberately tolerant of the stderr stream's framing -- the agent's own banner lines and
 the "[J] " prefix it uses when events share stderr with the traced application.
@@ -12,10 +12,12 @@ import argparse
 import json
 import logging
 import sys
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+
+from org.mojo.tools.trace_stream import EdgeKind, Ids, NodeKind, edge_line, node_line
 
 _log = logging.getLogger(__name__)
 
@@ -34,6 +36,8 @@ class EventKind(Enum):
     TRACE = "trace"
     CALL = "call"
     BRANCH = "branch"
+    SQL = "sql"
+    HOOK = "hook"
     OTHER = ""
 
 
@@ -64,6 +68,9 @@ class Event:
     arm: int = NO_ARM
     taken: bool = False
     target_line: int = 0
+    sql: str = ""
+    payload: dict = field(default_factory=dict)
+    target_name: str = ""
 
 
 def _method_of(raw: dict) -> MethodId:
@@ -91,6 +98,9 @@ def _event_of(raw: dict) -> Event:
         target_line=raw.get("targetLine", 0),
         key=raw.get("key", 0),
         arm=raw.get("arm", NO_ARM),
+        sql=raw.get("sql", ""),
+        payload=raw.get("h", {}),
+        target_name=raw.get("target", ""),
     )
 
 
@@ -101,11 +111,11 @@ def _payload(line: str) -> str:
     return stripped
 
 
-def read_events(lines: Iterable[str]) -> tuple[Event, ...]:
-    """Parse NDJSON trace lines, skipping banner text and blank lines."""
+def read_events(lines: Iterable[str]) -> Iterator[Event]:
+    """Parse NDJSON trace lines lazily, skipping banner text and blank lines."""
     payloads = (_payload(line) for line in lines)
     objects = (p for p in payloads if p.startswith("{"))
-    return tuple(_event_of(json.loads(p)) for p in objects)
+    return (_event_of(json.loads(p)) for p in objects)
 
 
 class ExitKind(Enum):
@@ -125,7 +135,6 @@ class CallSite:
     line: int
     site: int
     target: MethodId
-    callees: tuple["Invocation", ...] = ()
 
 
 @dataclass(frozen=True)
@@ -144,85 +153,34 @@ class Branch:
     arm: int = NO_ARM
 
 
-@dataclass(frozen=True)
-class Invocation:
-    method: MethodId
-    body: tuple[Step | CallSite | Branch, ...] = ()
-    exit_kind: ExitKind = ExitKind.UNTERMINATED
+NO_SLOT = -1
 
 
 @dataclass
 class _Frame:
-    """One open invocation. Mutable by design: the imperative shell of the walk."""
+    """One open invocation. Mutable by design: the imperative shell of the walk.
 
+    `open_call` is the index of a call item eligible to link to the next callee. A call is eligible
+    only if it is still the last body item. It replaces what an empty `callees` tuple used to
+    signal; without it every callee links to a fresh synthetic call site and the walk reports twice
+    as many calls as the program made.
+    """
+
+    id: int
     method: MethodId
     body: list
+    open_call: int = NO_SLOT
 
 
-def _close(frame: _Frame, exit_kind: ExitKind) -> Invocation:
-    return Invocation(frame.method, tuple(frame.body), exit_kind)
-
-
-def _attach(stack: list[_Frame], done: Invocation, roots: list[Invocation]) -> None:
-    """Hang a finished invocation on its caller's most recent call site, or on the roots."""
-    if not stack:
-        roots.append(done)
-        return
-    caller = stack[-1]
-    if (
-        caller.body
-        and isinstance(caller.body[-1], CallSite)
-        and not caller.body[-1].callees
-    ):
-        site = caller.body[-1]
-        caller.body[-1] = CallSite(site.line, site.site, site.target, (done,))
-        return
-    caller.body.append(CallSite(0, 0, NO_METHOD, (done,)))
-
-
-def build_walk(events: Iterable[Event]) -> tuple[Invocation, ...]:
-    """Reconstruct the invocation tree from an ordered event stream.
-
-    Frames left open at end of stream become UNTERMINATED rather than being dropped: a hard kill
-    loses the trace's buffered tail, and discarding those frames would hide the very execution
-    being investigated.
-    """
-    stack: list[_Frame] = []
-    roots: list[Invocation] = []
-
-    for event in events:
-        if event.kind is EventKind.ENTER:
-            stack.append(_Frame(event.method, []))
-        elif event.kind is EventKind.TRACE and stack:
-            stack[-1].body.append(Step(event.line, event.site))
-        elif event.kind is EventKind.CALL and stack:
-            stack[-1].body.append(CallSite(event.line, event.site, event.target, ()))
-        elif event.kind is EventKind.BRANCH and stack:
-            stack[-1].body.append(
-                Branch(
-                    event.line,
-                    event.site,
-                    event.taken,
-                    event.target_line,
-                    event.key,
-                    event.arm,
-                )
-            )
-        elif event.kind in (EventKind.EXIT, EventKind.THROW) and stack:
-            kind = ExitKind.THREW if event.kind is EventKind.THROW else ExitKind.NORMAL
-            _attach(stack[:-1], _close(stack.pop(), kind), roots)
-
-    while stack:
-        _attach(stack[:-1], _close(stack.pop(), ExitKind.UNTERMINATED), roots)
-
-    return tuple(roots)
-
-
-def source_files(events: Iterable[Event]) -> dict[str, str]:
-    """Class name to source file name, from the agent's class events."""
-    return {
-        e.method.cls: e.file for e in events if e.kind is EventKind.CLASS and e.file
-    }
+def _branch_of(event: Event) -> Branch:
+    return Branch(
+        event.line,
+        event.site,
+        event.taken,
+        event.target_line,
+        event.key,
+        event.arm,
+    )
 
 
 def _method_json(m: MethodId) -> dict:
@@ -246,47 +204,140 @@ def _item_json(item) -> dict:
         "line": item.line,
         "site": item.site,
         "target": _method_json(item.target),
-        "callees": [_invocation_json(c) for c in item.callees],
     }
 
 
-def _invocation_json(inv: Invocation) -> dict:
-    return {
-        "method": _method_json(inv.method),
-        "exitKind": inv.exit_kind.value,
-        "body": [_item_json(item) for item in inv.body],
-    }
+def walk_lines(events: Iterable[Event]) -> Iterator[str]:
+    """The invocation graph as node and edge lines, post-order.
+
+    Frames left open at end of stream are emitted as UNTERMINATED rather than dropped: a hard kill
+    loses the trace's buffered tail, and discarding those frames would hide the very execution being
+    investigated.
+    """
+    ids = Ids()
+    stack: list[_Frame] = []
+    files: dict[str, str] = {}
+
+    for event in events:
+        if event.kind is EventKind.CLASS and event.file:
+            files[event.method.cls] = event.file
+        elif event.kind is EventKind.ENTER:
+            stack.append(_Frame(ids.next(), event.method, []))
+        elif event.kind is EventKind.TRACE and stack:
+            stack[-1].body.append(_item_json(Step(event.line, event.site)))
+        elif event.kind is EventKind.CALL and stack:
+            _open_call(stack[-1], event)
+        elif event.kind is EventKind.BRANCH and stack:
+            stack[-1].body.append(_item_json(_branch_of(event)))
+        elif event.kind is EventKind.SQL and stack:
+            yield from _payload_node(
+                stack[-1],
+                ids.next(),
+                NodeKind.SQL,
+                EdgeKind.EMITS,
+                {"line": event.line, "method": event.method.method, "text": event.sql},
+                {"what": "sql", "line": event.line},
+            )
+        elif event.kind is EventKind.HOOK and stack:
+            yield from _payload_node(
+                stack[-1],
+                ids.next(),
+                NodeKind.HOOK,
+                EdgeKind.HOOKS,
+                {
+                    "line": event.line,
+                    "target": event.target_name,
+                    "payload": event.payload,
+                },
+                {"what": "hook", "line": event.line},
+            )
+        elif event.kind in (EventKind.EXIT, EventKind.THROW) and stack:
+            kind = ExitKind.THREW if event.kind is EventKind.THROW else ExitKind.NORMAL
+            yield from _emit(stack, kind, files)
+
+    while stack:
+        yield from _emit(stack, ExitKind.UNTERMINATED, files)
 
 
-def walk_to_json(roots: tuple[Invocation, ...], sources: dict[str, str]) -> dict:
-    return {"sources": sources, "roots": [_invocation_json(r) for r in roots]}
+def _payload_node(
+    frame: _Frame,
+    node_id: int,
+    node_kind: NodeKind,
+    edge_kind: EdgeKind,
+    fields: dict,
+    item: dict,
+) -> Iterator[str]:
+    """A leaf node emitted while its frame is still open.
+
+    Its lines precede the frame's own, which is what post-order requires. The payload lives on the
+    node and not in the body because SQL text runs to kilobytes and the body is indexed per loop
+    pass.
+    """
+    frame.body.append(item)
+    yield node_line(node_kind, node_id, fields)
+    yield edge_line(edge_kind, frame.id, node_id, len(frame.body) - 1)
+
+
+def _open_call(frame: _Frame, event: Event) -> None:
+    frame.body.append(_item_json(CallSite(event.line, event.site, event.target)))
+    frame.open_call = len(frame.body) - 1
+
+
+def _emit(
+    stack: list[_Frame], exit_kind: ExitKind, files: dict[str, str]
+) -> Iterator[str]:
+    frame = stack.pop()
+    yield node_line(
+        NodeKind.INVOCATION,
+        frame.id,
+        {
+            "depth": len(stack),
+            "method": _method_json(frame.method),
+            "file": files.get(frame.method.cls, ""),
+            "exitKind": exit_kind.value,
+            "body": frame.body,
+        },
+    )
+    if not stack:
+        return
+    yield edge_line(EdgeKind.CALL, stack[-1].id, frame.id, _link_slot(stack[-1]))
+
+
+def _link_slot(caller: _Frame) -> int:
+    """The body index the callee hangs from, appending a synthetic call site when none is open.
+
+    The pending call must still be the *last* body item. A callee belongs to the call event
+    immediately before it; anything appended since -- a step, a branch -- means that call had no
+    instrumented callee, and this entry (a lambda body, a mode 1/7 probe) belongs at its own
+    position instead. Drop the adjacency check and such an entry is attributed to whatever opaque
+    call last happened on the frame, at that call's line.
+    """
+    if caller.open_call != NO_SLOT and caller.open_call == len(caller.body) - 1:
+        slot = caller.open_call
+        caller.open_call = NO_SLOT
+        return slot
+    caller.body.append(_item_json(CallSite(0, 0, NO_METHOD)))
+    return len(caller.body) - 1
 
 
 def main(argv: list[str] = NO_ARGS) -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(message)s")
     parser = argparse.ArgumentParser(
-        description="Turn a logging-agent NDJSON trace into an invocation tree."
+        description="Turn a logging-agent NDJSON trace into invocation node and edge lines."
     )
     parser.add_argument(
         "--input", default="", help="Trace NDJSON (reads stdin if omitted)"
     )
     parser.add_argument(
-        "--output", default="", help="Write JSON here (stdout if omitted)"
+        "--output", default="", help="Write records here (stdout if omitted)"
     )
     args = parser.parse_args(sys.argv[1:] if argv is NO_ARGS else argv)
 
-    lines = (
-        Path(args.input).read_text().splitlines()
-        if args.input
-        else sys.stdin.read().splitlines()
-    )
-    events = read_events(lines)
-    payload = json.dumps(
-        walk_to_json(build_walk(events), source_files(events)), indent=2
-    )
-
-    if args.output:
-        Path(args.output).write_text(payload)
-        _log.info("wrote %s", args.output)
-    else:
-        print(payload)
+    lines = Path(args.input).open() if args.input else sys.stdin
+    out = Path(args.output).open("w") if args.output else sys.stdout
+    written = 0
+    for line in walk_lines(read_events(lines)):
+        out.write(line + "\n")
+        written += 1
+    out.flush()
+    _log.info("wrote %d records", written)

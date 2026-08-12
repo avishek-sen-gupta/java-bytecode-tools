@@ -1,23 +1,17 @@
-"""Tests for trace_walk: NDJSON runtime trace to invocation tree."""
+"""Tests for trace_walk: NDJSON runtime trace to invocation node and edge lines."""
 
 import json
 
+from org.mojo.tools.trace_stream import is_node, read_records
 from org.mojo.tools.trace_walk import (
-    Branch,
-    CallSite,
     Event,
     EventKind,
-    ExitKind,
-    Invocation,
     MethodId,
-    Step,
-    build_walk,
     main,
-    NO_ARM as _NO_ARM,
     read_events,
-    source_files,
-    walk_to_json,
+    walk_lines,
 )
+from tests.rehydrate import rehydrate
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -63,12 +57,16 @@ def _call(
     }
 
 
+def _walk(*raw: dict) -> dict:
+    return rehydrate(walk_lines(read_events(_ndjson(*raw))))
+
+
 # ── read_events ───────────────────────────────────────────────────────────────
 
 
 class TestReadEvents:
     def test_reads_an_enter_with_its_full_identity(self):
-        events = read_events(_ndjson(_enter()))
+        events = tuple(read_events(_ndjson(_enter())))
         assert events == (
             Event(
                 kind=EventKind.ENTER,
@@ -121,21 +119,25 @@ class TestReadEvents:
         )
 
 
-# ── build_walk ────────────────────────────────────────────────────────────────
+# ── the walk, asserted through rehydrate ──────────────────────────────────────
 
 
-class TestBuildWalk:
-    def _walk(self, *raw: dict):
-        return build_walk(read_events(_ndjson(*raw)))
-
+class TestWalk:
     def test_a_single_invocation_keeps_its_steps_in_order(self):
-        (inv,) = self._walk(_enter(), _step(14, 0), _step(15, 1), _exit())
-        assert inv.method == MethodId("com.example.C", "work", "(I)V")
-        assert inv.exit_kind == ExitKind.NORMAL
-        assert inv.body == (Step(14, 0), Step(15, 1))
+        (inv,) = _walk(_enter(), _step(14, 0), _step(15, 1), _exit())["roots"]
+        assert inv["method"] == {
+            "cls": "com.example.C",
+            "method": "work",
+            "desc": "(I)V",
+        }
+        assert inv["exitKind"] == "normal"
+        assert inv["body"] == [
+            {"what": "step", "line": 14, "site": 0},
+            {"what": "step", "line": 15, "site": 1},
+        ]
 
     def test_a_call_to_an_instrumented_method_nests_the_callee_at_its_call_site(self):
-        (inv,) = self._walk(
+        (inv,) = _walk(
             _enter(),
             _step(14, 0),
             _call(15, 1),
@@ -143,29 +145,41 @@ class TestBuildWalk:
             _step(20, 0, cls="com.example.B", m="record", depth=2),
             _exit(cls="com.example.B", m="record", depth=2),
             _exit(),
-        )
-        assert [type(item).__name__ for item in inv.body] == ["Step", "CallSite"]
-        call = inv.body[1]
-        assert (call.line, call.site) == (15, 1)
-        assert call.target == MethodId("com/example/B", "record", "(I)V")
+        )["roots"]
+        assert [item["what"] for item in inv["body"]] == ["step", "call"]
+        call = inv["body"][1]
+        assert (call["line"], call["site"]) == (15, 1)
+        assert call["target"] == {
+            "cls": "com/example/B",
+            "method": "record",
+            "desc": "(I)V",
+        }
 
-        (callee,) = call.callees
-        assert callee.method == MethodId("com.example.B", "record", "(I)V")
-        assert callee.body == (Step(20, 0),)
+        (callee,) = call["callees"]
+        assert callee["method"] == {
+            "cls": "com.example.B",
+            "method": "record",
+            "desc": "(I)V",
+        }
+        assert callee["body"] == [{"what": "step", "line": 20, "site": 0}]
 
     def test_a_call_to_an_uninstrumented_method_has_no_callee(self):
-        (inv,) = self._walk(
+        (inv,) = _walk(
             _enter(),
             _call(15, 1, owner="java/io/PrintStream", name="println"),
             _exit(),
-        )
-        call = inv.body[0]
-        assert call.target == MethodId("java/io/PrintStream", "println", "(I)V")
-        assert call.callees == ()
+        )["roots"]
+        call = inv["body"][0]
+        assert call["target"] == {
+            "cls": "java/io/PrintStream",
+            "method": "println",
+            "desc": "(I)V",
+        }
+        assert call["callees"] == []
 
     def test_the_runtime_class_of_a_callee_may_differ_from_the_call_sites_owner(self):
         # Virtual dispatch: the call site names the static type, the callee its runtime class.
-        (inv,) = self._walk(
+        (inv,) = _walk(
             _enter(),
             _call(
                 15, 1, owner="java/util/List", name="add", desc="(Ljava/lang/Object;)Z"
@@ -183,13 +197,13 @@ class TestBuildWalk:
                 depth=2,
             ),
             _exit(),
-        )
-        call = inv.body[0]
-        assert call.target.cls == "java/util/List"
-        assert call.callees[0].method.cls == "java.util.ArrayList"
+        )["roots"]
+        call = inv["body"][0]
+        assert call["target"]["cls"] == "java/util/List"
+        assert call["callees"][0]["method"]["cls"] == "java.util.ArrayList"
 
     def test_a_throwing_invocation_is_marked_as_such(self):
-        (inv,) = self._walk(
+        (inv,) = _walk(
             _enter(),
             _step(14, 0),
             {
@@ -200,31 +214,31 @@ class TestBuildWalk:
                 "l": 14,
                 "depth": 1,
             },
-        )
-        assert inv.exit_kind == ExitKind.THREW
-        assert inv.body == (Step(14, 0),)
+        )["roots"]
+        assert inv["exitKind"] == "threw"
+        assert inv["body"] == [{"what": "step", "line": 14, "site": 0}]
 
     def test_a_frame_still_open_at_end_of_stream_is_kept_and_marked_unterminated(self):
         # A hard kill loses the buffered tail. Dropping the frame would under-report exactly the
         # crash being investigated.
-        (inv,) = self._walk(_enter(), _step(14, 0))
-        assert inv.exit_kind == ExitKind.UNTERMINATED
-        assert inv.body == (Step(14, 0),)
+        (inv,) = _walk(_enter(), _step(14, 0))["roots"]
+        assert inv["exitKind"] == "unterminated"
+        assert inv["body"] == [{"what": "step", "line": 14, "site": 0}]
 
     def test_an_unterminated_callee_stays_nested_under_its_caller(self):
-        (inv,) = self._walk(
+        (inv,) = _walk(
             _enter(),
             _call(15, 1),
             _enter(cls="com.example.B", m="record", depth=2),
             _step(20, 0, cls="com.example.B", m="record", depth=2),
-        )
-        assert inv.exit_kind == ExitKind.UNTERMINATED
-        (callee,) = inv.body[0].callees
-        assert callee.exit_kind == ExitKind.UNTERMINATED
-        assert callee.body == (Step(20, 0),)
+        )["roots"]
+        assert inv["exitKind"] == "unterminated"
+        (callee,) = inv["body"][0]["callees"]
+        assert callee["exitKind"] == "unterminated"
+        assert callee["body"] == [{"what": "step", "line": 20, "site": 0}]
 
     def test_repeated_calls_at_one_site_each_get_their_own_entry(self):
-        (inv,) = self._walk(
+        (inv,) = _walk(
             _enter(),
             _call(15, 1),
             _enter(cls="com.example.B", m="record", depth=2),
@@ -233,26 +247,197 @@ class TestBuildWalk:
             _enter(cls="com.example.B", m="record", depth=2),
             _exit(cls="com.example.B", m="record", depth=2),
             _exit(),
-        )
-        assert len(inv.body) == 2
-        assert all(c.site == 1 for c in inv.body)
-        assert all(len(c.callees) == 1 for c in inv.body)
+        )["roots"]
+        assert len(inv["body"]) == 2
+        assert all(c["site"] == 1 for c in inv["body"])
+        assert all(len(c["callees"]) == 1 for c in inv["body"])
 
     def test_several_top_level_invocations_are_all_returned(self):
-        walk = self._walk(_enter(), _exit(), _enter(m="other"), _exit(m="other"))
-        assert [i.method.method for i in walk] == ["work", "other"]
+        roots = _walk(_enter(), _exit(), _enter(m="other"), _exit(m="other"))["roots"]
+        assert [i["method"]["method"] for i in roots] == ["work", "other"]
 
     def test_an_enter_with_no_preceding_call_still_nests_by_depth(self):
         # Mode 1/7 probes and the first frame produce enters with no call event before them.
-        (inv,) = self._walk(
+        (inv,) = _walk(
             _enter(),
             _enter(cls="com.example.B", m="record", depth=2),
             _exit(cls="com.example.B", m="record", depth=2),
             _exit(),
+        )["roots"]
+        (call,) = inv["body"]
+        assert call["target"] == {"cls": "", "method": "", "desc": ""}
+        assert call["callees"][0]["method"]["method"] == "record"
+
+
+# ── lines ─────────────────────────────────────────────────────────────────────
+
+
+class TestWalkLines:
+    def test_a_callee_line_and_its_edge_precede_the_caller_line(self):
+        events = read_events(
+            _ndjson(
+                _enter(m="outer", depth=1),
+                _call(line=5, site=1, m="outer", depth=1),
+                _enter(cls="com.example.D", m="inner", depth=2),
+                _exit(cls="com.example.D", m="inner", depth=2),
+                _exit(m="outer", depth=1),
+            )
         )
-        (call,) = inv.body
-        assert call.target == MethodId("", "", "")
-        assert call.callees[0].method.method == "record"
+        records = list(read_records(walk_lines(events)))
+        kinds = [r["n"] if is_node(r) else r["e"] for r in records]
+        assert kinds == ["inv", "call", "inv"]
+        assert records[0]["method"]["method"] == "inner"
+        assert records[1] == {"e": "call", "from": 1, "to": 2, "slot": 0}
+        assert records[2]["method"]["method"] == "outer"
+
+    def test_one_callee_per_call_site_not_one_synthetic_site_each(self):
+        events = read_events(
+            _ndjson(
+                _enter(m="outer", depth=1),
+                _call(line=5, site=1, m="outer", depth=1),
+                _enter(cls="com.example.D", m="inner", depth=2),
+                _exit(cls="com.example.D", m="inner", depth=2),
+                _call(line=6, site=2, m="outer", depth=1),
+                _enter(cls="com.example.D", m="inner", depth=2),
+                _exit(cls="com.example.D", m="inner", depth=2),
+                _exit(m="outer", depth=1),
+            )
+        )
+        body = rehydrate(walk_lines(events))["roots"][0]["body"]
+        assert [item["line"] for item in body] == [5, 6]
+        assert [len(item["callees"]) for item in body] == [1, 1]
+
+    def test_a_callee_with_no_call_event_gets_a_synthetic_site(self):
+        events = read_events(
+            _ndjson(
+                _enter(m="outer", depth=1),
+                _enter(cls="com.example.D", m="inner", depth=2),
+                _exit(cls="com.example.D", m="inner", depth=2),
+                _exit(m="outer", depth=1),
+            )
+        )
+        body = rehydrate(walk_lines(events))["roots"][0]["body"]
+        assert body == [
+            {
+                "what": "call",
+                "line": 0,
+                "site": 0,
+                "target": {"cls": "", "method": "", "desc": ""},
+                "callees": [
+                    {
+                        "method": {
+                            "cls": "com.example.D",
+                            "method": "inner",
+                            "desc": "(I)V",
+                        },
+                        "exitKind": "normal",
+                        "body": [],
+                    }
+                ],
+            }
+        ]
+
+    def test_a_second_callee_after_one_call_event_gets_its_own_slot(self):
+        # One call event, two entries. The first consumes the call site; the second must not reuse
+        # it, because a slot holds one edge -- the first callee would be silently overwritten.
+        lines = list(
+            walk_lines(
+                read_events(
+                    _ndjson(
+                        _enter(m="outer", depth=1),
+                        _call(line=5, site=1, m="outer", depth=1),
+                        _enter(cls="com.example.D", m="first", depth=2),
+                        _exit(cls="com.example.D", m="first", depth=2),
+                        _enter(cls="com.example.D", m="second", depth=2),
+                        _exit(cls="com.example.D", m="second", depth=2),
+                        _exit(m="outer", depth=1),
+                    )
+                )
+            )
+        )
+        edges = [r for r in read_records(lines) if not is_node(r)]
+        assert [(e["to"], e["slot"]) for e in edges] == [(2, 0), (3, 1)]
+        body = rehydrate(lines)["roots"][0]["body"]
+        assert [item["callees"][0]["method"]["method"] for item in body] == [
+            "first",
+            "second",
+        ]
+
+    def test_a_callee_is_not_attributed_to_an_opaque_call_it_does_not_follow(self):
+        # Real agent output: an opaque call, then a step, then an entry with no call event of its
+        # own. The entry belongs at its own position, not on the opaque call's site.
+        events = read_events(
+            _ndjson(
+                _enter(m="outer", depth=1),
+                _call(line=5, site=1, owner="java/io/PrintStream", name="println"),
+                _step(6, 2, m="outer", depth=1),
+                _enter(cls="com.example.D", m="inner", depth=2),
+                _exit(cls="com.example.D", m="inner", depth=2),
+                _exit(m="outer", depth=1),
+            )
+        )
+        body = rehydrate(walk_lines(events))["roots"][0]["body"]
+        assert [(item["what"], item["line"]) for item in body] == [
+            ("call", 5),
+            ("step", 6),
+            ("call", 0),
+        ]
+        assert [len(item["callees"]) for item in body if item["what"] == "call"] == [
+            0,
+            1,
+        ]
+
+    def test_the_class_event_becomes_the_records_file(self):
+        events = read_events(
+            _ndjson(
+                {"t": "class", "cls": "com.example.C", "file": "C.java"},
+                _enter(depth=1),
+                _exit(depth=1),
+            )
+        )
+        assert [r["file"] for r in read_records(walk_lines(events)) if is_node(r)] == [
+            "C.java"
+        ]
+
+    def test_depth_is_the_frames_own_nesting(self):
+        events = read_events(
+            _ndjson(
+                _enter(m="outer", depth=1),
+                _enter(cls="com.example.D", m="inner", depth=2),
+                _exit(cls="com.example.D", m="inner", depth=2),
+                _exit(m="outer", depth=1),
+            )
+        )
+        nodes = [r for r in read_records(walk_lines(events)) if is_node(r)]
+        assert [(n["method"]["method"], n["depth"]) for n in nodes] == [
+            ("inner", 1),
+            ("outer", 0),
+        ]
+
+    def test_frames_open_at_end_of_stream_are_emitted_innermost_first(self):
+        events = read_events(
+            _ndjson(
+                _enter(m="outer", depth=1),
+                _enter(cls="com.example.D", m="inner", depth=2),
+            )
+        )
+        nodes = [r for r in read_records(walk_lines(events)) if is_node(r)]
+        assert [(n["method"]["method"], n["exitKind"]) for n in nodes] == [
+            ("inner", "unterminated"),
+            ("outer", "unterminated"),
+        ]
+
+    def test_read_events_is_lazy(self):
+        pulled = []
+
+        def lines():
+            for event in (_enter(depth=1), _exit(depth=1)):
+                pulled.append(event["t"])
+                yield json.dumps(event)
+
+        stream = read_events(lines())
+        next(stream)
+        assert pulled == ["enter"]
 
 
 # ── output ────────────────────────────────────────────────────────────────────
@@ -260,34 +445,34 @@ class TestBuildWalk:
 
 class TestOutput:
     def test_class_events_become_a_class_to_file_mapping(self):
-        events = read_events(
-            _ndjson(
-                {"t": "class", "cls": "com.example.C", "file": "C.java"},
-                {"t": "class", "cls": "com.example.B", "file": "B.java"},
-                _enter(),
-            )
+        # The binding now rides on each invocation node, so a class contributes a source only once
+        # something in it has been invoked.
+        walk = _walk(
+            {"t": "class", "cls": "com.example.C", "file": "C.java"},
+            {"t": "class", "cls": "com.example.B", "file": "B.java"},
+            _enter(),
+            _enter(cls="com.example.B", m="record", depth=2),
+            _exit(cls="com.example.B", m="record", depth=2),
+            _exit(),
         )
-        assert source_files(events) == {
+        assert walk["sources"] == {
             "com.example.C": "C.java",
             "com.example.B": "B.java",
         }
 
     def test_a_trace_with_no_class_events_yields_an_empty_mapping(self):
-        assert source_files(read_events(_ndjson(_enter(), _exit()))) == {}
+        assert _walk(_enter(), _exit())["sources"] == {}
 
     def test_json_round_trips_the_whole_shape(self):
-        events = read_events(
-            _ndjson(
-                {"t": "class", "cls": "com.example.C", "file": "C.java"},
-                _enter(),
-                _step(14, 0),
-                _call(15, 1),
-                _enter(cls="com.example.B", m="record", depth=2),
-                _exit(cls="com.example.B", m="record", depth=2),
-                _exit(),
-            )
+        out = _walk(
+            {"t": "class", "cls": "com.example.C", "file": "C.java"},
+            _enter(),
+            _step(14, 0),
+            _call(15, 1),
+            _enter(cls="com.example.B", m="record", depth=2),
+            _exit(cls="com.example.B", m="record", depth=2),
+            _exit(),
         )
-        out = walk_to_json(build_walk(events), source_files(events))
 
         assert out == {
             "sources": {"com.example.C": "C.java"},
@@ -327,10 +512,9 @@ class TestOutput:
             ],
         }
 
-    def test_the_output_is_json_serialisable(self):
-        events = read_events(_ndjson(_enter(), _step(14, 0), _exit()))
-        text = json.dumps(walk_to_json(build_walk(events), source_files(events)))
-        assert json.loads(text)["roots"][0]["exitKind"] == "normal"
+    def test_every_emitted_line_is_json(self):
+        lines = list(walk_lines(read_events(_ndjson(_enter(), _step(14, 0), _exit()))))
+        assert [json.loads(line)["exitKind"] for line in lines] == ["normal"]
 
 
 # ── cli ───────────────────────────────────────────────────────────────────────
@@ -348,18 +532,19 @@ class TestCli:
 
         main(["--input", str(trace)])
 
-        out = json.loads(capsys.readouterr().out)
+        out = rehydrate(capsys.readouterr().out.splitlines())
         assert out["roots"][0]["method"]["method"] == "work"
         assert out["roots"][0]["body"] == [{"what": "step", "line": 14, "site": 0}]
 
     def test_writes_to_a_file_when_output_is_given(self, tmp_path):
         trace = tmp_path / "trace.ndjson"
         trace.write_text("\n".join(_ndjson(_enter(), _exit())))
-        out_path = tmp_path / "walk.json"
+        out_path = tmp_path / "walk.ndjson"
 
         main(["--input", str(trace), "--output", str(out_path)])
 
-        assert json.loads(out_path.read_text())["roots"][0]["exitKind"] == "normal"
+        out = rehydrate(out_path.read_text().splitlines())
+        assert out["roots"][0]["exitKind"] == "normal"
 
 
 # ── branch events ─────────────────────────────────────────────────────────────
@@ -380,28 +565,25 @@ def _branch(line, taken, target_line, cls="com.example.C", m="work", depth=1):
 
 class TestBranchEvents:
     def test_a_branch_becomes_a_body_item_between_the_steps_around_it(self):
-        (inv,) = build_walk(
-            read_events(
-                _ndjson(
-                    _enter(), _step(14, 0), _branch(14, True, 20), _step(20, 1), _exit()
-                )
-            )
-        )
-        assert inv.body == (Step(14, 0), Branch(14, 0, True, 20), Step(20, 1))
+        (inv,) = _walk(
+            _enter(), _step(14, 0), _branch(14, True, 20), _step(20, 1), _exit()
+        )["roots"]
+        assert inv["body"] == [
+            {"what": "step", "line": 14, "site": 0},
+            {
+                "what": "branch",
+                "line": 14,
+                "site": 0,
+                "taken": True,
+                "targetLine": 20,
+            },
+            {"what": "step", "line": 20, "site": 1},
+        ]
 
     def test_the_outcome_and_target_are_both_kept(self):
-        (inv,) = build_walk(
-            read_events(_ndjson(_enter(), _branch(14, False, 20), _exit()))
-        )
-        (branch,) = inv.body
-        assert (branch.taken, branch.target_line) == (False, 20)
-
-    def test_a_branch_appears_in_the_json_body(self):
-        events = read_events(_ndjson(_enter(), _branch(14, True, 20), _exit()))
-        out = walk_to_json(build_walk(events), source_files(events))
-        assert out["roots"][0]["body"] == [
-            {"what": "branch", "line": 14, "site": 0, "taken": True, "targetLine": 20}
-        ]
+        (inv,) = _walk(_enter(), _branch(14, False, 20), _exit())["roots"]
+        (branch,) = inv["body"]
+        assert (branch["taken"], branch["targetLine"]) == (False, 20)
 
 
 class TestBranchSite:
@@ -419,25 +601,8 @@ class TestBranchSite:
             "targetLine": 20,
             "depth": 1,
         }
-        (inv,) = build_walk(read_events(_ndjson(_enter(), raw, _exit())))
-        (branch,) = inv.body
-        assert branch.site == 3
-
-    def test_the_site_survives_into_the_json(self):
-        raw = {
-            "t": "branch",
-            "cls": "com.example.C",
-            "m": "work",
-            "l": 14,
-            "site": 3,
-            "op": "IFNE",
-            "taken": True,
-            "targetLine": 20,
-            "depth": 1,
-        }
-        events = read_events(_ndjson(_enter(), raw, _exit()))
-        out = walk_to_json(build_walk(events), source_files(events))
-        assert out["roots"][0]["body"] == [
+        (inv,) = _walk(_enter(), raw, _exit())["roots"]
+        assert inv["body"] == [
             {"what": "branch", "line": 14, "site": 3, "taken": True, "targetLine": 20}
         ]
 
@@ -457,9 +622,7 @@ class TestSwitchBranch:
             "targetLine": 20,
             "depth": 1,
         }
-        events = read_events(_ndjson(_enter(), raw, _exit()))
-        out = walk_to_json(build_walk(events), source_files(events))
-        assert out["roots"][0]["body"] == [
+        assert _walk(_enter(), raw, _exit())["roots"][0]["body"] == [
             {
                 "what": "branch",
                 "line": 14,
@@ -472,7 +635,8 @@ class TestSwitchBranch:
         ]
 
     def test_a_conditional_branch_reports_no_arm(self):
-        # -1 would mean "default taken"; a plain conditional has no arm at all.
+        # -1 would mean "default taken"; a plain conditional has no arm at all, so the keys are
+        # absent rather than present with a sentinel.
         raw = {
             "t": "branch",
             "cls": "com.example.C",
@@ -484,5 +648,131 @@ class TestSwitchBranch:
             "targetLine": 20,
             "depth": 1,
         }
-        (inv,) = build_walk(read_events(_ndjson(_enter(), raw, _exit())))
-        assert inv.body[0].arm == _NO_ARM
+        (inv,) = _walk(_enter(), raw, _exit())["roots"]
+        assert inv["body"] == [
+            {"what": "branch", "line": 14, "site": 0, "taken": True, "targetLine": 20}
+        ]
+
+
+# ── payload nodes ─────────────────────────────────────────────────────────────
+
+
+class TestPayloadNodes:
+    def test_a_sql_event_becomes_a_node_an_emits_edge_and_a_body_item(self):
+        events = read_events(
+            _ndjson(
+                _enter(depth=1),
+                _step(4, 0),
+                {
+                    "t": "sql",
+                    "cls": "com.example.C",
+                    "m": "prepareStatement",
+                    "l": 30,
+                    "method": "prepareStatement",
+                    "sql": "select 1 from dual",
+                },
+                _exit(depth=1),
+            )
+        )
+        records = list(read_records(walk_lines(events)))
+        assert records[0] == {
+            "n": "sql",
+            "id": 2,
+            "line": 30,
+            "method": "prepareStatement",
+            "text": "select 1 from dual",
+        }
+        assert records[1] == {"e": "emits", "from": 1, "to": 2, "slot": 1}
+        assert records[2]["body"] == [
+            {"what": "step", "line": 4, "site": 0},
+            {"what": "sql", "line": 30},
+        ]
+
+    def test_a_hook_event_becomes_a_node_carrying_its_payload(self):
+        events = read_events(
+            _ndjson(
+                _enter(depth=1),
+                {
+                    "t": "hook",
+                    "cls": "com.example.C",
+                    "m": "work",
+                    "l": 12,
+                    "depth": 1,
+                    "target": "com/example/Base.process",
+                    "h": {"map": "Screen001"},
+                },
+                _exit(depth=1),
+            )
+        )
+        records = list(read_records(walk_lines(events)))
+        assert records[0] == {
+            "n": "hook",
+            "id": 2,
+            "line": 12,
+            "target": "com/example/Base.process",
+            "payload": {"map": "Screen001"},
+        }
+        assert records[1] == {"e": "hooks", "from": 1, "to": 2, "slot": 0}
+        assert records[2]["body"] == [{"what": "hook", "line": 12}]
+
+    def test_a_payload_event_outside_any_frame_is_dropped(self):
+        events = read_events(
+            _ndjson({"t": "sql", "l": 30, "method": "q", "sql": "select 1"})
+        )
+        assert list(walk_lines(events)) == []
+
+    def test_a_payload_node_makes_a_pending_call_ineligible(self):
+        # A payload node appends a body item, so a pending call site is no longer last. This is
+        # correct: a sql/hook probe between a call and its callee means that call had no
+        # instrumented callee, and the entry that follows belongs at its own position.
+        events = read_events(
+            _ndjson(
+                _enter(m="outer", depth=1),
+                _call(line=5, site=1, owner="java/io/PrintStream", name="println"),
+                {
+                    "t": "sql",
+                    "cls": "com.example.C",
+                    "m": "outer",
+                    "l": 6,
+                    "method": "prepareStatement",
+                    "sql": "select 1",
+                },
+                _enter(cls="com.example.D", m="inner", depth=2),
+                _exit(cls="com.example.D", m="inner", depth=2),
+                _exit(m="outer", depth=1),
+            )
+        )
+        body = rehydrate(walk_lines(events))["roots"][0]["body"]
+        assert [(item["what"], item["line"]) for item in body] == [
+            ("call", 5),
+            ("sql", 6),
+            ("call", 0),
+        ]
+        assert [len(item["callees"]) for item in body if item["what"] == "call"] == [
+            0,
+            1,
+        ]
+
+
+# ── laziness ──────────────────────────────────────────────────────────────────
+
+
+class TestWalkLinesLaziness:
+    def test_walk_lines_is_lazy(self):
+        pulled = []
+
+        def event_stream():
+            for event in (
+                _enter(depth=1),
+                _step(14, 0),
+                _exit(depth=1),
+                _enter(depth=1, m="other"),
+                _step(15, 0),
+                _exit(depth=1, m="other"),
+            ):
+                pulled.append(event["t"])
+                yield json.dumps(event)
+
+        stream = walk_lines(read_events(event_stream()))
+        next(stream)
+        assert pulled == ["enter", "trace", "exit"]

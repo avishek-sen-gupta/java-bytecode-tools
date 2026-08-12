@@ -2,16 +2,18 @@
 
 Takes a [`trace-fold`](trace-fold.md) output and prints it as indented pseudocode: one line per thing that happened, nested by where it happened. This is the point at which the trace pipeline produces something a person reads rather than something the next tool consumes.
 
-It performs **no analysis**. Every number on the page — iteration counts, run bounds, the calls shown inside a run — is read from the folded JSON. If a rendering ever disagrees with the fold, the renderer is not the place to look.
+It performs **no analysis**. Every number on the page — iteration counts, run bounds, the calls shown inside a run — is read from the folded stream. If a rendering ever disagrees with the fold, the renderer is not the place to look.
 
-**Invocation:** `uv run --project python trace-narrate --input folded.json [options]`
+**Invocation:** `uv run --project python trace-narrate --input folded.ndjson [options]`
 
 ## Options
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--input <file>` | no | `trace-fold` output JSON (stdin if omitted) |
+| `--input <file>` | no | `trace-fold` output NDJSON (stdin if omitted) |
 | `--output <file>` | no | Write the rendering to file (writes stdout if omitted) |
+
+`--input` is preferred because rendering seeks: narration is pre-order while the file is post-order, so the tool scans once *without parsing* to build an id→byte-offset index, then seeks. Stdin has no seeks, so it is spooled to a temp file first.
 
 ## Input
 
@@ -42,6 +44,8 @@ demo.Demo.main([Ljava/lang/String;)V
 |---|---|
 | `cls.method desc` | An invocation. Roots sit at the left margin. |
 | `call cls.method desc` | A call, named by the invocation that **answered** it — the runtime class, which is what the signature covers, not the call site's static type. |
+| `sql @line method text...` | An SQL emission, shown at its body item's position. Line is where the call happened, method is the JDBC method (`prepareStatement`, `executeQuery`, etc), and text is the SQL (truncated if long). |
+| `hook @line target payload` | A hook invocation, shown at its body item's position. Line is where the hook fired, target is the hook method, and payload is the hook's data (e.g. `map=Screen001`). |
 | `… [threw]` | The invocation ended by throwing. |
 | `… [unterminated]` | The trace ran out while the frame was still open — a fact about the capture, not the program. |
 | `… [no source]` | `sourceMissing`: the source could not be read, so calls are shown but no constructs. |
@@ -66,7 +70,7 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
      -Dlogging.agent.json=true -Dlogging.agent.trace=true \
      -Dlogging.agent.output=trace.ndjson -cp classes demo.Demo
 
-# 2-5. events -> invocation tree -> per-construct decisions -> folded runs -> text
+# 2-5. events -> invocation graph -> per-construct decisions -> folded runs -> text
 uv run --project python trace-walk --input trace.ndjson \
   | uv run --project python trace-project --source-dir src \
   | uv run --project python trace-fold \
@@ -78,13 +82,13 @@ whose arms share a source line is settled from branch events. Passing
 `-Dlogging.agent.branch=false` disables them and leaves those constructs unresolved.
 
 Each stage also takes `--output`, which is what you want when inspecting an intermediate — the
-projected JSON is how a subtree-duplication bug was found that the rendered text could not show:
+projected NDJSON is how a subtree-duplication bug was found that the rendered text could not show:
 
 ```bash
-uv run --project python trace-walk    --input trace.ndjson    --output walk.json
-uv run --project python trace-project --input walk.json --source-dir src --output projected.json
-uv run --project python trace-fold    --input projected.json --output folded.json
-uv run --project python trace-narrate --input folded.json    --output narrated.txt
+uv run --project python trace-walk    --input trace.ndjson    --output walk.ndjson
+uv run --project python trace-project --input walk.ndjson --source-dir src --output projected.ndjson
+uv run --project python trace-fold    --input projected.ndjson --output folded.ndjson
+uv run --project python trace-narrate --input folded.ndjson    --output narrated.txt
 ```
 
 ## Worked example

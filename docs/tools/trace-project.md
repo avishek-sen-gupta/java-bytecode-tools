@@ -1,6 +1,6 @@
 # trace-project — What Each Source Construct Decided
 
-Takes a [`trace-walk`](trace-walk.md) invocation tree and attaches, to every invocation, what the
+Takes a [`trace-walk`](trace-walk.md) invocation stream and attaches, to every invocation, what the
 source constructs in that method decided: which `if`-arm ran, which `switch`-case, how many times
 each loop body executed, whether a `catch` was entered.
 
@@ -9,14 +9,14 @@ introduces blocks, whose identity a trace event cannot name, and bridging that g
 earlier version of this tool spent four tie-breaking heuristics on. A construct instead carries what
 an event *can* be matched against: a line, a source order, and the line range of each arm.
 
-**Invocation:** `uv run --project python trace-project --input walk.json --source-dir src [options]`
+**Invocation:** `uv run --project python trace-project --input walk.ndjson --source-dir src [options]`
 
 ## Options
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--input <file>` | no | `trace-walk` output JSON (stdin if omitted) |
-| `--output <file>` | no | Write JSON here (stdout if omitted) |
+| `--input <file>` | no | `trace-walk` output NDJSON (stdin if omitted) |
+| `--output <file>` | no | Write NDJSON here (stdout if omitted) |
 | `--source-dir <dir>` | yes* | Root of a Java source tree (repeatable for multi-module projects) |
 | `--source-root <dir>` | yes* | Project root to search for source directories (repeatable) |
 | `--source-pattern <glob>` | no | Glob for `--source-root` discovery (default `src/main/java`) |
@@ -28,35 +28,19 @@ Non-standard layouts are common in legacy projects; a `--source-dir` pointing at
 
 ## Input
 
-A `trace-walk` invocation tree. The trace behind it must have been captured with
+A `trace-walk` invocation stream. The trace behind it must have been captured with
 `-Dlogging.agent.trace=true`, which also enables branch events — a construct's outcome is read from
 them.
 
 ## Output
 
-The same tree, with two fields added to every invocation:
+The same stream, with two fields added to every invocation node:
 
 ```json
-{
-  "method": {"cls": "demo.Demo", "method": "run", "desc": "(I)V"},
-  "exitKind": "normal",
-  "body": ["…unchanged…"],
-  "sourceMissing": false,
-  "decisions": [
-    {
-      "kind": "loop:for",
-      "line": 7,
-      "text": "i < limit",
-      "ran": true,
-      "taken": ["then", "skip"],
-      "evaluations": 101,
-      "iterations": 100,
-      "children": [],
-      "passes": [{"decisions": ["…"], "items": [3, 4]}]
-    }
-  ]
-}
+{"n": "inv", "id": 42, "depth": 3, "method": {"cls": "demo.Demo", "method": "run", "desc": "(I)V"}, "file": "Demo.java", "exitKind": "normal", "body": ["…unchanged…"], "sourceMissing": false, "decisions": [{"kind": "loop:for", "line": 7, "text": "i < limit", "ran": true, "taken": ["then", "skip"], "evaluations": 101, "iterations": 100, "children": [], "passes": [{"decisions": ["…"], "items": [3, 4]}]}]}
 ```
+
+The record shape changed (node lines, not nested trees), but the semantics are unchanged.
 
 - `kind` — `if`, `ternary`, `switch`, `loop:while`, `loop:for`, `loop:for-each`, `loop:do`, `try`,
   `catch:<Type>`, `finally`.

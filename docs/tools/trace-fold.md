@@ -2,44 +2,28 @@
 
 Takes a [`trace-project`](trace-project.md) output and collapses it into a summary: every invocation gains a `signature` covering everything it and its callees did, and every loop's per-iteration `passes` become `runs` — consecutive stretches of passes that did the same thing. A hundred iterations with one anomaly reads as `1-37`, `38`, `39-100` instead of a hundred near-identical blocks.
 
-It is pure computation over the projected JSON. No CFGs, no source, no trace.
+It is pure computation over the projected stream. No CFGs, no source, no trace.
 
-**Invocation:** `uv run --project python trace-fold --input projected.json [options]`
+**Invocation:** `uv run --project python trace-fold --input projected.ndjson [options]`
 
 ## Options
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--input <file>` | no | `trace-project` output JSON (stdin if omitted) |
-| `--output <file>` | no | Write the folded JSON to file (writes stdout if omitted) |
+| `--input <file>` | no | `trace-project` output NDJSON (stdin if omitted) |
+| `--output <file>` | no | Write the folded NDJSON to file (writes stdout if omitted) |
 | `--split-ratio <float>` | no | Declare a loop degraded when distinct runs exceed `RATIO × passes` (default `0.5`) |
 
 ## Input
 
-A `trace-project` output. Each body item's `block` and each loop decision's `passes` — their `decisions` and the `items` they name in the invocation's `body` — are what the fold reads; both are produced by `trace-project` and require nothing extra at capture time beyond what that tool already demands.
+A `trace-project` output. Each body item and each loop decision's `passes` — their `decisions` and the `items` they name in the invocation's `body` — are what the fold reads; both are produced by `trace-project` and require nothing extra at capture time beyond what that tool already demands.
 
 ## Output Schema
 
-The projected walk, with `signature` added to every invocation and each decision's `passes` replaced by `runs`, `degraded` and `distinctPasses`:
+The projected stream, with `signature` added to every invocation node and each decision's `passes` replaced by `runs`, `degraded` and `distinctPasses`:
 
 ```json
-{
-  "method": {"cls": "demo.Demo", "method": "run", "desc": "(I)V"},
-  "exitKind": "normal",
-  "signature": "0f5a2c9e17b3d004",
-  "decisions": [
-    {"kind": "loop:for", "line": 7, "taken": ["header", "body"], "iterations": 100,
-     "degraded": false,
-     "distinctPasses": 3,
-     "items": [2, 3, 4, 7, 8, 9, "…"],
-     "runs": [
-       {"first": 1,  "last": 37,  "signature": "8752ac36638ce77a", "items": [2, 3, 4], "decisions": ["…"]},
-       {"first": 38, "last": 38,  "signature": "ea9dc7b57d8b227a", "items": [187, 188, 189], "decisions": ["…"]},
-       {"first": 39, "last": 100, "signature": "8752ac36638ce77a", "items": [192, 193, 194], "decisions": ["…"]}
-     ],
-     "children": ["…folded decisions…"]}
-  ]
-}
+{"n": "inv", "id": 42, "depth": 3, "method": {"cls": "demo.Demo", "method": "run", "desc": "(I)V"}, "file": "Demo.java", "exitKind": "normal", "signature": "0f5a2c9e17b3d004", "body": ["…"], "decisions": [{"kind": "loop:for", "line": 7, "taken": ["header", "body"], "iterations": 100, "degraded": false, "distinctPasses": 3, "items": [2, 3, 4, 7, 8, 9], "runs": [{"first": 1, "last": 37, "signature": "8752ac36638ce77a", "items": [2, 3, 4], "decisions": ["…"]}, {"first": 38, "last": 38, "signature": "ea9dc7b57d8b227a", "items": [187, 188, 189], "decisions": ["…"]}, {"first": 39, "last": 100, "signature": "8752ac36638ce77a", "items": [192, 193, 194], "decisions": ["…"]}], "children": ["…folded decisions…"]}], "sourceMissing": false}
 ```
 
 - `signature` — a 16-hex-character digest of the invocation's whole execution shape.
@@ -64,6 +48,7 @@ Excluded, on purpose:
 
 - **Trip-count magnitude.** Only a ran/did-not-run bit is kept. With counts in the signature, `process(10 items)` and `process(11 items)` never fold, and since almost every real loop is data-dependent, almost nothing would fold at all. Zero-versus-nonzero is a shape difference; ten-versus-eleven is a magnitude, and it stays visible in `iterations`.
 - **Step lines and site ordinals.** Steps are implied by the decisions; including them would split invocations that made identical decisions merely because a step landed on a different line.
+- **SQL and hook nodes.** A signature is a control-flow identity, and SQL text is data. Hook payloads naming screens are arguably control flow — an open question deliberately settled as "excluded for now".
 
 ## The limit: same control flow is not same computation
 
@@ -101,19 +86,19 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
      -Dlogging.agent.json=true -Dlogging.agent.trace=true \
      -Dlogging.agent.output=trace.ndjson -cp classes demo.Demo
 
-uv run --project python trace-walk    --input trace.ndjson    --output walk.json
-uv run --project python trace-project --input walk.json --source-dir src --output projected.json
-uv run --project python trace-fold    --input projected.json --output folded.json
-# 103 invocations signed, 5 distinct signatures, 1 loops folded, 0 degraded
+uv run --project python trace-walk    --input trace.ndjson    --output walk.ndjson
+uv run --project python trace-project --input walk.ndjson --source-dir src --output projected.ndjson
+uv run --project python trace-fold    --input projected.ndjson --output folded.ndjson
+# 103 invocations signed, 5 distinct / 103 signatures, 1 folded / 1 outer loops, 0 degraded / 1 outer loops
 ```
 
 `run`'s loop folds to:
 
 ```
 loop:for@7 iterations=100 degraded=False distinctPasses=3
-  runs 1-37   sig=8752ac36638ce77a  [('if', ('else',))]
-  runs 38-38  sig=ea9dc7b57d8b227a  [('if', ('then',))]
-  runs 39-100 sig=8752ac36638ce77a  [('if', ('else',))]
+  runs 1-37   sig=0c7549062eedbc44  [('if', ('else',))]
+  runs 38-38  sig=d6028d802574c435  [('if', ('then',))]
+  runs 39-100 sig=0c7549062eedbc44  [('if', ('else',))]
 ```
 
 The first and third runs share a signature; the middle one differs. **Note the off-by-one against the source:** the anomaly is at `i == 37`, but it is the **38th** pass, because `i` starts at 0 and passes are numbered from 1. Bounds of `(1,36)/(37,37)/(38,100)` would mean the numbering had gone 0-based.
@@ -122,11 +107,9 @@ Changing the condition to `i == -1` — never true — and re-running the same p
 
 ```
 loop:for@7 iterations=100 degraded=False distinctPasses=1
-  runs 1-100  sig=8752ac36638ce77a  [('if', ('else',))]
+  runs 1-100  sig=9ee3ee8cb488695b  [('if', ('else',))]
 ```
 
-The run summary on stderr is the tool's own honesty check:
+That run's own stderr summary reads `103 invocations signed, 4 distinct / 103 signatures, …` — one distinct signature fewer than the `i == 37` case, because `hiccup` never ran.
 
-```
-103 invocations signed, 5 distinct signatures, 1 loops folded, 0 degraded
-```
+The run summary on stderr is the tool's own honesty check. A loop nested inside another loop's body is deliberately not counted; the population is the outer loops, chosen because it is invariant under `--split-ratio` where the all-decisions count was not.

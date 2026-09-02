@@ -114,6 +114,18 @@ flowchart LR
 | `calltree-to-dot` | [tools/calltree-to-dot.md](tools/calltree-to-dot.md) |
 | `frames-print` | [tools/frames-print.md](tools/frames-print.md) |
 
+#### Runtime trace (`logging-agent` output)
+
+`trace-md` reads the agent's NDJSON directly; the other four are a pipeline, each consuming the one above it.
+
+| Tool | Documentation |
+|---|---|
+| `trace-md` | [tools/trace-md.md](tools/trace-md.md) |
+| `trace-walk` | [tools/trace-walk.md](tools/trace-walk.md) |
+| `trace-project` | [tools/trace-project.md](tools/trace-project.md) |
+| `trace-fold` | [tools/trace-fold.md](tools/trace-fold.md) |
+| `trace-narrate` | [tools/trace-narrate.md](tools/trace-narrate.md) |
+
 #### DDG (data dependency)
 
 | Tool | Documentation |

@@ -73,3 +73,7 @@ fileignoreconfig:
     checksum: d86f0218e3b512b6c1d889726fc4700a19088ee18e63538e34f519bc40c4be16
   - filename: python/tests/test_trace_fold.py
     checksum: 6cae0f96194b6a1bb36db0aaf9f984d26626dbf651a03206645cd67c3132c4a9
+  - filename: python/org/mojo/tools/trace_md.py
+    checksum: 8871243b8e81251fa008fcea1725ee74b2973dc82def6e14d800f6b91a8d4a1d
+  - filename: python/tests/test_trace_md.py
+    checksum: 33c544df976d49d8496b364c5ebcb11648ce16e75b95ee81248fa5571427f513

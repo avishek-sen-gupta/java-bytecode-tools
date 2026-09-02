@@ -77,3 +77,5 @@ fileignoreconfig:
     checksum: 8871243b8e81251fa008fcea1725ee74b2973dc82def6e14d800f6b91a8d4a1d
   - filename: python/tests/test_trace_md.py
     checksum: 33c544df976d49d8496b364c5ebcb11648ce16e75b95ee81248fa5571427f513
+  - filename: java/bytecode-model/src/main/java/org/mojo/tools/bytecode/artifact/ConstParamEdge.java
+    checksum: e35c692913744e9d42c70045d7efeb20130b402e570f4c2e8fc902242e9e2ec3

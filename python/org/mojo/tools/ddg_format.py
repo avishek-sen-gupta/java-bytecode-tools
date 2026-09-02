@@ -137,6 +137,7 @@ def render_ascii(
 EDGE_COLORS = {
     "LOCAL": "black",
     "PARAM": "blue",
+    "CONST_PARAM": "purple",
     "RETURN": "forestgreen",
     "HEAP": "darkorange",
 }

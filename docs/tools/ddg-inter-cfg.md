@@ -132,7 +132,24 @@ the calltree nodes through the same ObjectMapper.
 | `LOCAL` | Def-use on a Jimple local variable |
 | `HEAP` | Field read/write via conservative may-alias (requires `--unbounded`) |
 | `PARAM` | Argument → parameter across a call boundary |
+| `CONST_PARAM` | Constant argument → parameter across a call boundary; carries `value` |
 | `RETURN` | Callee return value → caller use site |
+
+A constant argument has no reaching definition — it is written inline at the call site — so a
+`CONST_PARAM` edge runs from the call-site statement itself, not from a statement that defines a
+local, and carries the literal exactly as Jimple writes it:
+
+```json
+{
+  "from": "<com.example.app.Caller: java.lang.String entry()>#s2",
+  "to":   "<com.example.app.Service: java.lang.String link(java.lang.String,int)>#s2",
+  "edge_info": { "kind": "CONST_PARAM", "value": "\"PGM0001\"" }
+}
+```
+
+Quotes are part of `value` for string constants; numeric, boolean and `null` constants appear
+bare (`1300`, `true`, `null`). Emitted for every constant kind `isConstantArg` recognises, so a
+backward slice can recover both a name and a length passed to the same call.
 
 Node IDs are compound keys `"<methodSig>#<stmtId>"` (globally unique across methods).
 

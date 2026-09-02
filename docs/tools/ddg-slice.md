@@ -95,8 +95,30 @@ UPPERCASE. There is no separate `"ddg"` kind.
 |------|-------------|
 | `LOCAL` | Def-use on a Jimple local variable, intra-method |
 | `PARAM` | Cross-method argument → parameter |
+| `CONST_PARAM` | Cross-method constant argument → parameter; `edge_info.value` holds the literal |
 | `RETURN` | Cross-method callee return value → caller use site |
 | `HEAP` | Field read/write via conservative may-alias (present only when the upstream `ddg-inter-cfg` artifact was built with `--unbounded`) |
+
+`CONST_PARAM` is how a slice answers "what value reached this argument" when the value was never
+in a variable. The backward walk crosses `PARAM` edges up the call chain and terminates on the
+literal:
+
+```json
+{
+  "from": { "method": "<com.example.app.Caller: java.lang.String entry()>", "stmt_id": "s2" },
+  "to":   { "method": "<com.example.app.Service: java.lang.String link(java.lang.String,int)>", "stmt_id": "s2" },
+  "edge_info": { "kind": "CONST_PARAM", "value": "\"PGM0001\"" }
+}
+```
+
+The corresponding `nodes[]` entry is the call-site statement, with `local_var` set to the literal
+rather than to a variable name, since a constant defines nothing.
+
+Read the value off the edge and pick your parameter by the edge's `to`: a slice may contain
+`CONST_PARAM` edges for arguments other than the seeded one. The walk follows every incoming edge
+of each node it visits, whatever local that edge carries, so arriving at a call site brings the
+other arguments' constants with it — over-approximate in the same way `PARAM` and `HEAP` already
+are.
 
 ## Examples
 

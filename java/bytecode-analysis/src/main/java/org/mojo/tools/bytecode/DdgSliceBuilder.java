@@ -41,6 +41,9 @@ public class DdgSliceBuilder {
           fromLocal = extractFieldWriteRhs(fromNode.stmt());
         } else if (edge.edgeInfo() instanceof ReturnEdge) {
           fromLocal = extractReturnedLocal(fromNode.stmt());
+        } else if (edge.edgeInfo() instanceof ConstParamEdge cpe) {
+          // The flow stops here: the value is the literal at the call site, not a local.
+          fromLocal = cpe.value();
         } else {
           fromLocal = extractDefinedLocal(fromNode.stmt());
         }
@@ -103,10 +106,11 @@ public class DdgSliceBuilder {
       String fromId, String fromMethod, String toId, String toMethod, EdgeInfo edgeInfo) {
     String kind = edgeInfo.kindName();
     String field = edgeInfo instanceof HeapEdge he ? he.field() : null;
+    String value = edgeInfo instanceof ConstParamEdge cpe ? cpe.value() : null;
     return new SliceEdge(
         new SliceEndpoint(fromMethod, extractLocalId(fromId)),
         new SliceEndpoint(toMethod, extractLocalId(toId)),
-        new SliceEdgeInfo(kind, field));
+        new SliceEdgeInfo(kind, field, value));
   }
 
   private String extractLocalId(String compoundId) {

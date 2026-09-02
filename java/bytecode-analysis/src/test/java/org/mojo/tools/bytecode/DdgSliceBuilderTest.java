@@ -169,6 +169,52 @@ class DdgSliceBuilderTest {
   }
 
   @Test
+  void crossMethodConstantCrossing() {
+    String CALLER = "<com.example.Caller: void main()>";
+    String CALLEE = "<com.example.Bar: void link(java.lang.String)>";
+
+    DdgNode callSiteNode =
+        invokeNode(
+            CALLER,
+            "s0",
+            "virtualinvoke r0.<com.example.Bar: void link(java.lang.String)>(\"PGM0001\")",
+            CALLEE);
+    DdgNode identityNode =
+        node(CALLEE, "p0", "name := @parameter0: java.lang.String", StmtKind.IDENTITY);
+
+    List<DdgEdge> edges =
+        List.of(
+            new DdgEdge(callSiteNode.id(), identityNode.id(), new ConstParamEdge("\"PGM0001\"")));
+
+    Artifact art =
+        artifact(
+            List.of(
+                new CalltreeNode(CALLER, "Caller", "main", null, List.of()),
+                new CalltreeNode(CALLEE, "Bar", "link", null, List.of())),
+            List.of(new CalltreeEdge(CALLER, CALLEE)),
+            List.of(callSiteNode, identityNode),
+            edges);
+
+    DdgSlice result = new DdgSliceBuilder().build(art, CALLEE, "name");
+
+    // The call site is in the slice, and its contribution is named by the literal rather
+    // than by a local, because a constant is not defined anywhere.
+    SliceNode constNode =
+        result.nodes().stream()
+            .filter(n -> CALLER.equals(n.method()))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("call site missing from slice"));
+    assertEquals("\"PGM0001\"", constNode.localVar());
+
+    SliceEdge edge =
+        result.edges().stream()
+            .filter(e -> "CONST_PARAM".equals(e.edgeInfo().kind()))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("CONST_PARAM edge missing from slice"));
+    assertEquals("\"PGM0001\"", edge.edgeInfo().value());
+  }
+
+  @Test
   void crossMethodReturnCrossing() {
     String CALLER = "<com.example.Caller: void main()>";
     String CALLEE = "<com.example.Foo: int compute()>";

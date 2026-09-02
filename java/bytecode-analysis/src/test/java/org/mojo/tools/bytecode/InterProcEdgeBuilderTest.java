@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.mojo.tools.bytecode.artifact.ConstParamEdge;
 import org.mojo.tools.bytecode.artifact.DdgEdge;
 import org.mojo.tools.bytecode.artifact.DdgNode;
 import org.mojo.tools.bytecode.artifact.HeapEdge;
@@ -369,7 +370,7 @@ class InterProcEdgeBuilderTest {
   }
 
   @Test
-  void paramEdge_constantArgSkipped() {
+  void paramEdge_constantArgEmitsConstParamEdgeFromCallSite() {
     DdgNode callSite =
         callNode(
             CALLER2,
@@ -383,7 +384,65 @@ class InterProcEdgeBuilderTest {
 
     List<DdgEdge> result = builder.buildParamEdges(nodes, List.of(), calls);
 
-    assertTrue(result.isEmpty(), "constant arg should not produce PARAM edge");
+    assertEquals(1, result.size());
+    DdgEdge edge = result.get(0);
+    // A constant has no reaching-def, so the edge starts at the call site itself.
+    assertEquals(callSite.id(), edge.from());
+    assertEquals(identity.id(), edge.to());
+    ConstParamEdge info = assertInstanceOf(ConstParamEdge.class, edge.edgeInfo());
+    assertEquals("null", info.value());
+  }
+
+  @Test
+  void paramEdge_constantArgsCarryTheirLiteralText() {
+    String callee = "<com.example.Bar: void link(java.lang.String,int)>";
+    DdgNode callSite =
+        callNode(
+            CALLER2,
+            "s0",
+            "staticinvoke <com.example.Bar: void link(java.lang.String,int)>(\"PGM0001\", 1300)",
+            StmtKind.INVOKE,
+            callee);
+    DdgNode param0 = node(callee, "p0", "r1 := @parameter0: java.lang.String", StmtKind.IDENTITY);
+    DdgNode param1 = node(callee, "p1", "i0 := @parameter1: int", StmtKind.IDENTITY);
+
+    List<DdgNode> nodes = List.of(callSite, param0, param1);
+    List<CallTreeEdge> calls = List.of(call(CALLER2, callee));
+
+    List<DdgEdge> result = builder.buildParamEdges(nodes, List.of(), calls);
+
+    assertEquals(2, result.size());
+    assertEquals("\"PGM0001\"", constValueTo(result, param0.id()));
+    assertEquals("1300", constValueTo(result, param1.id()));
+  }
+
+  @Test
+  void paramEdge_absentArgStillSkipped() {
+    // A parameter index past the end of the call site's argument list is not a constant;
+    // isConstantArg treats the empty string as one, so this guards against a bogus edge.
+    String callee = "<com.example.Bar: void baz(int,int)>";
+    DdgNode callSite =
+        callNode(
+            CALLER2,
+            "s0",
+            "virtualinvoke r0.<com.example.Bar: void baz(int,int)>(7)",
+            StmtKind.INVOKE,
+            callee);
+    DdgNode param1 = node(callee, "p1", "r2 := @parameter1: int", StmtKind.IDENTITY);
+
+    List<DdgEdge> result =
+        builder.buildParamEdges(
+            List.of(callSite, param1), List.of(), List.of(call(CALLER2, callee)));
+
+    assertTrue(result.isEmpty(), "no edge for a parameter with no argument at the call site");
+  }
+
+  private static String constValueTo(List<DdgEdge> edges, String toId) {
+    return edges.stream()
+        .filter(e -> e.to().equals(toId))
+        .map(e -> assertInstanceOf(ConstParamEdge.class, e.edgeInfo()).value())
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("no CONST_PARAM edge to " + toId));
   }
 
   @Test

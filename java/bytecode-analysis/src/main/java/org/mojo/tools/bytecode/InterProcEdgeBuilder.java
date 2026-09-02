@@ -7,6 +7,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.mojo.tools.bytecode.artifact.ConstParamEdge;
 import org.mojo.tools.bytecode.artifact.DdgEdge;
 import org.mojo.tools.bytecode.artifact.DdgNode;
 import org.mojo.tools.bytecode.artifact.LocalEdge;
@@ -153,8 +154,10 @@ public class InterProcEdgeBuilder {
   /**
    * PARAM edges: connect reaching-def of each argument at the call site to the corresponding
    *
-   * @parameterN IDENTITY node in the callee.
-   *     <p>Skips: @this identity, constant arguments, arguments with no reaching-def.
+   * @parameterN IDENTITY node in the callee. A constant argument has no reaching def, so it gets a
+   *     CONST_PARAM edge from the call site instead, carrying the literal.
+   *     <p>Skips: @this identity, parameters with no argument at the call site, non-constant
+   *     arguments with no reaching-def.
    */
   public List<DdgEdge> buildParamEdges(
       List<DdgNode> nodes, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
@@ -194,7 +197,14 @@ public class InterProcEdgeBuilder {
       for (DdgNode callSiteNode : callSiteNodes) {
         for (ParamTarget pt : paramTargets) {
           String argLocal = extractArgLocal(callSiteNode.stmt(), pt.index());
-          if (argLocal.isEmpty() || isConstantArg(argLocal)) continue;
+          if (argLocal.isEmpty()) continue;
+
+          // A constant has no reaching definition — it is written inline at the call site — so
+          // the edge starts at the call site and carries the literal with it.
+          if (isConstantArg(argLocal)) {
+            edges.add(new DdgEdge(callSiteNode.id(), pt.node().id(), new ConstParamEdge(argLocal)));
+            continue;
+          }
 
           String reachingDefId =
               findReachingDefId(callSiteNode.id(), argLocal, localEdges, nodeIndex);

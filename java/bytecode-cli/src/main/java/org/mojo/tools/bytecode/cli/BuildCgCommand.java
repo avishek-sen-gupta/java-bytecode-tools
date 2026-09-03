@@ -2,8 +2,12 @@ package org.mojo.tools.bytecode.cli;
 
 import com.fasterxml.jackson.core.JsonEncoding;
 import com.fasterxml.jackson.core.JsonGenerator;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import org.mojo.tools.bytecode.CallGraphBuilder;
 import org.mojo.tools.bytecode.cli.output.CallGraphJsonWriter;
 import picocli.CommandLine.Command;
@@ -19,11 +23,16 @@ import picocli.CommandLine.Option;
       "Output: JSON map of caller signature → list of callee signatures.",
       "  {\"<Class: ReturnType method(Args)>\": [\"<callee-sig>\", ...], ...}",
       "",
-      "Without --from: whole-program. With --from: CHA is seeded from just that root,",
-      "  producing an identical forward tree restricted to what it can reach -- much",
-      "  cheaper on a large codebase. The output records which root(s) it was seeded",
-      "  from so downstream consumers (cfg-root, calltree, jspmap, cfg-ui) can refuse",
-      "  queries it can't answer.",
+      "Without --from or --seeds: whole-program. With either: CHA is seeded from just",
+      "  those roots, producing an identical forward tree restricted to what they can",
+      "  reach -- much cheaper on a large codebase. The output records which root(s) it",
+      "  was seeded from so downstream consumers (cfg-root, calltree, jspmap, cfg-ui)",
+      "  can refuse queries it can't answer.",
+      "",
+      "--seeds takes MANY roots from a file, and accepts a class FQCN as shorthand for",
+      "  every method it declares. Use it when the entry points are a framework's",
+      "  business rather than a main(): seed the classes you own, and let CHA reach the",
+      "  rest through the ones you merely depend on.",
       "",
       "The output file is consumed by cfg-root (--call-graph), calltree (--callgraph),",
       "jspmap (--call-graph), and cfg-ui (--call-graph).",
@@ -33,6 +42,14 @@ class BuildCgCommand extends BaseCommand {
 
   @Option(names = "--output", description = "Write JSON to file instead of stdout")
   Path output;
+
+  @Option(
+      names = "--seeds",
+      description =
+          "File of CHA roots, one per line: a full method signature '<C: R m(A)>' or a class"
+              + " FQCN meaning every non-abstract method it declares. Blank lines and lines"
+              + " starting with # are ignored. Exclusive with --from.")
+  Path seeds;
 
   @Option(
       names = "--dispatch-scope",
@@ -57,14 +74,22 @@ class BuildCgCommand extends BaseCommand {
   public void run() {
     try {
       root.validate();
+      if (seeds != null && root.isRooted()) {
+        throw new IllegalArgumentException("--seeds and --from are mutually exclusive");
+      }
       if (dispatchScope == DispatchScope.project && parent.prefixes.isEmpty()) {
         throw new IllegalArgumentException(
             "--dispatch-scope project requires at least one --prefix");
       }
       var tracer = createTracer(dispatchScope == DispatchScope.project);
-      String rootSig = root.isRooted() ? root.resolve(tracer).getSignature().toString() : "";
+      List<String> rootSpecs =
+          seeds != null
+              ? readSeeds(seeds)
+              : root.isRooted()
+                  ? List.of(root.resolve(tracer).getSignature().toString())
+                  : List.of();
       CallGraphBuilder.CallGraphResult result =
-          new CallGraphBuilder(tracer).buildCallGraph(rootSig);
+          new CallGraphBuilder(tracer).buildCallGraph(rootSpecs);
       CallGraphJsonWriter writer = new CallGraphJsonWriter();
       if (output != null) {
         Path parentDir = output.getParent();
@@ -85,5 +110,21 @@ class BuildCgCommand extends BaseCommand {
       System.err.println("Error: " + e.getMessage());
       throw new RuntimeException(e.getMessage(), e);
     }
+  }
+
+  /**
+   * Reads the seed file, dropping blanks and {@code #} comments and de-duplicating while preserving
+   * order. A signature contains spaces, so lines are trimmed but never split.
+   */
+  private static List<String> readSeeds(Path file) throws IOException {
+    Set<String> specs = new LinkedHashSet<>();
+    for (String line : Files.readAllLines(file)) {
+      String s = line.trim();
+      if (!s.isEmpty() && !s.startsWith("#")) specs.add(s);
+    }
+    if (specs.isEmpty()) {
+      throw new IllegalArgumentException("--seeds file has no roots in it: " + file);
+    }
+    return List.copyOf(specs);
   }
 }

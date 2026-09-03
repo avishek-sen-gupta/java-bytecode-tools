@@ -99,34 +99,49 @@ public class CallGraphBuilder {
   record BodyExtras(Map<String, MethodLineRange> methodLines, Set<String> bridgeSigs) {}
 
   private record ChaResult(
-      Map<String, List<String>> graph, Map<String, Map<String, List<CallSiteRef>>> callsites) {}
+      Map<String, List<String>> graph,
+      Map<String, Map<String, List<CallSiteRef>>> callsites,
+      List<String> entryPoints) {}
 
   public CallGraphResult buildCallGraph() {
-    return buildCallGraph("");
+    return buildCallGraph(List.of());
+  }
+
+  /** Single-root convenience: an empty signature means whole-program. */
+  public CallGraphResult buildCallGraph(String rootSig) {
+    return buildCallGraph(rootSig.isEmpty() ? List.<String>of() : List.of(rootSig));
   }
 
   /**
-   * Build the call graph, optionally seeding CHA from a single root.
+   * Build the call graph, optionally seeding CHA from a set of roots.
    *
-   * <p>An EMPTY rootSig means whole-program: CHA is seeded from every non-abstract project method.
-   * A non-empty rootSig seeds CHA from that method alone — CHA's cost tracks the REACHABLE SET, not
+   * <p>An EMPTY root list means whole-program: CHA is seeded from every non-abstract project
+   * method. Given roots, CHA is seeded from those alone — its cost tracks the REACHABLE SET, not
    * the seed count, so this is dramatically faster on a large codebase and produces an IDENTICAL
-   * forward tree, restricted to what is reachable from the root.
+   * forward tree, restricted to what is reachable from the roots.
    *
-   * <p>The result is only valid for the roots it was seeded from. That fact is recorded in {@code
-   * seededFrom} so consumers can refuse queries the graph cannot answer.
+   * <p>A root is either a full method signature ({@code <C: R m(A)>}) or a class FQCN, standing for
+   * every non-abstract, body-bearing method that class declares. The class form is what makes
+   * seeding usable on an application whose entry points are a framework's business rather than a
+   * {@code main}: name the classes you own, and let CHA find the rest through the classes you
+   * merely depend on. It bounds {@link #scanBodyExtras} too, which is the other place a large
+   * classpath costs real time.
+   *
+   * <p>The result is only valid for the roots it was seeded from. The RESOLVED method signatures —
+   * not the specs — go into {@code seededFrom}, because consumers (jspmap, cfg-root) test
+   * membership verbatim against a method signature.
    */
-  public CallGraphResult buildCallGraph(String rootSig) {
+  public CallGraphResult buildCallGraph(List<String> rootSpecs) {
     long totalStart = System.currentTimeMillis();
     log.info("[buildcg] Loading project classes...");
     List<JavaSootClass> projectClasses = tracer.getProjectClasses();
     log.info("[buildcg] Loaded {} classes.", projectClasses.size());
 
-    ChaResult cha = buildChaGraph(projectClasses, rootSig);
+    ChaResult cha = buildChaGraph(projectClasses, rootSpecs);
 
     Set<String> lineRangeScope = new HashSet<>();
-    if (!rootSig.isEmpty()) {
-      lineRangeScope.add(rootSig);
+    if (!rootSpecs.isEmpty()) {
+      lineRangeScope.addAll(cha.entryPoints());
       lineRangeScope.addAll(cha.graph().keySet());
       cha.graph().values().forEach(lineRangeScope::addAll);
       lineRangeScope.addAll(cha.callsites().keySet());
@@ -148,7 +163,7 @@ public class CallGraphBuilder {
         graph,
         Collections.unmodifiableMap(callsites),
         Collections.unmodifiableMap(extras.methodLines()),
-        rootSig.isEmpty() ? List.of() : List.of(rootSig));
+        rootSpecs.isEmpty() ? List.of() : cha.entryPoints());
   }
 
   /**
@@ -159,7 +174,7 @@ public class CallGraphBuilder {
    * {@code graph}, with every distinct call-site line recorded, sorted). Maps are populated in
    * deterministic signature order to ensure byte-identical output across runs.
    */
-  private ChaResult buildChaGraph(List<JavaSootClass> projectClasses, String rootSig) {
+  private ChaResult buildChaGraph(List<JavaSootClass> projectClasses, List<String> rootSpecs) {
     Set<String> projectSigs =
         projectClasses.stream()
             .flatMap(c -> c.getMethods().stream())
@@ -174,17 +189,8 @@ public class CallGraphBuilder {
             .map(SootMethod::getSignature)
             .collect(Collectors.toList());
 
-    List<MethodSignature> entryPoints;
-    if (rootSig.isEmpty()) {
-      entryPoints = allProjectMethods;
-    } else {
-      entryPoints = allProjectMethods.stream().filter(s -> s.toString().equals(rootSig)).toList();
-      if (entryPoints.isEmpty()) {
-        throw new IllegalArgumentException(
-            "--from root not found among project methods with bodies: " + rootSig);
-      }
-      log.info("[buildcg] Root-seeded CHA from: {}", rootSig);
-    }
+    List<MethodSignature> entryPoints =
+        rootSpecs.isEmpty() ? allProjectMethods : resolveEntryPoints(allProjectMethods, rootSpecs);
 
     log.info("[buildcg] Running CHA with {} entry point(s)...", entryPoints.size());
     CallGraph cg = new ClassHierarchyAnalysisAlgorithm(tracer.getView()).initialize(entryPoints);
@@ -240,7 +246,66 @@ public class CallGraphBuilder {
       if (!orderedSites.isEmpty()) callsites.put(caller, orderedSites);
     }
 
-    return new ChaResult(graph, callsites);
+    return new ChaResult(
+        graph, callsites, entryPoints.stream().map(MethodSignature::toString).sorted().toList());
+  }
+
+  /**
+   * Resolves root specs to entry-point method signatures. A spec is either a full method signature
+   * or a class FQCN standing for every non-abstract, body-bearing method that class declares.
+   *
+   * <p>Specs are matched against the project methods, so a spec naming a class outside {@code
+   * --prefix} resolves to nothing — deliberately, since CHA cannot seed from a method whose body
+   * the view will not convert. A spec that matches nothing is a WARNING, not a failure: seeding is
+   * normally driven by a generated list (every class in an application's own jars, say), and one
+   * interface-only or fully abstract class in it must not sink the run. Only an entirely empty
+   * result throws, because that graph would answer nothing.
+   */
+  private static List<MethodSignature> resolveEntryPoints(
+      List<MethodSignature> allProjectMethods, List<String> rootSpecs) {
+    Map<String, List<MethodSignature>> byClass = new HashMap<>();
+    Map<String, MethodSignature> bySig = new HashMap<>();
+    for (MethodSignature s : allProjectMethods) {
+      byClass
+          .computeIfAbsent(s.getDeclClassType().getFullyQualifiedName(), k -> new ArrayList<>())
+          .add(s);
+      bySig.put(s.toString(), s);
+    }
+
+    // LinkedHashSet: de-duplicates overlapping specs (a signature plus its own class) while keeping
+    // the caller's order, so seededFrom and the log read the way the spec list was written.
+    Set<MethodSignature> resolved = new LinkedHashSet<>();
+    List<String> unmatched = new ArrayList<>();
+    for (String spec : rootSpecs) {
+      MethodSignature exact = bySig.get(spec);
+      if (exact != null) {
+        resolved.add(exact);
+        continue;
+      }
+      List<MethodSignature> ofClass = byClass.get(spec);
+      if (ofClass != null && !ofClass.isEmpty()) {
+        resolved.addAll(ofClass);
+        continue;
+      }
+      unmatched.add(spec);
+    }
+
+    if (!unmatched.isEmpty()) {
+      log.warn(
+          "[buildcg] {} of {} root spec(s) matched no project method with a body (first few: {})",
+          unmatched.size(),
+          rootSpecs.size(),
+          unmatched.subList(0, Math.min(5, unmatched.size())));
+    }
+    if (resolved.isEmpty()) {
+      throw new IllegalArgumentException(
+          "no root matched a project method with a body; roots given: " + rootSpecs.size());
+    }
+    log.info(
+        "[buildcg] Root-seeded CHA: {} spec(s) -> {} entry point(s)",
+        rootSpecs.size(),
+        resolved.size());
+    return List.copyOf(resolved);
   }
 
   /**

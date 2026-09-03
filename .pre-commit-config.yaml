@@ -22,7 +22,10 @@ repos:
     hooks:
       - id: talisman
         name: talisman
-        entry: bash -c '"$HOME/.talisman/bin/talisman_darwin_amd64" --githook pre-commit'
+        # Talisman installs one binary, named for the host arch: an Apple Silicon machine has
+        # talisman_darwin_arm64 and no amd64 at all, so a hardcoded name makes the hook exit 127
+        # and take secret scanning with it.
+        entry: bash -c 'exec "$HOME/.talisman/bin/talisman_darwin_$(uname -m | sed s/x86_64/amd64/)" --githook pre-commit'
         language: system
         pass_filenames: false
         types: [file]

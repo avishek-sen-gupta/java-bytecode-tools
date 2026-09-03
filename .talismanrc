@@ -83,3 +83,7 @@ fileignoreconfig:
     checksum: d26fdf06b1a49b9090cb191cb89ffb99fb3b00f8cb9596feaf707dc6739fd4bf
   - filename: python/tests/test_calltree_method_universe.py
     checksum: 88314ffd94c0d25fcb6c34b9449a47c441e0d04bca539bc41428383b4aca1359
+  - filename: python/org/mojo/tools/j2ee/jspmap/jspmap.py
+    checksum: 5e5681053ac9ac58dbe540e64e3b0fb2050476124fa97b31c63ef45d27c24113
+  - filename: python/j2ee/jspmap/tests/test_jspmap_unresolved.py
+    checksum: c3fca84ee810142f6ebb0c42c8dc4227626bf559a2c3c7559fcc8e1ea595a404

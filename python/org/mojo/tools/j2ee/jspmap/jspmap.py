@@ -282,10 +282,23 @@ def run(
     extensions: list[str] = _DEFAULT_EXTENSIONS,
     jsp_filter: str = "",
     recurse: bool = False,
+    on_unresolved: str = "error",
 ) -> dict:
-    """Core pipeline. Returns flat {nodes, calls, metadata} graph."""
+    """Core pipeline. Returns flat {nodes, calls, metadata} graph.
+
+    `on_unresolved` decides what an EL binding the call graph cannot account for does: "error"
+    aborts the whole run (the default — one unexplained binding usually means the wrong graph
+    was passed), "skip" drops that binding alone and lists it under
+    `metadata["unresolved_actions"]`. Use "skip" for a sweep over many applications, where
+    stopping on the first miss means never seeing the other views at all, and where a per-view
+    inventory of what failed is the useful output.
+    """
     if bean_registry is None:
         raise ValueError("--bean-registry is required")
+    if on_unresolved not in ("error", "skip"):
+        raise ValueError(
+            f"on_unresolved must be 'error' or 'skip', got {on_unresolved!r}"
+        )
 
     exts = list(extensions)
     pat = re.compile(pattern)
@@ -343,19 +356,44 @@ def run(
     visited: set[str] = set()
 
     log.info("Grafting %d EL actions...", len(el_actions))
+    unresolved: list[dict] = []
     for action in el_actions:
-        _graft_action(
-            action,
-            bean_map,
-            call_graph,
-            methods,
-            callsites,
-            method_lines,
-            cg_data,
-            pat,
-            nodes,
-            calls,
-            visited,
+        try:
+            _graft_action(
+                action,
+                bean_map,
+                call_graph,
+                methods,
+                callsites,
+                method_lines,
+                cg_data,
+                pat,
+                nodes,
+                calls,
+                visited,
+            )
+        except ValueError as e:
+            if on_unresolved == "error":
+                raise
+            # The JSP and EL nodes this action already added stay: an EL node with no outgoing
+            # method edge is the truthful record that the view binds something the graph cannot
+            # account for, which is what the inventory below is for.
+            unresolved.append(
+                {
+                    "jsp": action.jsp,
+                    "el": action.el,
+                    "bean": action.bean_name,
+                    "member": action.member,
+                    "reason": str(e),
+                }
+            )
+    if unresolved:
+        metadata["unresolved_actions"] = unresolved
+        log.warning(
+            "%d of %d EL action(s) did not resolve against this call graph; listed under "
+            "metadata.unresolved_actions",
+            len(unresolved),
+            len(el_actions),
         )
     log.info("Done: %d nodes, %d edges", len(nodes), len(calls))
 
@@ -415,6 +453,15 @@ def main() -> None:
         default=False,
         help="Also include JSPs transitively included by --jsp-filter",
     )
+    parser.add_argument(
+        "--on-unresolved",
+        dest="on_unresolved",
+        choices=["error", "skip"],
+        default="error",
+        help="What to do with an EL binding the call graph cannot account for: 'error' aborts "
+        "the run (default), 'skip' drops that binding and lists it under "
+        "metadata.unresolved_actions. Use 'skip' when sweeping many applications.",
+    )
     parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
     args = parser.parse_args()
 
@@ -428,6 +475,7 @@ def main() -> None:
             extensions=exts,
             jsp_filter=args.jsp_filter,
             recurse=args.recurse,
+            on_unresolved=args.on_unresolved,
         )
     except ValueError as e:
         print(f"ERROR: {e}", file=sys.stderr)

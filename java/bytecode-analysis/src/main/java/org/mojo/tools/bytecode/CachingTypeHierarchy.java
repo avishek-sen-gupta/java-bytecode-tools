@@ -37,6 +37,7 @@ public class CachingTypeHierarchy implements TypeHierarchy {
   private static final int DEFAULT_LARGE_RESULT_THRESHOLD = 500;
 
   private final TypeHierarchy delegate;
+  private final List<String> dispatchPrefixes;
   private final int logIntervalCalls;
   private final long slowMissThresholdMs;
   private final int largeResultThreshold;
@@ -45,17 +46,28 @@ public class CachingTypeHierarchy implements TypeHierarchy {
       new ConcurrentHashMap<>();
   private final AtomicLong totalCalls = new AtomicLong();
   private final AtomicLong cacheHits = new AtomicLong();
+  private final AtomicLong outOfScope = new AtomicLong();
   private volatile long totalTypesEstimate = -1;
 
   // Progress logging is driven from subtypesOf, which CHA's single-threaded worklist loop calls
   // exclusively — safe to keep as plain fields rather than atomics.
   private long windowStartCalls;
   private long windowStartHits;
+  private long windowStartOutOfScope;
   private long windowStartMs = startMs;
 
   public CachingTypeHierarchy(TypeHierarchy delegate) {
+    this(delegate, List.of());
+  }
+
+  /**
+   * @param dispatchPrefixes when non-empty, {@link #subtypesOf} answers EMPTY for any type outside
+   *     these package prefixes. See {@link #subtypesOf} for what that buys and what it costs.
+   */
+  public CachingTypeHierarchy(TypeHierarchy delegate, List<String> dispatchPrefixes) {
     this(
         delegate,
+        dispatchPrefixes,
         DEFAULT_LOG_INTERVAL_CALLS,
         DEFAULT_SLOW_MISS_THRESHOLD_MS,
         DEFAULT_LARGE_RESULT_THRESHOLD);
@@ -63,11 +75,16 @@ public class CachingTypeHierarchy implements TypeHierarchy {
 
   CachingTypeHierarchy(TypeHierarchy delegate, int logIntervalCalls) {
     this(
-        delegate, logIntervalCalls, DEFAULT_SLOW_MISS_THRESHOLD_MS, DEFAULT_LARGE_RESULT_THRESHOLD);
+        delegate,
+        List.of(),
+        logIntervalCalls,
+        DEFAULT_SLOW_MISS_THRESHOLD_MS,
+        DEFAULT_LARGE_RESULT_THRESHOLD);
   }
 
   CachingTypeHierarchy(TypeHierarchy delegate, int logIntervalCalls, long slowMissThresholdMs) {
-    this(delegate, logIntervalCalls, slowMissThresholdMs, DEFAULT_LARGE_RESULT_THRESHOLD);
+    this(
+        delegate, List.of(), logIntervalCalls, slowMissThresholdMs, DEFAULT_LARGE_RESULT_THRESHOLD);
   }
 
   CachingTypeHierarchy(
@@ -75,7 +92,17 @@ public class CachingTypeHierarchy implements TypeHierarchy {
       int logIntervalCalls,
       long slowMissThresholdMs,
       int largeResultThreshold) {
+    this(delegate, List.of(), logIntervalCalls, slowMissThresholdMs, largeResultThreshold);
+  }
+
+  CachingTypeHierarchy(
+      TypeHierarchy delegate,
+      List<String> dispatchPrefixes,
+      int logIntervalCalls,
+      long slowMissThresholdMs,
+      int largeResultThreshold) {
     this.delegate = delegate;
+    this.dispatchPrefixes = List.copyOf(dispatchPrefixes);
     this.logIntervalCalls = logIntervalCalls;
     this.slowMissThresholdMs = slowMissThresholdMs;
     this.largeResultThreshold = largeResultThreshold;
@@ -108,6 +135,16 @@ public class CachingTypeHierarchy implements TypeHierarchy {
    * non-recursive pass over incoming graph edges, so building our own traversal on top of it avoids
    * both problems.
    */
+  private boolean inDispatchScope(ClassType type) {
+    String fqcn = type.getFullyQualifiedName();
+    for (String p : dispatchPrefixes) {
+      if (fqcn.startsWith(p)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private List<ClassType> computeSubtypes(ClassType root) {
     Set<ClassType> seen = new HashSet<>();
     List<ClassType> result = new ArrayList<>();
@@ -128,8 +165,40 @@ public class CachingTypeHierarchy implements TypeHierarchy {
     return result;
   }
 
+  /**
+   * Cached subtypes of {@code type} — or NOTHING, when {@code dispatchPrefixes} is set and {@code
+   * type} lies outside it.
+   *
+   * <p>That restriction is what makes CHA finish on a classpath with an application server on it,
+   * and it also makes the result mean something. CHA resolves a virtual call by taking every
+   * subtype of the receiver's DECLARED type and looking the sub-signature up on each. Caching helps
+   * that only so far: the cache is hit ~99% of the time, yet a window of 10,000 call sites still
+   * takes ~40 seconds, because SootUp's {@code resolveAllCallTargets} redoes the per-candidate
+   * method lookup at every call site no matter where the candidate list came from. The cost is
+   * therefore the SUM of subtype-set sizes over call sites, and on a corpus of deployables the big
+   * sets are all library-rooted — {@code java.io.Serializable} alone resolves to 13,297 types.
+   *
+   * <p>Those are also the edges worth least. A single {@code Serializable}-typed receiver becomes
+   * an edge to every implementation of that sub-signature in the program, so "reachable"
+   * degenerates to "present" and a reachability question can no longer be answered at all.
+   * Restricting expansion to project types keeps dispatch through the interfaces the project
+   * declares — which is where a project's own polymorphism lives, DI and remote proxies included —
+   * and drops it for {@code Object.toString} and {@code List.get}.
+   *
+   * <p>What this loses: a project class reached ONLY as an implementation of a library interface,
+   * for instance a framework callback. Seed such classes as entry points instead; that is a sound
+   * fix, since the framework really is calling them from outside the program.
+   */
   @Override
   public Stream<ClassType> subtypesOf(ClassType type) {
+    if (!dispatchPrefixes.isEmpty() && !inDispatchScope(type)) {
+      outOfScope.incrementAndGet();
+      long n = totalCalls.incrementAndGet();
+      if (n % logIntervalCalls == 0) {
+        logProgress(n);
+      }
+      return Stream.empty();
+    }
     List<ClassType> cached = subtypesCache.get(type);
     if (cached != null) {
       cacheHits.incrementAndGet();
@@ -202,18 +271,21 @@ public class CachingTypeHierarchy implements TypeHierarchy {
 
     long windowCalls = calls - windowStartCalls;
     long windowHits = hits - windowStartHits;
-    long windowMisses = windowCalls - windowHits;
+    // Out-of-scope calls are neither a hit nor a miss: nothing was looked up and nothing cached.
+    long windowMisses = windowCalls - windowHits - (outOfScope.get() - windowStartOutOfScope);
     long windowElapsedMs = now - windowStartMs;
     long windowHitRatePercent = windowCalls == 0 ? 0 : Math.round(100.0 * windowHits / windowCalls);
     windowStartCalls = calls;
     windowStartHits = hits;
+    windowStartOutOfScope = outOfScope.get();
     windowStartMs = now;
 
     log.info(
-        "[buildcg] subtypesOf: {} calls total, {} cache hits{} | window: {} calls, {} misses, {}%"
+        "[buildcg] subtypesOf: {} calls total, {} cache hits{}{} | window: {} calls, {} misses, {}%"
             + " hit rate, {}ms | {}ms total elapsed",
         calls,
         hits,
+        dispatchPrefixes.isEmpty() ? "" : ", " + outOfScope.get() + " out of dispatch scope",
         progressPercentageSuffix(),
         windowCalls,
         windowMisses,

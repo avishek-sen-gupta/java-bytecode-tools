@@ -34,13 +34,34 @@ class BuildCgCommand extends BaseCommand {
   @Option(names = "--output", description = "Write JSON to file instead of stdout")
   Path output;
 
+  @Option(
+      names = "--dispatch-scope",
+      description =
+          "Which receiver types get virtual-call subtype expansion: 'all' (default) or"
+              + " 'project', meaning only types inside --prefix. Use 'project' when the classpath"
+              + " carries an application server: CHA's cost is the sum of subtype-set sizes over"
+              + " call sites, and the big sets are library-rooted (java.io.Serializable can resolve"
+              + " to five figures), which is also where the least useful edges come from."
+              + " Requires --prefix.")
+  DispatchScope dispatchScope = DispatchScope.all;
+
+  /** Lower-case on purpose: picocli renders the constant names in --help and error messages. */
+  enum DispatchScope {
+    all,
+    project
+  }
+
   @Mixin RootOptions root;
 
   @Override
   public void run() {
     try {
       root.validate();
-      var tracer = createTracer();
+      if (dispatchScope == DispatchScope.project && parent.prefixes.isEmpty()) {
+        throw new IllegalArgumentException(
+            "--dispatch-scope project requires at least one --prefix");
+      }
+      var tracer = createTracer(dispatchScope == DispatchScope.project);
       String rootSig = root.isRooted() ? root.resolve(tracer).getSignature().toString() : "";
       CallGraphBuilder.CallGraphResult result =
           new CallGraphBuilder(tracer).buildCallGraph(rootSig);

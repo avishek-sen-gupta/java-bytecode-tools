@@ -42,7 +42,17 @@ public class BytecodeTracer {
   private final LineMapReporter lineMapReporter;
 
   public BytecodeTracer(String classpath, List<String> prefixes, Path callGraphCache) {
-    this.view = buildView(classpath, prefixes);
+    this(classpath, prefixes, callGraphCache, false);
+  }
+
+  /**
+   * @param projectScopedDispatch when true, virtual-call subtype expansion is restricted to {@code
+   *     prefixes} — see {@link CachingTypeHierarchy#subtypesOf}. Requires prefixes; ignored without
+   *     them, since "the project" would then be the whole classpath.
+   */
+  public BytecodeTracer(
+      String classpath, List<String> prefixes, Path callGraphCache, boolean projectScopedDispatch) {
+    this.view = buildView(classpath, prefixes, projectScopedDispatch ? prefixes : List.of());
     this.classpath = classpath;
     this.projectPrefixes = prefixes;
     this.callGraphCache = callGraphCache;
@@ -84,7 +94,8 @@ public class BytecodeTracer {
    * cannot be enumerated, also stays {@code Application} — the conservative direction, since it
    * only costs time.
    */
-  private static JavaView buildView(String classpath, List<String> prefixes) {
+  private static JavaView buildView(
+      String classpath, List<String> prefixes, List<String> dispatchPrefixes) {
     List<AnalysisInputLocation> locations = new ArrayList<>();
     int libraryEntries = 0;
     for (String path : classpath.split(":")) {
@@ -98,11 +109,13 @@ public class BytecodeTracer {
       locations.add(new JavaClassPathAnalysisInputLocation(path, type));
     }
     log.info(
-        "[init] Building JavaView from {} location(s), {} of them library-only...",
+        "[init] Building JavaView from {} location(s), {} of them library-only, dispatch scope"
+            + " {}...",
         locations.size(),
-        libraryEntries);
+        libraryEntries,
+        dispatchPrefixes.isEmpty() ? "unrestricted" : "restricted to project prefixes");
     long t = System.currentTimeMillis();
-    JavaView javaView = new CachedHierarchyJavaView(locations);
+    JavaView javaView = new CachedHierarchyJavaView(locations, dispatchPrefixes);
     log.info("[init] JavaView ready in {}ms", System.currentTimeMillis() - t);
     return javaView;
   }

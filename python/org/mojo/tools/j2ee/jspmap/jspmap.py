@@ -11,6 +11,7 @@ from pathlib import Path
 from org.mojo.tools.calltree import CallSites
 from org.mojo.tools.calltree import assert_can_answer
 from org.mojo.tools.calltree import build_graph as _calltree_build_graph
+from org.mojo.tools.calltree import method_universe
 from org.mojo.tools.calltree import seeded_from
 from org.mojo.tools.node_types import NodeType
 from org.mojo.tools.j2ee.jspmap.jsp_parser import ELAction, parse_jsps
@@ -105,7 +106,7 @@ def _candidate_names(member: str) -> list[str]:
 
 
 def _entry_sigs_for(
-    action: ELAction, call_graph: dict[str, list[str]], fqcn: str
+    action: ELAction, methods: frozenset[str], fqcn: str
 ) -> tuple[list[str], list[str]]:
     """Return (direct_sigs, getter_sigs).
 
@@ -114,19 +115,24 @@ def _entry_sigs_for(
 
     getter_sigs match getX / isX conventions — these are property bindings and
     should be recorded as method_call edges without recursive traversal.
+
+    `methods` is the graph's whole method universe, not its caller set. A getter that just
+    returns a field calls nothing, so it is not a key in `callees` and matching against those
+    keys can never find it — see `calltree.method_universe`. Sorted so the output is stable
+    across runs regardless of set iteration order.
     """
     prefix = f"<{fqcn}:"
     names = _candidate_names(action.member)
     direct_pat = f" {names[0]}("
     getter_pats = {f" {names[1]}(", f" {names[2]}("}
-    direct_sigs = [
-        sig for sig in call_graph if sig.startswith(prefix) and direct_pat in sig
-    ]
-    getter_sigs = [
+    direct_sigs = sorted(
+        sig for sig in methods if sig.startswith(prefix) and direct_pat in sig
+    )
+    getter_sigs = sorted(
         sig
-        for sig in call_graph
+        for sig in methods
         if sig.startswith(prefix) and any(p in sig for p in getter_pats)
-    ]
+    )
     return direct_sigs, getter_sigs
 
 
@@ -188,6 +194,7 @@ def _graft_action(
     action: ELAction,
     bean_map: dict[str, BeanInfo],
     call_graph: dict[str, list[str]],
+    methods: frozenset[str],
     callsites: CallSites,
     method_lines: dict[str, dict],
     cg_data: Mapping[str, object],
@@ -214,7 +221,7 @@ def _graft_action(
     else:
         source_key = jsp_key
 
-    direct_sigs, getter_sigs = _entry_sigs_for(action, call_graph, bean.fqcn)
+    direct_sigs, getter_sigs = _entry_sigs_for(action, methods, bean.fqcn)
 
     if not direct_sigs and not getter_sigs:
         _assert_resolvable_on_seeded(cg_data, action, bean)
@@ -310,7 +317,12 @@ def run(
     call_graph: dict[str, list[str]] = cg_data.get("callees", cg_data)
     callsites: CallSites = cg_data.get("callsites", {})
     method_lines: dict[str, dict] = cg_data.get("methodLines", {})
-    log.info("Call graph loaded: %d callers", len(call_graph))
+    methods = method_universe(cg_data)
+    log.info(
+        "Call graph loaded: %d callers, %d methods in all",
+        len(call_graph),
+        len(methods),
+    )
 
     metadata: dict = {
         "tool": "jspmap",
@@ -336,6 +348,7 @@ def run(
             action,
             bean_map,
             call_graph,
+            methods,
             callsites,
             method_lines,
             cg_data,

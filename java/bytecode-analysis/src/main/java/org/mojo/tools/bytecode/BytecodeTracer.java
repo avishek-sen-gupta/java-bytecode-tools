@@ -2,7 +2,9 @@ package org.mojo.tools.bytecode;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import org.mojo.tools.bytecode.output.IntraTrace;
 import org.mojo.tools.bytecode.output.LineMapOutput;
@@ -83,6 +85,25 @@ public class BytecodeTracer {
     return callGraphCache;
   }
 
+  /**
+   * The project's classes: those matching a {@code --prefix}, ONE PER FULLY-QUALIFIED NAME.
+   *
+   * <p>{@code view.getClasses()} streams every classpath entry, so a class present in more than one
+   * entry is streamed more than once. That has to be collapsed, and not merely for cost: {@code
+   * view.getClass(type)} — which is what {@link MethodResolver} and therefore every line number and
+   * every method body goes through — answers with ONE copy, the first on the classpath, exactly as
+   * a classloader would. Keeping the duplicates means the call graph's method set is drawn from
+   * copies that nothing else in the analysis will ever resolve to, so an edge can name a signature
+   * whose body and line range were read out of a different copy of the same class.
+   *
+   * <p>So the copy kept here is not "the first one streamed" but whatever {@code view.getClass}
+   * resolves the type to, which makes this method agree with the rest of the analysis by
+   * construction rather than by assuming the stream order matches the classpath order.
+   *
+   * <p>On a classpath assembled from many deployable units this is not a rare case: shared utility
+   * classes are repackaged into every unit that uses them, so the same name can appear a hundred
+   * times over.
+   */
   public List<JavaSootClass> getProjectClasses() {
     log.info("[init] Enumerating classes (prefixes={})...", projectPrefixes);
     long t = System.currentTimeMillis();
@@ -91,16 +112,22 @@ public class BytecodeTracer {
       cachedView.setTotalTypesEstimate(allClasses.size());
     }
 
-    List<JavaSootClass> result =
-        projectPrefixes.isEmpty()
-            ? allClasses
-            : allClasses.stream()
-                .filter(
-                    c ->
-                        projectPrefixes.stream()
-                            .anyMatch(c.getType().getFullyQualifiedName()::startsWith))
-                .collect(Collectors.toList());
-    log.info("[init] Found {} classes in {}ms", result.size(), System.currentTimeMillis() - t);
+    Map<String, JavaSootClass> byName = new LinkedHashMap<>();
+    int occurrences = 0;
+    for (JavaSootClass c : allClasses) {
+      String fqcn = c.getType().getFullyQualifiedName();
+      if (!projectPrefixes.isEmpty() && projectPrefixes.stream().noneMatch(fqcn::startsWith)) {
+        continue;
+      }
+      occurrences++;
+      byName.computeIfAbsent(fqcn, k -> view.getClass(c.getType()).orElse(c));
+    }
+    List<JavaSootClass> result = List.copyOf(byName.values());
+    log.info(
+        "[init] Found {} classes in {}ms ({} shadowed classpath occurrence(s) collapsed)",
+        result.size(),
+        System.currentTimeMillis() - t,
+        occurrences - result.size());
     return result;
   }
 

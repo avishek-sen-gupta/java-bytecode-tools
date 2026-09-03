@@ -1,17 +1,24 @@
 package org.mojo.tools.bytecode;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import org.mojo.tools.bytecode.output.IntraTrace;
 import org.mojo.tools.bytecode.output.LineMapOutput;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import sootup.core.inputlocation.AnalysisInputLocation;
 import sootup.core.model.SootMethod;
+import sootup.core.model.SourceType;
 import sootup.java.bytecode.frontend.inputlocation.JavaClassPathAnalysisInputLocation;
 import sootup.java.core.JavaSootClass;
 import sootup.java.core.views.JavaView;
@@ -35,7 +42,7 @@ public class BytecodeTracer {
   private final LineMapReporter lineMapReporter;
 
   public BytecodeTracer(String classpath, List<String> prefixes, Path callGraphCache) {
-    this.view = buildView(classpath);
+    this.view = buildView(classpath, prefixes);
     this.classpath = classpath;
     this.projectPrefixes = prefixes;
     this.callGraphCache = callGraphCache;
@@ -58,19 +65,87 @@ public class BytecodeTracer {
     return projectPrefixes;
   }
 
-  private static JavaView buildView(String classpath) {
+  /**
+   * Registers each classpath entry, marking as {@link SourceType#Library} those that contain no
+   * class matching any {@code --prefix}.
+   *
+   * <p>This is what keeps CHA inside the project. SootUp's worklist already skips any method whose
+   * declaring class {@code isLibraryClass()}, and that flag comes from the source type of the input
+   * location the class was read from — so an entry left at {@code Application} has all of its
+   * bodies converted and walked, even though {@code buildcg} filters them out of the result
+   * afterwards. On a classpath with an application server on it that is most of the work, and it is
+   * also where the crashes are: a single library method whose bytecode SootUp cannot convert (empty
+   * exception-table ranges are the common one) aborts the entire call graph.
+   *
+   * <p>The classification is inferred rather than declared, because an entry with no class inside
+   * {@code --prefix} cannot contribute project code by definition — there is nothing for a caller
+   * to ask about it. With no prefixes given, every entry stays {@code Application}: the caller has
+   * declared the whole classpath to be the project. An entry that cannot be read, or whose contents
+   * cannot be enumerated, also stays {@code Application} — the conservative direction, since it
+   * only costs time.
+   */
+  private static JavaView buildView(String classpath, List<String> prefixes) {
     List<AnalysisInputLocation> locations = new ArrayList<>();
+    int libraryEntries = 0;
     for (String path : classpath.split(":")) {
-      if (!path.isBlank()) {
-        log.info("[init] Registering classpath entry: {}", path);
-        locations.add(new JavaClassPathAnalysisInputLocation(path));
-      }
+      if (path.isBlank()) continue;
+      SourceType type =
+          prefixes.isEmpty() || holdsProjectClasses(path, prefixes)
+              ? SourceType.Application
+              : SourceType.Library;
+      if (type == SourceType.Library) libraryEntries++;
+      log.info("[init] Registering classpath entry ({}): {}", type, path);
+      locations.add(new JavaClassPathAnalysisInputLocation(path, type));
     }
-    log.info("[init] Building JavaView from {} location(s)...", locations.size());
+    log.info(
+        "[init] Building JavaView from {} location(s), {} of them library-only...",
+        locations.size(),
+        libraryEntries);
     long t = System.currentTimeMillis();
     JavaView javaView = new CachedHierarchyJavaView(locations);
     log.info("[init] JavaView ready in {}ms", System.currentTimeMillis() - t);
     return javaView;
+  }
+
+  /**
+   * True if the entry holds at least one class matching a prefix, or if its contents could not be
+   * enumerated. Short-circuits on the first match, so a project entry costs almost nothing.
+   */
+  private static boolean holdsProjectClasses(String entry, List<String> prefixes) {
+    Path p = Path.of(entry);
+    try {
+      if (Files.isDirectory(p)) {
+        try (Stream<Path> walk = Files.walk(p)) {
+          return walk.filter(f -> f.toString().endsWith(CLASS_SUFFIX))
+              .anyMatch(f -> matches(fqcnOf(p.relativize(f).toString()), prefixes));
+        }
+      }
+      if (!Files.isRegularFile(p)) return true; // wildcard entry, or absent — leave it alone
+      try (ZipFile zip = new ZipFile(p.toFile())) {
+        return zip.stream()
+            .map(ZipEntry::getName)
+            .filter(n -> n.endsWith(CLASS_SUFFIX))
+            .anyMatch(n -> matches(fqcnOf(n), prefixes));
+      }
+    } catch (IOException | RuntimeException e) {
+      log.warn("[init] Could not enumerate {} ({}); treating it as project code", entry, e);
+      return true;
+    }
+  }
+
+  private static final String CLASS_SUFFIX = ".class";
+
+  /** Where a .war keeps its own classes; a jar nested in WEB-INF/lib is not looked into. */
+  private static final String WAR_CLASSES = "WEB-INF/classes/";
+
+  private static String fqcnOf(String entryName) {
+    String n = entryName.replace(File.separatorChar, '/');
+    if (n.startsWith(WAR_CLASSES)) n = n.substring(WAR_CLASSES.length());
+    return n.substring(0, n.length() - CLASS_SUFFIX.length()).replace('/', '.');
+  }
+
+  private static boolean matches(String fqcn, List<String> prefixes) {
+    return prefixes.stream().anyMatch(fqcn::startsWith);
   }
 
   // ------------------------------------------------------------------

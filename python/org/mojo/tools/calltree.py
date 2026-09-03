@@ -94,6 +94,38 @@ def _call_edge(caller_sig: str, sig: str, site: CallSite, **extra: bool) -> dict
     return edge
 
 
+def method_universe(cg_data: Mapping[str, object]) -> frozenset[str]:
+    """Every method signature this call graph knows about — NOT just the ones that call something.
+
+    `callees` is keyed by CALLER, so a method that calls nothing is absent from its keys. Any
+    consumer that looks a method up by scanning those keys therefore cannot see a leaf method at
+    all, and property getters are overwhelmingly leaves: `return this.field` has no invoke in it.
+    That failure is silent and looks exactly like "no such method", which is the one thing it is
+    not.
+
+    So the universe is the union of four sources, each contributing something the others miss:
+    `callees` keys (callers), the callee lists (leaves that someone calls), `methodLines` (every
+    method whose body was scanned, leaf or not, called or not), and `seededFrom` (the CHA roots,
+    which on a root-seeded graph is the authoritative statement of what was in scope).
+    """
+    universe: set[str] = set()
+    # A pre-schema callgraph.json IS the callees map, with no wrapper keys at all — the same
+    # fallback `cg_data.get("callees", cg_data)` makes everywhere else.
+    callees = cg_data.get("callees")
+    if callees is None and not ({"methodLines", "seededFrom"} & set(cg_data)):
+        callees = cg_data
+    if isinstance(callees, Mapping):
+        universe.update(callees.keys())
+        for targets in callees.values():
+            if isinstance(targets, list):
+                universe.update(targets)
+    method_lines = cg_data.get("methodLines")
+    if isinstance(method_lines, Mapping):
+        universe.update(method_lines.keys())
+    universe.update(seeded_from(cg_data))
+    return frozenset(universe)
+
+
 def seeded_from(cg_data: Mapping[str, object]) -> list[str]:
     """The roots this call graph's CHA was seeded from. EMPTY means whole-program.
 

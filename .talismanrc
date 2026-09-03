@@ -79,3 +79,7 @@ fileignoreconfig:
     checksum: 33c544df976d49d8496b364c5ebcb11648ce16e75b95ee81248fa5571427f513
   - filename: java/bytecode-model/src/main/java/org/mojo/tools/bytecode/artifact/ConstParamEdge.java
     checksum: e35c692913744e9d42c70045d7efeb20130b402e570f4c2e8fc902242e9e2ec3
+  - filename: python/org/mojo/tools/calltree.py
+    checksum: d26fdf06b1a49b9090cb191cb89ffb99fb3b00f8cb9596feaf707dc6739fd4bf
+  - filename: python/tests/test_calltree_method_universe.py
+    checksum: 88314ffd94c0d25fcb6c34b9449a47c441e0d04bca539bc41428383b4aca1359

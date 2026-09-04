@@ -169,8 +169,7 @@ BEAN_REGISTRY = {
     "metadata": {
         "tool": "bean-registry",
         "web_xml": "WEB-INF/web.xml",
-        "jsf_count": 1,
-        "spring_count": 0,
+        "counts": {"jsf": 1, "jsf-annotation": 0, "spring": 0},
         "collision_count": 0,
         "collisions": [],
     },

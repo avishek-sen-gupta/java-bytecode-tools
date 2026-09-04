@@ -202,13 +202,22 @@ def _graft_action(
     nodes: dict[str, dict],
     calls: list[dict],
     visited: set[str],
+    unresolved_beans: list[dict],
 ) -> None:
     bean = bean_map.get(action.bean_name)
 
     jsp_key = _jsp_node_key(action.jsp)
     nodes[jsp_key] = _make_jsp_node(action.jsp)
 
-    if bean is None or not action.member:
+    if bean is None:
+        # No node, no edge -- and until this list existed, no record either. A great many of
+        # these are dataTable `var` aliases, which are not beans and never will be; the rest
+        # are beans the registry does not have. Telling those apart is a consumer's job.
+        unresolved_beans.append(
+            {"jsp": action.jsp, "el": action.el, "bean_name": action.bean_name}
+        )
+        return
+    if not action.member:
         return
 
     if action.el:
@@ -283,6 +292,7 @@ def run(
     jsp_filter: str = "",
     recurse: bool = False,
     on_unresolved: str = "error",
+    unresolved_output: Path | None = None,
 ) -> dict:
     """Core pipeline. Returns flat {nodes, calls, metadata} graph.
 
@@ -292,6 +302,11 @@ def run(
     `metadata["unresolved_actions"]`. Use "skip" for a sweep over many applications, where
     stopping on the first miss means never seeing the other views at all, and where a per-view
     inventory of what failed is the useful output.
+
+    `unresolved_output`, when given, is a path to write the EL bindings whose *bean* the
+    registry does not have. Those never reached `unresolved_actions` -- that inventory is for
+    a bean the registry has whose member the call graph cannot account for -- so without this
+    file they leave no trace at all.
     """
     if bean_registry is None:
         raise ValueError("--bean-registry is required")
@@ -357,6 +372,7 @@ def run(
 
     log.info("Grafting %d EL actions...", len(el_actions))
     unresolved: list[dict] = []
+    unresolved_beans: list[dict] = []
     for action in el_actions:
         try:
             _graft_action(
@@ -371,6 +387,7 @@ def run(
                 nodes,
                 calls,
                 visited,
+                unresolved_beans,
             )
         except ValueError as e:
             if on_unresolved == "error":
@@ -394,6 +411,26 @@ def run(
             "metadata.unresolved_actions",
             len(unresolved),
             len(el_actions),
+        )
+    if unresolved_output is not None:
+        unresolved_output.parent.mkdir(parents=True, exist_ok=True)
+        unresolved_output.write_text(
+            json.dumps(
+                {
+                    "unresolved": unresolved_beans,
+                    "metadata": {
+                        "total_el_actions": len(el_actions),
+                        "unresolved_count": len(unresolved_beans),
+                    },
+                },
+                indent=2,
+            )
+        )
+        log.info(
+            "%d of %d EL action(s) rooted at a bean the registry does not have; written to %s",
+            len(unresolved_beans),
+            len(el_actions),
+            unresolved_output,
         )
     log.info("Done: %d nodes, %d edges", len(nodes), len(calls))
 
@@ -462,6 +499,14 @@ def main() -> None:
         "the run (default), 'skip' drops that binding and lists it under "
         "metadata.unresolved_actions. Use 'skip' when sweeping many applications.",
     )
+    parser.add_argument(
+        "--unresolved-output",
+        dest="unresolved_output",
+        type=Path,
+        help="Write the EL bindings whose bean is absent from the registry to this file. "
+        "Those are dropped silently otherwise, and are a different bucket from "
+        "metadata.unresolved_actions.",
+    )
     parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
     args = parser.parse_args()
 
@@ -476,6 +521,7 @@ def main() -> None:
             jsp_filter=args.jsp_filter,
             recurse=args.recurse,
             on_unresolved=args.on_unresolved,
+            unresolved_output=args.unresolved_output,
         )
     except ValueError as e:
         print(f"ERROR: {e}", file=sys.stderr)

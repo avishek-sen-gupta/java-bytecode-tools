@@ -38,8 +38,7 @@ class TestBeanInfoProperties:
 
 class TestSpringBeanResolverProperties:
     def test_parses_property_value(self):
-        resolver = SpringBeanResolver()
-        result = resolver.resolve(FIXTURES / "applicationContext-basic.xml")
+        result = SpringBeanResolver([FIXTURES / "applicationContext-basic.xml"]).resolve()
         props = result["userService"].properties
         assert "serviceUrl" in props
         assert props["serviceUrl"] == {
@@ -47,40 +46,34 @@ class TestSpringBeanResolverProperties:
         }
 
     def test_parses_property_ref(self):
-        resolver = SpringBeanResolver()
-        result = resolver.resolve(FIXTURES / "applicationContext-basic.xml")
+        result = SpringBeanResolver([FIXTURES / "applicationContext-basic.xml"]).resolve()
         props = result["userService"].properties
         assert "httpInvokerRequestExecutor" in props
         assert props["httpInvokerRequestExecutor"] == {"ref": "httpParamObject"}
 
     def test_parses_property_value_on_plain_bean(self):
-        resolver = SpringBeanResolver()
-        result = resolver.resolve(FIXTURES / "applicationContext-basic.xml")
+        result = SpringBeanResolver([FIXTURES / "applicationContext-basic.xml"]).resolve()
         props = result["httpParamObject"].properties
         assert "timeout" in props
         assert props["timeout"] == {"value": "30000"}
 
     def test_autowire_attribute_preserved(self):
-        resolver = SpringBeanResolver()
-        result = resolver.resolve(FIXTURES / "applicationContext-with-autowire.xml")
+        result = SpringBeanResolver([FIXTURES / "applicationContext-with-autowire.xml"]).resolve()
         assert result["userManager"].autowire == "byName"
 
     def test_no_autowire_defaults_to_empty(self):
-        resolver = SpringBeanResolver()
-        result = resolver.resolve(FIXTURES / "applicationContext-basic.xml")
+        result = SpringBeanResolver([FIXTURES / "applicationContext-basic.xml"]).resolve()
         assert result["userService"].autowire == ""
 
     def test_follows_import_directive(self):
-        resolver = SpringBeanResolver()
-        result = resolver.resolve(FIXTURES / "applicationContext-import.xml")
+        result = SpringBeanResolver([FIXTURES / "applicationContext-import.xml"]).resolve()
         assert "importedService" in result
         assert "localBean" in result
 
     def test_does_not_mutate_input_fixture(self):
-        resolver = SpringBeanResolver()
         path = FIXTURES / "applicationContext-basic.xml"
         content_before = path.read_text()
-        resolver.resolve(path)
+        SpringBeanResolver([path]).resolve()
         assert path.read_text() == content_before
 
 

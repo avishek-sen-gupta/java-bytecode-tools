@@ -1,7 +1,6 @@
 """Shared types and plugin protocols for jspmap."""
 
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Protocol
 
 
@@ -17,4 +16,11 @@ class BeanInfo:
 
 
 class BeanResolver(Protocol):
-    def resolve(self, config_path: Path) -> dict[str, BeanInfo]: ...
+    """Resolves a bean registry from an input supplied at construction.
+
+    Implementors take unlike inputs -- a config file, a list of config files, a set of source
+    roots -- which is why the input is not a parameter here: the only thing they share is what
+    they produce.
+    """
+
+    def resolve(self) -> dict[str, BeanInfo]: ...

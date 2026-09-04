@@ -105,13 +105,13 @@ def main() -> None:
         sys.exit(1)
 
     jsf_beans: dict[str, BeanInfo] = (
-        JsfBeanResolver().resolve(faces_config_path)  # type: ignore[arg-type]
+        JsfBeanResolver(faces_config_path).resolve()
         if isinstance(faces_config_path, Path)
         else {}
     )
-    spring_beans: dict[str, BeanInfo] = {}
-    for sc in all_spring:
-        spring_beans.update(SpringBeanResolver().resolve(sc))
+    spring_beans: dict[str, BeanInfo] = (
+        SpringBeanResolver(all_spring).resolve() if all_spring else {}
+    )
 
     collisions = sorted(set(jsf_beans) & set(spring_beans))
     beans = merge_beans(jsf_beans, spring_beans)

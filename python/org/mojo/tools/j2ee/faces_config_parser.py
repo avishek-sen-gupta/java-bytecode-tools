@@ -53,7 +53,7 @@ def _bean_to_unified(name: str, info, tags: list[dict]) -> UnifiedBean:
 
 def parse_faces_config(config_path: Path, ctags_path: Path = Path("")) -> UnifiedBeans:
     """Parse faces-config.xml and return a UnifiedBeans schema."""
-    beans = JsfBeanResolver().resolve(config_path)
+    beans = JsfBeanResolver(config_path).resolve()
     tags = _load_ctags(ctags_path) if ctags_path.parts else []
     return UnifiedBeans(
         beans={name: _bean_to_unified(name, info, tags) for name, info in beans.items()}

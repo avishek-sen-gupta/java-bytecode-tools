@@ -27,7 +27,7 @@ def _split_properties(properties: dict, autowire: str) -> tuple[dict, dict]:
 
 def parse_spring_beans(config_path: Path) -> dict:
     """Parse Spring XML at config_path and return UnifiedBeans dict."""
-    beans = SpringBeanResolver().resolve(config_path)
+    beans = SpringBeanResolver([config_path]).resolve()
     return {
         "beans": {
             name: {

@@ -15,8 +15,11 @@ def _local(tag: str) -> str:
 class JsfBeanResolver:
     """Implements BeanResolver for JSF faces-config.xml managed-bean registration."""
 
-    def resolve(self, config_path: Path) -> dict[str, BeanInfo]:
-        root = ET.parse(config_path).getroot()
+    def __init__(self, faces_config: Path) -> None:
+        self._faces_config = faces_config
+
+    def resolve(self) -> dict[str, BeanInfo]:
+        root = ET.parse(self._faces_config).getroot()
         return dict(
             filter(
                 None,

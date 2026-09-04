@@ -83,17 +83,30 @@ def _parse_spring_bean(elem: ET.Element) -> tuple[str, BeanInfo] | None:
 
 
 class SpringBeanResolver:
-    """Implements BeanResolver for Spring XML <bean> definitions."""
+    """Implements BeanResolver for Spring XML <bean> definitions.
 
-    def resolve(self, config_path: Path) -> dict[str, BeanInfo]:
-        return dict(
-            filter(
-                None,
-                (
-                    _parse_spring_bean(elem)
-                    for xml_path in _collect_xml_paths(config_path)
-                    for elem in ET.parse(xml_path).getroot()
-                    if _local(elem.tag) == "bean"
-                ),
+    Takes the whole list of contexts, not one: later contexts override earlier ones on a
+    repeated id, which is a decision about the set and so belongs here rather than in a
+    caller's loop.
+    """
+
+    def __init__(self, configs: list[Path]) -> None:
+        self._configs = list(configs)
+
+    def resolve(self) -> dict[str, BeanInfo]:
+        beans: dict[str, BeanInfo] = {}
+        for config_path in self._configs:
+            beans.update(
+                dict(
+                    filter(
+                        None,
+                        (
+                            _parse_spring_bean(elem)
+                            for xml_path in _collect_xml_paths(config_path)
+                            for elem in ET.parse(xml_path).getroot()
+                            if _local(elem.tag) == "bean"
+                        ),
+                    )
+                )
             )
-        )
+        return beans

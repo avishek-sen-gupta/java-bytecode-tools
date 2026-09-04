@@ -2,8 +2,6 @@
 
 import textwrap
 
-import pytest
-
 from org.mojo.tools.j2ee.jspmap.jsf_bean_map import JsfBeanResolver
 from org.mojo.tools.j2ee.jspmap.protocols import BeanInfo
 
@@ -51,54 +49,49 @@ FACES_CONFIG_NAMESPACED = textwrap.dedent("""\
 """)
 
 
-@pytest.fixture()
-def resolver():
-    return JsfBeanResolver()
-
-
 class TestJsfBeanResolverBasic:
-    def test_parses_two_beans(self, resolver, tmp_path):
+    def test_parses_two_beans(self, tmp_path):
         config = tmp_path / "faces-config.xml"
         config.write_text(FACES_CONFIG_BASIC)
-        result = resolver.resolve(config)
+        result = JsfBeanResolver(config).resolve()
         assert set(result.keys()) == {"orderAction", "userBean"}
 
-    def test_bean_name_correct(self, resolver, tmp_path):
+    def test_bean_name_correct(self, tmp_path):
         config = tmp_path / "faces-config.xml"
         config.write_text(FACES_CONFIG_BASIC)
-        bean = resolver.resolve(config)["orderAction"]
+        bean = JsfBeanResolver(config).resolve()["orderAction"]
         assert bean.name == "orderAction"
 
-    def test_bean_fqcn_correct(self, resolver, tmp_path):
+    def test_bean_fqcn_correct(self, tmp_path):
         config = tmp_path / "faces-config.xml"
         config.write_text(FACES_CONFIG_BASIC)
-        bean = resolver.resolve(config)["orderAction"]
+        bean = JsfBeanResolver(config).resolve()["orderAction"]
         assert bean.fqcn == "com.example.web.OrderAction"
 
-    def test_bean_scope_correct(self, resolver, tmp_path):
+    def test_bean_scope_correct(self, tmp_path):
         config = tmp_path / "faces-config.xml"
         config.write_text(FACES_CONFIG_BASIC)
-        bean = resolver.resolve(config)["orderAction"]
+        bean = JsfBeanResolver(config).resolve()["orderAction"]
         assert bean.scope == "session"
 
-    def test_returns_frozen_bean_info(self, resolver, tmp_path):
+    def test_returns_frozen_bean_info(self, tmp_path):
         config = tmp_path / "faces-config.xml"
         config.write_text(FACES_CONFIG_BASIC)
-        bean = resolver.resolve(config)["orderAction"]
+        bean = JsfBeanResolver(config).resolve()["orderAction"]
         assert isinstance(bean, BeanInfo)
 
-    def test_skips_bean_with_empty_class(self, resolver, tmp_path, capsys):
+    def test_skips_bean_with_empty_class(self, tmp_path, capsys):
         config = tmp_path / "faces-config.xml"
         config.write_text(FACES_CONFIG_MISSING_CLASS)
-        result = resolver.resolve(config)
+        result = JsfBeanResolver(config).resolve()
         assert "broken" not in result
         assert "orderAction" in result
         captured = capsys.readouterr()
         assert "broken" in captured.err
 
-    def test_parses_namespaced_xml(self, resolver, tmp_path):
+    def test_parses_namespaced_xml(self, tmp_path):
         config = tmp_path / "faces-config.xml"
         config.write_text(FACES_CONFIG_NAMESPACED)
-        result = resolver.resolve(config)
+        result = JsfBeanResolver(config).resolve()
         assert "orderAction" in result
         assert result["orderAction"].fqcn == "com.example.web.OrderAction"

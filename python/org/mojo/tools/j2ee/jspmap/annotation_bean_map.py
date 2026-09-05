@@ -81,7 +81,15 @@ def _annotation_value(node, key: str):
 
 
 def _decapitalize(name: str) -> str:
-    """JSF 2's default managed-bean name for a class with no explicit `name`."""
+    """JSF 2's default managed-bean name for a class with no explicit `name`.
+
+    java.beans.Introspector.decapitalize, whose one irregularity is what the corpus turns on: a
+    name whose first two characters are both upper case comes back unchanged, so
+    `XYValidation` stays itself rather than becoming `dMValidation` -- a name no view
+    binds. 13 of the corpus's annotated entries are exactly that shape.
+    """
+    if len(name) > 1 and name[0].isupper() and name[1].isupper():
+        return name
     return name[:1].lower() + name[1:] if name else name
 
 

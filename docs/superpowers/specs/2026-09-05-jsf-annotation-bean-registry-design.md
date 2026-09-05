@@ -115,7 +115,9 @@ For every `*.java` under the given roots:
 1. Find class declarations carrying a `@ManagedBean` annotation.
 2. Bean name: the `name = "…"` argument. When absent — 3 sites in the corpus have
    arguments but no `name`, e.g. `@ManagedBean(eager = true)` — the name is the
-   decapitalized simple class name, matching the JSF 2 default.
+   decapitalized simple class name, matching the JSF 2 default. Decapitalized the way
+   `java.beans.Introspector.decapitalize` does it, which leaves a name whose first two
+   characters are both upper case alone: `XYValidation` keeps its `B`.
 3. FQCN: the file's `package` declaration plus the class name.
 4. Scope: from a sibling `@RequestScoped` / `@SessionScoped` / `@ViewScoped` /
    `@ApplicationScoped` / `@NoneScoped` / `@CustomScoped` annotation, defaulting to

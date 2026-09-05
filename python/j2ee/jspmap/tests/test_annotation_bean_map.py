@@ -167,6 +167,75 @@ class TestWhatIsNotABean:
         assert AnnotationBeanResolver([tmp_path]).resolve() == {}
 
 
+class TestWhatIsAmbiguous:
+    """The two cases the scan resolves by rule rather than by evidence. Both keep the rule and
+    both say so on stderr, which is where this module's other diagnostics go."""
+
+    def test_two_classes_claiming_one_name_warn_and_the_later_file_wins(self, tmp_path, capsys):
+        """demoofficer's real case, with its names: two classes in one package both ask for
+        XYPendingIssueMB, and only filename order says which of them gets it."""
+        _write(tmp_path, "com/XYCaseDetails.java", """\
+            package com;
+
+            @ManagedBean(name = "XYPendingIssueMB")
+            public class XYCaseDetails {
+            }
+        """)
+        _write(tmp_path, "com/XYPendingIssueMB.java", """\
+            package com;
+
+            @ManagedBean(name = "XYPendingIssueMB")
+            public class XYPendingIssueMB {
+            }
+        """)
+        result = AnnotationBeanResolver([tmp_path]).resolve()
+        assert result["XYPendingIssueMB"].fqcn == "com.XYPendingIssueMB"
+        warning = capsys.readouterr().err
+        assert "bean 'XYPendingIssueMB' is declared by two annotated classes" in warning
+        assert "'com.XYPendingIssueMB' wins by source-file order" in warning
+        assert "'com.XYCaseDetails' is dropped" in warning
+
+    def test_the_same_class_found_under_two_roots_is_not_a_duplicate(self, tmp_path, capsys):
+        """Nested source roots walk the same file twice. Same name, same class, nothing to warn
+        about."""
+        _write(tmp_path, "src/com/A.java", """\
+            package com;
+
+            @ManagedBean(name = "a")
+            public class A {
+            }
+        """)
+        AnnotationBeanResolver([tmp_path, tmp_path / "src"]).resolve()
+        assert capsys.readouterr().err == ""
+
+    def test_a_non_literal_name_warns_and_falls_back_to_the_default(self, tmp_path, capsys):
+        """`name = Consts.NAME` is a name the AST does not hold. The default name stands in for
+        it, and is very probably not the name the application binds against."""
+        _write(tmp_path, "p/Foo.java", """\
+            package p;
+
+            @ManagedBean(name = Consts.NAME)
+            public class Foo {
+            }
+        """)
+        assert set(AnnotationBeanResolver([tmp_path]).resolve()) == {"foo"}
+        warning = capsys.readouterr().err
+        assert "@ManagedBean on 'p.Foo' sets name to 'Consts.NAME'" in warning
+        assert "not a string literal" in warning
+        assert "using the default name 'foo'" in warning
+
+    def test_a_literal_name_warns_about_nothing(self, tmp_path, capsys):
+        _write(tmp_path, "p/Foo.java", """\
+            package p;
+
+            @ManagedBean(name = "explicit")
+            public class Foo {
+            }
+        """)
+        AnnotationBeanResolver([tmp_path]).resolve()
+        assert capsys.readouterr().err == ""
+
+
 class TestRoots:
     def test_qualified_annotation_name(self, tmp_path):
         _write(tmp_path, "A.java", """\

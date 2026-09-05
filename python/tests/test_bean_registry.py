@@ -6,6 +6,7 @@ import textwrap
 import pytest
 
 from org.mojo.tools.j2ee.bean_registry import (
+    NOTHING_TO_REGISTER,
     merge_beans,
     find_collisions,
     build_output,
@@ -314,7 +315,9 @@ class TestCli:
         assert out["beans"]["dup"]["source"] == "jsf"
         assert out["metadata"]["collision_count"] == 1
 
-    def test_no_configs_found_exits_nonzero(self, tmp_path, monkeypatch):
+    def test_no_configs_found_exits_with_nothing_to_register(self, tmp_path, monkeypatch):
+        """Its own status, not 1: trace_pipeline's views stage writes an empty registry on this one
+        and stops on every other nonzero code, which is how a crash stays visible."""
         webinf = tmp_path / "WEB-INF"
         webinf.mkdir()
         (webinf / "web.xml").write_text("<web-app/>")
@@ -324,7 +327,7 @@ class TestCli:
         )
         with pytest.raises(SystemExit) as exc_info:
             br_main()
-        assert exc_info.value.code != 0
+        assert exc_info.value.code == NOTHING_TO_REGISTER
 
     def test_no_flags_exits_nonzero(self, tmp_path, monkeypatch):
         monkeypatch.setattr("sys.argv", ["bean-registry"])
@@ -544,7 +547,9 @@ class TestSourceRootsCli:
         data = json.loads(out.read_text())
         assert data["beans"]["only"]["source"] == "jsf-annotation"
 
-    def test_no_inputs_at_all_still_exits_1(self, tmp_path, monkeypatch):
+    def test_no_inputs_at_all_still_exits_nothing_to_register(self, tmp_path, monkeypatch):
+        """--source-roots is what usually keeps this branch out of reach; without it, and with
+        nothing in the web.xml either, there is genuinely nothing to register."""
         web_inf = tmp_path / "WEB-INF"
         web_inf.mkdir(parents=True)
         (web_inf / "web.xml").write_text('<?xml version="1.0"?><web-app/>')
@@ -553,4 +558,4 @@ class TestSourceRootsCli:
         )
         with pytest.raises(SystemExit) as exc:
             br_main()
-        assert exc.value.code == 1
+        assert exc.value.code == NOTHING_TO_REGISTER

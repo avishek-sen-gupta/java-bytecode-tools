@@ -86,12 +86,18 @@ Implementors:
 - `SpringBeanResolver(configs: list[Path])`
 - `AnnotationBeanResolver(source_roots: list[Path])` — new
 
-The current signature is `resolve(self, config_path: Path)`, which forces two workarounds
-at `bean_registry.py:107-114`: a `# type: ignore[arg-type]` and an
-`isinstance(faces_config_path, Path)` guard standing in for "is there a faces-config at
-all", plus a `for sc in all_spring` loop because one call takes one config. Constructor
-injection moves "does this resolver have an input" to the call site, where the answer is
-known, and lets `SpringBeanResolver` absorb its own loop.
+The current signature is `resolve(self, config_path: Path)`, which forces a
+`# type: ignore[arg-type]` at `bean_registry.py:107-114`, plus a `for sc in all_spring`
+loop because one call takes one config. Constructor injection moves "does this resolver
+have an input" to the call site, where the answer is known, drops the `type: ignore`, and
+lets `SpringBeanResolver` absorb its own loop.
+
+What it does not drop is the `isinstance(faces_config_path, Path)` guard and the
+`Path | str` annotation behind it. That union is `parse_web_xml`'s shape, not this call
+site's: `WebXmlConfig.faces_config` is `Path | str` because `_resolve_faces_config` returns
+`""` for a faces-config that web.xml does not name or that does not exist. Narrowing it to
+`Path | None` is a change to that parser's contract and to every caller of it, so it is not
+part of this design; the guard stays, reading the sentinel `parse_web_xml` documents.
 
 The three resolvers no longer share a parameter type, which is the point: a resolver
 reading XML and a resolver walking source trees have nothing in common but their output.
@@ -165,6 +171,12 @@ exit code and writes an empty registry in its place. The condition becomes "no i
 any kind, including source roots". This does not change behaviour on the current corpus:
 all 28 applications taking that fallback today have zero `@ManagedBean` in their module
 directories. It matters for correctness of the contract, not for any present result.
+
+That outcome also gets its own exit status, `NOTHING_TO_REGISTER = 3`, because "there was
+nothing to register" and "this tool crashed" cannot share one. Every other failure keeps
+exiting 1 — a truncated `faces-config.xml` raises `ParseError` — and `trace_pipeline.views`
+substitutes an empty registry only on 3, so a crash is no longer reported to the operator
+as an application without managed beans.
 
 ### 4. `jspmap` writes what it could not resolve
 

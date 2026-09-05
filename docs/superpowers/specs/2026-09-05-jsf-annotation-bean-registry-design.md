@@ -113,11 +113,16 @@ source analysis."
 For every `*.java` under the given roots:
 
 1. Find class declarations carrying a `@ManagedBean` annotation.
-2. Bean name: the `name = "…"` argument. When absent — 3 sites in the corpus have
-   arguments but no `name`, e.g. `@ManagedBean(eager = true)` — the name is the
-   decapitalized simple class name, matching the JSF 2 default. Decapitalized the way
-   `java.beans.Introspector.decapitalize` does it, which leaves a name whose first two
-   characters are both upper case alone: `XYValidation` keeps its `B`.
+2. Bean name: the `name = "…"` argument. All 363 `@ManagedBean` annotations in the corpus
+   carry one, so the default is for the next corpus rather than this one: when the argument
+   is absent, the name is the simple class name put through
+   `java.beans.Introspector.decapitalize`, which is what JSF calls. Its one irregularity is
+   the one that matters here — a name whose first two characters are both upper case comes
+   back unchanged, so `XYValidation` would keep its `B`.
+
+   Some of those explicit names are themselves `demo…`, decapitalized wrongly by whoever
+   wrote them. JSF honours an explicit name verbatim and so does this scan; a view in those
+   applications binds the misspelt name or nothing.
 3. FQCN: the file's `package` declaration plus the class name.
 4. Scope: from a sibling `@RequestScoped` / `@SessionScoped` / `@ViewScoped` /
    `@ApplicationScoped` / `@NoneScoped` / `@CustomScoped` annotation, defaulting to

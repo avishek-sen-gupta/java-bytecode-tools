@@ -83,10 +83,14 @@ def _annotation_value(node, key: str):
 def _decapitalize(name: str) -> str:
     """JSF 2's default managed-bean name for a class with no explicit `name`.
 
-    java.beans.Introspector.decapitalize, whose one irregularity is what the corpus turns on: a
-    name whose first two characters are both upper case comes back unchanged, so
-    `XYValidation` stays itself rather than becoming `dMValidation` -- a name no view
-    binds. 13 of the corpus's annotated entries are exactly that shape.
+    java.beans.Introspector.decapitalize, which is the method JSF calls. Its one irregularity
+    is the one that would matter here: a name whose first two characters are both upper case
+    comes back unchanged, so `XYValidation` stays itself rather than becoming
+    `dMValidation`, which no view binds.
+
+    Untaken by the DEMO corpus -- all 363 of its `@ManagedBean` annotations name their bean
+    explicitly -- so this is right for the next corpus rather than a fix to an emitted
+    artifact.
     """
     if len(name) > 1 and name[0].isupper() and name[1].isupper():
         return name

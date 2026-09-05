@@ -82,8 +82,8 @@ class TestDefaultName:
     def test_two_leading_capitals_are_left_alone(self, tmp_path):
         """JSF calls java.beans.Introspector.decapitalize, which returns a name whose first two
         characters are both upper case unchanged -- so `URL` stays `URL` rather than becoming
-        `uRL`. 13 of the corpus's registry entries are DEMO-prefixed classes with no explicit
-        name, and lower-casing the B alone gave every one of them a name no view could bind."""
+        `uRL`. Every DEMO class is that shape, and lower-casing the B alone would give it a name
+        no view could bind."""
         _write(tmp_path, "XYValidation.java", """\
             @ManagedBean
             public class XYValidation {

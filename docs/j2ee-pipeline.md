@@ -150,6 +150,7 @@ flowchart TD
 
 | Tool | CLI | Input | Output |
 |---|---|---|---|
+| `bean-registry` | `--web-xml` `--spring-configs` `--source-roots` | `web.xml` + the configs it names, Java source | UnifiedBeans `{beans}` + `metadata.counts/collisions` |
 | `parse-faces-config` | `--faces-config` `--ctags` (opt) | `faces-config.xml`, ctags JSON | UnifiedBeans `{beans}` with `metadata.entry_points` |
 | `parse-jsf-navigation` | `--faces-config` | `faces-config.xml` | `{framework:"jsf", navigation:[{from, outcome, to_view}]}` |
 | `parse-spring-beans` | `--spring-config` | `applicationContext_*.xml` | UnifiedBeans `{beans}` with explicit wiring from `<property ref>` |
@@ -160,6 +161,26 @@ flowchart TD
 | `merge-beans` | `--jsf` `--spring` (repeatable) | UnifiedBeans inputs | Merged UnifiedBeans `{beans}` (JSF-first conflict resolution) |
 | `parse-web-xml` | `--web-xml (--faces\|--spring)` | `web.xml` | Config file path(s) — one per line for `--spring` |
 | `jspmap` | `--beans` `--call-graph` `--jsp-dir` | UnifiedBeans + callgraph + JSP dir | flat `{nodes, calls, metadata}` |
+
+## `bean-registry` — the short path
+
+The composition below predates `bean-registry`, which does the whole bean half in one command:
+discovers `faces-config.xml` and the Spring contexts from `web.xml`, reads `@ManagedBean`
+annotations from Java source, and merges all three by priority (`jsf` > `jsf-annotation` >
+`spring`, lower wins).
+
+```bash
+uv run --project python bean-registry \
+  --web-xml ClientWar/WEB-INF/web.xml \
+  --source-roots ClientWar/src \
+  --output unified-beans-web.json
+```
+
+See [`docs/tools/jspmap.md`](tools/jspmap.md#bean-registry) for the full option list, the priority
+rule and the exit-status contract.
+
+**Use the hand-composed pipeline below instead when** you need `scan-getbean`'s implicit
+`getBean()` wiring layered in, or the cross-WAR bridge — `bean-registry` does neither.
 
 ## `parse-spring-configs.sh`
 

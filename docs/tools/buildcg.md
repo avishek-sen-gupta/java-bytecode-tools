@@ -9,9 +9,11 @@ Scans all project classes matching the prefix, extracts invoke statements, and r
 | Option | Required | Description |
 |--------|----------|-------------|
 | `--output <file>` | no | Write JSON to file instead of stdout |
-| `--from <FQCN>` | no | Entry-point class. When omitted, CHA is seeded from every non-abstract project method (whole-program). Requires exactly one of `--from-method` or `--from-line`. |
+| `--from <FQCN>` | no | Entry-point class. When omitted, CHA is seeded from every non-abstract project method (whole-program). Requires exactly one of `--from-method` or `--from-line`. Exclusive with `--seeds`. |
 | `--from-method <name>` | no | Entry-point method name. Requires `--from`. Exclusive with `--from-line`. |
 | `--from-line <n>` | no | Any source line within the entry-point method. Requires `--from`. Exclusive with `--from-method`. |
+| `--seeds <file>` | no | File of CHA roots, one per line. Exclusive with `--from`. See [Seeding from many roots](#seeding-from-many-roots). |
+| `--dispatch-scope <all\|project>` | no | Which receiver types get virtual-call subtype expansion. `project` expands only types matching `--prefix`, and requires at least one `--prefix`. Default `all`. See [Restricting dispatch](#restricting-dispatch). |
 
 ## Input
 
@@ -45,11 +47,12 @@ Compiled `.class` files on the classpath. No prior tool output required.
 }
 ```
 
-- `seededFrom` — **present only when `--from` was used**; the list of root signature(s) CHA was
-  seeded from (currently always exactly one root). **Absent means whole-program** — omitted rather
-  than an empty array, so that whole-program output stays byte-identical to before this field
-  existed. A rooted graph is only valid for queries rooted at an entry in `seededFrom` --
-  verbatim membership, not reachability; see "and what a rooted graph CANNOT do" below.
+- `seededFrom` — **present only when `--from` or `--seeds` was used**; the resolved root
+  signatures CHA was seeded from (one for `--from`, any number for `--seeds`). **Absent means
+  whole-program** — omitted rather than an empty array, so that whole-program output stays
+  byte-identical to before this field existed. A seeded graph is only valid for queries rooted at
+  an entry in `seededFrom` — verbatim membership, not reachability; see "and what a rooted graph
+  CANNOT do" below.
   `cfg-root --from` refuses any other root against it rather than silently returning an empty
   index.
 - `callees` — map from caller signature to list of callee signatures
@@ -131,6 +134,28 @@ bytecode --prefix com.example. build/classes cfg-root \
 Loading the classpath is still required (~0.5 s): virtual dispatch resolution is only sound with a
 complete type hierarchy. Seeding CHA from *all methods* is what is unnecessary.
 
+### Seeding from many roots
+
+`--from` takes one root. An application whose entry points are a framework's business has hundreds
+of them and no `main()`, so one root at a time means one graph per root and no way to see a path
+that crosses two. `--seeds` reads roots from a file and seeds CHA from all of them at once:
+
+```
+# comments and blank lines are ignored
+<com.example.app.OrderController: void handleGet()>
+com.example.app.ReportAction
+```
+
+A line is either a full method signature or a class FQCN, which stands for **every non-abstract
+method that class declares** — the useful shorthand when the container is what calls in, since you
+know which classes are yours but not which of their methods the framework picks. Roots are
+de-duplicated in order, and the resolved signatures land in `seededFrom` as usual, so a consumer
+can still tell what the graph was seeded from and refuse a query about a method never in scope.
+
+```bash
+scripts/bytecode.sh --prefix com.example. "$CP" buildcg --seeds roots.txt --output cg.json
+```
+
 ### `seededFrom` — and what a rooted graph CANNOT do
 
 A rooted `callgraph.json` carries `"seededFrom": ["<sig>"]`. **An absent key means whole-program**,
@@ -154,93 +179,91 @@ the graph. A method CHA explored but which has no callees is absent from `callee
 method CHA never explored: the two are indistinguishable in the output, so a reachability check
 would silently pass the second case. This is cheap to obey, because a rooted rebuild costs ~1 s.
 
+## Restricting dispatch
+
+CHA's cost is the sum of subtype-set sizes over all call sites, and the large sets are
+library-rooted: a call on `java.io.Serializable` resolves to five figures' worth of types on a
+corpus classpath, and each one is a receiver whose matching method becomes an edge. Those are also
+the edges worth least — "reachable" degenerates to "present", and a reachability question can no
+longer be answered at all.
+
+`--dispatch-scope project` answers EMPTY for any receiver type outside `--prefix`, without walking
+the hierarchy graph at all — the traversal, not the returned list, is where the cost is. Types
+inside the project expand and cache exactly as before, so a project-only classpath produces the
+same graph either way.
+
+```bash
+scripts/bytecode.sh --prefix com.example. "$CP" buildcg \
+  --dispatch-scope project --output cg.json
+```
+
+**What it loses:** a project class reached *only* as an implementation of a library interface — a
+framework callback, typically. Seed such classes as entry points (`--seeds`) instead; that is the
+sound fix, since the framework really does call them from outside the program.
+
+Out-of-scope answers are counted separately from hits and misses in the progress log
+(`N out of dispatch scope`), so the hierarchy statistics still distinguish what the cache did from
+what scoping did.
+
 ## Notes
 
-- Rebuild whenever compiled classes change
-- Required by: [cfg-root](cfg-root.md), [calltree](calltree.md), [jspmap](jspmap.md)
-- Runs SootUp's CHA (Class Hierarchy Analysis) — CHA precision over RTA is intentional for
-  DI-heavy codebases; see `docs/superpowers/specs/2026-05-26-rta-callgraph-design.md`. Without
-  `--from`, it's seeded from every non-abstract project method (whole-program); with `--from`,
-  it's seeded from that one root instead, which produces a forward call tree identical to
-  whole-program restricted to what's reachable from the root (verified on jdtcore: 0 missing, 0
-  extra across several roots). The classpath is still fully loaded either way — CHA resolves a
-  virtual call by enumerating subtypes of the declared receiver type, so the type hierarchy has to
-  be complete regardless of how many entry points are seeded.
-  - **CHA itself is dramatically cheaper when rooted** (on jdtcore, 17.3s → 1.1s), and once the
-    per-method body scan (source line ranges, bridge detection) was also restricted to the
-    reachable set — rooted `methodLines` holds 52 entries against 15,165 whole-program — the
-    savings carry through to total `buildcg` wall time too: **19.4s whole-program → 1.93s
-    rooted** (~10x) on jdtcore, not the ~2x this section previously (incorrectly) claimed, from
-    before the body-scan restriction landed. `--from` is now a straightforward win whenever only a
-    rooted answer is needed.
-- For very large classpaths (100,000+ classes), the default `-Xmx8g` heap may not be enough.
-  Override it with `BYTECODE_JAVA_OPTS`, e.g.:
-  ```bash
-  BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" scripts/bytecode.sh --prefix com.example. <classpath> buildcg --output callgraph.json
-  ```
-  Progress is logged periodically (every 10,000 type-hierarchy lookups) during the CHA phase, so a
-  long-running build can be observed instead of appearing to hang. Each line reports both
-  cumulative and since-last-log ("window") stats — the window figures are what show whether the
-  run is speeding up or slowing down, without having to diff consecutive cumulative numbers by
-  hand:
-  ```
-  [buildcg] subtypesOf: 60000 calls total, 57109 cache hits (~8% of types resolved) | window: 10000 calls, 476 misses, 95% hit rate, 118234ms | 712045ms total elapsed
-  ```
-  A final line is also logged immediately once CHA's worklist drains, covering any calls made
-  since the last periodic line — otherwise a partial tail window (fewer than 10,000 calls since
-  the last log) would go unreported, and the run would appear to jump straight from some
-  intermediate percentage to `CHA complete`. Note the `~N% of types resolved` figure is measured
-  against every class on the classpath, not just types actually dispatched through virtual/
-  interface calls, so it's expected to plateau well below 100% — CHA finishes when its worklist
-  drains, not when that percentage reaches any particular value.
-- **Measured impact**: a run against a ~hundreds-of-thousands-of-classes codebase that previously
-  hadn't finished after 2 days (SootUp's per-call-site `subtypesOf` resolution with no caching,
-  once the classpath had a small number of interfaces called from very many sites) completed in
-  ~4,000s (~67 minutes) after the `subtypesOf` memoization landed — at least a ~43x speedup, likely
-  more since the old run was killed rather than allowed to finish.
-- **Considered but not implemented**: pruning classpath entries before resolution, since
-  `BytecodeTracer.getProjectClasses()` currently resolves every class on the *entire* classpath
-  (JDK + all dependency jars, not just `--prefix`-matched classes) before filtering — see
-  `view.getClasses()` in `BytecodeTracer.java`. The idea was a cheap filename-only pre-scan of each
-  classpath jar/directory to drop entries provably irrelevant to the project's type hierarchy
-  (stale/duplicate jars, source/javadoc jars, unrelated tool jars), without touching entries that
-  might supply a superclass or interface to project code. Deferred as too risky to do
-  speculatively — no SootUp hook exists for it, and getting the "provably irrelevant" heuristic
-  wrong could silently corrupt CHA's precision. Given the measured impact above, this is not
-  currently needed; revisit only if a future run is still unacceptably slow after the
-  `subtypesOf` caching fix.
-- **Diamond-shaped hierarchy fix**: SootUp's own `ViewTypeHierarchy.subtypesOf` re-walks a type's
-  entire subtree once per incoming path when a type is reachable via more than one path (e.g. an
-  interface extended by two other interfaces that are both implemented by the same class), with no
-  deduplication — this compounds with hierarchy depth/branching and, combined with recursive
-  `Stream.concat` nesting, made specific (uncached) misses pathologically slow even after the
-  memoization above. `CachingTypeHierarchy.subtypesOf` now computes results via its own
-  breadth-first traversal of `directSubtypesOf`, with a `HashSet` visited-set, instead of calling
-  the delegate's `subtypesOf` at all — same node-set, same edge-following rules per vertex type
-  (interface vs. class), just deduplicated and non-recursive.
-- **Per-type diagnostics**: two log lines, independent of the periodic progress summary, exist to
-  identify *which* specific types are expensive, since a high aggregate cache-hit rate can still
-  hide minutes of wall-clock time buried in one or two types:
-  - `[buildcg] slow subtypesOf miss: <type> -> N subtypes in Xms` — any individual (uncached)
-    `subtypesOf` resolution slower than 200ms.
-  - `[buildcg] large subtypesOf result: <type> -> N subtypes` — any resolved type with 500+
-    subtypes, regardless of how fast it resolved. This one matters even when no slow-miss line
-    appears: `subtypesOf` is cached per type, but SootUp CHA's `resolveAllCallTargets` (the code
-    that consumes its result) is not cached at all — it re-does a `getMethod` lookup per candidate
-    on *every* call site targeting that type, even when the candidate list itself came from cache.
-    A type with a large subtype set can dominate wall-clock time through that uncached downstream
-    cost alone.
-- **Classpath composition can dominate everything above**: on a ~53,000-project-class codebase
-  transpiled from COBOL (depending on Maven modules that reproduce COBOL runtime behavior in
-  Java), a run with those infrastructure modules included in the classpath argument took 78
-  minutes to resolve just the first 2% of estimated types (with no individual slow-miss or
-  large-result line ever firing — the cost was spread across many call sites via the uncached
-  `resolveAllCallTargets` path above, not concentrated in one type). Removing those infrastructure
-  modules' jars/directories from the classpath argument entirely — not merely excluding them via
-  `--prefix`, which only filters the entry-point/output scope *after* the full classpath has
-  already been resolved into the type hierarchy — let the same analysis complete in full in
-  ~4,613s (~77 minutes), roughly the same wall-clock time the old classpath needed for 2% alone.
-  If a generated/transpiled codebase depends on shared infrastructure modules that define
-  interfaces implemented by a very large fraction of the codebase, excluding those modules from
-  the classpath (when the analysis doesn't need call edges into them) is worth trying before
-  reaching for any of the fixes above.
+- Rebuild whenever compiled classes change. Required by [cfg-root](cfg-root.md),
+  [calltree](calltree.md), [jspmap](jspmap.md).
+- Runs SootUp's CHA. CHA's precision over RTA is intentional for DI-heavy codebases — see
+  `docs/superpowers/specs/2026-05-26-rta-callgraph-design.md`.
+
+### Heap and progress
+
+For very large classpaths (100,000+ classes) the default `-Xmx8g` is not enough:
+
+```bash
+BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
+  scripts/bytecode.sh --prefix com.example. <classpath> buildcg --output callgraph.json
+```
+
+Progress is logged every 10,000 type-hierarchy lookups, so a long run can be observed rather than
+appearing to hang:
+
+```
+[buildcg] subtypesOf: 60000 calls total, 57109 cache hits (~8% of types resolved) | window: 10000 calls, 476 misses, 95% hit rate, 118234ms | 712045ms total elapsed
+```
+
+- The **window** figures are the useful ones: they show whether the run is speeding up or slowing
+  down, without diffing consecutive cumulative numbers by hand.
+- A final line is logged as soon as CHA's worklist drains, covering the partial tail window — so
+  the run does not appear to jump from some intermediate percentage straight to `CHA complete`.
+- `~N% of types resolved` is measured against every class on the classpath, not just types actually
+  dispatched through, so it plateaus well below 100%. CHA finishes when its worklist drains, not
+  when that number reaches anything in particular.
+
+### Performance
+
+- **`subtypesOf` memoization** is what makes large runs finish at all. A run against a
+  hundreds-of-thousands-of-classes codebase had not completed after 2 days without it; with it,
+  ~4,000s (~67 min) — at least ~43x, likely more, since the old run was killed rather than allowed
+  to finish.
+- **Diamond hierarchies.** SootUp's `ViewTypeHierarchy.subtypesOf` re-walks a type's whole subtree
+  once per incoming path, with no deduplication — pathological for an interface reachable through
+  several others, and compounded by recursive `Stream.concat` nesting.
+  `CachingTypeHierarchy.subtypesOf` instead runs its own breadth-first traversal of
+  `directSubtypesOf` with a visited set: same node set, same per-vertex edge rules, deduplicated
+  and non-recursive.
+- **Per-type diagnostics** identify *which* types are expensive, since a high aggregate hit rate
+  can still hide minutes buried in one or two of them:
+  - `slow subtypesOf miss: <type> -> N subtypes in Xms` — any uncached resolution over 200ms.
+  - `large subtypesOf result: <type> -> N subtypes` — any type with 500+ subtypes, however fast it
+    resolved. This one matters even with no slow-miss line: `subtypesOf` is cached per type, but
+    CHA's `resolveAllCallTargets` is not cached at all, and re-does a `getMethod` lookup per
+    candidate at *every* call site targeting that type.
+- **Classpath composition can dominate all of the above.** On a ~53,000-project-class transpiled
+  codebase depending on runtime-emulation modules, a run with those modules on the classpath spent
+  78 minutes resolving the first 2% of types — with no slow-miss or large-result line ever firing,
+  because the cost was spread across many call sites via the uncached `resolveAllCallTargets` path.
+  Dropping those jars from the classpath argument let the whole analysis finish in ~77 minutes.
+  `--prefix` does **not** achieve this: it filters scope *after* the full classpath has been
+  resolved into the type hierarchy. `--dispatch-scope project` is the cheaper first thing to try.
+- **Considered, not implemented:** pre-pruning classpath entries before resolution
+  (`BytecodeTracer.getProjectClasses()` resolves every class on the entire classpath before
+  filtering). No SootUp hook exists for it, and a wrong "provably irrelevant" heuristic would
+  silently corrupt CHA's precision. Not currently needed; revisit only if a run is still
+  unacceptable after the above.

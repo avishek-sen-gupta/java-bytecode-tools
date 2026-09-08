@@ -87,3 +87,11 @@ fileignoreconfig:
     checksum: 5e5681053ac9ac58dbe540e64e3b0fb2050476124fa97b31c63ef45d27c24113
   - filename: python/j2ee/jspmap/tests/test_jspmap_unresolved.py
     checksum: c3fca84ee810142f6ebb0c42c8dc4227626bf559a2c3c7559fcc8e1ea595a404
+  - filename: CHEATSHEET.md
+    checksum: f1e67e2b981c7905d7ef3b02b813e31c7665c3b5b70b8f2a362d06daa022e82d
+  - filename: docs/tools/calltree.md
+    checksum: f6b30801ed867035695c11a36c3f8362e9ffee84e0e5f0f5c8d54ad92bed6da5
+  - filename: docs/tools/jspmap.md
+    checksum: d0e07a9d953ec1144c5413798675e1e544a3dad08e6a255d629a656b0cac7db6
+  - filename: docs/tools/reindex.md
+    checksum: 33fc84c6559e3b8481a2196c45b8bb71b46d5b7507cf87e4180463e3306970ea

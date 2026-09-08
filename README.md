@@ -112,36 +112,46 @@ built in). It can be combined with other classpath entries: `scripts/bytecode.sh
 Note: JARs provided by the servlet container itself (e.g. Tomcat's shared `lib/`
 directory) are outside the WAR and won't be visible to the analysis.
 
-### Rooted mode (single entry point)
+### Rooted mode (seeded entry points)
 
-`buildcg` was always seeded from every non-abstract project method (whole-program CHA). It can
-also be seeded from a single root:
+`buildcg` is seeded from every non-abstract project method by default (whole-program CHA). It can
+instead be seeded from specific roots:
 
 ```bash
+# one root
 scripts/bytecode.sh --prefix com.example. "$CP" buildcg \
   --from com.example.app.OrderService --from-method processOrder \
   --output rooted-callgraph.json
+
+# many roots: a file of method signatures and/or class FQCNs, one per line
+scripts/bytecode.sh --prefix com.example. "$CP" buildcg --seeds roots.txt --output cg.json
 ```
 
-CHA's cost tracks the size of the *reachable set*, not the number of seeds, so restricting the
-seed to one root is dramatically cheaper — measured on the jdtcore corpus, rooted at
-`Main.configure`: 19.4s whole-program vs. 1.93s rooted (~10x), with the reachable call graph
-itself shrinking from 10,798 callers / 15,165 methods to 35 callers / 52 methods. The forward call
-tree from that root is identical to what whole-program `buildcg` would produce, restricted to
-what the root reaches. The classpath is still fully loaded in both modes (~0.5s) — CHA resolves a
-virtual call by enumerating subtypes of the *declared* receiver type, so the type hierarchy must
-be complete regardless of how many entry points are seeded; only the seeding is cheaper.
+CHA's cost tracks the size of the *reachable set*, not the number of seeds, so this is dramatically
+cheaper — measured on the jdtcore corpus, rooted at `Main.configure`: 19.4s whole-program vs. 1.93s
+rooted (~10x), the call graph shrinking from 10,798 callers / 15,165 methods to 35 / 52. The
+forward call tree is identical to what whole-program `buildcg` would produce, restricted to what
+the roots reach.
 
-Use rooted mode when you have one entry point of interest in a large codebase. Stay with
-whole-program mode when you need many roots (its cost amortizes across all of them) or any
-backward query (rooted graphs cannot answer "who calls X").
+The classpath is still fully loaded either way (~0.5s): CHA resolves a virtual call by enumerating
+subtypes of the *declared* receiver type, so the type hierarchy must be complete regardless of how
+many entry points are seeded. Only the seeding gets cheaper.
 
-A rooted `callgraph.json` carries `"seededFrom": ["<sig>"]`; this key is absent for whole-program
-output, so every pre-existing call graph stays valid. Because a rooted graph has the same schema
-as a whole-program one but answers fewer questions, downstream tools (`cfg-root`, `calltree`,
-`jspmap`, `cfg-ui`) refuse queries a rooted graph cannot answer soundly, rather than silently
-returning a truncated result. See [docs/tools/buildcg.md](docs/tools/buildcg.md#seededfrom--and-what-a-rooted-graph-cannot-do)
-for the full rule and which tool refuses what.
+`--seeds` is the answer when entry points are a framework's business rather than a `main()`: a
+class FQCN stands for every non-abstract method it declares, so you seed the classes you own
+without knowing which of their methods the container picks.
+
+Use rooted mode when you have a bounded set of entry points. Stay whole-program when you need many
+unrelated roots (the cost amortizes) or any backward query — rooted graphs cannot answer "who
+calls X".
+
+A seeded `callgraph.json` carries `"seededFrom": [...]`; the key is absent for whole-program
+output, so every pre-existing call graph stays valid. Because a seeded graph has the same schema as
+a whole-program one but answers fewer questions, downstream tools (`cfg-root`, `calltree`,
+`jspmap`, `cfg-ui`) refuse queries it cannot answer soundly rather than silently returning a
+truncated result. See
+[docs/tools/buildcg.md](docs/tools/buildcg.md#seededfrom--and-what-a-rooted-graph-cannot-do) for
+the full rule and which tool refuses what.
 
 ### Large codebases
 
@@ -162,6 +172,10 @@ BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
 - Progress is logged periodically during the CHA phase (call counts, cache hit rate, elapsed
   time, and an approximate completion percentage), so a long-running build can be observed
   instead of appearing to hang.
+- `--dispatch-scope project` skips subtype expansion for receiver types outside `--prefix`. The
+  large subtype sets are library-rooted (`java.io.Serializable` can resolve to five figures' worth
+  of types on a corpus classpath) and are also where the least useful edges come from. Try this
+  before anything else when an application server is on the classpath.
 - See [docs/tools/buildcg.md](docs/tools/buildcg.md#notes) for more detail.
 
 ## Documentation
@@ -195,7 +209,9 @@ BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
 | `xtrace-src-flat-paths` | [docs/tools/xtrace-src-flat-paths.md](docs/tools/xtrace-src-flat-paths.md) |
 | `xtrace-validate` | [docs/tools/xtrace-validate.md](docs/tools/xtrace-validate.md) |
 | `xtrace-semantic-to-dot` | [docs/tools/xtrace-semantic-to-dot.md](docs/tools/xtrace-semantic-to-dot.md) |
+| `xtrace-to-dot` | [docs/tools/xtrace-to-dot.md](docs/tools/xtrace-to-dot.md) |
 | `java-src-cfg` | [docs/tools/java-src-cfg.md](docs/tools/java-src-cfg.md) |
+| `java-src-cfg-to-dot` | [docs/tools/java-src-cfg-to-dot.md](docs/tools/java-src-cfg-to-dot.md) |
 
 #### Python — Call tree and DDG
 
@@ -219,7 +235,7 @@ BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
 
 | Tool | Docs |
 |---|---|
-| `parse-faces-config`, `parse-spring-beans`, `jspmap`, and more | [docs/tools/jspmap.md](docs/tools/jspmap.md) |
+| `bean-registry`, `parse-faces-config`, `parse-spring-beans`, `jspmap`, and more | [docs/tools/jspmap.md](docs/tools/jspmap.md) |
 
 Full pipeline guide: [docs/j2ee-pipeline.md](docs/j2ee-pipeline.md)
 
@@ -233,6 +249,8 @@ Full pipeline guide: [docs/j2ee-pipeline.md](docs/j2ee-pipeline.md)
 | `trace-project` (what each source construct decided) | [docs/tools/trace-project.md](docs/tools/trace-project.md) |
 | `trace-fold` (sign invocations, fold loop passes into runs) | [docs/tools/trace-fold.md](docs/tools/trace-fold.md) |
 | `trace-narrate` (render the folded trace as pseudocode) | [docs/tools/trace-narrate.md](docs/tools/trace-narrate.md) |
+| `trace-md` (raw agent trace as a collapsible outline) | [docs/tools/trace-md.md](docs/tools/trace-md.md) |
+| `reindex` (SCIP index; standalone) | [docs/tools/reindex.md](docs/tools/reindex.md) |
 
 ## Testing
 

@@ -2,7 +2,7 @@
 
 Copy-paste oriented quick reference for the bytecode CLI plus the Python post-processing tools.
 
-All Java commands go through `scripts/bytecode.sh`. Python tools run via `uv --directory python run <tool>`.
+All Java commands go through `scripts/bytecode.sh`. Python tools run via `uv run --project python <tool>` — **not** `uv --directory python run`, which `cd`s into `python/` first and would resolve relative `--input`/`--output` paths there.
 
 ## Shell Setup
 
@@ -10,7 +10,7 @@ All Java commands go through `scripts/bytecode.sh`. Python tools run via `uv --d
 CP=test-fixtures/classes
 
 B() { scripts/bytecode.sh --prefix com.example. "$CP" "$@"; }
-UV() { uv --directory python run "$@"; }
+UV() { uv run --project python "$@"; }
 ```
 
 Compile the fixture app if you need a local test target:
@@ -48,9 +48,29 @@ Inspect callsite lines for one method:
 jq '.callsites["<com.example.app.OrderController: void handleGet()>"]' callgraph.json
 ```
 
+Seed from one entry point instead of the whole program (much cheaper — see
+[docs/tools/buildcg.md](docs/tools/buildcg.md#rooted-mode-root-seeded-cha)):
+
+```bash
+$B buildcg --from com.example.app.OrderService --from-method processOrder --output rooted-cg.json
+```
+
+Seed from many roots — one signature or class FQCN per line, `#` comments ignored:
+
+```bash
+$B buildcg --seeds roots.txt --output cg.json
+```
+
+Skip subtype expansion for library receiver types (big win when an app server is on the classpath):
+
+```bash
+$B buildcg --dispatch-scope project --output cg.json
+```
+
 Notes:
 
-- Output contains `callees`, `callsites`, and `methodLines`
+- Output contains `callees`, `callsites`, and `methodLines`; `seededFrom` too when rooted
+- `--seeds` and `--from` are mutually exclusive; `--dispatch-scope project` needs a `--prefix`
 - Rebuild when compiled classes change
 
 ### `dump` — List methods and line ranges
@@ -222,6 +242,35 @@ $B ddg-slice \
   --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
   --local-var "orderId" \
   | $UV ddg-format --ascii
+```
+
+### `symbol-types` — Source-level symbol and type resolution
+
+```bash
+$B symbol-types --source-root src/main/java --class com.example.app.OrderService --output types.json
+```
+
+Enrich with dependency JARs so third-party types resolve:
+
+```bash
+$B symbol-types \
+  --source-root src/main/java \
+  --class com.example.app.OrderService \
+  --jar lib/spring-core.jar --jar lib/commons-lang.jar \
+  --tab-size 4 \
+  --output types.json
+```
+
+- `--jar` and `--source-root` are repeatable
+- `--tab-size` must match the source's tabs, or column offsets drift
+
+### `call-target-repetition` — Dispatch-collapse diagnostic
+
+Measures how much virtual/interface call sites collapse onto the same target signature. A
+diagnostic, not part of any pipeline — no options beyond the global ones:
+
+```bash
+$B call-target-repetition
 ```
 
 ## Python Tools
@@ -487,15 +536,63 @@ $UV xtrace-slice --expand-refs --input forward.json --to com.example.app.JdbcOrd
   | $UV xtrace-semantic-to-dot --output trace.svg
 ```
 
+### `xtrace-to-dot` — DOT/SVG/PNG for a raw CFG envelope
+
+Renders `cfg-root` output directly, with no slicing or semantic pass — for seeing what `cfg-root`
+actually produced:
+
+```bash
+$UV xtrace-to-dot --input forward.json --output forward.svg
+$UV xtrace-to-dot --input forward.json > forward.dot
+```
+
+`ref` children render as leaf stubs; pipe through `xtrace-slice --expand-refs` first to inline
+callee bodies.
+
+### `java-src-cfg` — Intraprocedural CFG from source text
+
+```bash
+$UV java-src-cfg \
+  --source-file src/main/java/com/example/app/OrderService.java \
+  --class com.example.app.OrderService \
+  --method processOrder \
+  --output cfg.json
+
+$UV java-src-cfg-to-dot --input cfg.json --output cfg.svg
+```
+
+- `--method '<init>'` for a constructor or instance initializer
+- `--class '' --method <name> --line <n>` reaches a method of an anonymous class
+
+### `bean-registry` — Unified bean registry in one command
+
+Discovers `faces-config.xml` and the Spring contexts from `web.xml`, reads `@ManagedBean`
+annotations from source, merges all three by priority (`jsf` > `jsf-annotation` > `spring`, lower
+wins):
+
+```bash
+$UV bean-registry \
+  --web-xml WEB-INF/web.xml \
+  --source-roots src,src-gen \
+  --spring-configs extra-context.xml \
+  --output unified-beans.json
+```
+
+Notes:
+
+- At least one of `--web-xml`, `--spring-configs`, `--source-roots` is required
+- Exit 3 = "nothing to register" (no configs, no source roots) — a fact, not a failure. Every
+  other failure exits 1
+- `metadata.collisions` names each contested bean, its sources and the winner
+
 ### J2EE bean pipeline — `parse-faces-config`, `parse-spring-beans`, `scan-getbean`, `merge-beans`, `bridge-cross-war`
 
-There is no single `bean-registry` command — the unified bean registry is built by
-composing several tools. See [docs/j2ee-pipeline.md](docs/j2ee-pipeline.md) for the
-full dependency diagram; short version:
+Compose by hand when you need `scan-getbean`'s implicit `getBean()` wiring, which `bean-registry`
+does not do. See [docs/j2ee-pipeline.md](docs/j2ee-pipeline.md) for the full dependency diagram:
 
 ```bash
 $UV parse-faces-config --faces-config WEB-INF/faces-config.xml > jsf-beans.json
-$UV parse-spring-beans --config WEB-INF/applicationContext.xml > spring-beans.json
+$UV parse-spring-beans --spring-config WEB-INF/applicationContext.xml > spring-beans.json
 
 # Layer in implicit getBean() wiring
 $UV scan-getbean --beans spring-beans.json --source-root src > spring-beans-scanned.json
@@ -563,6 +660,24 @@ $UV jspmap \
   --jsp-dir /path/to/jsps \
   --extensions jsp,jspf,xhtml,jspx \
   --output jspmap.json
+```
+
+Sweep many applications — do not abort on an EL binding the graph cannot account for, and
+inventory both failure buckets:
+
+```bash
+$UV jspmap \
+  --beans unified-beans.json \
+  --call-graph callgraph.json \
+  --jsp-dir /path/to/jsps \
+  --on-unresolved skip \
+  --unresolved-output unknown-beans.json \
+  --output jspmap.json
+
+# EL whose bean is missing from the registry
+jq '.metadata' unknown-beans.json
+# EL whose bean resolved but the call graph has no method for
+jq '.metadata.unresolved_actions' jspmap.json
 ```
 
 Render the result:
@@ -756,6 +871,56 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
      -jar your-app.jar \
   | grep '^\[J\]' | sed 's/^\[J\]//' | jq .
 ```
+
+### Runtime trace pipeline — `trace-walk` → `trace-project` → `trace-fold` → `trace-narrate`
+
+Turns the agent's NDJSON into readable pseudocode. Each stage consumes the one above it; all four
+read stdin and write stdout when `--input`/`--output` are omitted:
+
+```bash
+$UV trace-walk --input trace.ndjson \
+  | $UV trace-project --source-dir src/main/java \
+  | $UV trace-fold \
+  | $UV trace-narrate --output narrative.txt
+```
+
+- `trace-walk` — flat events → one node per method invocation, with its line steps and call sites
+- `trace-project` — attaches what each source construct decided: which `if`-arm ran, which
+  `switch`-case, how many times each loop body ran, whether a `catch` was entered
+- `trace-fold` — signs each invocation and collapses loop passes into `runs`, so a hundred
+  iterations with one anomaly reads as `1-37`, `38`, `39-100`
+- `trace-narrate` — renders the fold as indented pseudocode. Pure rendering: every number on the
+  page comes from the fold
+
+### `trace-md` — Raw agent trace as a collapsible outline
+
+Reads the agent's NDJSON **directly** — no walk, project or fold — and writes a Markdown outline
+and/or a self-contained HTML page where every frame is a nested `<details>`:
+
+```bash
+$UV trace-md trace.ndjson \
+  --output-html report.html \
+  --output-md report.md \
+  --source-root src/main/java \
+  --exclude-class '^com\.example\.generated\.' \
+  --program-entry 'main'
+```
+
+Each frame advertises how many events lie below it, which is how the expensive branch of a run is
+found without reading the cheap ones. `--output-md` or `--output-html` (or both) is required.
+
+### `reindex` — Regenerate a SCIP index
+
+Compiles source trees with `javac`, then indexes them with `scip-java`. Standalone — nothing else
+in this repo reads `index.scip`:
+
+```bash
+$UV reindex --src src/main/java --classes target/classes --output target/index.scip
+$UV reindex --config reindex.conf
+```
+
+`--src`/`--classes`/`--lib-dir`/`--add-exports` are repeatable; the first `--classes` is `javac -d`
+and all of them are joined into `-cp`.
 
 ## End-to-End Recipes
 

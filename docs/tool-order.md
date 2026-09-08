@@ -24,6 +24,8 @@ flowchart LR
         fpview[frames-print]:::view
         dotview[calltree-to-dot]:::view
         semdot[xtrace-semantic-to-dot]:::view
+        xdot[xtrace-to-dot]:::view
+        rc[reaching-conditions]:::entry
         validate[xtrace-validate]:::view
         ddgcfg[ddg-inter-cfg]:::entry
         ddgslice[ddg-slice]:::entry
@@ -35,7 +37,27 @@ flowchart LR
 
     subgraph javaparser["JavaParser / tree-sitter — source"]
         javasrccfg[java-src-cfg]:::entry
+        jscfgdot[java-src-cfg-to-dot]:::view
         cfgui[cfg-ui]:::view
+    end
+
+    subgraph j2ee["J2EE / JSP"]
+        beanreg[bean-registry]:::entry
+        jspmap[jspmap]:::entry
+    end
+
+    subgraph runtime["Runtime trace — logging-agent"]
+        agent[logging-agent]:::entry
+        tracemd[trace-md]:::view
+        tracewalk[trace-walk]:::entry
+        traceproject[trace-project]:::entry
+        tracefold[trace-fold]:::entry
+        tracenarrate[trace-narrate]:::view
+    end
+
+    subgraph prolog["Prolog / inference"]
+        prologemit[prolog-emit]:::entry
+        prologrun[prolog-runner]:::view
     end
 
     cp --> dump
@@ -72,6 +94,29 @@ flowchart LR
     ddgslice --> ddgfmt
 
     javasrccfg --> cfgui
+    javasrccfg --> jscfgdot
+
+    cfgroot --> xdot
+    cfgroot -->|ir sidecar| rc
+    xslice --> rc
+
+    src --> beanreg
+    buildcg --> jspmap
+    beanreg --> jspmap
+    jspmap --> cpview
+    jspmap --> dotview
+
+    agent --> tracemd
+    agent --> tracewalk
+    tracewalk --> traceproject
+    traceproject --> tracefold
+    tracefold --> tracenarrate
+    src --> traceproject
+
+    xslice --> prologemit
+    ddgcfg --> prologemit
+    astemit --> prologemit
+    prologemit --> prologrun
 ```
 
 ## Tool Index
@@ -103,7 +148,9 @@ flowchart LR
 | `xtrace-src-flat-paths` | [tools/xtrace-src-flat-paths.md](tools/xtrace-src-flat-paths.md) |
 | `xtrace-validate` | [tools/xtrace-validate.md](tools/xtrace-validate.md) |
 | `xtrace-semantic-to-dot` | [tools/xtrace-semantic-to-dot.md](tools/xtrace-semantic-to-dot.md) |
+| `xtrace-to-dot` | [tools/xtrace-to-dot.md](tools/xtrace-to-dot.md) |
 | `java-src-cfg` | [tools/java-src-cfg.md](tools/java-src-cfg.md) |
+| `java-src-cfg-to-dot` | [tools/java-src-cfg-to-dot.md](tools/java-src-cfg-to-dot.md) |
 
 #### Call tree
 
@@ -144,7 +191,7 @@ flowchart LR
 
 | Tool | Documentation |
 |---|---|
-| `parse-faces-config`, `parse-jsf-navigation`, `parse-spring-beans`, `extract-http-invokers`, `parse-remoting-config`, `bridge-cross-war`, `scan-getbean`, `merge-beans`, `parse-web-xml`, `jspmap` | [tools/jspmap.md](tools/jspmap.md) |
+| `bean-registry`, `parse-faces-config`, `parse-jsf-navigation`, `parse-spring-beans`, `extract-http-invokers`, `parse-remoting-config`, `bridge-cross-war`, `scan-getbean`, `merge-beans`, `parse-web-xml`, `jspmap` | [tools/jspmap.md](tools/jspmap.md) |
 
 ### Other
 
@@ -152,3 +199,4 @@ flowchart LR
 |---|---|
 | `cfg-ui` (FastAPI web server) | [tools/cfg-ui.md](tools/cfg-ui.md) |
 | `logging-agent` (JVM agent) | [tools/logging-agent.md](tools/logging-agent.md) |
+| `reindex` (SCIP index; not part of any pipeline) | [tools/reindex.md](tools/reindex.md) |

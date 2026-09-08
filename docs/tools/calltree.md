@@ -151,6 +151,10 @@ uv run --project python calltree \
 
 - Output feeds: [`calltree-print`](calltree-print.md), [`calltree-to-dot`](calltree-to-dot.md), [`frames-print`](frames-print.md), [`ddg-inter-cfg`](ddg-inter-cfg.md), [`ast-emit`](ast-emit.md)
 - Do not pipe `calltree` output through `xtrace-semantic` — that pipeline is for CFG-level (`cfg-root`) output
+- The module also exposes `method_universe(cg_data)`, the shared helper for "every method this
+  graph knows about". `callees` is keyed by caller, so scanning its keys misses every leaf method —
+  and getters are overwhelmingly leaves. `method_universe` unions `callees` keys, the callee lists,
+  `methodLines` and `seededFrom`. [`jspmap`](jspmap.md) resolves EL bindings through it.
 
 ## Root-seeded call graphs
 

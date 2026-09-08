@@ -35,6 +35,14 @@ class BytecodeTracerLibraryScopeTest {
   private static final String PROJECT_CLASS = "com.example.app.OrderService";
   private static final String LIBRARY_CLASS = "com.example.thirdparty.Helper";
 
+  /**
+   * Pinned, and must be: SootUp's ASM reads no class file newer than Java 21 (major 65), and on a
+   * newer toolchain a bare {@code javac} emits something it cannot read. SootUp does not fail on
+   * that — it logs a WARN and silently skips the class, so the fixture would simply be absent from
+   * the view and every assertion here would fail as "not on the classpath at all".
+   */
+  private static final String FIXTURE_RELEASE = "21";
+
   @TempDir Path tmp;
 
   private static JavaClassType type(String fqcn) {
@@ -58,7 +66,15 @@ class BytecodeTracerLibraryScopeTest {
     Files.createDirectories(outDir);
     int rc =
         javax.tools.ToolProvider.getSystemJavaCompiler()
-            .run(null, null, null, "-d", outDir.toString(), src.toString());
+            .run(
+                null,
+                null,
+                null,
+                "--release",
+                FIXTURE_RELEASE,
+                "-d",
+                outDir.toString(),
+                src.toString());
     assertEquals(0, rc, "fixture compilation must succeed");
     return outDir;
   }

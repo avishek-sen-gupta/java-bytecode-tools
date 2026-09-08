@@ -29,6 +29,14 @@ class BytecodeTracerShadowedClassesTest {
   private static final String PREFIX = "com.example.shadow";
   private static final String DUP = PREFIX + ".Dup";
 
+  /**
+   * Pinned, and must be: SootUp's ASM reads no class file newer than Java 21 (major 65), and on a
+   * newer toolchain a bare {@code javac} emits something it cannot read. SootUp does not fail on
+   * that — it logs a WARN and silently skips the class, so both copies would be absent and "which
+   * copy won" would have no answer at all.
+   */
+  private static final String FIXTURE_RELEASE = "21";
+
   @TempDir Path tmp;
 
   /** Compiles a {@code Dup} declaring exactly {@code methods}, into its own output directory. */
@@ -45,7 +53,15 @@ class BytecodeTracerShadowedClassesTest {
     Path out = Files.createDirectories(tmp.resolve(name));
     int rc =
         javax.tools.ToolProvider.getSystemJavaCompiler()
-            .run(null, null, null, "-d", out.toString(), src.toString());
+            .run(
+                null,
+                null,
+                null,
+                "--release",
+                FIXTURE_RELEASE,
+                "-d",
+                out.toString(),
+                src.toString());
     assertEquals(0, rc, "fixture compilation must succeed");
     return out;
   }

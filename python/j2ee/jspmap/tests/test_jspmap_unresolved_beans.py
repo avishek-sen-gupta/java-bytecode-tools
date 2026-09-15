@@ -93,12 +93,19 @@ class TestUnresolvedBeans:
     def test_graph_is_unchanged_by_the_new_argument(self, tmp_path):
         jsps = tmp_path / "web"
         _view(jsps, "a.xhtml", '<h:inputText value="#{varRow.field}"/>')
-        args = dict(
+        call_graph = _call_graph(tmp_path)
+        registry = _registry(tmp_path, {})
+        without = run(
             jsps=jsps,
-            call_graph_path=_call_graph(tmp_path),
-            bean_registry=_registry(tmp_path, {}),
+            call_graph_path=call_graph,
+            bean_registry=registry,
             on_unresolved="skip",
         )
-        without = run(**args)
-        with_output = run(**args, unresolved_output=tmp_path / "u.json")
+        with_output = run(
+            jsps=jsps,
+            call_graph_path=call_graph,
+            bean_registry=registry,
+            on_unresolved="skip",
+            unresolved_output=tmp_path / "u.json",
+        )
         assert without == with_output

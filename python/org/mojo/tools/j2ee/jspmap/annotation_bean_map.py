@@ -33,7 +33,9 @@ _SCOPES = {
     "CustomScoped": "custom",
 }
 
-_DEFAULT_SCOPE = "request"  # JSF 2's default for a @ManagedBean with no scope annotation
+_DEFAULT_SCOPE = (
+    "request"  # JSF 2's default for a @ManagedBean with no scope annotation
+)
 
 
 def _simple_name(node) -> str:
@@ -49,7 +51,9 @@ def _annotations(class_node) -> list:
     if modifiers is None:
         return []
     return [
-        c for c in modifiers.named_children if c.type in ("marker_annotation", "annotation")
+        c
+        for c in modifiers.named_children
+        if c.type in ("marker_annotation", "annotation")
     ]
 
 
@@ -88,7 +92,7 @@ def _decapitalize(name: str) -> str:
     comes back unchanged, so `XYValidation` stays itself rather than becoming
     `dMValidation`, which no view binds.
 
-    Untaken by the DEMO corpus -- all 363 of its `@ManagedBean` annotations name their bean
+    Untaken by the corpus this was written against -- all 363 of its `@ManagedBean` annotations name their bean
     explicitly -- so this is right for the next corpus rather than a fix to an emitted
     artifact.
     """
@@ -101,7 +105,11 @@ def _package(root_node) -> str:
     for child in root_node.named_children:
         if child.type == "package_declaration":
             name = next(
-                (c for c in child.named_children if c.type in ("identifier", "scoped_identifier")),
+                (
+                    c
+                    for c in child.named_children
+                    if c.type in ("identifier", "scoped_identifier")
+                ),
                 None,
             )
             if name is not None:
@@ -159,7 +167,7 @@ def _bean_from_class(class_node, package: str) -> tuple[str, BeanInfo] | None:
 
 
 def _beans_in_source(source: bytes) -> dict[str, BeanInfo]:
-    """Top-level classes only. Every live @ManagedBean in the DEMO corpus is on one."""
+    """Top-level classes only. Every live @ManagedBean in the corpus this was written against is on one."""
     root = Parser(_JAVA_LANGUAGE).parse(source).root_node
     package = _package(root)
     return dict(
@@ -178,7 +186,7 @@ def _warn_on_duplicate(name: str, previous: BeanInfo, current: BeanInfo) -> None
     """Two annotated classes claiming one bean name: the later file wins, and says so.
 
     The winner is deterministic, because the walk is over sorted(rglob), but it is decided by
-    filename rather than by intent. In demoofficer two classes in one package,
+    filename rather than by intent. In one production application two classes in one package,
     XYCaseDetails and XYPendingIssueMB, both carry
     @ManagedBean(name = "XYPendingIssueMB"); XYCaseDetails.java sorts first, so it is the
     one dropped, and nothing about the source says that is the right way round. Which of the two
@@ -209,7 +217,10 @@ class AnnotationBeanResolver:
         beans: dict[str, BeanInfo] = {}
         for root in self._source_roots:
             if not root.is_dir():
-                print(f"Warning: source root '{root}' not found, skipping", file=sys.stderr)
+                print(
+                    f"Warning: source root '{root}' not found, skipping",
+                    file=sys.stderr,
+                )
                 continue
             for path in sorted(root.rglob("*.java")):
                 try:

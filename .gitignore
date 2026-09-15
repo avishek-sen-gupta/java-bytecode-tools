@@ -106,3 +106,5 @@ sootup/
 *.iml
 .remember/
 .codex/
+
+.claude/

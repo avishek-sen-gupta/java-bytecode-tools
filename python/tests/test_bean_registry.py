@@ -58,7 +58,9 @@ class TestMergeBeans:
         jsf = {"a": BeanInfo(name="a", fqcn="com.A", scope="request")}
         ann = {"b": BeanInfo(name="b", fqcn="com.B", scope="request")}
         spring = {"c": BeanInfo(name="c", fqcn="com.C", scope="singleton")}
-        result = merge_beans([("jsf", jsf), ("jsf-annotation", ann), ("spring", spring)])
+        result = merge_beans(
+            [("jsf", jsf), ("jsf-annotation", ann), ("spring", spring)]
+        )
         assert set(result) == {"a", "b", "c"}
 
     def test_empty_inputs(self):
@@ -315,8 +317,10 @@ class TestCli:
         assert out["beans"]["dup"]["source"] == "jsf"
         assert out["metadata"]["collision_count"] == 1
 
-    def test_no_configs_found_exits_with_nothing_to_register(self, tmp_path, monkeypatch):
-        """Its own status, not 1: trace_pipeline's views stage writes an empty registry on this one
+    def test_no_configs_found_exits_with_nothing_to_register(
+        self, tmp_path, monkeypatch
+    ):
+        """Its own status, not 1: the downstream trace pipeline's views stage writes an empty registry on this one
         and stops on every other nonzero code, which is how a crash stays visible."""
         webinf = tmp_path / "WEB-INF"
         webinf.mkdir()
@@ -432,8 +436,7 @@ class TestSourceRootsCli:
     """--source-roots registers annotated beans, and faces-config still overrides them."""
 
     def _faces_config(self, path, name, fqcn):
-        path.write_text(
-            textwrap.dedent(f"""\
+        path.write_text(textwrap.dedent(f"""\
                 <?xml version="1.0"?>
                 <faces-config>
                   <managed-bean>
@@ -442,12 +445,10 @@ class TestSourceRootsCli:
                     <managed-bean-scope>session</managed-bean-scope>
                   </managed-bean>
                 </faces-config>
-            """)
-        )
+            """))
 
     def _web_xml(self, web_inf, faces_config_name):
-        (web_inf / "web.xml").write_text(
-            textwrap.dedent(f"""\
+        (web_inf / "web.xml").write_text(textwrap.dedent(f"""\
                 <?xml version="1.0"?>
                 <web-app>
                   <context-param>
@@ -455,8 +456,7 @@ class TestSourceRootsCli:
                     <param-value>/WEB-INF/{faces_config_name}</param-value>
                   </context-param>
                 </web-app>
-            """)
-        )
+            """))
 
     def _annotated(self, src, rel, body):
         path = src / rel
@@ -469,22 +469,29 @@ class TestSourceRootsCli:
         self._faces_config(web_inf / "faces-config.xml", "xmlBean", "com.XmlBean")
         self._web_xml(web_inf, "faces-config.xml")
         src = tmp_path / "src"
-        self._annotated(src, "com/AnnBean.java", """\
+        self._annotated(
+            src,
+            "com/AnnBean.java",
+            """\
             package com;
 
             @ManagedBean(name = "annBean")
             @SessionScoped
             public class AnnBean {
             }
-        """)
+        """,
+        )
         out = tmp_path / "beans.json"
         monkeypatch.setattr(
             "sys.argv",
             [
                 "bean-registry",
-                "--web-xml", str(web_inf / "web.xml"),
-                "--source-roots", str(src),
-                "--output", str(out),
+                "--web-xml",
+                str(web_inf / "web.xml"),
+                "--source-roots",
+                str(src),
+                "--output",
+                str(out),
             ],
         )
         br_main()
@@ -495,7 +502,11 @@ class TestSourceRootsCli:
             "source": "jsf-annotation",
         }
         assert data["beans"]["xmlBean"]["source"] == "jsf"
-        assert data["metadata"]["counts"] == {"jsf": 1, "jsf-annotation": 1, "spring": 0}
+        assert data["metadata"]["counts"] == {
+            "jsf": 1,
+            "jsf-annotation": 1,
+            "spring": 0,
+        }
 
     def test_faces_config_overrides_the_annotation(self, tmp_path, monkeypatch):
         web_inf = tmp_path / "WebContent" / "WEB-INF"
@@ -503,22 +514,29 @@ class TestSourceRootsCli:
         self._faces_config(web_inf / "faces-config.xml", "dup", "com.FromXml")
         self._web_xml(web_inf, "faces-config.xml")
         src = tmp_path / "src"
-        self._annotated(src, "com/Dup.java", """\
+        self._annotated(
+            src,
+            "com/Dup.java",
+            """\
             package com;
 
             @ManagedBean(name = "dup")
             @RequestScoped
             public class Dup {
             }
-        """)
+        """,
+        )
         out = tmp_path / "beans.json"
         monkeypatch.setattr(
             "sys.argv",
             [
                 "bean-registry",
-                "--web-xml", str(web_inf / "web.xml"),
-                "--source-roots", str(src),
-                "--output", str(out),
+                "--web-xml",
+                str(web_inf / "web.xml"),
+                "--source-roots",
+                str(src),
+                "--output",
+                str(out),
             ],
         )
         br_main()
@@ -531,13 +549,17 @@ class TestSourceRootsCli:
 
     def test_source_roots_alone_is_enough(self, tmp_path, monkeypatch):
         src = tmp_path / "src"
-        self._annotated(src, "com/Only.java", """\
+        self._annotated(
+            src,
+            "com/Only.java",
+            """\
             package com;
 
             @ManagedBean(name = "only")
             public class Only {
             }
-        """)
+        """,
+        )
         out = tmp_path / "beans.json"
         monkeypatch.setattr(
             "sys.argv",
@@ -547,7 +569,9 @@ class TestSourceRootsCli:
         data = json.loads(out.read_text())
         assert data["beans"]["only"]["source"] == "jsf-annotation"
 
-    def test_no_inputs_at_all_still_exits_nothing_to_register(self, tmp_path, monkeypatch):
+    def test_no_inputs_at_all_still_exits_nothing_to_register(
+        self, tmp_path, monkeypatch
+    ):
         """--source-roots is what usually keeps this branch out of reach; without it, and with
         nothing in the web.xml either, there is genuinely nothing to register."""
         web_inf = tmp_path / "WEB-INF"

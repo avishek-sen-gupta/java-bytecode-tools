@@ -54,7 +54,9 @@ class TestReadNodes:
             edge_line(EdgeKind.CALL, 3, 2, 1),
             _inv(3),
         ]
-        paired = [(node["id"], [e["to"] for e in edges]) for node, edges in read_nodes(lines)]
+        paired = [
+            (node["id"], [e["to"] for e in edges]) for node, edges in read_nodes(lines)
+        ]
         assert paired == [(1, []), (2, []), (3, [1, 2])]
 
     def test_drops_edges_once_their_source_node_arrives(self):
@@ -63,7 +65,11 @@ class TestReadNodes:
 
     def test_yields_a_payload_node_with_no_edges(self):
         lines = [
-            node_line(NodeKind.SQL, 1, {"line": 30, "method": "prepareStatement", "text": "select 1"}),
+            node_line(
+                NodeKind.SQL,
+                1,
+                {"line": 30, "method": "prepareStatement", "text": "select 1"},
+            ),
             edge_line(EdgeKind.EMITS, 2, 1, 4),
             _inv(2),
         ]

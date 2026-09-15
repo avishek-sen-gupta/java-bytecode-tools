@@ -31,13 +31,16 @@ def rehydrate(lines: Iterable[str]) -> dict:
 
 def _nest(node: dict, nodes: dict, edges: dict) -> dict:
     by_slot = {
-        e["slot"]: e["to"] for e in edges.get(node["id"], []) if e["e"] == EdgeKind.CALL.value
+        e["slot"]: e["to"]
+        for e in edges.get(node["id"], [])
+        if e["e"] == EdgeKind.CALL.value
     }
     return {
         "method": node["method"],
         "exitKind": node["exitKind"],
         "body": [
-            _item(item, index, by_slot, nodes, edges) for index, item in enumerate(node["body"])
+            _item(item, index, by_slot, nodes, edges)
+            for index, item in enumerate(node["body"])
         ],
     }
 

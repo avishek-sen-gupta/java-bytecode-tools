@@ -5,7 +5,12 @@ from tests.rehydrate import rehydrate
 
 METHOD = {"cls": "demo.C", "method": "m", "desc": "()V"}
 CALLEE = {"cls": "demo.D", "method": "n", "desc": "()V"}
-CALL_ITEM = {"what": "call", "line": 5, "site": 1, "target": {"cls": "demo/D", "method": "n", "desc": "()V"}}
+CALL_ITEM = {
+    "what": "call",
+    "line": 5,
+    "site": 1,
+    "target": {"cls": "demo/D", "method": "n", "desc": "()V"},
+}
 STEP_ITEM = {"what": "step", "line": 4, "site": 0}
 
 
@@ -13,7 +18,13 @@ def _inv(node_id, method, body, depth=0, file="C.java"):
     return node_line(
         NodeKind.INVOCATION,
         node_id,
-        {"depth": depth, "method": method, "file": file, "exitKind": "normal", "body": body},
+        {
+            "depth": depth,
+            "method": method,
+            "file": file,
+            "exitKind": "normal",
+            "body": body,
+        },
     )
 
 
@@ -31,7 +42,12 @@ def test_nests_a_callee_at_the_call_item_its_edge_names():
                 "exitKind": "normal",
                 "body": [
                     STEP_ITEM,
-                    {**CALL_ITEM, "callees": [{"method": CALLEE, "exitKind": "normal", "body": []}]},
+                    {
+                        **CALL_ITEM,
+                        "callees": [
+                            {"method": CALLEE, "exitKind": "normal", "body": []}
+                        ],
+                    },
                 ],
             }
         ],

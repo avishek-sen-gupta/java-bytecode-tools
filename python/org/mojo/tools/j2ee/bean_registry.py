@@ -11,7 +11,6 @@ from org.mojo.tools.j2ee.jspmap.protocols import BeanInfo
 from org.mojo.tools.j2ee.jspmap.spring_bean_map import SpringBeanResolver
 from org.mojo.tools.j2ee.jspmap.web_xml_parser import parse_web_xml
 
-
 # Lower wins. jsf first because JSF 2 says an XML <managed-bean> entry overrides the
 # annotation on the same name; spring last because DelegatingVariableResolver consults the
 # JSF context before the Spring one.
@@ -20,7 +19,7 @@ _PRIORITY = {"jsf": 0, "jsf-annotation": 1, "spring": 2}
 # The exit status for "there was nothing to register", which is a fact about the application
 # rather than a failure: no faces-config, no Spring context and no source roots to scan. Its
 # own status because every other failure -- a truncated faces-config.xml raising ParseError,
-# say -- exits 1, and trace_pipeline's `views` stage reads this number to tell the two apart: on
+# say -- exits 1, and the downstream trace pipeline's `views` stage reads this number to tell the two apart: on
 # this one it writes an empty registry and carries on, on anything else it stops. Changing it
 # is changing that contract.
 NOTHING_TO_REGISTER = 3
@@ -141,15 +140,19 @@ def main() -> None:
     all_spring = _dedup_paths(discovered_spring + explicit_spring)
 
     if faces_config_path == "" and not all_spring and not source_roots:
-        print("Error: no JSF or Spring configs and no source roots found", file=sys.stderr)
+        print(
+            "Error: no JSF or Spring configs and no source roots found", file=sys.stderr
+        )
         sys.exit(NOTHING_TO_REGISTER)
 
     sources: Sources = [
         (
             "jsf",
-            JsfBeanResolver(faces_config_path).resolve()
-            if isinstance(faces_config_path, Path)
-            else {},
+            (
+                JsfBeanResolver(faces_config_path).resolve()
+                if isinstance(faces_config_path, Path)
+                else {}
+            ),
         ),
         ("jsf-annotation", AnnotationBeanResolver(source_roots).resolve()),
         ("spring", SpringBeanResolver(all_spring).resolve() if all_spring else {}),

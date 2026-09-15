@@ -27,7 +27,9 @@ jobs:
         run: cd java && mvn -q package -DskipTests
 
       - name: Sync Python
-        run: cd python && uv sync -q
+        run: |
+          (cd python && uv sync -q)
+          (cd ui && uv sync -q)
 
       - name: Black (check)
         run: cd python && uv run black --check .

@@ -97,3 +97,5 @@ fileignoreconfig:
     checksum: 33fc84c6559e3b8481a2196c45b8bb71b46d5b7507cf87e4180463e3306970ea
   - filename: docs/superpowers/specs/2026-09-19-buildcg-to-backward-slice-design.md
     checksum: c55ecf137be5cdf78ed2e097d9e2308dbb3229d050bd30d17b822e85f11beb17
+  - filename: docs/superpowers/plans/2026-09-19-buildcg-to-backward-slice.md
+    checksum: ccc167aa88625619969c89d665595d0d6fa6d69a016eba8f55f2e40c8e6ef3b4

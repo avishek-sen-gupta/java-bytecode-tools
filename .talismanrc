@@ -95,3 +95,5 @@ fileignoreconfig:
     checksum: d0e07a9d953ec1144c5413798675e1e544a3dad08e6a255d629a656b0cac7db6
   - filename: docs/tools/reindex.md
     checksum: 33fc84c6559e3b8481a2196c45b8bb71b46d5b7507cf87e4180463e3306970ea
+  - filename: docs/superpowers/specs/2026-09-19-buildcg-to-backward-slice-design.md
+    checksum: c55ecf137be5cdf78ed2e097d9e2308dbb3229d050bd30d17b822e85f11beb17

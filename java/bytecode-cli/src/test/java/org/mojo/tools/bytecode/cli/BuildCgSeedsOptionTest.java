@@ -112,6 +112,42 @@ class BuildCgSeedsOptionTest {
   }
 
   @Test
+  void aSeedFileMatchingNothingFailsWithoutAStackTrace() throws Exception {
+    // A typo'd class name is USER INPUT, not a defect. buildcg-to was fixed for this (afa8257);
+    // buildcg kept printing a stack trace after its own Error: line, which tells a user who
+    // mistyped a seed that the TOOL is broken.
+    Path out = tmp.resolve("unmatched.json");
+    Path seeds = seedFile("com.example.app.NoSuchClassAtAll");
+
+    String stderr =
+        runCapturingStderr(() -> assertNotEquals(0, runBuildCg(out, "--seeds", seeds.toString())));
+
+    assertTrue(
+        stderr.contains("no root matched"), "the message must say what went wrong: " + stderr);
+    assertFalse(
+        stderr.contains("\tat "), "a user-input error must not print a stack trace: " + stderr);
+  }
+
+  @Test
+  void aFromClassThatDoesNotExistFailsWithoutAStackTrace() throws Exception {
+    // The same user error as an unmatched seed, by a different route: MethodResolver's "not found"
+    // failures are bad arguments, not defects, and must read that way.
+    Path out = tmp.resolve("nosuch.json");
+
+    String stderr =
+        runCapturingStderr(
+            () ->
+                assertNotEquals(
+                    0,
+                    runBuildCg(
+                        out, "--from", "com.example.app.NoSuchClassAtAll", "--from-method", "go")));
+
+    assertTrue(stderr.contains("Class not found"), "the message must name the class: " + stderr);
+    assertFalse(
+        stderr.contains("\tat "), "a user-input error must not print a stack trace: " + stderr);
+  }
+
+  @Test
   void seedsAndFromAreMutuallyExclusive() throws Exception {
     Path out = tmp.resolve("both.json");
     Path seeds = seedFile(CONTROLLER);

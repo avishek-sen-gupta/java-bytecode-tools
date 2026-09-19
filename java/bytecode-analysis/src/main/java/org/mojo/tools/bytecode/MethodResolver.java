@@ -28,14 +28,14 @@ class MethodResolver {
     ClassType type = view.getIdentifierFactory().getClassType(className);
     Optional<JavaSootClass> clsOpt = view.getClass(type);
     if (clsOpt.isEmpty()) {
-      throw new RuntimeException("Class not found: " + className);
+      throw new IllegalArgumentException("Class not found: " + className);
     }
     List<SootMethod> matches =
         clsOpt.get().getMethods().stream()
             .filter(m -> m.getName().equals(methodName) && m.hasBody())
             .collect(Collectors.toList());
     if (matches.isEmpty()) {
-      throw new RuntimeException("No method named '" + methodName + "' in " + className);
+      throw new IllegalArgumentException("No method named '" + methodName + "' in " + className);
     }
     if (matches.size() > 1) {
       StringBuilder sb = new StringBuilder();
@@ -56,7 +56,7 @@ class MethodResolver {
         sb.append("  ").append(m.getSignature()).append(" (line ").append(lineStart).append(")\n");
       }
       sb.append("Use --from-line to disambiguate.");
-      throw new RuntimeException(sb.toString());
+      throw new IllegalArgumentException(sb.toString());
     }
     return matches.get(0);
   }
@@ -66,11 +66,11 @@ class MethodResolver {
     ClassType type = view.getIdentifierFactory().getClassType(className);
     Optional<JavaSootClass> clsOpt = view.getClass(type);
     if (clsOpt.isEmpty()) {
-      throw new RuntimeException("Class not found: " + className);
+      throw new IllegalArgumentException("Class not found: " + className);
     }
     List<SootMethod> methods = findMethodsContainingLine(clsOpt.get(), line);
     if (methods.isEmpty()) {
-      throw new RuntimeException("No method containing line " + line + " in " + className);
+      throw new IllegalArgumentException("No method containing line " + line + " in " + className);
     }
     return methods.get(0);
   }
@@ -155,7 +155,7 @@ class MethodResolver {
     return Optional.of(methodSignature.substring(1, colonIndex));
   }
 
-  private RuntimeException methodNotFound(String methodSignature) {
-    return new RuntimeException("Method not found: " + methodSignature);
+  private IllegalArgumentException methodNotFound(String methodSignature) {
+    return new IllegalArgumentException("Method not found: " + methodSignature);
   }
 }

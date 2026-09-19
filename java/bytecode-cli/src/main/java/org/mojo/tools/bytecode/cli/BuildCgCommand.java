@@ -8,11 +8,15 @@ import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.mojo.tools.bytecode.BytecodeTracer;
 import org.mojo.tools.bytecode.CallGraphBuilder;
 import org.mojo.tools.bytecode.cli.output.CallGraphJsonWriter;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
+import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
+import picocli.CommandLine.ParameterException;
+import picocli.CommandLine.Spec;
 
 @Command(
     name = "buildcg",
@@ -70,26 +74,14 @@ class BuildCgCommand extends BaseCommand {
 
   @Mixin RootOptions root;
 
+  @Spec CommandSpec spec;
+
   @Override
   public void run() {
     try {
-      root.validate();
-      if (seeds != null && root.isRooted()) {
-        throw new IllegalArgumentException("--seeds and --from are mutually exclusive");
-      }
-      if (dispatchScope == DispatchScope.project && parent.prefixes.isEmpty()) {
-        throw new IllegalArgumentException(
-            "--dispatch-scope project requires at least one --prefix");
-      }
+      validateOptions();
       var tracer = createTracer(dispatchScope == DispatchScope.project);
-      List<String> rootSpecs =
-          seeds != null
-              ? readSeeds(seeds)
-              : root.isRooted()
-                  ? List.of(root.resolve(tracer).getSignature().toString())
-                  : List.of();
-      CallGraphBuilder.CallGraphResult result =
-          new CallGraphBuilder(tracer).buildCallGraph(rootSpecs);
+      CallGraphBuilder.CallGraphResult result = buildGraph(tracer);
       CallGraphJsonWriter writer = new CallGraphJsonWriter();
       if (output != null) {
         Path parentDir = output.getParent();
@@ -106,9 +98,46 @@ class BuildCgCommand extends BaseCommand {
         }
         System.out.println();
       }
+    } catch (ParameterException e) {
+      throw e;
     } catch (Exception e) {
       System.err.println("Error: " + e.getMessage());
       throw new RuntimeException(e.getMessage(), e);
+    }
+  }
+
+  private void validateOptions() {
+    try {
+      root.validate();
+    } catch (IllegalArgumentException e) {
+      throw new ParameterException(spec.commandLine(), e.getMessage());
+    }
+    if (seeds != null && root.isRooted()) {
+      throw new ParameterException(spec.commandLine(), "--seeds and --from are mutually exclusive");
+    }
+    if (dispatchScope == DispatchScope.project && parent.prefixes.isEmpty()) {
+      throw new ParameterException(
+          spec.commandLine(), "--dispatch-scope project requires at least one --prefix");
+    }
+  }
+
+  /**
+   * A seed file with nothing usable in it, a {@code --from} naming no such method, and a spec list
+   * matching nothing are all USER INPUT, not defects: {@link ParameterException} is picocli's idiom
+   * for that, and its handler prints the message with no stack trace. Anything else -- a SootUp
+   * failure, an I/O error -- is a genuine defect and must stay loud.
+   */
+  private CallGraphBuilder.CallGraphResult buildGraph(BytecodeTracer tracer) throws IOException {
+    try {
+      List<String> rootSpecs =
+          seeds != null
+              ? readSeeds(seeds)
+              : root.isRooted()
+                  ? List.of(root.resolve(tracer).getSignature().toString())
+                  : List.of();
+      return new CallGraphBuilder(tracer).buildCallGraph(rootSpecs);
+    } catch (IllegalArgumentException e) {
+      throw new ParameterException(spec.commandLine(), e.getMessage());
     }
   }
 

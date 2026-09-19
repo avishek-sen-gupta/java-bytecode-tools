@@ -140,6 +140,42 @@ class TestFormatFrames:
         result = format_frames(data)
         assert "com.example.App" in result
 
+    def test_backward_slice_note_is_rendered_when_a_node_carries_it(self):
+        """`calltree.build_frames_graph` stamps a `note` on every node of a backward-sliced
+        graph (`seededTo` present). frames-print is the only human renderer of this payload,
+        so if it does not surface that note in its OUTPUT, a user sees a chain presented as
+        fully expanded -- exactly the trap the marker exists to prevent. Assert on the
+        rendered string, not on the dict key, since that key already existed unrendered.
+        """
+        from org.mojo.tools.calltree import BACKWARD_SLICE_NOTE
+        from org.mojo.tools.frames_print import format_frames
+
+        annotated_nodes = {
+            sig: {**node, "note": BACKWARD_SLICE_NOTE} for sig, node in NODES.items()
+        }
+        data = {
+            "nodes": annotated_nodes,
+            "calls": CALLS,
+            "metadata": {
+                "tool": "calltree",
+                "toClass": "com.example.Dao",
+                "toLine": 55,
+            },
+        }
+        result = format_frames(data)
+        assert BACKWARD_SLICE_NOTE in result
+
+    def test_no_backward_slice_note_when_no_node_carries_it(self):
+        from org.mojo.tools.frames_print import format_frames
+
+        data = {
+            "nodes": NODES,
+            "calls": CALLS,
+            "metadata": {"tool": "frames", "toClass": "com.example.Dao", "toLine": 55},
+        }
+        result = format_frames(data)
+        assert "backward slice" not in result
+
 
 class TestRepeatedCallSitesInAChain:
     """calltree emits one edge per invoke STATEMENT, so a caller that invokes a callee four

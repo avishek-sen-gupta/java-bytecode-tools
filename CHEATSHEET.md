@@ -73,6 +73,33 @@ Notes:
 - `--seeds` and `--from` are mutually exclusive; `--dispatch-scope project` needs a `--prefix`
 - Rebuild when compiled classes change
 
+### `buildcg-to` — Build a backward-sliced call graph
+
+Answers "what reaches this target?" without building the whole-program graph (see
+[docs/tools/buildcg-to.md](docs/tools/buildcg-to.md)):
+
+```bash
+$B buildcg-to --to '<com.example.app.BwSink: java.lang.String record(java.lang.String)>' \
+  --output backward-cg.json
+```
+
+Target every (backward-reachable) method of a class, or many targets from a file — `--to` and
+`--to-seeds` are additive, unlike `buildcg`'s `--seeds`/`--from`:
+
+```bash
+$B buildcg-to --to com.example.app.BwSink --to-seeds targets.txt --output backward-cg.json
+```
+
+Notes:
+
+- Output has the same schema as `buildcg`, plus `seededTo` naming the resolved targets; carries
+  **path edges only** (a caller's non-path call sites are absent)
+- Backward queries (`calltree --to-class`/`--to-method`) work from any method present in the
+  output, not just the targets it was built for; forward queries are refused
+- A `<clinit>` target returns fewer callers than whole-program `buildcg` — SootUp's edges into a
+  static initialiser never go through invoke resolution, so the backward walk can't see them
+- The search is unbounded; per-level frontier sizes are logged
+
 ### `dump` — List methods and line ranges
 
 Basic:

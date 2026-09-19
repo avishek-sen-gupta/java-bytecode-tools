@@ -135,6 +135,17 @@ def seeded_from(cg_data: Mapping[str, object]) -> list[str]:
     return list(roots) if isinstance(roots, list) else []
 
 
+def seeded_to(cg_data: Mapping[str, object]) -> list[str]:
+    """The targets a backward slice was built for. Empty means the graph is not backward-sliced.
+
+    `seededFrom` and `seededTo` are mutually exclusive -- a graph carries at most one of them.
+    A `seededTo` graph holds PATH EDGES ONLY: edges that lie on some path to a target, not a
+    method's full callee set.
+    """
+    targets = cg_data.get("seededTo", [])
+    return list(targets) if isinstance(targets, list) else []
+
+
 def assert_can_answer(cg_data: Mapping[str, object], root_sig: str) -> None:
     """Refuse a query this call graph cannot answer.
 
@@ -145,6 +156,17 @@ def assert_can_answer(cg_data: Mapping[str, object], root_sig: str) -> None:
     has no callees is absent from `callees`, and so is a method CHA never explored -- the two
     are indistinguishable in the output, so a reachability check silently passes the second.
     """
+    targets = seeded_to(cg_data)
+    if targets:
+        raise ValueError(
+            "this call graph is backward-sliced (seededTo) to\n  "
+            + "\n  ".join(targets)
+            + "\nIt holds path edges only, not full callee sets, so a forward query rooted at\n"
+            f"  {root_sig}\n"
+            "would silently omit real callees. Use calltree --to for a backward query, or "
+            "re-run buildcg for a forward-capable graph."
+        )
+
     roots = seeded_from(cg_data)
     if not roots or root_sig in roots:
         return
@@ -159,10 +181,18 @@ def assert_can_answer(cg_data: Mapping[str, object], root_sig: str) -> None:
 def assert_not_backward_on_seeded(
     cg_data: Mapping[str, object], wants_backward: bool
 ) -> None:
-    """Backward queries need a whole-program graph: a root-seeded one only sees the callers
-    its seed root reached, so `who calls X` would return a truncated, plausible answer.
+    """Backward queries need a whole-program graph OR a `seededTo` backward slice: a
+    `seededFrom`-rooted one only sees the callers its seed root reached, so `who calls X`
+    would return a truncated, plausible answer.
+
+    A `seededTo` graph is COMPLETE for any backward query rooted at a method it knows about:
+    if M is in the slice, M reaches a target, so every caller of M also reaches that target and
+    is in the slice too. A backward slice is exactly what a backward query wants, so it returns
+    early rather than refusing.
     """
     if not wants_backward:
+        return
+    if seeded_to(cg_data):
         return
     roots = seeded_from(cg_data)
     if not roots:
@@ -345,18 +375,35 @@ def enumerate_chains(
     return results
 
 
+BACKWARD_SLICE_NOTE = "backward slice — non-path calls omitted"
+
+
+def _with_backward_slice_note(node: dict, backward_sliced: bool) -> dict:
+    if not backward_sliced:
+        return node
+    return {**node, "note": BACKWARD_SLICE_NOTE}
+
+
 def build_frames_graph(
     chains: list[list[str]],
     callsites: CallSites,
     method_lines: dict[str, dict],
+    backward_sliced: bool = False,
 ) -> tuple[dict[str, dict], list[dict]]:
     """Build flat nodes+calls from a list of [root, ..., target] sig chains.
 
     One edge per invoke STATEMENT, so the dedup key is (caller, callee, stmtId): a chain
     that passes through a caller which invokes the callee four times yields four edges.
+
+    `backward_sliced` announces, on every node, that only path edges to the target are
+    present -- a node here can have real callees this graph omits, and a consumer rendering
+    "children" must not present it as fully expanded.
     """
     all_sigs = {sig for chain in chains for sig in chain}
-    nodes: dict[str, dict] = {sig: _node_entry(sig, method_lines) for sig in all_sigs}
+    nodes: dict[str, dict] = {
+        sig: _with_backward_slice_note(_node_entry(sig, method_lines), backward_sliced)
+        for sig in all_sigs
+    }
     calls: list[dict] = []
     seen_edges: set[tuple[str, str, str]] = set()
     for chain in chains:
@@ -435,11 +482,25 @@ def main() -> None:
 
 
 def _not_found_message(cls: str, method: str, cg_data: Mapping[str, object]) -> str:
-    """The plain 'not found' message, unless the graph is root-seeded -- in which case the
-    common misuse is querying a root the seed never reached, not a typo'd class/method. The
-    method genuinely exists; the GRAPH doesn't have it. Say so, or the user hunts for a typo
-    that isn't there."""
+    """The plain 'not found' message, unless the graph is root-seeded or backward-sliced -- in
+    which case the common misuse is asking the graph a question its shape cannot answer, not a
+    typo'd class/method. The method genuinely exists; the GRAPH doesn't have it. Say so, or the
+    user hunts for a typo that isn't there.
+
+    A `--from` root missing from a `seededTo` graph's `callees` keys is the COMMON case -- that
+    graph holds path edges to its targets only, not a full forward index -- and `find_target_sig`
+    fails before `assert_can_answer` ever runs, so this is the only place that failure is caught.
+    """
     plain = f"ERROR: method '{method}' not found in '{cls}'"
+    targets = seeded_to(cg_data)
+    if targets:
+        return (
+            f"{plain} in this call graph.\n"
+            "This call graph is backward-sliced (seededTo) to\n  "
+            + "\n  ".join(targets)
+            + "\nIt holds path edges only, not a full forward index, so it may not include "
+            "your entry point. Re-run buildcg for a forward-capable graph."
+        )
     roots = seeded_from(cg_data)
     if not roots:
         return plain
@@ -496,7 +557,9 @@ def _run_query(
                 f"ERROR: could not enumerate chains to '{target_sig}'", file=sys.stderr
             )
             sys.exit(1)
-        nodes, calls = build_frames_graph(chains, callsites, method_lines)
+        nodes, calls = build_frames_graph(
+            chains, callsites, method_lines, backward_sliced=bool(seeded_to(cg_data))
+        )
         metadata: dict = {
             "tool": "calltree",
             "toClass": args.to_cls,

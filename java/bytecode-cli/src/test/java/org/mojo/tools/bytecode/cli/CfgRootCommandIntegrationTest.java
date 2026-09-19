@@ -640,4 +640,39 @@ class CfgRootCommandIntegrationTest {
             CONTROLLER_CLASS,
             CONTROLLER_METHOD));
   }
+
+  /**
+   * cfg-root walks forward only, and a {@code seededTo} graph holds path edges to its targets, not
+   * a method's full callee set -- a forward trace over it would silently omit real callees. Refuse
+   * outright, the same way an unrelated {@code seededFrom} root is refused above.
+   */
+  @Test
+  void cfgRootRefusesABackwardSlicedGraph() throws Exception {
+    Path backwardSliced = outputDir.resolve("backward-sliced-cg.json");
+    Files.writeString(
+        backwardSliced,
+        """
+        {
+          "seededTo": ["%s"],
+          "callees": {}, "callsites": {}, "methodLines": {}
+        }
+        """
+            .formatted(ORDER_SERVICE_SIG));
+
+    ByteArrayOutputStream captured = new ByteArrayOutputStream();
+    PrintStream originalErr = System.err;
+    int exit;
+    try {
+      System.setErr(new PrintStream(captured));
+      exit =
+          runCfgRootRooted(
+              backwardSliced, outputDir.resolve("out.json"), CONTROLLER_CLASS, CONTROLLER_METHOD);
+    } finally {
+      System.setErr(originalErr);
+    }
+    String stderr = captured.toString();
+
+    assertNotEquals(0, exit, "cfg-root must refuse a backward-sliced call graph");
+    assertTrue(stderr.contains("backward-sliced"), stderr);
+  }
 }

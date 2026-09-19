@@ -173,3 +173,18 @@ it cannot answer rather than silently returning a truncated result:
 
 A whole-program graph (no `seededFrom` key) answers any query, exactly as before this guard
 existed.
+
+## Backward-sliced call graphs
+
+See [`buildcg`](buildcg.md#seededto--backward-slices-and-the-three-graph-states) for what
+`seededTo` means. A `seededTo` graph is the mirror image of a `seededFrom` one:
+
+- **`--to-class`/`--to-method`** (backward queries) → **allowed**. The guard is presence in
+  `callees`, not presence in `seededTo` itself: a `seededTo` graph is complete for any backward
+  query rooted at a method it knows about, because every caller of a method already in the slice
+  also reaches the same target. A rendering of the result always announces itself, since
+  `seededTo`'s callees are path edges only, not any method's full callee set:
+  [`frames-print`](frames-print.md) prints `backward slice — non-path calls omitted` once in the
+  header of its output whenever any node in the graph carries the annotation.
+- **`--from-class`/`--from-method`** (forward queries, including bidirectional) → refused. A
+  `seededTo` graph has no full callee sets to walk forward over.

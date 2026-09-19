@@ -39,10 +39,15 @@ public class CallGraphBuilder {
 
   private final BytecodeTracer tracer;
   private final StmtAnalyzer stmtAnalyzer;
+  private final MethodSpecResolver specResolver;
 
   public CallGraphBuilder(BytecodeTracer tracer) {
     this.tracer = tracer;
     this.stmtAnalyzer = tracer != null ? tracer.getStmtAnalyzer() : new StmtAnalyzer();
+    this.specResolver =
+        new MethodSpecResolver(
+            MethodSpecResolver.SpecKind.ROOT,
+            MethodSpecResolver.ClassExpansion.EVERY_DECLARED_METHOD);
   }
 
   public record MethodLineRange(int lineStart, int lineEnd) {}
@@ -86,15 +91,23 @@ public class CallGraphBuilder {
    * assumed "the first entry is the lowest line" is precisely how 14,039 wrong line numbers shipped
    * (66c49d7), back when this sorted by stmtId string and '#s10' preceded '#s3'.
    */
-  private static final Comparator<CallSiteRef> CALL_SITE_ORDER =
+  static final Comparator<CallSiteRef> CALL_SITE_ORDER =
       Comparator.comparing(CallSiteRef::line, Comparator.nullsLast(Comparator.naturalOrder()))
           .thenComparing(CallSiteRef::stmtId, Comparator.nullsLast(Comparator.naturalOrder()));
 
+  /**
+   * {@code seededFrom} and {@code seededTo} are MUTUALLY EXCLUSIVE, and at most one is non-empty. A
+   * forward build fills {@code seededFrom} with the roots CHA was seeded from; {@link
+   * BackwardCallGraphBuilder} fills {@code seededTo} with the targets a backward slice was walked
+   * to. Both empty means whole-program. {@code seededTo} being non-empty additionally announces
+   * that the graph carries PATH EDGES ONLY: a caller's calls that do not reach a target are absent.
+   */
   public record CallGraphResult(
       Map<String, List<String>> graph,
       Map<String, Map<String, List<CallSiteRef>>> callsites,
       Map<String, MethodLineRange> methodLines,
-      List<String> seededFrom) {}
+      List<String> seededFrom,
+      List<String> seededTo) {}
 
   record BodyExtras(Map<String, MethodLineRange> methodLines, Set<String> bridgeSigs) {}
 
@@ -163,7 +176,8 @@ public class CallGraphBuilder {
         graph,
         Collections.unmodifiableMap(callsites),
         Collections.unmodifiableMap(extras.methodLines()),
-        rootSpecs.isEmpty() ? List.of() : cha.entryPoints());
+        rootSpecs.isEmpty() ? List.of() : cha.entryPoints(),
+        List.of());
   }
 
   /**
@@ -182,15 +196,16 @@ public class CallGraphBuilder {
             .map(m -> m.getSignature().toString())
             .collect(Collectors.toSet());
 
-    List<MethodSignature> allProjectMethods =
-        projectClasses.stream()
-            .flatMap(c -> c.getMethods().stream())
-            .filter(m -> m.hasBody() && !m.isAbstract())
-            .map(SootMethod::getSignature)
-            .collect(Collectors.toList());
-
     List<MethodSignature> entryPoints =
-        rootSpecs.isEmpty() ? allProjectMethods : resolveEntryPoints(allProjectMethods, rootSpecs);
+        rootSpecs.isEmpty()
+            ? specResolver.everyProjectMethod(projectClasses)
+            : specResolver.resolve(projectClasses, rootSpecs);
+    if (!rootSpecs.isEmpty()) {
+      log.info(
+          "[buildcg] Root-seeded CHA: {} spec(s) -> {} entry point(s)",
+          rootSpecs.size(),
+          entryPoints.size());
+    }
 
     log.info("[buildcg] Running CHA with {} entry point(s)...", entryPoints.size());
     CallGraph cg = new ClassHierarchyAnalysisAlgorithm(tracer.getView()).initialize(entryPoints);
@@ -248,64 +263,6 @@ public class CallGraphBuilder {
 
     return new ChaResult(
         graph, callsites, entryPoints.stream().map(MethodSignature::toString).sorted().toList());
-  }
-
-  /**
-   * Resolves root specs to entry-point method signatures. A spec is either a full method signature
-   * or a class FQCN standing for every non-abstract, body-bearing method that class declares.
-   *
-   * <p>Specs are matched against the project methods, so a spec naming a class outside {@code
-   * --prefix} resolves to nothing — deliberately, since CHA cannot seed from a method whose body
-   * the view will not convert. A spec that matches nothing is a WARNING, not a failure: seeding is
-   * normally driven by a generated list (every class in an application's own jars, say), and one
-   * interface-only or fully abstract class in it must not sink the run. Only an entirely empty
-   * result throws, because that graph would answer nothing.
-   */
-  private static List<MethodSignature> resolveEntryPoints(
-      List<MethodSignature> allProjectMethods, List<String> rootSpecs) {
-    Map<String, List<MethodSignature>> byClass = new HashMap<>();
-    Map<String, MethodSignature> bySig = new HashMap<>();
-    for (MethodSignature s : allProjectMethods) {
-      byClass
-          .computeIfAbsent(s.getDeclClassType().getFullyQualifiedName(), k -> new ArrayList<>())
-          .add(s);
-      bySig.put(s.toString(), s);
-    }
-
-    // LinkedHashSet: de-duplicates overlapping specs (a signature plus its own class) while keeping
-    // the caller's order, so seededFrom and the log read the way the spec list was written.
-    Set<MethodSignature> resolved = new LinkedHashSet<>();
-    List<String> unmatched = new ArrayList<>();
-    for (String spec : rootSpecs) {
-      MethodSignature exact = bySig.get(spec);
-      if (exact != null) {
-        resolved.add(exact);
-        continue;
-      }
-      List<MethodSignature> ofClass = byClass.get(spec);
-      if (ofClass != null && !ofClass.isEmpty()) {
-        resolved.addAll(ofClass);
-        continue;
-      }
-      unmatched.add(spec);
-    }
-
-    if (!unmatched.isEmpty()) {
-      log.warn(
-          "[buildcg] {} of {} root spec(s) matched no project method with a body (first few: {})",
-          unmatched.size(),
-          rootSpecs.size(),
-          unmatched.subList(0, Math.min(5, unmatched.size())));
-    }
-    if (resolved.isEmpty()) {
-      throw new IllegalArgumentException(
-          "no root matched a project method with a body; roots given: " + rootSpecs.size());
-    }
-    log.info(
-        "[buildcg] Root-seeded CHA: {} spec(s) -> {} entry point(s)",
-        rootSpecs.size(),
-        resolved.size());
-    return List.copyOf(resolved);
   }
 
   /**

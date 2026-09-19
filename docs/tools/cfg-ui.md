@@ -63,3 +63,8 @@ http://localhost:8080/cfg?class=com.example.Foo&method=bar
   browser: any class, any method, any drilldown link. Handed a root-seeded graph, the server
   refuses to start rather than silently rendering every method outside the seed root's reach with
   zero call candidates and zero drilldown links.
+- `--call-graph` also MUST NOT be a
+  [`seededTo`](buildcg.md#seededto--backward-slices-and-the-three-graph-states) backward-sliced
+  graph, for the same reason: it holds path edges to its targets only, not every method's full
+  callee set, so the server refuses to start rather than rendering everything outside those paths
+  with zero call candidates.

@@ -41,7 +41,8 @@ class CallGraphJsonWriterTest {
     Map<String, CallGraphBuilder.MethodLineRange> methodLines = new LinkedHashMap<>();
     methodLines.put(CALLER, new CallGraphBuilder.MethodLineRange(10, 20));
 
-    return new CallGraphBuilder.CallGraphResult(graph, callsites, methodLines, List.of());
+    return new CallGraphBuilder.CallGraphResult(
+        graph, callsites, methodLines, List.of(), List.of());
   }
 
   // Mirrors BaseCommand.mapper's configuration exactly, since BuildCgCommand streams through
@@ -101,7 +102,7 @@ class CallGraphJsonWriterTest {
     graph.put(CALLER, List.of(CALLEE));
     CallGraphBuilder.CallGraphResult result =
         new CallGraphBuilder.CallGraphResult(
-            graph, new LinkedHashMap<>(), new LinkedHashMap<>(), List.of(CALLER));
+            graph, new LinkedHashMap<>(), new LinkedHashMap<>(), List.of(CALLER), List.of());
 
     String json = streamedJson(result);
     ObjectMapper om = new ObjectMapper();
@@ -116,7 +117,8 @@ class CallGraphJsonWriterTest {
     graph.put(CALLER, List.of(CALLEE));
     Map<String, Map<String, List<CallGraphBuilder.CallSiteRef>>> callsites = new LinkedHashMap<>();
     callsites.put(CALLER, Map.of(CALLEE, List.of(ref)));
-    return new CallGraphBuilder.CallGraphResult(graph, callsites, new LinkedHashMap<>(), List.of());
+    return new CallGraphBuilder.CallGraphResult(
+        graph, callsites, new LinkedHashMap<>(), List.of(), List.of());
   }
 
   @SuppressWarnings("unchecked")
@@ -163,5 +165,35 @@ class CallGraphJsonWriterTest {
     Map<String, Object> site = onlyCallSite(json);
 
     assertEquals(Map.of("stmtId", stmtId, "line", 42), site);
+  }
+
+  @Test
+  void writesSeededToAndOmitsSeededFromForABackwardSlice() throws IOException {
+    var result =
+        new CallGraphBuilder.CallGraphResult(
+            Map.of("<A: void a()>", List.of("<B: void b()>")),
+            Map.of(),
+            Map.of(),
+            List.of(),
+            List.of("<B: void b()>"));
+
+    String json = streamedJson(result);
+
+    assertTrue(json.contains("\"seededTo\""), "a backward slice announces itself: " + json);
+    assertFalse(
+        json.contains("\"seededFrom\""), "seededFrom and seededTo are mutually exclusive: " + json);
+  }
+
+  @Test
+  void refusesToWriteBothSeedingMarkers() {
+    var contradictory =
+        new CallGraphBuilder.CallGraphResult(
+            Map.of(), Map.of(), Map.of(), List.of("<A: void a()>"), List.of("<B: void b()>"));
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> streamedJson(contradictory),
+        "a graph that claims to be both forward- and backward-seeded would make every consumer "
+            + "guard ambiguous");
   }
 }

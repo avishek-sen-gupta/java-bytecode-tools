@@ -9,6 +9,7 @@ import tree_sitter_java as tsjava
 from tree_sitter import Language, Parser
 
 from org.mojo.tools.calltree import seeded_from
+from org.mojo.tools.calltree import seeded_to
 from org.mojo.tools.java_src_cfg import find_method_overload_lines as _overload_lines
 
 _JAVA_LANGUAGE = Language(tsjava.language())
@@ -45,7 +46,16 @@ def _assert_whole_program(data: dict) -> None:
     A root-seeded call graph only holds what its seed root reached -- every method outside that
     reachable set would render with zero call candidates and zero drilldown links, silently.
     Refuse outright, the way _validate_shape refuses a pre-schema file above.
+
+    A `seededTo` backward slice is refused for the same reason: it holds path edges only, to
+    targets cfg-ui knows nothing about, not a method's full callee set.
     """
+    targets = seeded_to(data)
+    if targets:
+        raise ValueError(
+            "cfg-ui needs a whole-program call graph; this one is backward-sliced (seededTo) "
+            "to " + ", ".join(targets) + ". Re-run buildcg for a forward-capable graph."
+        )
     roots = seeded_from(data)
     if not roots:
         return

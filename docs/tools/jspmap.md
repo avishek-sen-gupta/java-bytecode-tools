@@ -263,6 +263,11 @@ that cannot answer for it. In practice this means `--call-graph` almost always n
 whole-program graph (no `--from`) for `jspmap` — a rooted graph would have to have been seeded
 from every one of the JSPs' resolved entry points to be usable, which is rarely the case.
 
+`jspmap` also refuses a [`seededTo`](buildcg.md#seededto--backward-slices-and-the-three-graph-states)
+backward-sliced graph outright. jspmap walks forward from EL-derived entry points it discovers on
+its own, and a `seededTo` graph has no full callee sets to walk — it holds path edges to targets
+jspmap never asked for.
+
 ---
 
 ## Full J2EE Pipeline Example

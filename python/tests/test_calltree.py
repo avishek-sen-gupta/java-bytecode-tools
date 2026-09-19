@@ -1048,6 +1048,45 @@ class TestNotFoundMisdiagnosisOnASeededGraph:
         assert "not found" in err
         assert "root-seeded" not in err
 
+    def test_main_forward_not_found_on_backward_sliced_graph_mentions_the_slice(
+        self, tmp_path, monkeypatch, capsys
+    ) -> None:
+        """A `--from` root outside a `seededTo` graph's `callees` keys is the COMMON case --
+        the graph only holds path edges to its targets. `find_target_sig` fails and `main()`
+        exits before `assert_can_answer` ever runs, so without this the user is told the
+        method was 'not found', as if it were a typo, when the graph is simply the wrong
+        shape for a forward query."""
+        import pytest
+        from org.mojo.tools.calltree import main
+
+        cg = tmp_path / "callgraph.json"
+        cg.write_text(
+            json.dumps(
+                {"seededTo": [SIG_B], "callees": {SIG_A: [SIG_B]}, "callsites": {}}
+            )
+        )
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "calltree",
+                "--callgraph",
+                str(cg),
+                "--from-class",
+                "com.example.NeverSeeded",
+                "--from-method",
+                "handleException",
+            ],
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code != 0
+        err = capsys.readouterr().err
+        assert "backward-sliced" in err, (
+            "on a seededTo graph, a not-found --from root should be diagnosed as the graph "
+            f"being backward-only, not merely 'not found': {err}"
+        )
+        assert SIG_B in err
+
 
 class TestMainReportsAStaleSchemaConsistently:
     """call_sites_of raises a bare ValueError on a pre-per-call-site-schema callgraph.json.
@@ -1090,3 +1129,101 @@ class TestMainReportsAStaleSchemaConsistently:
         assert "ERROR: " in err
         assert "predates the per-call-site schema" in err
         assert "Traceback" not in err
+
+
+class TestSeededTo:
+    """`seededTo` marks a backward slice: path edges only, to the named targets. It is the
+    third state alongside whole-program (neither marker) and forward-seeded (`seededFrom`).
+    """
+
+    def test_seeded_to_is_an_empty_list_when_absent(self) -> None:
+        from org.mojo.tools.calltree import seeded_to
+
+        assert seeded_to({"callees": {}}) == []
+
+    def test_seeded_to_is_read(self) -> None:
+        from org.mojo.tools.calltree import seeded_to
+
+        assert seeded_to({"seededTo": [SIG_B], "callees": {}}) == [SIG_B]
+
+
+class TestBackwardQueryAllowedOnSeededTo:
+    """A `seededTo` graph is COMPLETE for any backward query rooted at a method the graph
+    knows about: if M is in the slice, M reaches a target, so every caller of M also reaches
+    that target and is in the slice too. The guard is therefore presence in `callees`, not
+    presence in `seededTo` itself."""
+
+    def test_backward_query_is_allowed_on_seeded_to_but_refused_on_seeded_from(
+        self,
+    ) -> None:
+        """A fixture with no `seededFrom` at all cannot distinguish the new `seededTo` early
+        return from the pre-existing `if not roots: return` -- both pass it for the same
+        reason. Asserting the `seededFrom` half too makes this test able to actually fail if
+        the `seededTo` check were ever removed or misordered relative to it."""
+        import pytest
+        from org.mojo.tools import calltree
+
+        seeded_to_data = {
+            "seededTo": [
+                "<com.example.app.BwSink: java.lang.String record(java.lang.String)>"
+            ],
+            "callees": {"<A: void a()>": ["<B: void b()>"]},
+        }
+        calltree.assert_not_backward_on_seeded(
+            seeded_to_data, wants_backward=True
+        )  # must not raise
+
+        seeded_from_data = {"seededFrom": [SIG_A], "callees": {}}
+        with pytest.raises(SystemExit, match="root-seeded"):
+            calltree.assert_not_backward_on_seeded(
+                seeded_from_data, wants_backward=True
+            )
+
+    def test_forward_query_is_refused_on_a_backward_sliced_graph(self) -> None:
+        import pytest
+        from org.mojo.tools import calltree
+
+        cg_data = {
+            "seededTo": [
+                "<com.example.app.BwSink: java.lang.String record(java.lang.String)>"
+            ],
+            "callees": {"<A: void a()>": ["<B: void b()>"]},
+        }
+        with pytest.raises(ValueError, match="backward-sliced"):
+            calltree.assert_can_answer(cg_data, "<A: void a()>")
+
+    def test_forward_refusal_names_the_fix(self) -> None:
+        import pytest
+        from org.mojo.tools import calltree
+
+        cg_data = {"seededTo": [SIG_B], "callees": {SIG_A: [SIG_B]}}
+        with pytest.raises(ValueError) as e:
+            calltree.assert_can_answer(cg_data, SIG_A)
+        msg = str(e.value)
+        assert "backward-sliced" in msg
+        assert SIG_B in msg
+        assert "--to" in msg
+
+
+class TestBuildFramesGraphAnnotatesBackwardSlice:
+    """A `seededTo` graph's callees are path edges only, not a method's full callee set -- a
+    node rendered without annotation would look fully expanded when it is not. Every node
+    build_frames_graph emits for a backward-sliced graph must say so."""
+
+    def test_nodes_carry_the_backward_slice_note_when_flagged(self) -> None:
+        from org.mojo.tools.calltree import build_frames_graph
+
+        nodes, _ = build_frames_graph(
+            [[SIG_A, SIG_B]], {}, METHOD_LINES, backward_sliced=True
+        )
+
+        assert nodes[SIG_A]["note"] == "backward slice — non-path calls omitted"
+        assert nodes[SIG_B]["note"] == "backward slice — non-path calls omitted"
+
+    def test_nodes_carry_no_note_by_default(self) -> None:
+        from org.mojo.tools.calltree import build_frames_graph
+
+        nodes, _ = build_frames_graph([[SIG_A, SIG_B]], {}, METHOD_LINES)
+
+        assert "note" not in nodes[SIG_A]
+        assert "note" not in nodes[SIG_B]

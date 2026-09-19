@@ -89,13 +89,31 @@ fileignoreconfig:
     checksum: c3fca84ee810142f6ebb0c42c8dc4227626bf559a2c3c7559fcc8e1ea595a404
   - filename: CHEATSHEET.md
     checksum: f1e67e2b981c7905d7ef3b02b813e31c7665c3b5b70b8f2a362d06daa022e82d
-  - filename: docs/tools/calltree.md
-    checksum: f6b30801ed867035695c11a36c3f8362e9ffee84e0e5f0f5c8d54ad92bed6da5
-  - filename: docs/tools/jspmap.md
-    checksum: d0e07a9d953ec1144c5413798675e1e544a3dad08e6a255d629a656b0cac7db6
   - filename: docs/tools/reindex.md
     checksum: 33fc84c6559e3b8481a2196c45b8bb71b46d5b7507cf87e4180463e3306970ea
-  - filename: docs/superpowers/specs/2026-09-19-buildcg-to-backward-slice-design.md
-    checksum: c55ecf137be5cdf78ed2e097d9e2308dbb3229d050bd30d17b822e85f11beb17
   - filename: docs/superpowers/plans/2026-09-19-buildcg-to-backward-slice.md
     checksum: ccc167aa88625619969c89d665595d0d6fa6d69a016eba8f55f2e40c8e6ef3b4
+  - filename: java/bytecode-analysis/src/main/java/org/mojo/tools/bytecode/CallSiteIndex.java
+    checksum: 3193b6cd219de6762ec52baa2bb3dd3e2328b2db34beaed1e007d873479d8ee7
+  - filename: java/bytecode-analysis/src/test/java/org/mojo/tools/bytecode/CallSiteIndexTest.java
+    checksum: 89ef28a7ead8a171ae5408d1d5c02b3bee6ca07f90434930971c42d15d2bb917
+  - filename: java/bytecode-analysis/src/test/java/org/mojo/tools/bytecode/BackwardFixtureShapeTest.java
+    checksum: bc20590a673bdefc1bb6e9171960f09366a21eaa886d9bf2e25b23fa8b9e61d0
+  - filename: java/bytecode-analysis/src/test/java/org/mojo/tools/bytecode/BackwardCallGraphBuilderTest.java
+    checksum: 3d73bd20a106a668c274a7c4d170bf98a042affcb095e711eef9b1f4bef45cc5
+  - filename: java/bytecode-analysis/src/test/java/org/mojo/tools/bytecode/BackwardSliceEquivalenceTest.java
+    checksum: 86d164dba4061a5f28cf540a222918692e1d28c14a863a74a97ccd329dfba8d7
+  - filename: python/tests/test_frames_print.py
+    checksum: 738b9fd3b51a9fa15cf8a45ddc9597ff24cbefe2a2311efa9f9856f6773f9d25
+  - filename: test-fixtures/tests/test_buildcg_to.sh
+    checksum: 32293c97126a2803d125b6d43e3b9e4c0c08ebc2bb17377a53886e4b5af51230
+  - filename: docs/tools/buildcg-to.md
+    checksum: 046a08ae2034536e2eeee2768ddf7f2e1a7d0a9ef4175372b70c7c7c01925eb7
+  - filename: java/bytecode-analysis/src/main/java/org/mojo/tools/bytecode/BackwardCallGraphBuilder.java
+    checksum: 643fc1b9c60546a95a880bf798d8e78714b9f75bc3026a33bc9eee58e2b96b74
+  - filename: java/bytecode-cli/src/main/java/org/mojo/tools/bytecode/cli/BuildCgToCommand.java
+    checksum: 4a09500d466b35b970f3a0819b1423eb11f5705b1737083a0d55341b20a32745
+  - filename: java/bytecode-analysis/src/test/java/org/mojo/tools/bytecode/BackwardResolverTest.java
+    checksum: 467f61003af7ad51c6913d165500e52b7906db975bbe33274cf611bb16690d87
+  - filename: java/bytecode-analysis/src/main/java/org/mojo/tools/bytecode/BackwardResolver.java
+    checksum: e937c2f359f35550f1251f60eeeb95bdae6a00ccc141d30f4668572c546a2983

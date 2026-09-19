@@ -14,6 +14,7 @@ flowchart LR
     subgraph sootup["SootUp — bytecode"]
         dump[dump]:::entry
         buildcg[buildcg]:::entry
+        buildcgto[buildcg-to]:::entry
         cfgroot[cfg-root]:::entry
         calltree[calltree]:::entry
         xslice[xtrace-slice]:::entry
@@ -62,6 +63,7 @@ flowchart LR
 
     cp --> dump
     cp --> buildcg
+    cp --> buildcgto
     cp --> cfgroot
     cp --> ddgcfg
     cp --> symtypes
@@ -70,6 +72,7 @@ flowchart LR
     buildcg --> calltree
     buildcg --> cfgroot
     buildcg --> cfgui
+    buildcgto --> calltree
 
     cfgroot --> xslice
 
@@ -126,6 +129,7 @@ flowchart LR
 | Subcommand | Documentation |
 |---|---|
 | `buildcg` | [tools/buildcg.md](tools/buildcg.md) |
+| `buildcg-to` | [tools/buildcg-to.md](tools/buildcg-to.md) |
 | `dump` | [tools/dump.md](tools/dump.md) |
 | `cfg-root` | [tools/cfg-root.md](tools/cfg-root.md) |
 | `ddg-inter-cfg` | [tools/ddg-inter-cfg.md](tools/ddg-inter-cfg.md) |

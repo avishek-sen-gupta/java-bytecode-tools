@@ -189,6 +189,7 @@ BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
 | Tool | Docs |
 |---|---|
 | `buildcg` | [docs/tools/buildcg.md](docs/tools/buildcg.md) |
+| `buildcg-to` | [docs/tools/buildcg-to.md](docs/tools/buildcg-to.md) |
 | `dump` | [docs/tools/dump.md](docs/tools/dump.md) |
 | `cfg-root` | [docs/tools/cfg-root.md](docs/tools/cfg-root.md) |
 | `ddg-inter-cfg` | [docs/tools/ddg-inter-cfg.md](docs/tools/ddg-inter-cfg.md) |

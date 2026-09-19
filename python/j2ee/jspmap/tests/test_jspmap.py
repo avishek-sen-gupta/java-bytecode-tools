@@ -483,3 +483,52 @@ class TestMainWiresTheSeededGraphGuard:
         err = capsys.readouterr().err
         assert "ERROR: " in err
         assert "root-seeded" in err
+
+
+class TestRefusesABackwardSlicedGraph:
+    """jspmap walks forward from each EL-derived entry point. A `seededTo` graph holds path
+    edges only, to targets jspmap has no knowledge of -- it must refuse outright rather than
+    silently walking a graph that cannot answer a forward query."""
+
+    def test_run_refuses_a_backward_sliced_graph(self, workspace, tmp_path):
+        cg = tmp_path / "backward-sliced-cg.json"
+        cg.write_text(
+            json.dumps(
+                {
+                    "seededTo": ["<com.example.svc.OrderService: void place()>"],
+                    "callees": CALL_GRAPH,
+                    "callsites": {},
+                }
+            )
+        )
+        with pytest.raises(ValueError, match="backward-sliced"):
+            run(
+                jsps=workspace["jsp_dir"],
+                bean_registry=workspace["registry"],
+                call_graph_path=cg,
+            )
+
+    def test_run_refuses_even_when_the_el_entry_is_absent_from_the_slice(
+        self, workspace, tmp_path
+    ):
+        """The deeper trap: `_assert_resolvable_on_seeded` only ever checks `seededFrom`, so an
+        EL entry point absent from a `seededTo` graph's keys would otherwise pass through
+        unrefused (no `seededFrom` on this graph at all) and be silently dropped, the same class
+        of bug `TestSeededGraphGuard` catches for `seededFrom`."""
+        cg = tmp_path / "backward-sliced-cg.json"
+        cg.write_text(
+            json.dumps(
+                {
+                    "seededTo": ["<com.example.other.Unrelated: void go()>"],
+                    # ENTRY_SIG is NOT a key here.
+                    "callees": {"<com.example.other.Unrelated: void go()>": []},
+                    "callsites": {},
+                }
+            )
+        )
+        with pytest.raises(ValueError, match="backward-sliced"):
+            run(
+                jsps=workspace["jsp_dir"],
+                bean_registry=workspace["registry"],
+                call_graph_path=cg,
+            )

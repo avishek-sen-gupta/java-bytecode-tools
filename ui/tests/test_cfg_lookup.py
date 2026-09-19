@@ -107,6 +107,26 @@ class TestSeededGraphGuard:
         assert index[("com.example.A", "foo", 15)] == [("com.example.B", "bar")]
 
 
+class TestRefusesABackwardSlicedGraph:
+    """cfg-ui is a whole-program browser: any class, any method, any drilldown link. A
+    `seededTo` graph holds path edges only, to targets cfg-ui knows nothing about -- every
+    method outside those paths would render with zero call candidates, silently. Refuse
+    outright, the same way a `seededFrom` root-seeded graph is refused above.
+    """
+
+    def _write_backward_sliced(self, tmp_path: Path, seeded_to: list[str]) -> Path:
+        p = tmp_path / "cg.json"
+        p.write_text(
+            json.dumps({"seededTo": seeded_to, "callsites": {CALLER: {CALLEE: []}}})
+        )
+        return p
+
+    def test_backward_sliced_callgraph_is_refused(self, tmp_path: Path) -> None:
+        path = self._write_backward_sliced(tmp_path, [CALLER])
+        with pytest.raises(ValueError, match="backward-sliced"):
+            load_callgraph_index(path)
+
+
 class TestNestedClassSourceLookup:
     def test_nested_class_resolves_to_top_level_file(self, tmp_path):
         from pathlib import Path

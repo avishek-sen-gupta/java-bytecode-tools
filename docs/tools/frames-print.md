@@ -42,6 +42,22 @@ Each chain walks from an entry point down to the target method; `@Lnn` on an int
 is the call-site line in the caller above it. A chain with no `@Lnn` arrow (see Chain 3) means
 the call graph didn't resolve a specific call-site line for that edge.
 
+## Backward-Slice Note
+
+When any node in the input carries a `note` key set to `backward slice — non-path calls omitted`
+(the marker `calltree` stamps on every node of a graph built from `buildcg-to`'s output), the
+header gains one extra line:
+
+```
+Target: com.example.app.JdbcOrderRepository  (line ?)
+Note:   backward slice — non-path calls omitted
+Found:  3 chains
+```
+
+This tells the reader the chains below are drawn from a call graph shaped entirely around
+reaching the target — a caller's other callees that don't lie on a path to it are already absent
+from the input, not filtered here. Input with no `note` on any node prints no `Note:` line.
+
 ## Examples
 
 ```bash

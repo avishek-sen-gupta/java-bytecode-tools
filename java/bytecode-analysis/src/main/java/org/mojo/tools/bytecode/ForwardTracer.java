@@ -251,11 +251,16 @@ public class ForwardTracer {
     this.stmtAnalyzer = stmtAnalyzer;
   }
 
-  /** Both maps from callgraph.json, plus the roots it was seeded from (empty = whole-program). */
+  /**
+   * Both maps from callgraph.json, plus the roots it was seeded from (empty = whole-program) and
+   * the targets it was backward-sliced to (empty = not a backward slice; the two are mutually
+   * exclusive, enforced by {@link org.mojo.tools.bytecode.cli.output.CallGraphJsonWriter}).
+   */
   record CallGraphMaps(
       Map<String, List<String>> callees,
       Map<String, Map<String, List<CallGraphBuilder.CallSiteRef>>> callsites,
-      List<String> seededFrom) {}
+      List<String> seededFrom,
+      List<String> seededTo) {}
 
   /**
    * Memoised result of {@link #loadCallGraphMaps()}, populated on first use by {@link #maps()}.
@@ -283,6 +288,17 @@ public class ForwardTracer {
    * case.
    */
   public void assertCanAnswer(String rootSig) throws IOException {
+    List<String> seededTo = maps().seededTo();
+    if (!seededTo.isEmpty()) {
+      throw new IllegalArgumentException(
+          "this call graph is backward-sliced (seededTo) to\n  "
+              + String.join("\n  ", seededTo)
+              + "\nIt holds path edges only, not full callee sets, so a forward query rooted at\n"
+              + "  "
+              + rootSig
+              + "\nwould silently omit real callees. Run buildcg for a forward-capable graph.");
+    }
+
     List<String> seededFrom = maps().seededFrom();
     if (seededFrom.isEmpty() || seededFrom.contains(rootSig)) {
       return;
@@ -342,8 +358,13 @@ public class ForwardTracer {
     if (seededNode != null && seededNode.isArray()) {
       seededNode.forEach(n -> seededFrom.add(n.asText()));
     }
+    JsonNode seededToNode = root.get("seededTo");
+    List<String> seededTo = new ArrayList<>();
+    if (seededToNode != null && seededToNode.isArray()) {
+      seededToNode.forEach(n -> seededTo.add(n.asText()));
+    }
     log.info("Loaded {} callers, {} with call sites", callees.size(), callsites.size());
-    return new CallGraphMaps(callees, callsites, seededFrom);
+    return new CallGraphMaps(callees, callsites, seededFrom, seededTo);
   }
 
   /**

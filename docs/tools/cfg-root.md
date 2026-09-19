@@ -231,6 +231,12 @@ silently answered with a truncated index. See
 [buildcg's `seededFrom` section](buildcg.md#seededfrom--and-what-a-rooted-graph-cannot-do)
 for why.
 
+`--call-graph` must not be a
+[`seededTo`](buildcg.md#seededto--backward-slices-and-the-three-graph-states) backward-sliced
+graph, either: `cfg-root` walks forward, and a `seededTo` graph holds path edges to its targets
+only, not a method's full callee set, so a forward walk over it would silently omit real callees.
+This is refused outright.
+
 ## Notes
 
 - Required by: [`xtrace-slice`](xtrace-slice.md), [`reaching-conditions`](reaching-conditions.md) (via `--ir-output`)

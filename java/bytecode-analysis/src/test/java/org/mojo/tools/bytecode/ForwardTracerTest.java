@@ -495,5 +495,22 @@ class ForwardTracerTest {
               new CallGraphBuilder.CallSiteRef("<A: void a()>#s1", 20)),
           maps.callsites().get("<A: void a()>").get("<B: void b()>"));
     }
+
+    @Test
+    void parsesSeededTo() throws IOException {
+      Path cache =
+          writeJson(
+              "{\"callees\": {\"<A: void a()>\": [\"<B: void b()>\"]}, \"callsites\": {}, "
+                  + "\"seededTo\": [\"<B: void b()>\"]}");
+      ForwardTracer.CallGraphMaps maps = tracer.loadCallGraphMaps(cache);
+      assertEquals(List.of("<B: void b()>"), maps.seededTo());
+    }
+
+    @Test
+    void absentSeededToParsesAsEmpty() throws IOException {
+      Path cache = writeJson("{\"callees\": {}, \"callsites\": {}}");
+      ForwardTracer.CallGraphMaps maps = tracer.loadCallGraphMaps(cache);
+      assertEquals(List.of(), maps.seededTo());
+    }
   }
 }

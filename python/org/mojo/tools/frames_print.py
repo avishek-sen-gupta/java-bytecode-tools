@@ -5,6 +5,8 @@ import json
 import sys
 from pathlib import Path
 
+from org.mojo.tools.calltree import BACKWARD_SLICE_NOTE
+
 _INDENT = "  "
 _BRANCH = "└─ "
 _PIPE = "   "
@@ -116,6 +118,8 @@ def format_frames(data: dict) -> str:
         header_parts.append(
             f"From:   {metadata['fromClass']}  (line {metadata.get('fromLine', '?')})"
         )
+    if any(node.get("note") == BACKWARD_SLICE_NOTE for node in nodes.values()):
+        header_parts.append(f"Note:   {BACKWARD_SLICE_NOTE}")
 
     if not nodes:
         return "\n".join(header_parts) + "\nFound:  no paths\n"

@@ -13,6 +13,7 @@ from org.mojo.tools.calltree import assert_can_answer
 from org.mojo.tools.calltree import build_graph as _calltree_build_graph
 from org.mojo.tools.calltree import method_universe
 from org.mojo.tools.calltree import seeded_from
+from org.mojo.tools.calltree import seeded_to
 from org.mojo.tools.node_types import NodeType
 from org.mojo.tools.j2ee.jspmap.jsp_parser import ELAction, parse_jsps
 from org.mojo.tools.j2ee.jspmap.protocols import BeanInfo
@@ -134,6 +135,24 @@ def _entry_sigs_for(
         if sig.startswith(prefix) and any(p in sig for p in getter_pats)
     )
     return direct_sigs, getter_sigs
+
+
+def _assert_not_seeded_to(cg_data: Mapping[str, object]) -> None:
+    """jspmap walks forward only, from EL-derived entry points it discovers on its own -- it has
+    no way to know whether any of them are among a `seededTo` graph's targets. A `seededTo`
+    graph holds path edges only, to targets jspmap never asked for, so refuse it outright rather
+    than relying on `assert_can_answer` to catch it only when an entry point happens to resolve
+    to a direct action method.
+    """
+    targets = seeded_to(cg_data)
+    if not targets:
+        return
+    raise ValueError(
+        "jspmap needs a whole-program or forward-seeded call graph; this one is "
+        "backward-sliced (seededTo) to\n  "
+        + "\n  ".join(targets)
+        + "\nRe-run buildcg for a forward-capable graph."
+    )
 
 
 def _assert_resolvable_on_seeded(
@@ -342,6 +361,7 @@ def run(
 
     log.info("Loading call graph from %s...", call_graph_path)
     cg_data: dict = json.loads(call_graph_path.read_text())
+    _assert_not_seeded_to(cg_data)
     call_graph: dict[str, list[str]] = cg_data.get("callees", cg_data)
     callsites: CallSites = cg_data.get("callsites", {})
     method_lines: dict[str, dict] = cg_data.get("methodLines", {})

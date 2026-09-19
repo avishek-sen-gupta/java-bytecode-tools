@@ -19,7 +19,8 @@ class MethodLinesCollectionTest {
   void callGraphResultCarriesMethodLines() {
     var lines =
         Map.of("<com.example.Foo: void bar()>", new CallGraphBuilder.MethodLineRange(10, 20));
-    var result = new CallGraphBuilder.CallGraphResult(Map.of(), Map.of(), lines, List.of());
+    var result =
+        new CallGraphBuilder.CallGraphResult(Map.of(), Map.of(), lines, List.of(), List.of());
     assertEquals(10, result.methodLines().get("<com.example.Foo: void bar()>").lineStart());
   }
 }

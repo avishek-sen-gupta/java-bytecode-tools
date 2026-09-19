@@ -217,9 +217,62 @@ Written failing first, one per inverse row in the table above, plus:
 
 ### Performance
 
-Per-phase wall time is logged. The spec is amended with measured `buildcg-to` vs whole-program
-numbers on the same input once both run. If Phase A dominates, that is the finding and it is
-recorded here as such — including the case where it says this was not worth building.
+Measured (Task 8) against this repo's own compiled classes plus its full resolved dependency
+classpath: `java/*/target/classes` (135 classes matching `--prefix org.mojo.tools.bytecode`, 570
+methods) over 54 dependency jars (SootUp, Jackson, Guava, picocli, JavaParser, and the rest —
+~13,337 additional classes), ~13,500 classes on the classpath in total. This is **not** a
+client-scale measurement — it is this project's own modest call graph (274 callers, 737 edges,
+whole-program) sitting on a genuinely large dependency footprint. A client-scale measurement, where
+the number of *project* classes is itself in the thousands, remains open; see the note below on
+why that gap matters.
+
+Both commands ran via `scripts/bytecode.sh`, same JVM flags (`-Xss4m -Xmx8g`), same `--prefix`,
+same classpath, on an otherwise idle machine, one warm-up invocation first to prime the OS page
+cache for the 54 dependency jars (not counted), then 4 timed invocations each. Each invocation is a
+fresh JVM — a one-shot CLI process has no JIT-warmup opportunity across runs, so cold-JVM cost is
+part of what is being measured, consistent with how the tool is actually invoked. Wall time varied
+run to run by up to ±0.3s (one `many`-target run hit 2.6s against a 1.9–2.1s norm); medians below
+absorb that.
+
+Two targets, chosen for direct contrast:
+
+- **few callers**: `CallTargetRepetitionAnalyzer.analyze` — 1 direct caller, 1 total ancestor. The
+  case the design should win big on.
+- **many callers**: `StmtAnalyzer.stmtLine` — 10 direct callers, **24 transitive ancestors**, the
+  largest reachable set found among this project's own methods (out of 274 whole-program callers).
+  The cost tracks the ancestor count, not the seed count, so this is the closest available stand-in
+  for "reached from much of the codebase" — though at ~9% of the whole-program caller set, this
+  project has nothing that is reached from a genuine *majority* of it.
+
+Both targets were verified equivalent to whole-program `buildcg`'s ancestors of the same target
+(edges into `<clinit>` excluded, per `BackwardSliceEquivalenceTest`) before any timing: 1/1 and
+24/24 ancestors matched exactly, zero missing, zero extra.
+
+| Command | Median wall time (n=4) | Median internal build time | Of which call-site index (Phase A) |
+|---|---|---|---|
+| `buildcg` (whole-program) | 2.68s | 2.25s | n/a |
+| `buildcg-to` (1 caller / 1 ancestor) | 2.07s | 1.60s | 0.55s (~34%) |
+| `buildcg-to` (10 callers / 24 ancestors) | 2.00s | 1.55s | 0.55s (~35%) |
+
+**Result**: `buildcg-to` reduced median **wall time** — the number a user experiences, and the
+harder one to oversell, rather than the larger internal-build-time gap — by roughly **23–25%**
+relative to whole-program `buildcg` on this classpath (2.68s → 2.07s and 2.68s → 2.00s), in both
+the few-caller and many-caller case alike. The win did **not** shrink measurably between the two
+targets, but not because the design's cost argument is wrong: it is because this project's own
+call graph (274 callers) is too small for the
+24-ancestor target to approach whole-program cost, and because the call-site index (Phase A) is a
+**fixed cost independent of the target** — it re-scans all 135 project classes regardless of which
+method is being searched for, and it already accounts for roughly a third of `buildcg-to`'s own
+runtime here. On a codebase where Phase A's fixed cost is small relative to a genuinely expensive
+whole-program CHA (many more project classes, wide virtual-dispatch fan-out into library types),
+the ratio should improve; on one where Phase A dominates further, it will not. That trade-off is
+open until measured on a project-class count much larger than this one's 135.
+
+**Verdict**: the backward slice is a real, repeatable, but modest win at this scale — not the
+dramatic difference the cost argument (per-call-site `subtypesOf` vs per-target hierarchy queries)
+predicts for a large *application* codebase, because this repo's own project-class count is too
+small to make whole-program CHA expensive in the first place. The measurement is honest about that
+gap rather than presenting a small-scale result as if it settled the client-scale question.
 
 ## Out of scope
 

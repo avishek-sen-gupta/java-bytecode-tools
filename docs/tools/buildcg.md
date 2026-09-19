@@ -179,6 +179,34 @@ the graph. A method CHA explored but which has no callees is absent from `callee
 method CHA never explored: the two are indistinguishable in the output, so a reachability check
 would silently pass the second case. This is cheap to obey, because a rooted rebuild costs ~1 s.
 
+### `seededTo` — backward slices, and the three graph states
+
+[`buildcg-to`](buildcg-to.md) answers the opposite question from `--from`/`--seeds`: instead of
+"what does this root reach?" it asks "what reaches this target?", by inverting CHA's resolution
+rule instead of running CHA forward. Its output carries `"seededTo": ["<sig>", ...]` — the targets
+the slice was built for — and holds **path edges only**: edges that lie on some path to a target,
+not a method's full callee set. `seededFrom` and `seededTo` never appear together on the same
+graph; a graph claiming both is rejected at write time.
+
+| `seededFrom` | `seededTo` | Meaning | Forward queries (`calltree --from`, `cfg-root`, `jspmap`, `cfg-ui`) | Backward queries (`calltree --to`) |
+|---|---|---|---|---|
+| absent | absent | whole-program | any root | any target |
+| present | absent | forward slice from those roots | only a root in `seededFrom` | refused |
+| absent | present | backward slice to those targets | refused | any method present in `callees` |
+
+The backward-query rule is **presence in `callees`, not presence in `seededTo` itself** — a
+`seededTo` graph is complete for any query rooted at a method it knows about: if `M` is in the
+slice, `M` reaches a target, so every caller of `M` also reaches that target and is in the slice
+too. A rendering of a backward-sliced graph always announces itself, since the callees shown are
+not any method's full set: [`frames-print`](frames-print.md) prints
+`backward slice — non-path calls omitted` once in the header of its output whenever any node in
+the graph carries the annotation.
+
+`buildcg-to`'s backward walk cannot see the `<clinit>` edges SootUp draws from a field read or
+object creation — a path never reaches `resolveCall`, which is the only rule it inverts — so a
+backward slice returns fewer callers than whole-program `buildcg` whenever a static initialiser
+lies on a path to the target.
+
 ## Restricting dispatch
 
 CHA's cost is the sum of subtype-set sizes over all call sites, and the large sets are

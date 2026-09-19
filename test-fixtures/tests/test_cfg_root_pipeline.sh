@@ -7,8 +7,7 @@ echo "cfg-root pipeline"
 
 # Root at OrderService.processOrder
 run_cfg_root "$OUT/rooted.json" \
-  --from com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   2>/dev/null
 
 assert_json_field "$OUT/rooted.json" \
@@ -53,8 +52,7 @@ assert_json_contains "$OUT/sliced.json" \
 # Root at ComplexService.entryMethod, then slice paths reaching ExceptionService.
 
 run_cfg_root "$OUT/complex-rooted.json" \
-  --from com.example.app.ComplexService \
-  --from-method entryMethod \
+  --from com.example.app.ComplexService#entryMethod \
   2>/dev/null
 
 $UV xtrace-slice --expand-refs \
@@ -99,8 +97,7 @@ assert_file_contains "$OUT/complex-semantic.dot" "ExceptionService" \
 # at a specific line (requires expand-refs so lineStart/lineEnd are populated on ref nodes).
 
 run_cfg_root "$OUT/ctrl-rooted.json" \
-  --from com.example.app.OrderController \
-  --from-method handleGet \
+  --from com.example.app.OrderController#handleGet \
   2>/dev/null
 
 $UV xtrace-slice --expand-refs \

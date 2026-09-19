@@ -18,12 +18,10 @@ as `filtered` leaves.
 |--------|----------|-------------|
 | `--call-graph <file>` | **yes** | Call graph JSON from [`buildcg`](buildcg.md). See below — this is not optional |
 | `--cfg-output <file>` | yes | Write the `{trace, refIndex}` envelope JSON to this file |
-| `--from <fqcn>` | **yes** | Entry-point class. Requires exactly one of `--from-method` / `--from-line`. |
-| `--from-method <name>` | no* | Entry-point method name. Requires `--from`. Exclusive with `--from-line`. Fails, listing candidates, if the name is overloaded. |
-| `--from-line <n>` | no* | Any source line **within** the entry-point method. Requires `--from`. Exclusive with `--from-method`. |
+| `--from <spec>` | **yes** | The entry-point method, named a full signature `<C: R m(A)>`, a class and method `C#methodName`, or a class and any line inside it `C:lineNumber`. `C#name` fails, listing candidates, if the name is overloaded. |
+| `--class <FQCN>` | no | Accepted for symmetry with `buildcg`, but `cfg-root` needs exactly ONE root, and a class almost never names one — it fails with the count. |
 | `--ir-output <file>` | no | Also write the [`reaching-conditions`](reaching-conditions.md) IR sidecar (every reachable statement's Jimple/AST) to this file |
 
-\* Exactly one of `--from-method` or `--from-line` is required.
 
 ## Input
 
@@ -87,8 +85,7 @@ as `filtered` leaves.
 ```
 
 - `trace` — the root method's own `MethodCFG`, plus `fromClass` (the class passed via
-  `--from`) and `fromLine` (the source line passed via `--from-line`, or `0` when
-  `--from-method` was used instead)
+  `--from`) and `fromLine` (the first source line of the root method's body)
 - `refIndex` — every **other** transitively reachable project method (reached via `ref:
   true` DFS from root); the root itself is excluded from `refIndex` — it only appears
   under `trace`
@@ -175,19 +172,19 @@ scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
 # By method name
 scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
   cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --cfg-output forward.json
 
 # By source line (use dump to find it; required when the name is overloaded)
 scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
   cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-line 17 \
+  --from com.example.app.OrderService:17 \
   --cfg-output forward.json
 
 # Also emit the reaching-conditions IR sidecar
 scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
   cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --cfg-output forward.json --ir-output ir.json
 
 # Inspect

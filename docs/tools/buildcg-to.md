@@ -1,6 +1,6 @@
 # buildcg-to — Build a Backward-Sliced Call Graph
 
-Answers "what reaches this target?" — the opposite question from `buildcg`'s `--from`/`--seeds`,
+Answers "what reaches this target?" — the opposite question from `buildcg`'s `--from`/`--class`,
 which answer "what does this root reach?". CHA is never run. An index of every call site is built
 in one parallel pass, then the search walks **backward** from the given targets, resolving each
 step with the exact inverse of CHA's resolution rule (`ClassHierarchyAnalysisAlgorithm.resolveCall`

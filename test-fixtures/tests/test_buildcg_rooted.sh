@@ -13,7 +13,7 @@ echo "buildcg: root-seeded CHA"
 ROOT_CLS="com.example.app.OrderService"
 ROOT_METHOD="processOrder"
 
-$B buildcg --from "$ROOT_CLS" --from-method "$ROOT_METHOD" --output "$OUT/rooted-cg.json"
+$B buildcg --from "$ROOT_CLS"#"$ROOT_METHOD" --output "$OUT/rooted-cg.json"
 
 assert_json_contains "$OUT/rooted-cg.json" \
     '.seededFrom | length == 1' \
@@ -45,7 +45,7 @@ fi
 
 # cfg-root accepts the seeded graph for ITS OWN root
 $B cfg-root --call-graph "$OUT/rooted-cg.json" \
-    --from "$ROOT_CLS" --from-method "$ROOT_METHOD" \
+    --from "$ROOT_CLS"#"$ROOT_METHOD" \
     --cfg-output "$OUT/rooted-idx.json" 2>/dev/null
 assert_json_contains "$OUT/rooted-idx.json" \
     '.refIndex | length > 0' \
@@ -53,7 +53,7 @@ assert_json_contains "$OUT/rooted-idx.json" \
 
 # ...and REFUSES a different root. Loudly -- not with an empty index.
 if $B cfg-root --call-graph "$OUT/rooted-cg.json" \
-        --from com.example.app.ExceptionService --from-method handleException \
+        --from com.example.app.ExceptionService#handleException \
         --cfg-output "$OUT/should-not-exist.json" >/dev/null 2>"$OUT/guard-err.txt"; then
     fail "cfg-root ACCEPTED a seeded graph for a root it was not seeded from" \
         "it must refuse loudly; a truncated index is indistinguishable from a correct one"

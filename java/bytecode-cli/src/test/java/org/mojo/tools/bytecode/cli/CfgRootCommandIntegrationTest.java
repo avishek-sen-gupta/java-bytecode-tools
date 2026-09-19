@@ -69,8 +69,7 @@ class CfgRootCommandIntegrationTest {
   void refIndexContainsOrderServiceMethod() throws Exception {
     Path cfgOutput = outputDir.resolve("cfg-root.json");
 
-    int exit =
-        runCfgRoot(cfgOutput, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD);
+    int exit = runCfgRoot(cfgOutput, "--from", CONTROLLER_CLASS + "#" + CONTROLLER_METHOD);
     assertEquals(0, exit, "cfg-root should exit 0");
 
     Map<String, Object> output = new ObjectMapper().readValue(cfgOutput.toFile(), Map.class);
@@ -86,8 +85,7 @@ class CfgRootCommandIntegrationTest {
   void eachRefIndexEntryHasRequiredFields() throws Exception {
     Path cfgOutput = outputDir.resolve("cfg-root.json");
 
-    int exit =
-        runCfgRoot(cfgOutput, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD);
+    int exit = runCfgRoot(cfgOutput, "--from", CONTROLLER_CLASS + "#" + CONTROLLER_METHOD);
     assertEquals(0, exit, "cfg-root should exit 0");
 
     Map<String, Object> output = new ObjectMapper().readValue(cfgOutput.toFile(), Map.class);
@@ -109,8 +107,7 @@ class CfgRootCommandIntegrationTest {
   void atLeastOneEntryHasRefChild() throws Exception {
     Path cfgOutput = outputDir.resolve("cfg-root.json");
 
-    int exit =
-        runCfgRoot(cfgOutput, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD);
+    int exit = runCfgRoot(cfgOutput, "--from", CONTROLLER_CLASS + "#" + CONTROLLER_METHOD);
     assertEquals(0, exit, "cfg-root should exit 0");
 
     Map<String, Object> output = new ObjectMapper().readValue(cfgOutput.toFile(), Map.class);
@@ -178,9 +175,7 @@ class CfgRootCommandIntegrationTest {
                 "--call-graph",
                 resolveCallGraph().toString(),
                 "--from",
-                "com.example.app.OrderService",
-                "--from-method",
-                "processOrder",
+                "com.example.app.OrderService" + "#" + "processOrder",
                 "--cfg-output",
                 cfgOutput.toString());
     assertEquals(0, exit);
@@ -205,11 +200,7 @@ class CfgRootCommandIntegrationTest {
     assertNotEquals(
         0,
         runCfgRootWithoutCallGraph(
-            outputDir.resolve("no-cg.json"),
-            "--from",
-            CONTROLLER_CLASS,
-            "--from-method",
-            CONTROLLER_METHOD),
+            outputDir.resolve("no-cg.json"), "--from", CONTROLLER_CLASS + "#" + CONTROLLER_METHOD),
         "cfg-root must refuse to run without --call-graph");
   }
 
@@ -240,8 +231,7 @@ class CfgRootCommandIntegrationTest {
   @Test
   void rootedIndexHasTraceKeyAndNoCycleFlag() throws Exception {
     Path rooted = outputDir.resolve("r3.json");
-    assertEquals(
-        0, runCfgRoot(rooted, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD));
+    assertEquals(0, runCfgRoot(rooted, "--from", CONTROLLER_CLASS + "#" + CONTROLLER_METHOD));
 
     Map<String, Object> root = new ObjectMapper().readValue(rooted.toFile(), Map.class);
     assertTrue(root.containsKey("trace"), "rooted output must be the {trace, refIndex} envelope");
@@ -254,45 +244,36 @@ class CfgRootCommandIntegrationTest {
   @Test
   void fromLineSelectsTheSameRootAsFromMethod() throws Exception {
     Path byMethod = outputDir.resolve("bm.json");
-    assertEquals(
-        0, runCfgRoot(byMethod, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD));
+    assertEquals(0, runCfgRoot(byMethod, "--from", CONTROLLER_CLASS + "#" + CONTROLLER_METHOD));
 
     Map<String, Object> byMethodRoot = new ObjectMapper().readValue(byMethod.toFile(), Map.class);
     Map<String, Object> trace = (Map<String, Object>) byMethodRoot.get("trace");
     int line = (Integer) trace.get("lineStart");
 
     Path byLine = outputDir.resolve("bl.json");
-    assertEquals(
-        0, runCfgRoot(byLine, "--from", CONTROLLER_CLASS, "--from-line", String.valueOf(line)));
+    assertEquals(0, runCfgRoot(byLine, "--from", CONTROLLER_CLASS + ":" + line));
     assertEquals(refIndexOf(byMethod).keySet(), refIndexOf(byLine).keySet());
   }
 
   @Test
-  void fromMethodWithoutFromIsRejected() {
-    Path out = outputDir.resolve("bad1.json");
-    assertNotEquals(0, runCfgRoot(out, "--from-method", "handleGet"));
+  void aBareClassNameIsRejectedBecauseItNamesNoSingleMethod() {
+    Path out = outputDir.resolve("bad.json");
+    assertNotEquals(0, runCfgRoot(out, "--from", CONTROLLER_CLASS));
   }
 
   @Test
-  void fromWithBothMethodAndLineIsRejected() {
-    Path out = outputDir.resolve("bad2.json");
+  void aClassNamingSeveralMethodsIsRejectedWithTheCount() {
+    Path out = outputDir.resolve("many.json");
     assertNotEquals(
         0,
-        runCfgRoot(
-            out, "--from", CONTROLLER_CLASS, "--from-method", "handleGet", "--from-line", "5"));
-  }
-
-  @Test
-  void fromWithNeitherMethodNorLineIsRejected() {
-    Path out = outputDir.resolve("bad3.json");
-    assertNotEquals(0, runCfgRoot(out, "--from", CONTROLLER_CLASS));
+        runCfgRoot(out, "--class", CONTROLLER_CLASS),
+        "cfg-root needs exactly one root; a class almost never names one");
   }
 
   @Test
   void unknownRootClassFails() {
     Path out = outputDir.resolve("bad4.json");
-    assertNotEquals(
-        0, runCfgRoot(out, "--from", "com.example.app.NoSuchClass", "--from-method", "x"));
+    assertNotEquals(0, runCfgRoot(out, "--from", "com.example.app.NoSuchClass" + "#" + "x"));
   }
 
   private static final String NESTED_EXCEPTION_CLASS = "com.example.app.NestedExceptionService";
@@ -305,9 +286,7 @@ class CfgRootCommandIntegrationTest {
   void callSiteCalledFromTwoLinesYieldsTwoChildrenWithDifferentLines() throws Exception {
     Path cfgOutput = outputDir.resolve("nested.json");
     assertEquals(
-        0,
-        runCfgRoot(
-            cfgOutput, "--from", NESTED_EXCEPTION_CLASS, "--from-method", NESTED_EXCEPTION_METHOD));
+        0, runCfgRoot(cfgOutput, "--from", NESTED_EXCEPTION_CLASS + "#" + NESTED_EXCEPTION_METHOD));
 
     Map<String, Object> root = new ObjectMapper().readValue(cfgOutput.toFile(), Map.class);
     Map<String, Object> methodCfg = (Map<String, Object>) root.get("trace");
@@ -350,9 +329,7 @@ class CfgRootCommandIntegrationTest {
         runCfgRoot(
             cfgOutput,
             "--from",
-            "com.example.app.UnreachableCallSiteFixture",
-            "--from-method",
-            "relocalizeLike"));
+            "com.example.app.UnreachableCallSiteFixture" + "#" + "relocalizeLike"));
 
     Map<String, Map<String, Object>> refIndex = combinedIndexOf(cfgOutput);
 
@@ -413,8 +390,7 @@ class CfgRootCommandIntegrationTest {
   @Test
   void drilldownEdgeCountEqualsChildrenWithACallSiteStmtId() throws Exception {
     Path cfgOutput = outputDir.resolve("drilldown.json");
-    assertEquals(
-        0, runCfgRoot(cfgOutput, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD));
+    assertEquals(0, runCfgRoot(cfgOutput, "--from", CONTROLLER_CLASS + "#" + CONTROLLER_METHOD));
 
     Map<String, Map<String, Object>> refIndex = combinedIndexOf(cfgOutput);
 
@@ -450,7 +426,7 @@ class CfgRootCommandIntegrationTest {
     // java.lang.String is resolvable on the classpath but outside --prefix com.example.app;
     // succeeding here would silently build a rooted index whose root is not a project method.
     Path out = outputDir.resolve("bad5.json");
-    assertNotEquals(0, runCfgRoot(out, "--from", "java.lang.String", "--from-method", "length"));
+    assertNotEquals(0, runCfgRoot(out, "--from", "java.lang.String" + "#" + "length"));
   }
 
   @SuppressWarnings("unchecked")
@@ -461,9 +437,7 @@ class CfgRootCommandIntegrationTest {
         "<com.example.app.CallSiteFixture: java.lang.String"
             + " sameLineTwice(java.lang.String,java.lang.String)>";
     assertEquals(
-        0,
-        runCfgRoot(
-            out, "--from", "com.example.app.CallSiteFixture", "--from-method", "sameLineTwice"));
+        0, runCfgRoot(out, "--from", "com.example.app.CallSiteFixture" + "#" + "sameLineTwice"));
     Map<String, Object> root = new ObjectMapper().readValue(out.toFile(), Map.class);
     Map<String, Object> trace = (Map<String, Object>) root.get("trace");
     assertEquals(caller, trace.get("methodSignature"), "trace must be the root method");
@@ -489,9 +463,7 @@ class CfgRootCommandIntegrationTest {
     Path out = outputDir.resolve("foreach.json");
     String caller = "<com.example.app.CallSiteFixture: int forEachHeader(java.util.List)>";
     assertEquals(
-        0,
-        runCfgRoot(
-            out, "--from", "com.example.app.CallSiteFixture", "--from-method", "forEachHeader"));
+        0, runCfgRoot(out, "--from", "com.example.app.CallSiteFixture" + "#" + "forEachHeader"));
     Map<String, Object> root = new ObjectMapper().readValue(out.toFile(), Map.class);
     Map<String, Object> trace = (Map<String, Object>) root.get("trace");
     assertEquals(caller, trace.get("methodSignature"), "trace must be the root method");
@@ -511,8 +483,7 @@ class CfgRootCommandIntegrationTest {
   @Test
   void everyDrilldownEdgeComesFromTheBlockContainingItsStatement() throws Exception {
     Path out = outputDir.resolve("blocks.json");
-    assertEquals(
-        0, runCfgRoot(out, "--from", CONTROLLER_CLASS, "--from-method", CONTROLLER_METHOD));
+    assertEquals(0, runCfgRoot(out, "--from", CONTROLLER_CLASS + "#" + CONTROLLER_METHOD));
     Map<String, Map<String, Object>> idx = combinedIndexOf(out);
     for (var e : idx.entrySet()) {
       Map<String, Object> m = e.getValue();
@@ -563,9 +534,7 @@ class CfgRootCommandIntegrationTest {
             "--cfg-output",
             cfgOutput.toString(),
             "--from",
-            fromClass,
-            "--from-method",
-            fromMethod);
+            fromClass + "#" + fromMethod);
   }
 
   /**

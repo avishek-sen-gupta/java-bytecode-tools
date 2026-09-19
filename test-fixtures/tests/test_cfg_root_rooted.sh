@@ -13,8 +13,7 @@ echo "cfg-root rooted mode"
 ROOTED="$OUT/cfg-root-rooted.json"
 
 run_cfg_root "$ROOTED" \
-    --from com.example.app.OrderController \
-    --from-method handleGet \
+    --from com.example.app.OrderController#handleGet \
     2>/dev/null
 
 assert_json_contains "$ROOTED" \

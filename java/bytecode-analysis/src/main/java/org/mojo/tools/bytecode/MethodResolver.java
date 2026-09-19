@@ -55,7 +55,7 @@ class MethodResolver {
                 .orElse(-1);
         sb.append("  ").append(m.getSignature()).append(" (line ").append(lineStart).append(")\n");
       }
-      sb.append("Use --from-line to disambiguate.");
+      sb.append("Name one by signature or line to disambiguate.");
       throw new IllegalArgumentException(sb.toString());
     }
     return matches.get(0);

@@ -10,7 +10,7 @@ echo "cfg-root edges pipeline (forward)"
 # ── Forward trace: edges in raw JSON ──
 
 run_cfg_root "$OUT/edges_fwd.json" \
-  --from com.example.app.OrderService --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   2>/dev/null
 
 assert_json_contains "$OUT/edges_fwd.json" \

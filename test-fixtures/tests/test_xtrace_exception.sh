@@ -6,7 +6,7 @@ setup; load_line_numbers
 echo "cfg-root --from (exception handling)"
 
 run_cfg_root "$OUT/exception.json" \
-  --from com.example.app.ExceptionService --from-method handleException \
+  --from com.example.app.ExceptionService#handleException \
   2>/dev/null
 
 assert_json_field "$OUT/exception.json" '.trace.method' 'handleException' \

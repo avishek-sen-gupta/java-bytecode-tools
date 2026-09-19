@@ -6,7 +6,7 @@ setup; load_line_numbers
 echo "cfg-root --from (forward trace)"
 
 run_cfg_root "$OUT/forward.json" \
-  --from com.example.app.OrderService --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   2>/dev/null
 
 assert_json_field "$OUT/forward.json" '.trace.class' 'com.example.app.OrderService' \

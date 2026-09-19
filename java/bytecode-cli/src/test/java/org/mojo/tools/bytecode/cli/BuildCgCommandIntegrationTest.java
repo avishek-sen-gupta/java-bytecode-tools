@@ -15,9 +15,9 @@ import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
 
 /**
- * buildcg's {@code --from-method} resolves by NAME within a class, which can be ambiguous when the
+ * buildcg's {@code C#name} form resolves by NAME within a class, which can be ambiguous when the
  * class has overloads ({@link org.mojo.tools.bytecode.MethodResolver#resolveByName}); {@code
- * --from-line} always picks exactly one method because it selects by source position. {@code
+ * C:line} always picks exactly one method because it selects by source position. {@code
  * OverloadFixture} exists precisely so these two paths have a fixture-level overload to exercise:
  * {@code process(int)} and {@code process(String)} call disjoint helper chains, so seeding by the
  * wrong one is observable in the resulting graph, not just in an error message.
@@ -69,12 +69,12 @@ class BuildCgCommandIntegrationTest {
   }
 
   /**
-   * An overloaded {@code --from-method} name must fail loudly and NAME BOTH candidates, so a user
-   * learns how to disambiguate (with {@code --from-line}) instead of silently seeding from the
-   * wrong overload -- or, worse, from every overload.
+   * An overloaded {@code C#name} must fail loudly and NAME BOTH candidates, so a user learns how to
+   * disambiguate (by signature or line) instead of silently seeding from the wrong overload -- or,
+   * worse, from every overload.
    */
   @Test
-  void ambiguousFromMethodFailsAndListsBothCandidates() {
+  void anAmbiguousMethodNameFailsAndListsBothCandidates() {
     Path out = outputDir.resolve("ambiguous.json");
 
     ByteArrayOutputStream captured = new ByteArrayOutputStream();
@@ -82,18 +82,18 @@ class BuildCgCommandIntegrationTest {
     int exit;
     try {
       System.setErr(new PrintStream(captured));
-      exit = runBuildCg(out, "--from", OVERLOAD_CLASS, "--from-method", "process");
+      exit = runBuildCg(out, "--from", OVERLOAD_CLASS + "#" + "process");
     } finally {
       System.setErr(originalErr);
     }
     String stderr = captured.toString();
 
-    assertNotEquals(0, exit, "ambiguous --from-method must fail");
+    assertNotEquals(0, exit, "an ambiguous method name must fail");
     assertTrue(stderr.contains("Ambiguous"), "must say it's ambiguous: " + stderr);
     assertTrue(stderr.contains("process(int)"), "must name the int overload: " + stderr);
     assertTrue(
         stderr.contains("process(java.lang.String)"), "must name the String overload: " + stderr);
-    assertTrue(stderr.contains("--from-line"), "must suggest how to disambiguate: " + stderr);
+    assertTrue(stderr.contains("signature or line"), "must suggest how to disambiguate: " + stderr);
   }
 
   /**
@@ -113,8 +113,7 @@ class BuildCgCommandIntegrationTest {
     Map<String, Object> intRange = (Map<String, Object>) methodLines.get(OVERLOAD_INT_SIG);
     int line = (Integer) intRange.get("line_start");
 
-    assertEquals(
-        0, runBuildCg(byLine, "--from", OVERLOAD_CLASS, "--from-line", String.valueOf(line)));
+    assertEquals(0, runBuildCg(byLine, "--from", OVERLOAD_CLASS + ":" + line));
 
     // Ground truth: seed directly by the full signature, bypassing --from-method (which is
     // ambiguous for "process", per the test above).

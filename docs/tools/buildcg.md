@@ -9,10 +9,8 @@ Scans all project classes matching the prefix, extracts invoke statements, and r
 | Option | Required | Description |
 |--------|----------|-------------|
 | `--output <file>` | no | Write JSON to file instead of stdout |
-| `--from <FQCN>` | no | Entry-point class. When omitted, CHA is seeded from every non-abstract project method (whole-program). Requires exactly one of `--from-method` or `--from-line`. Exclusive with `--seeds`. |
-| `--from-method <name>` | no | Entry-point method name. Requires `--from`. Exclusive with `--from-line`. |
-| `--from-line <n>` | no | Any source line within the entry-point method. Requires `--from`. Exclusive with `--from-method`. |
-| `--seeds <file>` | no | File of CHA roots, one per line. Exclusive with `--from`. See [Seeding from many roots](#seeding-from-many-roots). |
+| `--from <spec>` | no | A root method, named a full signature `<C: R m(A)>`, a class and method `C#methodName`, or a class and any line inside it `C:lineNumber`. Repeatable. |
+| `--class <FQCN>` | no | A root class, standing for every non-abstract method it declares with a body. Repeatable. |
 | `--dispatch-scope <all\|project>` | no | Which receiver types get virtual-call subtype expansion. `project` expands only types matching `--prefix`, and requires at least one `--prefix`. Default `all`. See [Restricting dispatch](#restricting-dispatch). |
 
 ## Input
@@ -47,8 +45,8 @@ Compiled `.class` files on the classpath. No prior tool output required.
 }
 ```
 
-- `seededFrom` — **present only when `--from` or `--seeds` was used**; the resolved root
-  signatures CHA was seeded from (one for `--from`, any number for `--seeds`). **Absent means
+- `seededFrom` — **present only when `--from` or `--class` was used**; the resolved root
+  signatures CHA was seeded from. **Absent means
   whole-program** — omitted rather than an empty array, so that whole-program output stays
   byte-identical to before this field existed. A seeded graph is only valid for queries rooted at
   an entry in `seededFrom` — verbatim membership, not reachability; see "and what a rooted graph
@@ -122,12 +120,12 @@ The classpath load itself (~0.5s) is unchanged either way — see below.
 
 ```bash
 bytecode --prefix com.example. build/classes buildcg \
-    --from com.example.OrderService --from-method processOrder \
+    --from com.example.OrderService#processOrder \
     --output rooted-cg.json
 
 bytecode --prefix com.example. build/classes cfg-root \
     --call-graph rooted-cg.json \
-    --from com.example.OrderService --from-method processOrder \
+    --from com.example.OrderService#processOrder \
     --cfg-output rooted.json
 ```
 
@@ -136,25 +134,27 @@ complete type hierarchy. Seeding CHA from *all methods* is what is unnecessary.
 
 ### Seeding from many roots
 
-`--from` takes one root. An application whose entry points are a framework's business has hundreds
-of them and no `main()`, so one root at a time means one graph per root and no way to see a path
-that crosses two. `--seeds` reads roots from a file and seeds CHA from all of them at once:
-
-```
-# comments and blank lines are ignored
-<com.example.app.OrderController: void handleGet()>
-com.example.app.ReportAction
-```
-
-A line is either a full method signature or a class FQCN, which stands for **every non-abstract
-method that class declares** — the useful shorthand when the container is what calls in, since you
-know which classes are yours but not which of their methods the framework picks. Roots are
-de-duplicated in order, and the resolved signatures land in `seededFrom` as usual, so a consumer
-can still tell what the graph was seeded from and refuse a query about a method never in scope.
+An application whose entry points are a framework's business has hundreds of them and no `main()`.
+Both root options repeat and **add up**, so you seed from as many as you need in one run:
 
 ```bash
-scripts/bytecode.sh --prefix com.example. "$CP" buildcg --seeds roots.txt --output cg.json
+scripts/bytecode.sh --prefix com.example. "$CP" buildcg \
+  --class com.example.app.ReportAction \
+  --class com.example.app.OrderController \
+  --from '<com.example.app.Batch: void run()>' \
+  --output cg.json
 ```
+
+`--class` is the useful shorthand when the container is what calls in: you know which classes are
+yours, but not which of their methods the framework picks. Roots are de-duplicated in order, and
+the resolved signatures land in `seededFrom`, so a consumer can tell what the graph was seeded from
+and refuse a query about a method never in scope.
+
+A root matching nothing is a **warning**, not a failure — root lists are normally generated, and one
+dead entry must not sink the run. Only an entirely empty resolution is an error.
+
+There is no file form. Both options repeat, so a generated list is a shell expansion at the call
+site rather than a format this tool has to parse.
 
 ### `seededFrom` — and what a rooted graph CANNOT do
 
@@ -181,7 +181,7 @@ would silently pass the second case. This is cheap to obey, because a rooted reb
 
 ### `seededTo` — backward slices, and the three graph states
 
-[`buildcg-to`](buildcg-to.md) answers the opposite question from `--from`/`--seeds`: instead of
+[`buildcg-to`](buildcg-to.md) answers the opposite question from `--from`/`--class`: instead of
 "what does this root reach?" it asks "what reaches this target?", by inverting CHA's resolution
 rule instead of running CHA forward. Its output carries `"seededTo": ["<sig>", ...]` — the targets
 the slice was built for — and holds **path edges only**: edges that lie on some path to a target,
@@ -226,7 +226,7 @@ scripts/bytecode.sh --prefix com.example. "$CP" buildcg \
 ```
 
 **What it loses:** a project class reached *only* as an implementation of a library interface — a
-framework callback, typically. Seed such classes as entry points (`--seeds`) instead; that is the
+framework callback, typically. Seed such classes as entry points (`--class`) instead; that is the
 sound fix, since the framework really does call them from outside the program.
 
 Out-of-scope answers are counted separately from hits and misses in the progress log

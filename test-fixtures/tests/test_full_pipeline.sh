@@ -33,7 +33,7 @@ echo ""
 echo "Phase 2: Forward trace pipeline"
 
 run_cfg_root "$OUT/fp-xtrace.json" \
-  --from "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
+  --from "$ENTRY_CLASS"#"$ENTRY_METHOD" \
   2>/dev/null
 
 assert_json_field "$OUT/fp-xtrace.json" '.trace.method' "$ENTRY_METHOD" \

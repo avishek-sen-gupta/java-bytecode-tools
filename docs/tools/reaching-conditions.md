@@ -76,14 +76,14 @@ line number).
 scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
 scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
   cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --cfg-output forward.json --ir-output ir.json
 
 # Intraprocedural-slice from processOrder's entry (line 17) to the sink line (23) —
 # --from and --to are the same class
 uv run --project python xtrace-slice \
   --input forward.json \
-  --from com.example.app.OrderService --from-line 17 \
+  --from com.example.app.OrderService:17 \
   --to com.example.app.OrderService --to-line 23 \
   --output slice.json
 

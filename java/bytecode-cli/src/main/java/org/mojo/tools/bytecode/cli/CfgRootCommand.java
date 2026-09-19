@@ -18,7 +18,7 @@ import sootup.core.model.SootMethod;
     description = {
       "CFG root — dumps a full MethodCFG for every method reachable from --from.",
       "",
-      "--from is required (and one of --from-method / --from-line). Only methods reachable",
+      "--from is required and names exactly one method. Only methods reachable",
       "from the entry point are discovered and built, which keeps the build bounded on a",
       "large codebase. Whole-program mode does not exist.",
       "",
@@ -51,11 +51,10 @@ class CfgRootCommand extends BaseCommand {
   @Override
   public void run() {
     try {
-      root.validate();
       if (!root.isRooted()) {
         throw new IllegalArgumentException(
-            "cfg-root requires --from (and one of --from-method / --from-line). Whole-program mode"
-                + " was removed; roots keep the build bounded to the reachable set.");
+            "cfg-root requires --from naming exactly one method. Whole-program mode was removed;"
+                + " a root keeps the build bounded to the reachable set.");
       }
       long startMs = System.currentTimeMillis();
 
@@ -74,12 +73,21 @@ class CfgRootCommand extends BaseCommand {
     }
   }
 
+  /** The envelope reports where the root starts; with no --from-line to echo, that is its body. */
+  private int firstLineOf(SootMethod method, BytecodeTracer tracer) {
+    return method.getBody().getStmtGraph().getNodes().stream()
+        .mapToInt(tracer.getStmtAnalyzer()::stmtLine)
+        .filter(line -> line > 0)
+        .min()
+        .orElse(0);
+  }
+
   private void runRooted(
       BytecodeTracer tracer,
       ForwardTracer forwardTracer,
       Function<String, List<ForwardTracer.CallSite>> calleeProvider)
       throws Exception {
-    SootMethod rootMethod = root.resolve(tracer);
+    SootMethod rootMethod = root.resolveSingle(tracer);
     String rootSig = rootMethod.getSignature().toString();
     System.err.println("[cfg-root] Root: " + rootSig);
 
@@ -104,8 +112,8 @@ class CfgRootCommand extends BaseCommand {
         found.discovery(),
         found.sigToMethod(),
         rootSig,
-        root.fromClass(),
-        root.fromLine(),
+        rootMethod.getSignature().getDeclClassType().getFullyQualifiedName(),
+        firstLineOf(rootMethod, tracer),
         cfgOutput);
 
     if (irOutput != null) {

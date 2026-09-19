@@ -36,8 +36,7 @@ assert_json_contains "$OUT/callgraph.json" \
 
 # Root at relocalizeLike (so SIG is the trace root, not a refIndex entry).
 run_cfg_root "$OUT/unreachable-rooted.json" \
-    --from com.example.app.UnreachableCallSiteFixture \
-    --from-method relocalizeLike \
+    --from com.example.app.UnreachableCallSiteFixture#relocalizeLike \
     2>/dev/null
 
 # cfg-root records a child for it -- it is a real call, it just cannot be drilled into.

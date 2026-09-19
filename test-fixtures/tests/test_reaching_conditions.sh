@@ -21,8 +21,7 @@ TERNARY_INVOKE_LINE=$(jq -r '.methods[] | select(.method == "ternaryFieldAccess"
 # ── diamond CFG (branchThenSink) ────────────────────────────────────────────
 
 run_cfg_root "$OUT/rc-branch-rooted.json" \
-  --from "$FIXTURE_CLASS" \
-  --from-method branchThenSink \
+  --from "$FIXTURE_CLASS"#branchThenSink \
   --ir-output "$OUT/rc-branch-ir.json" \
   2>/dev/null
 
@@ -67,8 +66,7 @@ assert_json_contains "$OUT/rc-branch.json" \
 # ── linear CFG with field dereference (fieldAccess) ─────────────────────────
 
 run_cfg_root "$OUT/rc-field-rooted.json" \
-  --from "$FIXTURE_CLASS" \
-  --from-method fieldAccess \
+  --from "$FIXTURE_CLASS"#fieldAccess \
   --ir-output "$OUT/rc-field-ir.json" \
   2>/dev/null
 
@@ -116,8 +114,7 @@ assert_json_contains "$OUT/rc-field.json" \
 # not just the statements the slice kept. This is the guard for that requirement.
 
 run_cfg_root "$OUT/rc-ternary-rooted.json" \
-  --from "$FIXTURE_CLASS" \
-  --from-method ternaryFieldAccess \
+  --from "$FIXTURE_CLASS"#ternaryFieldAccess \
   --ir-output "$OUT/rc-ternary-ir.json" \
   2>/dev/null
 

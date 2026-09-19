@@ -52,13 +52,14 @@ Seed from one entry point instead of the whole program (much cheaper — see
 [docs/tools/buildcg.md](docs/tools/buildcg.md#rooted-mode-root-seeded-cha)):
 
 ```bash
-$B buildcg --from com.example.app.OrderService --from-method processOrder --output rooted-cg.json
+$B buildcg --from com.example.app.OrderService#processOrder --output rooted-cg.json
 ```
 
-Seed from many roots — one signature or class FQCN per line, `#` comments ignored:
+Seed from many roots — `--from` and `--class` both repeat and add up:
 
 ```bash
-$B buildcg --seeds roots.txt --output cg.json
+$B buildcg --class com.example.app.ReportAction \
+  --from '<com.example.app.Batch: void run()>' --output cg.json
 ```
 
 Skip subtype expansion for library receiver types (big win when an app server is on the classpath):
@@ -70,7 +71,7 @@ $B buildcg --dispatch-scope project --output cg.json
 Notes:
 
 - Output contains `callees`, `callsites`, and `methodLines`; `seededFrom` too when rooted
-- `--seeds` and `--from` are mutually exclusive; `--dispatch-scope project` needs a `--prefix`
+- `--from` names one method (`<sig>`, `C#method` or `C:line`); `--class` names every method of a class; `--dispatch-scope project` needs a `--prefix`
 - Rebuild when compiled classes change
 
 ### `buildcg-to` — Build a backward-sliced call graph
@@ -133,7 +134,7 @@ Basic (`--call-graph` and `--from` are both required — no whole-program mode):
 
 ```bash
 $B cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --cfg-output forward.json
 ```
 
@@ -141,7 +142,7 @@ Also emit the `reaching-conditions` IR sidecar:
 
 ```bash
 $B cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --cfg-output forward.json --ir-output ir.json
 ```
 
@@ -479,12 +480,12 @@ Full pipeline:
 
 ```bash
 $B cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-line 17 \
+  --from com.example.app.OrderService:17 \
   --cfg-output forward.json
 
 $UV xtrace-slice \
   --input forward.json \
-  --from com.example.app.OrderService --from-line 17 \
+  --from com.example.app.OrderService:17 \
   --to com.example.app.JdbcOrderRepository --to-line 7 \
   | $UV xtrace-src-flat-paths \
       --source-root /path/to/project \
@@ -800,7 +801,7 @@ xmllint --xpath \
 
 ```bash
 $B cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --cfg-output forward.json --ir-output ir.json
 
 $UV reaching-conditions \
@@ -958,7 +959,7 @@ and all of them are joined into `-cp`.
 $B buildcg --output callgraph.json
 $B dump com.example.app.OrderService --output order-service.json
 $B cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --cfg-output forward.json
 ```
 
@@ -967,7 +968,7 @@ $B cfg-root --call-graph callgraph.json \
 ```bash
 $B buildcg --output callgraph.json
 $B cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-line 17 \
+  --from com.example.app.OrderService:17 \
   --cfg-output forward.json
 
 $UV xtrace-slice --expand-refs --input forward.json \
@@ -981,7 +982,7 @@ $UV xtrace-slice --expand-refs --input forward.json \
 ```bash
 $B buildcg --output callgraph.json
 $B cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-line 17 \
+  --from com.example.app.OrderService:17 \
   --cfg-output forward.json
 
 $UV xtrace-slice --expand-refs --input forward.json \
@@ -1024,12 +1025,12 @@ $UV calltree-to-dot --input calltree.json --svg --output calltree.svg
 ```bash
 $B buildcg --output callgraph.json
 $B cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-line 17 \
+  --from com.example.app.OrderService:17 \
   --cfg-output forward.json
 
 $UV xtrace-slice \
   --input forward.json \
-  --from com.example.app.OrderService --from-line 17 \
+  --from com.example.app.OrderService:17 \
   --to com.example.app.JdbcOrderRepository --to-line 7 \
   | $UV xtrace-src-flat-paths \
       --source-root /path/to/project \
@@ -1064,7 +1065,7 @@ jq '.nodes[].stmt' slice.json                        # statements in the slice
 ```bash
 $B buildcg --output callgraph.json
 $B cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderController --from-method handleGet \
+  --from com.example.app.OrderController#handleGet \
   --cfg-output forward.json
 
 $UV xtrace-slice --expand-refs --input forward.json --output expanded.json

@@ -98,14 +98,14 @@ class MethodResolverTest {
     }
 
     @Test
-    void ambiguousErrorSuggestsFromLineFlag() {
+    void ambiguousErrorSaysHowToDisambiguate() {
       RuntimeException ex =
           assertThrows(
               RuntimeException.class,
               () -> resolver.resolveByName("com.example.app.OverloadedService", "process"));
       assertTrue(
-          ex.getMessage().contains("--from-line"),
-          "Expected '--from-line' suggestion in message, got: " + ex.getMessage());
+          ex.getMessage().contains("signature or line"),
+          "the message must say how to pick one, got: " + ex.getMessage());
     }
 
     @Test

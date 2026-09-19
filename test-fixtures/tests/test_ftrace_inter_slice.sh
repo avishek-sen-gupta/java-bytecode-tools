@@ -7,7 +7,7 @@ echo "xtrace-slice pipeline"
 
 # Generate a trace that has refs
 run_cfg_root "$OUT/complex.json" \
-  --from com.example.app.ComplexService --from-method entryMethod \
+  --from com.example.app.ComplexService#entryMethod \
   2>/dev/null
 
 # Expand refs (replaces xtrace-expand-refs)
@@ -114,7 +114,7 @@ assert_file_contains "$OUT/piped.dot" "handleException" \
 # node, making --to-line work correctly.
 
 run_cfg_root "$OUT/ctrl-trace.json" \
-    --from com.example.app.OrderController --from-method handleGet \
+    --from com.example.app.OrderController#handleGet \
     2>/dev/null
 
 # Verify that --to-line fails on the raw trace (ref node has null lineStart/lineEnd)

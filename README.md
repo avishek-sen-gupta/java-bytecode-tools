@@ -88,7 +88,7 @@ scripts/bytecode.sh --prefix com.example. "$CP" buildcg --output callgraph.json
 # Root a CFG at the entry point, slice and render
 scripts/bytecode.sh --prefix com.example. "$CP" \
   cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --cfg-output forward.json
 uv run --project python xtrace-slice --expand-refs \
   --to com.example.app.JdbcOrderRepository \
@@ -120,11 +120,13 @@ instead be seeded from specific roots:
 ```bash
 # one root
 scripts/bytecode.sh --prefix com.example. "$CP" buildcg \
-  --from com.example.app.OrderService --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --output rooted-callgraph.json
 
-# many roots: a file of method signatures and/or class FQCNs, one per line
-scripts/bytecode.sh --prefix com.example. "$CP" buildcg --seeds roots.txt --output cg.json
+# many roots: both options repeat, and add up
+scripts/bytecode.sh --prefix com.example. "$CP" buildcg \
+  --class com.example.app.ReportAction --class com.example.app.OrderController \
+  --from '<com.example.app.Batch: void run()>' --output cg.json
 ```
 
 CHA's cost tracks the size of the *reachable set*, not the number of seeds, so this is dramatically
@@ -137,9 +139,9 @@ The classpath is still fully loaded either way (~0.5s): CHA resolves a virtual c
 subtypes of the *declared* receiver type, so the type hierarchy must be complete regardless of how
 many entry points are seeded. Only the seeding gets cheaper.
 
-`--seeds` is the answer when entry points are a framework's business rather than a `main()`: a
-class FQCN stands for every non-abstract method it declares, so you seed the classes you own
-without knowing which of their methods the container picks.
+`--class` is the answer when entry points are a framework's business rather than a `main()`: it
+stands for every non-abstract method the class declares, so you seed the classes you own without
+knowing which of their methods the container picks.
 
 Use rooted mode when you have a bounded set of entry points. Stay whole-program when you need many
 unrelated roots (the cost amortizes) or any backward query — rooted graphs cannot answer "who

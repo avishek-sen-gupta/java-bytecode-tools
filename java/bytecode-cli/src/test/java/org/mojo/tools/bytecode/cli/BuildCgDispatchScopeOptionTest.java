@@ -103,7 +103,7 @@ class BuildCgDispatchScopeOptionTest {
     // hierarchy, so the option has to compose with --from rather than being silently ignored.
     Path unrestricted = tmp.resolve("rooted-all.json");
     Path scoped = tmp.resolve("rooted-project.json");
-    List<String> from = List.of("--from", CONTROLLER, "--from-method", "handleGet");
+    List<String> from = List.of("--from", CONTROLLER + "#" + "handleGet");
 
     assertEquals(
         0, runBuildCg(unrestricted, List.of("com.example.app"), from.toArray(new String[0])));

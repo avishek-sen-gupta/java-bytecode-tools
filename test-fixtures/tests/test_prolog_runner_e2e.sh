@@ -15,7 +15,7 @@ echo ""
 echo "Phase 1: Generate real factbase"
 
 run_cfg_root "$OUT/pr-xtrace.json" \
-  --from "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
+  --from "$ENTRY_CLASS"#"$ENTRY_METHOD" \
   2>/dev/null
 
 assert_file_contains "$OUT/pr-xtrace.json" "trace" \

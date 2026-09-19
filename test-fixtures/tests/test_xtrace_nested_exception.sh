@@ -6,7 +6,7 @@ setup; load_line_numbers
 echo "cfg-root --from (nested exception handling)"
 
 run_cfg_root "$OUT/nested.json" \
-  --from com.example.app.NestedExceptionService --from-method nestedHandle \
+  --from com.example.app.NestedExceptionService#nestedHandle \
   2>/dev/null
 
 assert_json_field "$OUT/nested.json" '.trace.method' 'nestedHandle' \

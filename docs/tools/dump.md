@@ -1,6 +1,6 @@
 # dump — Inspect Class Methods and Line Ranges
 
-Lists every method in a class with its source line range. Use this to find the `lineStart`/`lineEnd` values needed by `cfg-root --from-line` and `reaching-conditions --to-line`.
+Lists every method in a class with its source line range. Use this to find the `lineStart`/`lineEnd` values needed by `cfg-root --from C:line` and `reaching-conditions --to-line`.
 
 **Invocation:** `scripts/bytecode.sh [--prefix <pkg>]... <classpath> dump <fully-qualified-class> [options]`
 

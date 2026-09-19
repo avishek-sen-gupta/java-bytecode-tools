@@ -17,8 +17,7 @@ assert_json_contains "$OUT/callgraph.json" \
 # NestedExceptionService.nestedHandle calls println at two distinct lines. It is the root of
 # its own rooted envelope, so its own children live in .trace, not .refIndex.
 run_cfg_root "$OUT/nested-rooted.json" \
-    --from com.example.app.NestedExceptionService \
-    --from-method nestedHandle \
+    --from com.example.app.NestedExceptionService#nestedHandle \
     2>/dev/null
 
 N=$(jq \
@@ -34,8 +33,7 @@ fi
 # refIndex into one map -- the invariants must hold over the full reachable set, not just the
 # non-root entries.
 run_cfg_root "$OUT/ctrl-rooted.json" \
-    --from com.example.app.OrderController \
-    --from-method handleGet \
+    --from com.example.app.OrderController#handleGet \
     2>/dev/null
 jq '{(.trace.methodSignature): .trace} + .refIndex' "$OUT/ctrl-rooted.json" \
     > "$OUT/ctrl-combined.json"
@@ -82,8 +80,7 @@ assert_json_contains "$OUT/ctrl-combined.json" \
 # STATEMENT, not a (callee, line) pair. Must yield TWO children, distinguishable only by
 # callSiteStmtId (both share the same callSiteLine).
 run_cfg_root "$OUT/samelinetwice-rooted.json" \
-    --from com.example.app.CallSiteFixture \
-    --from-method sameLineTwice \
+    --from com.example.app.CallSiteFixture#sameLineTwice \
     2>/dev/null
 
 N2=$(jq \
@@ -107,8 +104,7 @@ fi
 # CallSiteFixture.forEachHeader: iterator()/hasNext()/next() share one line but live in
 # different blocks, so their drilldown edges must originate from different fromBlocks.
 run_cfg_root "$OUT/foreach-rooted.json" \
-    --from com.example.app.CallSiteFixture \
-    --from-method forEachHeader \
+    --from com.example.app.CallSiteFixture#forEachHeader \
     2>/dev/null
 
 DISTINCT_FROM_BLOCKS=$(jq \

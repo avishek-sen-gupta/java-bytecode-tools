@@ -132,7 +132,7 @@ class BuildCgToCommandIntegrationTest {
   @Test
   void everySpecMatchingNothingIsAnError() throws Exception {
     // An unmatched target is USER INPUT, not a programming error: it must read like the plain
-    // "no roots in it" buildcg gives for an empty --seeds file, not like a crash. A stack trace
+    // "no root matched" buildcg gives for an unmatched --class, not like a crash. A stack trace
     // here would tell a user who typo'd a class name that the TOOL is broken.
     String stderr =
         runCapturingStderr(

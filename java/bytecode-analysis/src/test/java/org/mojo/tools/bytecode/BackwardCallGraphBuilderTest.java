@@ -72,29 +72,26 @@ class BackwardCallGraphBuilderTest {
   }
 
   @Test
-  void aClassSpecTargetsEveryMethodThatClassDeclares() {
-    var result = builder().buildBackwardSlice(List.of("com.example.app.BwSink"));
+  void aClassFqcnIsRejectedRatherThanExpandedIntoItsMethods() {
+    var e =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> builder().buildBackwardSlice(List.of("com.example.app.BwSink")));
 
-    assertEquals(
-        List.of(
-            "<com.example.app.BwSink: java.lang.String helper()>",
-            SINK_RECORD,
-            "<com.example.app.BwSink: java.lang.String stat()>",
-            "<com.example.app.BwSink: java.lang.String viaPrivate()>",
-            "<com.example.app.BwSink: void <init>()>"),
-        result.seededTo(),
-        "every body-bearing method the class declares, and nothing from anywhere else");
+    assertTrue(
+        e.getMessage().contains("com.example.app.BwSink"),
+        "the message names the offending spec: " + e.getMessage());
+    assertTrue(
+        e.getMessage().contains("method signature"),
+        "and says what to write instead: " + e.getMessage());
   }
 
   @Test
-  void aClassSpecDoesNotTargetTheStaticInitialiser() {
-    var result = builder().buildBackwardSlice(List.of("com.example.app.BwStaticInit"));
-
-    assertEquals(
-        List.of(STATIC_INIT_READ, STATIC_INIT_CTOR),
-        result.seededTo(),
-        "SootUp adds <clinit> edges from a path the call-site index cannot see, so a class spec "
-            + "must not silently hand back an under-answered <clinit> slice");
+  void aClassFqcnIsRejectedEvenWhenOtherTargetsResolve() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> builder().buildBackwardSlice(List.of(SINK_RECORD, "com.example.app.BwSink")),
+        "silently dropping the class spec would hand back a slice missing what was asked for");
   }
 
   @Test
@@ -139,17 +136,6 @@ class BackwardCallGraphBuilderTest {
         List.of(BOX_TYPED),
         List.copyOf(result.callsites().getOrDefault(BOX_CALLER, Map.of()).keySet()),
         "and the call site must be redirected with the edge, not left naming the bridge");
-  }
-
-  @Test
-  void aClassSpecTargetsNeitherABridgeNorAStaticInitialiser() {
-    var result = builder().buildBackwardSlice(List.of("com.example.app.BwStringBox"));
-
-    assertEquals(
-        List.of(BOX_TYPED, "<com.example.app.BwStringBox: void <init>()>"),
-        result.seededTo(),
-        "bridge collapse rewrites a bridge's callers onto the method it forwards to, so nothing "
-            + "in the finished graph points at the bridge -- seededTo must not advertise one");
   }
 
   @Test

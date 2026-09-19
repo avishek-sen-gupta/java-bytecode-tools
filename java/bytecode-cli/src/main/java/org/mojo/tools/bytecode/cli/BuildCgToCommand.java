@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 import org.mojo.tools.bytecode.BackwardCallGraphBuilder;
 import org.mojo.tools.bytecode.CallGraphBuilder;
 import org.mojo.tools.bytecode.cli.output.CallGraphJsonWriter;
@@ -44,6 +43,10 @@ import picocli.CommandLine.Spec;
       "  whole-program build costs; per-level frontier sizes are logged so that is visible while",
       "  it happens.",
       "",
+      "Targets are METHODS. --to takes a full method signature and is repeatable; a bare class",
+      "  name is rejected, because 'who reaches this class' is a different question from the one",
+      "  this command answers.",
+      "",
       "LIMITATION: a <clinit> target is unreachable by this search. SootUp draws call-graph edges",
       "  into a static initialiser from a field read or a 'new', never from an invoke expression,",
       "  so the backward walk -- which only inverts invoke resolution -- cannot see them. A target",
@@ -59,26 +62,18 @@ class BuildCgToCommand extends BaseCommand {
   @Option(
       names = "--to",
       description =
-          "A backward-search target: a full method signature '<C: R m(A)>' or a class FQCN"
-              + " meaning every non-abstract, non-bridge, non-<clinit> method it declares."
-              + " Repeatable, and additive with --to-seeds.")
+          "A backward-search target: a full method signature '<C: R m(A)>'. Repeatable; the"
+              + " result is the union of the targets' slices. A bare class FQCN is rejected.")
   List<String> targets = List.of();
-
-  @Option(
-      names = "--to-seeds",
-      description =
-          "File of targets, one per line, same grammar as --to. Blank lines and lines starting"
-              + " with # are ignored. Additive with --to.")
-  Path targetsFile;
 
   @Spec CommandSpec spec;
 
   @Override
   public void run() {
     try {
-      List<String> specs = allSpecs();
+      List<String> specs = List.copyOf(new LinkedHashSet<>(targets));
       if (specs.isEmpty()) {
-        throw new ParameterException(spec.commandLine(), "buildcg-to requires --to or --to-seeds");
+        throw new ParameterException(spec.commandLine(), "buildcg-to requires at least one --to");
       }
       CallGraphBuilder.CallGraphResult result = buildSlice(specs);
       write(result);
@@ -101,17 +96,6 @@ class BuildCgToCommand extends BaseCommand {
     } catch (IllegalArgumentException e) {
       throw new ParameterException(spec.commandLine(), e.getMessage());
     }
-  }
-
-  private List<String> allSpecs() throws IOException {
-    Set<String> specs = new LinkedHashSet<>(targets);
-    if (targetsFile != null) {
-      for (String line : Files.readAllLines(targetsFile)) {
-        String s = line.trim();
-        if (!s.isEmpty() && !s.startsWith("#")) specs.add(s);
-      }
-    }
-    return List.copyOf(specs);
   }
 
   private void write(CallGraphBuilder.CallGraphResult result) throws IOException {

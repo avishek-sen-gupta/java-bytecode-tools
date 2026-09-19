@@ -15,17 +15,15 @@ of its time on `subtypesOf(declaredType)` over library-rooted subtype sets.
 | Option | Required | Description |
 |--------|----------|-------------|
 | `--output <file>` | no | Write JSON to file instead of stdout |
-| `--to <spec>` | no* | A backward-search target: a full method signature `<C: R m(A)>` or a class FQCN meaning every non-abstract, non-bridge, non-`<clinit>` method it declares. Repeatable. |
-| `--to-seeds <file>` | no* | File of targets, one per line, same grammar as `--to`. Blank lines and `#`-prefixed lines are ignored. |
+| `--to <signature>` | yes | A backward-search target: a full method signature `<C: R m(A)>`. Repeatable; the result is the union of the targets' slices. |
 
-\* At least one of `--to` or `--to-seeds` is required; omitting both is an error naming both
-options.
+**Targets are methods, not classes.** A bare class FQCN is rejected with a message naming the
+signature form. "Who reaches this class" is a different question — it would have to include the
+class's static initialiser, which this search cannot answer for (see Limitations) — so the command
+asks you to name the method you actually mean.
 
-`--to` and `--to-seeds` are **additive** (union), unlike `buildcg`'s `--from`/`--seeds`, which are
-mutually exclusive. `--from`/`--seeds` name CHA *roots*, so combining a single root with a file of
-many roots is ambiguous about which one governs. `--to`/`--to-seeds` both name *targets* — there is
-nothing to conflict, only more targets to search for — so the sensible behaviour is to search for
-everything named by either.
+Several `--to` options union their slices. That is well-defined here for the same reason it is not
+on `buildcg`: `--to` names one self-contained target, so more of them is simply more to search for.
 
 A spec matching no project method with a body is a **warning**, not a failure — target lists are
 normally generated, and one interface-only or fully abstract entry must not sink the run. Only an
@@ -97,10 +95,12 @@ expression — never from an invoke expression. The backward walk here only inve
 resolution rule, so it has no rule to invert for those edges, and the call-site index doesn't
 record them at all (they're not invoke statements). Consequently:
 
-- A `<clinit>` **target** returns fewer callers than whole-program `buildcg` would show for the
-  same method, whenever a static initialiser lies on a path to it. `--to <ClassFQCN>` therefore
-  excludes `<clinit>` from class expansion by default; naming `<clinit>` explicitly as a target is
-  accepted, with a warning that its callers will be incomplete.
+- **Any target** returns fewer callers than whole-program `buildcg` would show, whenever a static
+  initialiser lies on a path to it. That is the case worth watching: a caller that reaches your
+  target only by way of some class's `static` block or `static final` field is invisible here,
+  with no error to tell you so.
+- Naming a `<clinit>` **explicitly** as a target is accepted, with a warning that its callers will
+  be incomplete — in practice, empty.
 - A `<clinit>` **caller** is unaffected — its own body is indexed and searched like any other
   method's, so a static initialiser that itself calls through to a target appears correctly in the
   slice.
@@ -113,13 +113,11 @@ scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg-to \
   --to '<com.example.app.BwSink: java.lang.String record(java.lang.String)>' \
   --output backward-cg.json
 
-# Backward slice to every (backward-reachable) method of a class
+# Several targets at once -- the result is the union of their slices
 scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg-to \
-  --to com.example.app.BwSink --output backward-cg.json
-
-# Many targets from a file, unioned with one more given directly
-scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg-to \
-  --to-seeds targets.txt --to com.example.app.AnotherSink --output backward-cg.json
+  --to '<com.example.app.BwSink: java.lang.String record(java.lang.String)>' \
+  --to '<com.example.app.BwSink: java.lang.String stat()>' \
+  --output backward-cg.json
 
 # Backward query against the result
 uv run --project python calltree --callgraph backward-cg.json \

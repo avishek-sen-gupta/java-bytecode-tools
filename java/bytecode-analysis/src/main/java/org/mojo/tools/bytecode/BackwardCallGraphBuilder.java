@@ -32,9 +32,9 @@ import sootup.java.core.JavaSootClass;
  * independent. Its body is indexed like any other, so a static initialiser that reaches a target
  * appears in the slice. But the edges INTO a {@code <clinit>} come from {@code
  * AbstractCallGraphAlgorithm.resolveAllStaticInitializerCalls}, which fires on field reads and
- * {@code new} — not invoke expressions — so {@link BackwardResolver} cannot find them. Which
- * methods a class spec may therefore expand onto is {@link
- * MethodSpecResolver.ClassExpansion#ONLY_BACKWARD_REACHABLE}.
+ * {@code new} — not invoke expressions — so {@link BackwardResolver} cannot find them. Naming a
+ * {@code <clinit>} as a target is therefore accepted but warned about, never silently answered with
+ * an empty slice.
  */
 public class BackwardCallGraphBuilder {
 
@@ -47,10 +47,7 @@ public class BackwardCallGraphBuilder {
   public BackwardCallGraphBuilder(BytecodeTracer tracer) {
     this.tracer = tracer;
     this.forwardBuilder = new CallGraphBuilder(tracer);
-    this.specResolver =
-        new MethodSpecResolver(
-            MethodSpecResolver.SpecKind.TARGET,
-            MethodSpecResolver.ClassExpansion.ONLY_BACKWARD_REACHABLE);
+    this.specResolver = new MethodSpecResolver(MethodSpecResolver.SpecKind.TARGET);
   }
 
   public CallGraphBuilder.CallGraphResult buildBackwardSlice(List<String> targetSpecs) {

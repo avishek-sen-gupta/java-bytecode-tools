@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -18,10 +17,9 @@ import picocli.CommandLine;
 /**
  * {@code buildcg-to} is the CLI surface over {@code BackwardCallGraphBuilder}, whose search
  * semantics are already proven equivalent to whole-program CHA elsewhere. This test exercises only
- * the CLI-specific concerns: option wiring, additive union of {@code --to}/{@code --to-seeds}
- * (unlike {@code buildcg}'s mutually-exclusive {@code --from}/{@code --seeds}, because both name
- * targets rather than conflicting roots), and turning the builder's exceptions into a diagnosable
- * non-zero exit rather than a stack trace.
+ * the CLI-specific concerns: option wiring, the union of several repeated {@code --to} options,
+ * rejecting a class FQCN where a method signature belongs, and turning the builder's exceptions
+ * into a diagnosable non-zero exit rather than a stack trace.
  */
 class BuildCgToCommandIntegrationTest {
 
@@ -70,44 +68,49 @@ class BuildCgToCommandIntegrationTest {
   }
 
   @Test
-  void toWithAClassFqcnExpandsToItsBackwardReachableMethods() throws Exception {
-    assertEquals(0, run("--to", SINK_CLASS, "--output", out().toString()));
-
-    List<String> targets = seededTo(out());
-    assertTrue(targets.contains(SINK_RECORD), "must expand onto record(): " + targets);
-    assertTrue(targets.contains(SINK_STAT), "must expand onto stat(): " + targets);
-    assertTrue(
-        targets.stream().allMatch(t -> t.startsWith("<" + SINK_CLASS + ":")),
-        "and nothing outside the class: " + targets);
-  }
-
-  @Test
-  void toSeedsReadsAFileWithCommentsAndBlanks() throws Exception {
-    Path seeds = tmp.resolve("targets.txt");
-    Files.writeString(seeds, "# comment\n\n" + SINK_RECORD + "\n");
-
-    assertEquals(0, run("--to-seeds", seeds.toString(), "--output", out().toString()));
-    assertEquals(List.of(SINK_RECORD), seededTo(out()));
-  }
-
-  @Test
-  void toAndToSeedsUnionTheirTargets() throws Exception {
-    Path seeds = tmp.resolve("targets.txt");
-    Files.writeString(seeds, "# comment\n\n" + SINK_STAT + "\n");
-
-    int code =
-        run("--to", SINK_RECORD, "--to-seeds", seeds.toString(), "--output", out().toString());
+  void severalToOptionsUnionTheirTargets() throws Exception {
+    int code = run("--to", SINK_RECORD, "--to", SINK_STAT, "--output", out().toString());
 
     assertEquals(0, code);
     assertEquals(List.of(SINK_RECORD, SINK_STAT).stream().sorted().toList(), seededTo(out()));
   }
 
   @Test
-  void neitherToNorToSeedsIsAnError() {
-    String stderr = runCapturingStderr(() -> assertNotEquals(0, run("--output", out().toString())));
+  void aClassFqcnIsRejectedWithTheMethodSignatureFormNamed() {
+    String stderr =
+        runCapturingStderr(
+            () -> assertNotEquals(0, run("--to", SINK_CLASS, "--output", out().toString())));
+
+    assertTrue(stderr.contains(SINK_CLASS), "the message names the spec: " + stderr);
+    assertTrue(stderr.contains("method signature"), "and what to write instead: " + stderr);
+    assertFalse(
+        stderr.contains("\tat "), "a user-input error must not print a stack trace: " + stderr);
+  }
+
+  @Test
+  void toSeedsIsNoLongerAnOption() {
+    String stderr =
+        runCapturingStderr(
+            () ->
+                assertNotEquals(
+                    0,
+                    run(
+                        "--to-seeds",
+                        tmp.resolve("t.txt").toString(),
+                        "--output",
+                        out().toString())));
+
     assertTrue(
-        stderr.contains("--to") && stderr.contains("--to-seeds"),
-        "the error must name both options a user could have used: " + stderr);
+        stderr.contains("--to-seeds"),
+        "--to is repeatable, so the file form was removed; the error must name it as unknown "
+            + "rather than fail obscurely: "
+            + stderr);
+  }
+
+  @Test
+  void noTargetAtAllIsAnError() {
+    String stderr = runCapturingStderr(() -> assertNotEquals(0, run("--output", out().toString())));
+    assertTrue(stderr.contains("--to"), "the error must name the option to use: " + stderr);
   }
 
   @Test

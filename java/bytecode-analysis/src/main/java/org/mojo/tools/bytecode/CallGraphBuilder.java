@@ -44,10 +44,7 @@ public class CallGraphBuilder {
   public CallGraphBuilder(BytecodeTracer tracer) {
     this.tracer = tracer;
     this.stmtAnalyzer = tracer != null ? tracer.getStmtAnalyzer() : new StmtAnalyzer();
-    this.specResolver =
-        new MethodSpecResolver(
-            MethodSpecResolver.SpecKind.ROOT,
-            MethodSpecResolver.ClassExpansion.EVERY_DECLARED_METHOD);
+    this.specResolver = new MethodSpecResolver(MethodSpecResolver.SpecKind.ROOT);
   }
 
   public record MethodLineRange(int lineStart, int lineEnd) {}

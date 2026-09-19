@@ -83,11 +83,12 @@ $B buildcg-to --to '<com.example.app.BwSink: java.lang.String record(java.lang.S
   --output backward-cg.json
 ```
 
-Target every (backward-reachable) method of a class, or many targets from a file — `--to` and
-`--to-seeds` are additive, unlike `buildcg`'s `--seeds`/`--from`:
+Targets are methods, not classes — a bare class name is rejected. `--to` repeats, and the result is
+the union of the targets' slices:
 
 ```bash
-$B buildcg-to --to com.example.app.BwSink --to-seeds targets.txt --output backward-cg.json
+$B buildcg-to --to '<com.example.app.BwSink: java.lang.String record(java.lang.String)>' \
+  --to '<com.example.app.BwSink: java.lang.String stat()>' --output backward-cg.json
 ```
 
 Notes:

@@ -18,12 +18,14 @@ import sootup.java.core.JavaSootClass;
  * Turns the specs a user writes into the method signatures a build is anchored on. One
  * implementation serves both directions: {@link CallGraphBuilder} resolves the ROOTS a forward CHA
  * is seeded from, {@link BackwardCallGraphBuilder} resolves the TARGETS a backward slice is walked
- * to, and the matching semantics are identical.
+ * to, and the matching semantics are otherwise identical.
  *
- * <p>A spec is a full method signature ({@code <C: R m(A)>}) or a class FQCN standing for the
- * body-bearing methods that class declares. The class form is what makes this usable on an
- * application whose entry points are a framework's business rather than a {@code main}: name the
- * classes you own, and let the analysis find the rest through the classes you merely depend on.
+ * <p>The directions differ on ONE point, which {@link SpecKind} carries: a forward root may be
+ * written as a class FQCN standing for the body-bearing methods that class declares, and a backward
+ * target may not. Seeding forward from a class is what makes {@code buildcg} usable on an
+ * application whose entry points are a framework's business rather than a {@code main}. Backward,
+ * the question is always about one method -- "who reaches this" -- so a class name is a mistake
+ * worth naming rather than a shorthand worth guessing at.
  *
  * <p>Specs are matched against the project methods, so a spec naming a class outside {@code
  * --prefix} resolves to nothing — deliberately, since neither direction can work from a method
@@ -38,17 +40,25 @@ public class MethodSpecResolver {
   private static final String CLASS_INITIALISER = "<clinit>";
   private static final int UNMATCHED_SPECS_LOGGED = 5;
 
-  /** What the specs name. This is all that differs in the messages the two directions emit. */
+  /**
+   * What the specs name, and everything that differs between the two directions: the messages, and
+   * whether a class FQCN is a valid spec.
+   */
   public enum SpecKind {
-    ROOT("[buildcg]", "root"),
-    TARGET("[buildcg-to]", "target");
+    /** A forward root. A class FQCN stands for every body-bearing method the class declares. */
+    ROOT("[buildcg]", "root", true),
+
+    /** A backward target. A class FQCN is an error; only a method signature reaches one method. */
+    TARGET("[buildcg-to]", "target", false);
 
     private final String logTag;
     private final String noun;
+    private final boolean classSpecsExpand;
 
-    SpecKind(String logTag, String noun) {
+    SpecKind(String logTag, String noun, boolean classSpecsExpand) {
       this.logTag = logTag;
       this.noun = noun;
+      this.classSpecsExpand = classSpecsExpand;
     }
 
     String logTag() {
@@ -58,30 +68,16 @@ public class MethodSpecResolver {
     String noun() {
       return noun;
     }
-  }
 
-  /** Which of a class's declared methods a class-FQCN spec stands for. */
-  public enum ClassExpansion {
-    /** All of them. A forward build can seed CHA from anything with a body. */
-    EVERY_DECLARED_METHOD,
-
-    /**
-     * All but static initialisers and bridge methods, neither of which a backward search can answer
-     * for. A {@code <clinit>}'s callers are field reads and object creations rather than invoke
-     * expressions, so the call-site index never records them. A bridge's callers are rewritten by
-     * bridge collapse to point at the method it forwards to, so nothing in the finished graph
-     * points at the bridge itself. Expanding a class onto either would put a signature in {@code
-     * seededTo} that the graph cannot corroborate.
-     */
-    ONLY_BACKWARD_REACHABLE
+    boolean classSpecsExpand() {
+      return classSpecsExpand;
+    }
   }
 
   private final SpecKind kind;
-  private final ClassExpansion expansion;
 
-  public MethodSpecResolver(SpecKind kind, ClassExpansion expansion) {
+  public MethodSpecResolver(SpecKind kind) {
     this.kind = kind;
-    this.expansion = expansion;
   }
 
   /** Every method a spec could match: non-abstract and body-bearing, in class-scan order. */
@@ -95,11 +91,16 @@ public class MethodSpecResolver {
         methods.stream()
             .collect(Collectors.toMap(m -> m.getSignature().toString(), m -> m, (a, b) -> a));
     Map<String, List<SootMethod>> byClass =
+        kind.classSpecsExpand()
+            ? methods.stream()
+                .collect(
+                    Collectors.groupingBy(
+                        m -> m.getSignature().getDeclClassType().getFullyQualifiedName()))
+            : Map.of();
+    Set<String> projectClassNames =
         methods.stream()
-            .filter(this::expandsOnto)
-            .collect(
-                Collectors.groupingBy(
-                    m -> m.getSignature().getDeclClassType().getFullyQualifiedName()));
+            .map(m -> m.getSignature().getDeclClassType().getFullyQualifiedName())
+            .collect(Collectors.toSet());
 
     // LinkedHashSet: de-duplicates overlapping specs (a signature plus its own class) while keeping
     // the caller's order, so the seeded list and the log read the way the specs were written.
@@ -117,6 +118,7 @@ public class MethodSpecResolver {
         ofClass.forEach(m -> resolved.add(m.getSignature()));
         continue;
       }
+      rejectClassSpec(spec, projectClassNames);
       unmatched.add(spec);
     }
 
@@ -142,12 +144,27 @@ public class MethodSpecResolver {
   }
 
   /**
+   * A class FQCN where a method signature belongs is a mistake, not an unmatched spec: the class is
+   * right there in the project, so warning and carrying on would hand back a slice quietly missing
+   * what was asked for. Thrown even when other specs resolved, for the same reason.
+   */
+  private void rejectClassSpec(String spec, Set<String> projectClassNames) {
+    if (kind.classSpecsExpand() || !projectClassNames.contains(spec)) return;
+    throw new IllegalArgumentException(
+        spec
+            + " is a class, and a backward search runs to one method. Write a method signature"
+            + " instead, as in '<"
+            + spec
+            + ": void someMethod()>'.");
+  }
+
+  /**
    * Naming an unanswerable method outright is accepted, not rejected — the user may well know what
    * they are asking for. It is loud, because the alternative is an empty result that reads like
    * "nothing calls this".
    */
   private void warnIfUnanswerable(SootMethod method) {
-    if (expandsOnto(method)) return;
+    if (kind == SpecKind.ROOT || isBackwardAnswerable(method)) return;
     log.warn(
         "{} {} is {}, so a backward search cannot find its callers. This slice will be INCOMPLETE"
             + " and most likely empty. Aim at the methods it calls instead.",
@@ -160,8 +177,8 @@ public class MethodSpecResolver {
                 + " method it forwards to");
   }
 
-  private boolean expandsOnto(SootMethod method) {
-    if (expansion == ClassExpansion.EVERY_DECLARED_METHOD) return true;
+  /** Whether a backward search can find callers for this method at all. */
+  private boolean isBackwardAnswerable(SootMethod method) {
     return !isClassInitialiser(method) && !MethodModifier.isBridge(method.getModifiers());
   }
 

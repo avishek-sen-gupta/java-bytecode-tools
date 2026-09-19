@@ -42,16 +42,12 @@ import sootup.java.core.views.JavaView;
  * <p>A missing rule does not fail -- it silently returns fewer callers, which is why the
  * equivalence gate against SootUp's own forward graph exists.
  *
- * <p>NOT INVERTED HERE: the {@code <clinit>} edges that {@code
- * AbstractCallGraphAlgorithm.resolveAllStaticInitializerCalls} adds. That path never reaches {@code
- * resolveCall}; it fires on a {@code JStaticFieldRef}, a {@code JStaticInvokeExpr} or a {@code
- * new}, and draws an edge to the static initialiser of the referenced class AND of every one of its
- * superclasses. A field read and an object creation are not invoke expressions, so the call-site
- * index does not record them at all, and no rule here could recover them. Asking this resolver for
- * the callers of a {@code <clinit>} therefore returns far fewer than SootUp's forward graph holds.
- * A consumer that needs those edges -- notably an equivalence gate against the forward graph --
- * must either exclude {@code <clinit>} targets or source them from a separate index of static
- * references.
+ * <p>CLASS INITIALISERS take a different path entirely and are inverted by {@link #initialisersOf}.
+ * {@code AbstractCallGraphAlgorithm.resolveAllStaticInitializerCalls} draws those edges without
+ * ever reaching {@code resolveCall}: it fires on a {@code JStaticFieldRef}, a {@code
+ * JStaticInvokeExpr} or a {@code new}, none of which is an invoke expression, and fans out to the
+ * referenced class AND every superclass. Since the JVM forbids invoking a {@code <clinit>}, no rule
+ * above can contribute to such a target and the initialisation rule is its whole answer.
  */
 public class BackwardResolver {
 
@@ -59,13 +55,22 @@ public class BackwardResolver {
    * A {@code JSpecialInvokeExpr} always takes the verbatim exit, whatever its target resolves to;
    * every other kind takes the dispatching exit once {@link #reachesDispatchingExit} holds.
    */
-  private static final Set<InvokeKind> DISPATCHING_KINDS =
-      Set.of(InvokeKind.STATIC, InvokeKind.VIRTUAL, InvokeKind.INTERFACE);
+  private static final Set<EdgeKind> DISPATCHING_KINDS =
+      Set.of(EdgeKind.STATIC, EdgeKind.VIRTUAL, EdgeKind.INTERFACE);
 
-  private static final Set<InvokeKind> INTERFACE_ONLY = Set.of(InvokeKind.INTERFACE);
-  private static final Set<InvokeKind> SPECIAL_ONLY = Set.of(InvokeKind.SPECIAL);
-  private static final Set<InvokeKind> ALL_KINDS =
-      Set.of(InvokeKind.STATIC, InvokeKind.SPECIAL, InvokeKind.VIRTUAL, InvokeKind.INTERFACE);
+  private static final String CLASS_INITIALISER = "<clinit>";
+
+  /**
+   * A class initialiser is never invoked -- the JVM forbids it -- so no invoke rule can reach one,
+   * and the three initialisation kinds are the whole answer for such a target.
+   */
+  private static final Set<EdgeKind> INITIALISING_KINDS =
+      Set.of(EdgeKind.STATIC_FIELD_REF, EdgeKind.STATIC_INVOKE_INIT, EdgeKind.INSTANTIATION);
+
+  private static final Set<EdgeKind> INTERFACE_ONLY = Set.of(EdgeKind.INTERFACE);
+  private static final Set<EdgeKind> SPECIAL_ONLY = Set.of(EdgeKind.SPECIAL);
+  private static final Set<EdgeKind> ALL_KINDS =
+      Set.of(EdgeKind.STATIC, EdgeKind.SPECIAL, EdgeKind.VIRTUAL, EdgeKind.INTERFACE);
 
   private final JavaView view;
   private final TypeHierarchy hierarchy;
@@ -88,6 +93,8 @@ public class BackwardResolver {
    * @throws IllegalArgumentException if the target's declaring type is absent from the view
    */
   public List<CallSiteIndex.CallSiteEntry> callersOf(MethodSignature target) {
+    if (CLASS_INITIALISER.equals(target.getName())) return initialisersOf(target).toList();
+
     Set<CallSiteIndex.CallSiteEntry> found = new LinkedHashSet<>();
     Stream.of(
             verbatimBranch(target),
@@ -101,12 +108,31 @@ public class BackwardResolver {
   }
 
   /**
+   * Inverts {@code AbstractCallGraphAlgorithm.addStaticInitializerCalls}, which draws an edge from
+   * a triggering statement to the {@code <clinit>} of the class it names AND of every superclass.
+   *
+   * <p>Touching any subclass of {@code C} therefore runs {@code C}'s initialiser, so the keys are
+   * {@code C} itself plus {@code subclassesOf(C)} -- SUBCLASSES, not subtypes: the forward fan-out
+   * walks {@code superClassesOf}, which never crosses into interfaces.
+   *
+   * <p>The sub-signature of every key is the target's own, since a {@code <clinit>} target IS the
+   * sub-signature the index recorded its trigger rows under.
+   */
+  private Stream<CallSiteIndex.CallSiteEntry> initialisersOf(MethodSignature target) {
+    ClassType initialised = target.getDeclClassType();
+    return Stream.concat(Stream.of(initialised), hierarchy.subclassesOf(initialised))
+        .distinct()
+        .flatMap(c -> lookup(c, target.getSubSignature(), INITIALISING_KINDS))
+        .distinct();
+  }
+
+  /**
    * The verbatim exit emits the call site's signature unchanged, so the key must be the target
    * itself. When that key would reach the dispatching exit, only a {@code JSpecialInvokeExpr} still
    * leaves this way.
    */
   private Stream<CallSiteIndex.CallSiteEntry> verbatimBranch(MethodSignature target) {
-    Set<InvokeKind> kinds =
+    Set<EdgeKind> kinds =
         reachesDispatchingExit(target.getDeclClassType(), target.getSubSignature())
             ? SPECIAL_ONLY
             : ALL_KINDS;
@@ -169,7 +195,7 @@ public class BackwardResolver {
   }
 
   private Stream<CallSiteIndex.CallSiteEntry> dispatchingKeys(
-      Stream<ClassType> candidates, MethodSignature target, Set<InvokeKind> kinds) {
+      Stream<ClassType> candidates, MethodSignature target, Set<EdgeKind> kinds) {
     return candidates
         .distinct()
         .filter(declaredType -> reachesDispatchingExit(declaredType, target.getSubSignature()))
@@ -177,7 +203,7 @@ public class BackwardResolver {
   }
 
   private Stream<CallSiteIndex.CallSiteEntry> lookup(
-      ClassType declaredType, MethodSubSignature subSignature, Set<InvokeKind> kinds) {
+      ClassType declaredType, MethodSubSignature subSignature, Set<EdgeKind> kinds) {
     return index
         .getOrDefault(new CallSiteIndex.IndexKey(declaredType, subSignature), List.of())
         .stream()

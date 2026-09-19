@@ -35,25 +35,19 @@ import org.junit.jupiter.api.Test;
  * AbstractCallGraphAlgorithm.resolveAllStaticInitializerCalls} adds a second family of edges that
  * never passes through {@code resolveCall} at all: it fires on a {@code JStaticFieldRef}, a {@code
  * JStaticInvokeExpr} or a {@code new}, and draws an edge into the static initialiser of the
- * referenced class and of every superclass. A field read and an object creation are not invoke
- * expressions, so {@link CallSiteIndex} never records them and no backward rule could recover them.
+ * referenced class and of every superclass. {@link BackwardResolver} inverts that path too, from a
+ * second kind of row {@link CallSiteIndex} records for the same statements.
  *
- * <p>The consequence is larger than "do not use a {@code <clinit>} as a target". Because {@code X
- * -> <clinit> -> ... -> T} makes {@code X} a whole-program ancestor of {@code T} through an edge
- * the backward walk cannot traverse, a naive reverse BFS diverges whenever a {@code <clinit>} lies
- * ANYWHERE on a path to the target. Deleting edges into {@code <clinit>} from the expected side
- * leaves exactly the sub-graph {@code resolveCall} produces, which is exactly what the backward
- * chain inverts. Edges OUT of a {@code <clinit>} body are ordinary invokes and are KEPT, so a
- * static initialiser still has to show up as a caller.
+ * <p>So this gate compares against the whole-program graph UNMODIFIED. It used to subtract edges
+ * into {@code <clinit>} from the expected side, because the backward chain could not traverse them
+ * and {@code X -> <clinit> -> ... -> T} therefore made {@code X} an ancestor the walk would miss.
+ * That deliberate blind spot is gone, and with it the scope limit the gate used to carry: it now
+ * proves the backward chain is the exhaustive inverse of BOTH edge-drawing paths, not just of
+ * {@code resolveCall}.
  *
- * <p>This is a scoping of the claim, not a weakening of the comparison: the gate proves {@link
- * BackwardResolver} is the exhaustive inverse of {@code resolveCall}, and proves NOTHING about
- * static-initialiser edges. Those remain uncovered by any gate.
- *
- * <p>The exclusion is exercised rather than assumed — {@link
- * #theFixtureActuallyContainsAClinitEdge} fails if the fixture stops containing an edge into a
- * {@code <clinit>} whose removal changes an expected ancestor set, which would make this exclusion
- * untested belief.
+ * <p>{@link #theFixtureContainsAnEdgeIntoAClinitFromAnotherMethod} is the non-vacuity guard: if the
+ * fixture ever stops containing such an edge, the initialisation rules go untested here and the
+ * gate's silence about them would mean nothing.
  *
  * <p>Each target is gated alone AND all of them are gated as one multi-seeded slice, because the
  * public API takes a list and the merge that a list triggers is reached by nothing else.
@@ -130,19 +124,13 @@ class BackwardSliceEquivalenceTest {
     return signature.contains(CLINIT_SUBSIGNATURE);
   }
 
-  /**
-   * The reverse adjacency of the whole-program graph. {@code keepClinitInEdges} exists only so
-   * {@link #theFixtureActuallyContainsAClinitEdge} can show that the exclusion changes something.
-   */
-  private Map<String, Set<String>> callersOf(
-      Map<String, List<String>> graph, boolean keepClinitInEdges) {
+  /** The reverse adjacency of the whole-program graph, every edge kept. */
+  private Map<String, Set<String>> callersOf(Map<String, List<String>> graph) {
     Map<String, Set<String>> reverse = new HashMap<>();
     graph.forEach(
         (caller, callees) ->
-            callees.stream()
-                .filter(callee -> keepClinitInEdges || !isClinit(callee))
-                .forEach(
-                    callee -> reverse.computeIfAbsent(callee, k -> new HashSet<>()).add(caller)));
+            callees.forEach(
+                callee -> reverse.computeIfAbsent(callee, k -> new HashSet<>()).add(caller)));
     return reverse;
   }
 
@@ -155,7 +143,7 @@ class BackwardSliceEquivalenceTest {
    * needs no separate derivation and cannot drift from the single-target one.
    */
   private Slice expectedFor(CallGraphBuilder.CallGraphResult whole, List<String> targets) {
-    Map<String, Set<String>> callersOf = callersOf(whole.graph(), false);
+    Map<String, Set<String>> callersOf = callersOf(whole.graph());
 
     Set<String> ancestors = new HashSet<>();
     Set<String> edges = new HashSet<>();
@@ -411,37 +399,28 @@ class BackwardSliceEquivalenceTest {
    * untested belief and this fails rather than passing silently.
    */
   @Test
-  void theFixtureActuallyContainsAClinitEdge() {
+  void theFixtureContainsAnEdgeIntoAClinitFromAnotherMethod() {
     CallGraphBuilder.CallGraphResult whole = wholeProgram();
 
-    Set<String> clinitEdges =
+    Set<String> intoClinit =
         whole.graph().entrySet().stream()
             .flatMap(
-                e -> e.getValue().stream().filter(this::isClinit).map(c -> edge(e.getKey(), c)))
+                e ->
+                    e.getValue().stream()
+                        .filter(this::isClinit)
+                        // A <clinit> writing the field it initialises draws a SELF-edge, which no
+                        // initialisation rule is needed to find. Only an edge from elsewhere proves
+                        // those rules are exercised.
+                        .filter(callee -> !callee.equals(e.getKey()))
+                        .map(callee -> edge(e.getKey(), callee)))
             .collect(Collectors.toSet());
-    assertNotEquals(
-        Set.of(),
-        clinitEdges,
-        "no edge into a <clinit> exists in the whole-program graph, so excluding them is "
-            + "untested belief -- the fixture no longer covers the divergence it was built for");
 
-    Map<String, Set<String>> withClinit = callersOf(whole.graph(), true);
-    Set<String> difference =
-        TARGETS.stream()
-            .flatMap(
-                target ->
-                    difference(
-                            reachableVia(withClinit, target),
-                            expectedFor(whole, List.of(target)).callers())
-                        .stream()
-                        .map(caller -> edge(caller, target)))
-            .collect(Collectors.toSet());
     assertNotEquals(
         Set.of(),
-        difference,
-        "keeping edges into <clinit> changed no expected ancestor set across "
-            + TARGETS.size()
-            + " targets, so the exclusion is a no-op here and proves nothing");
+        intoClinit,
+        "no method reaches a <clinit> from outside itself in the whole-program graph, so this "
+            + "gate exercises none of the initialisation rules and its silence about them means "
+            + "nothing -- the fixture no longer covers what it was built for");
   }
 
   private Set<String> reachableVia(Map<String, Set<String>> callersOf, String target) {

@@ -88,22 +88,24 @@ a whole-program `buildcg` build costs, since the backward walk then has to explo
 call-site index. Per-level frontier sizes are logged (`[buildcg-to] Backward level N: M method(s)
 on the frontier`) so that cost is visible while the search is running, not only after it finishes.
 
-## Limitation: `<clinit>` targets
+## Static initialisers
 
-SootUp draws call-graph edges into a static initialiser (`<clinit>`) from a field read or a `new`
-expression — never from an invoke expression. The backward walk here only inverts CHA's *invoke*
-resolution rule, so it has no rule to invert for those edges, and the call-site index doesn't
-record them at all (they're not invoke statements). Consequently:
+A class initialiser (`<clinit>`) is never *called* — the JVM runs it when a class is first touched,
+which in bytecode looks like a static field read or write, a static method call, or a `new`. SootUp
+draws call-graph edges for that from a path that never goes through invoke resolution, fanning out
+to the referenced class **and every superclass**.
 
-- **Any target** returns fewer callers than whole-program `buildcg` would show, whenever a static
-  initialiser lies on a path to it. That is the case worth watching: a caller that reaches your
-  target only by way of some class's `static` block or `static final` field is invisible here,
-  with no error to tell you so.
-- Naming a `<clinit>` **explicitly** as a target is accepted, with a warning that its callers will
-  be incomplete — in practice, empty.
-- A `<clinit>` **caller** is unaffected — its own body is indexed and searched like any other
-  method's, so a static initialiser that itself calls through to a target appears correctly in the
-  slice.
+`buildcg-to` inverts that path too, so both directions work:
+
+- A caller that reaches your target **only through a static initialiser** is found. That is the
+  case that matters in practice: a static config holder or registry sitting between a caller and
+  the method you are chasing.
+- Naming a `<clinit>` **explicitly** as a target finds whatever initialises the class.
+- A `<clinit>` **caller** works as it always did — its body is indexed like any other method's.
+
+One thing that surprises people, and is not a bug: an initialiser that writes the static field it
+is initialising produces a **self-edge**, `C.<clinit> -> C.<clinit>`. Writing the field counts as
+touching the class. Whole-program `buildcg` shows the same edge.
 
 ## Examples
 

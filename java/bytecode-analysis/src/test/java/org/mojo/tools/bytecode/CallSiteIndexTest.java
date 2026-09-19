@@ -46,7 +46,7 @@ class CallSiteIndexTest {
         .collect(Collectors.toSet());
   }
 
-  private Set<InvokeKind> kindsFor(String declaredFqcn, String subSignature) {
+  private Set<EdgeKind> kindsFor(String declaredFqcn, String subSignature) {
     return index().entrySet().stream()
         .filter(e -> e.getKey().declaredType().getFullyQualifiedName().equals(declaredFqcn))
         .filter(e -> e.getKey().subSignature().toString().equals(subSignature))
@@ -68,25 +68,23 @@ class CallSiteIndexTest {
   }
 
   @Test
-  void recordsTheInvokeKindOfEachCallSite() {
+  void recordsTheEdgeKindOfEachCallSite() {
     assertEquals(
-        Set.of(InvokeKind.INTERFACE),
+        Set.of(EdgeKind.INTERFACE),
         kindsFor("com.example.app.BwBox", "java.lang.Object unwrap(java.lang.Object)"));
     assertEquals(
-        Set.of(InvokeKind.STATIC), kindsFor("com.example.app.BwSink", "java.lang.String stat()"));
+        Set.of(EdgeKind.STATIC), kindsFor("com.example.app.BwSink", "java.lang.String stat()"));
     // Under Java 21 nestmates, javac compiles a same-class private-method call as invokevirtual,
     // not invokespecial: JVMS resolves it statically to helper() because no subtype can override
     // a private method. Confirmed on the compiled fixture with `javap -c -p`.
     assertEquals(
-        Set.of(InvokeKind.VIRTUAL),
-        kindsFor("com.example.app.BwSink", "java.lang.String helper()"));
+        Set.of(EdgeKind.VIRTUAL), kindsFor("com.example.app.BwSink", "java.lang.String helper()"));
     assertEquals(
-        Set.of(InvokeKind.VIRTUAL), kindsFor("com.example.app.BwChild", "java.lang.String run2()"));
+        Set.of(EdgeKind.VIRTUAL), kindsFor("com.example.app.BwChild", "java.lang.String run2()"));
     // The genuine JSpecialInvokeExpr case in the fixture: BwSuperChild.run2()'s `super.run2()`
     // call, keyed by the declaring type of the super call (BwParent), not BwSuperChild.
     assertEquals(
-        Set.of(InvokeKind.SPECIAL),
-        kindsFor("com.example.app.BwParent", "java.lang.String run2()"));
+        Set.of(EdgeKind.SPECIAL), kindsFor("com.example.app.BwParent", "java.lang.String run2()"));
     assertTrue(
         callersFor("com.example.app.BwParent", "java.lang.String run2()")
             .contains(SUPER_CHILD_RUN2),

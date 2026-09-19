@@ -37,7 +37,6 @@ import sootup.java.core.JavaSootClass;
 public class MethodSpecResolver {
 
   private static final Logger log = LoggerFactory.getLogger(MethodSpecResolver.class);
-  private static final String CLASS_INITIALISER = "<clinit>";
   private static final int UNMATCHED_SPECS_LOGGED = 5;
 
   /**
@@ -166,24 +165,20 @@ public class MethodSpecResolver {
   private void warnIfUnanswerable(SootMethod method) {
     if (kind == SpecKind.ROOT || isBackwardAnswerable(method)) return;
     log.warn(
-        "{} {} is {}, so a backward search cannot find its callers. This slice will be INCOMPLETE"
-            + " and most likely empty. Aim at the methods it calls instead.",
+        "{} {} is a bridge method, whose callers bridge collapse rewrites onto the method it"
+            + " forwards to, so a backward search cannot find them. This slice will be INCOMPLETE"
+            + " and most likely empty. Aim at the method it forwards to instead.",
         kind.logTag(),
-        method.getSignature(),
-        isClassInitialiser(method)
-            ? "a static initialiser, whose callers are field reads and object creations rather"
-                + " than invoke expressions"
-            : "a bridge method, whose callers are rewritten by bridge collapse to point at the"
-                + " method it forwards to");
+        method.getSignature());
   }
 
-  /** Whether a backward search can find callers for this method at all. */
+  /**
+   * Whether a backward search can find callers for this method at all. A {@code <clinit>} can be
+   * answered for -- its trigger sites are indexed -- so only a bridge is unanswerable: bridge
+   * collapse rewrites its callers onto the method it forwards to, leaving nothing pointing at it.
+   */
   private boolean isBackwardAnswerable(SootMethod method) {
-    return !isClassInitialiser(method) && !MethodModifier.isBridge(method.getModifiers());
-  }
-
-  private boolean isClassInitialiser(SootMethod method) {
-    return CLASS_INITIALISER.equals(method.getName());
+    return !MethodModifier.isBridge(method.getModifiers());
   }
 
   private Stream<SootMethod> matchableMethods(List<JavaSootClass> projectClasses) {

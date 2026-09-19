@@ -97,8 +97,8 @@ Notes:
   **path edges only** (a caller's non-path call sites are absent)
 - Backward queries (`calltree --to-class`/`--to-method`) work from any method present in the
   output, not just the targets it was built for; forward queries are refused
-- A `<clinit>` target returns fewer callers than whole-program `buildcg` — SootUp's edges into a
-  static initialiser never go through invoke resolution, so the backward walk can't see them
+- Static initialisers are covered: a caller that reaches the target only by triggering some
+  class's `<clinit>` is found, and `<clinit>` itself is a valid target
 - The search is unbounded; per-level frontier sizes are logged
 
 ### `dump` — List methods and line ranges

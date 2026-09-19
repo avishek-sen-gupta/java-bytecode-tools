@@ -71,7 +71,7 @@ class BackwardFixtureShapeTest {
   }
 
   @Test
-  void fixtureContainsEveryInvokeKindTheInverseRuleMustHandle() {
+  void fixtureContainsEveryEdgeKindTheInverseRuleMustHandle() {
     var sa = new StmtAnalyzer();
     var classes =
         tracer().getProjectClasses().stream()

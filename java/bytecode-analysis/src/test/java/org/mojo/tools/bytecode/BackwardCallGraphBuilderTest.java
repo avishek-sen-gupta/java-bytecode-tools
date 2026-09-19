@@ -36,6 +36,13 @@ class BackwardCallGraphBuilderTest {
       "<com.example.app.BwLambdaFixture: java.lang.String onlyViaMethodRef()>";
   private static final String STATIC_INIT_CLINIT =
       "<com.example.app.BwStaticInit: void <clinit>()>";
+  private static final String INIT_SINK_MARK =
+      "<com.example.app.BwInitSink: java.lang.String mark(java.lang.String)>";
+  private static final String INIT_BASE_CLINIT = "<com.example.app.BwInitBase: void <clinit>()>";
+  private static final String INIT_BY_NEW_GO =
+      "<com.example.app.BwInitByNew: java.lang.Object go()>";
+  private static final String INIT_BY_STATIC_CALL_GO =
+      "<com.example.app.BwInitByStaticCall: java.lang.String go()>";
   private static final String STATIC_INIT_READ =
       "<com.example.app.BwStaticInit: java.lang.String read()>";
   private static final String STATIC_INIT_CTOR = "<com.example.app.BwStaticInit: void <init>()>";
@@ -95,18 +102,46 @@ class BackwardCallGraphBuilderTest {
   }
 
   @Test
-  void anExplicitStaticInitialiserTargetResolvesButFindsNoCallers() {
+  void anExplicitStaticInitialiserTargetFindsWhatInitialisesTheClass() {
     var result = builder().buildBackwardSlice(List.of(STATIC_INIT_CLINIT));
+
+    assertEquals(List.of(STATIC_INIT_CLINIT), result.seededTo());
+    assertEquals(
+        List.of(STATIC_INIT_CLINIT),
+        result.graph().getOrDefault(STATIC_INIT_READ, List.of()),
+        "read() touches the class's static field, which is what runs its initialiser");
+  }
+
+  @Test
+  void aCallerReachingTheTargetOnlyThroughAStaticInitialiserIsFound() {
+    var result = builder().buildBackwardSlice(List.of(SINK_RECORD));
 
     assertEquals(
         List.of(STATIC_INIT_CLINIT),
-        result.seededTo(),
-        "naming a <clinit> outright is accepted; it is warned about, not rejected");
+        result.graph().getOrDefault(STATIC_INIT_READ, List.of()),
+        "read() reaches the sink only by triggering the initialiser that calls it -- the whole "
+            + "point of inverting static-initialiser edges");
+  }
+
+  @Test
+  void everyTriggerThatRunsAnInitialiserIsInverted() {
+    var result = builder().buildBackwardSlice(List.of(INIT_SINK_MARK));
+
     assertEquals(
-        Set.of(),
-        result.graph().keySet(),
-        "and this is the limitation the warning names: the class IS initialised by BwStaticInit's "
-            + "own field reads, but no invoke expression names <clinit>, so nothing is found");
+        List.of(INIT_BASE_CLINIT),
+        result.graph().getOrDefault(INIT_BY_NEW_GO, List.of()),
+        "instantiating a SUBCLASS runs the superclass initialiser -- new + fan-out in one");
+    assertEquals(
+        List.of(INIT_BASE_CLINIT),
+        result.graph().getOrDefault(INIT_BY_STATIC_CALL_GO, List.of()).stream()
+            .filter(c -> c.equals(INIT_BASE_CLINIT))
+            .toList(),
+        "a static call runs the declaring class's initialiser");
+    assertEquals(
+        List.of(INIT_BASE_CLINIT, INIT_SINK_MARK),
+        result.graph().getOrDefault(INIT_BASE_CLINIT, List.of()),
+        "the initialiser's own call to the sink is an ordinary edge, and its write to the static "
+            + "field it initialises is a self-edge CHA also draws");
   }
 
   @Test
@@ -114,9 +149,12 @@ class BackwardCallGraphBuilderTest {
     var result = builder().buildBackwardSlice(List.of(SINK_RECORD));
 
     assertEquals(
-        List.of(SINK_RECORD),
+        List.of(SINK_RECORD, STATIC_INIT_CLINIT),
         result.graph().getOrDefault(STATIC_INIT_CLINIT, List.of()),
-        "edges OUT of a <clinit> body are ordinary invokes and must be walked like any other");
+        "edges OUT of a <clinit> body are walked like any other method's -- and the self-edge is"
+            + " not a bug: the initialiser WRITES the static field it is initialising, which counts"
+            + " as touching the class, so CHA draws a loop. Verified against whole-program"
+            + " buildcg.");
   }
 
   @Test

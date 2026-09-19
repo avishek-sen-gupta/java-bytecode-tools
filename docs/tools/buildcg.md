@@ -202,10 +202,10 @@ not any method's full set: [`frames-print`](frames-print.md) prints
 `backward slice — non-path calls omitted` once in the header of its output whenever any node in
 the graph carries the annotation.
 
-`buildcg-to`'s backward walk cannot see the `<clinit>` edges SootUp draws from a field read or
-object creation — a path never reaches `resolveCall`, which is the only rule it inverts — so a
-backward slice returns fewer callers than whole-program `buildcg` whenever a static initialiser
-lies on a path to the target.
+A backward slice covers static-initialiser edges too: SootUp draws those from a field read, a
+static call or a `new` rather than from an invoke, and `buildcg-to` inverts that path as well as
+invoke resolution. A caller that reaches its target only by triggering some class's `<clinit>` is
+found.
 
 ## Restricting dispatch
 

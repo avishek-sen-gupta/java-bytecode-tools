@@ -47,12 +47,10 @@ import picocli.CommandLine.Spec;
       "  name is rejected, because 'who reaches this class' is a different question from the one",
       "  this command answers.",
       "",
-      "LIMITATION: a <clinit> target is unreachable by this search. SootUp draws call-graph edges",
-      "  into a static initialiser from a field read or a 'new', never from an invoke expression,",
-      "  so the backward walk -- which only inverts invoke resolution -- cannot see them. A target",
-      "  reached only through a <clinit> yields fewer callers than whole-program buildcg would"
-          + " show",
-      "  for the same method."
+      "Static initialisers are covered. A <clinit> is never invoked -- the JVM runs it when a",
+      "  class is first touched -- so its callers are field reads, static calls and 'new', which",
+      "  this search inverts as well as invoke resolution. A caller that reaches your target only",
+      "  by triggering some class's initialiser is found."
     })
 class BuildCgToCommand extends BaseCommand {
 

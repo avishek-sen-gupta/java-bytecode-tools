@@ -28,13 +28,11 @@ import sootup.java.core.JavaSootClass;
  * {@link CallGraphBuilder#collapseBridgeMethods} then rewrites {@code caller -> bridge -> real}.
  * Bridge DETECTION is whole-program regardless of scope because it reads a modifier flag.
  *
- * <p>A {@code <clinit>} is a sound CALLER and an unsound TARGET, and the two halves are
- * independent. Its body is indexed like any other, so a static initialiser that reaches a target
- * appears in the slice. But the edges INTO a {@code <clinit>} come from {@code
- * AbstractCallGraphAlgorithm.resolveAllStaticInitializerCalls}, which fires on field reads and
- * {@code new} — not invoke expressions — so {@link BackwardResolver} cannot find them. Naming a
- * {@code <clinit>} as a target is therefore accepted but warned about, never silently answered with
- * an empty slice.
+ * <p>A {@code <clinit>} works in both directions. Its body is indexed like any other, so a static
+ * initialiser that reaches a target appears in the slice; and the edges INTO it, which {@code
+ * AbstractCallGraphAlgorithm.resolveAllStaticInitializerCalls} draws from field reads, static calls
+ * and {@code new} rather than from invokes, are inverted by {@link BackwardResolver} from a second
+ * kind of row {@link CallSiteIndex} records for those same statements.
  */
 public class BackwardCallGraphBuilder {
 

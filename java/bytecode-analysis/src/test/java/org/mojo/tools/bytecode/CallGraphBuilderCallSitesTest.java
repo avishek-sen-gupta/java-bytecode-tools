@@ -20,6 +20,48 @@ class CallGraphBuilderCallSitesTest {
     result = new CallGraphBuilder(tracer).buildCallGraph();
   }
 
+  private static final String CALLER =
+      "<com.example.app.BwUnimplementedCaller: java.lang.String save(java.lang.String)>";
+  private static final String UNIMPLEMENTED =
+      "<com.example.app.BwUnimplemented: java.lang.String persist(java.lang.String)>";
+
+  @Test
+  void anInvokeChaCannotResolveIsStillRecordedAgainstItsDeclaredTarget() {
+    // CHA is defined over runtime targets: an interface nothing implements resolves to the empty
+    // set, so before declaredOnly the invoke at BwUnimplementedCaller.save left NO trace anywhere
+    // -- not in callees, not in callsites. A caller of a mapper whose implementation is generated
+    // at runtime was indistinguishable from a caller that made no call at all.
+    Map<String, List<CallGraphBuilder.CallSiteRef>> sites = result.callsites().get(CALLER);
+    assertNotNull(sites, "the caller has no call sites at all");
+    List<CallGraphBuilder.CallSiteRef> refs = sites.get(UNIMPLEMENTED);
+    assertNotNull(refs, "no call site recorded against the declared interface method");
+    assertEquals(
+        List.of(Boolean.TRUE),
+        refs.stream().map(CallGraphBuilder.CallSiteRef::declaredOnly).toList(),
+        "the declared target must be marked, or it is indistinguishable from a resolved call");
+
+    // callees drives reachability and must not gain a bodiless target.
+    assertFalse(
+        result.graph().getOrDefault(CALLER, List.of()).contains(UNIMPLEMENTED),
+        "a method with no body must never become a callee");
+  }
+
+  @Test
+  void aResolvedDispatchRecordsBothTheDeclaredTargetAndTheImplementation() {
+    // BwBox IS implemented, by BwStringBox. Every dispatch site records what the bytecode wrote
+    // as well as what CHA resolved, so declaredOnly means "the declared target", never
+    // "unimplemented" -- a statement is a gap only when ALL of its targets are declaredOnly.
+    String caller = "<com.example.app.BwBoxCaller: java.lang.Object go(com.example.app.BwBox)>";
+    Map<String, List<CallGraphBuilder.CallSiteRef>> sites = result.callsites().get(caller);
+    assertNotNull(sites, "the caller has no call sites at all");
+    assertTrue(
+        sites.keySet().stream().anyMatch(t -> t.startsWith("<com.example.app.BwBox:")),
+        "the declared interface method is not recorded: " + sites.keySet());
+    assertTrue(
+        sites.keySet().stream().anyMatch(t -> t.startsWith("<com.example.app.BwStringBox:")),
+        "the resolved implementation is not recorded: " + sites.keySet());
+  }
+
   @Test
   void everyCallsitesKeyIsAKnownCallee() {
     // THE property whose absence forced findCallSiteLine to do a name-based join.
@@ -29,6 +71,8 @@ class CallGraphBuilderCallSitesTest {
       List<String> callees = result.graph().getOrDefault(caller.getKey(), List.of());
       for (String target : caller.getValue().keySet()) {
         if (!target.startsWith("<com.example.app.")) continue; // library target: not in `callees`
+        if (caller.getValue().get(target).stream()
+            .allMatch(ref -> Boolean.TRUE.equals(ref.declaredOnly()))) continue;
         assertTrue(
             callees.contains(target),
             "callsites key not present in callees: "

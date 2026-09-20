@@ -33,6 +33,10 @@ Compiled `.class` files on the classpath. No prior tool output required.
         {"stmtId": "<com.example.app.OrderController: void handleGet()>#s3", "line": 42},
         {"stmtId": "<com.example.app.OrderController: void handleGet()>#s7"},
         {"line": 1066}
+      ],
+      "<com.example.app.OrderRepository: void save()>": [
+        {"stmtId": "<com.example.app.OrderController: void handleGet()>#s9", "line": 51,
+         "declaredOnly": true}
       ]
     }
   },
@@ -59,6 +63,28 @@ Compiled `.class` files on the classpath. No prior tool output required.
   `callees`, but unlike `callees`, `callsites` is **not** project-filtered — it also carries call
   sites whose target is a library method outside `--prefix`. buildcg's output (including
   `callsites`) is byte-identical across repeated runs on the same input.
+- `declaredOnly` — **present only when true.** The target is the signature the invoke instruction
+  *names*, not one CHA resolved to. Every virtual and interface dispatch records its declared
+  target alongside whatever CHA found, so the flag means "as written", **not** "unimplemented". A
+  dispatch whose declared target is also the resolved one — an ordinary virtual call on a concrete
+  class — stays a single unflagged entry.
+
+  **A target whose every call site carries the flag is one nothing on the classpath implements.**
+  CHA is defined over runtime targets, so an interface with no implementor resolves to the empty
+  set; before this field such an invoke left no trace anywhere, and a caller of a mapper whose
+  implementation is generated at runtime looked identical to one that made no call. That query —
+  every `declaredOnly`, and the target absent from `methodLines` — is how a consumer finds a call
+  into something built at runtime:
+
+  ```bash
+  jq '[.callsites | to_entries[] | .value | to_entries[]
+       | select(all(.value[]; .declaredOnly)) | .key] | unique' callgraph.json
+  ```
+
+  Library interfaces the container implements — `HttpSession`, `HttpServletRequest`,
+  `org.springframework.ui.Model` — answer this query for the same reason, so filter by `--prefix`
+  when only the project's own runtime-generated calls are wanted.
+
 - **A call site is an invoke statement, not a `(callee, line)` pair.** `stmtId` is the same
   `<method-signature>#sN` id `cfg-root` assigns to every statement (see cfg-root.md). Two invokes
   of the *same* callee on the *same* source line (e.g. `foo(a); foo(b);` written on one line) are

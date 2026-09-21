@@ -13,11 +13,11 @@ Pretty-prints the backward call chains emitted by `calltree` in backward mode.
 
 ## Input
 
-`calltree` flat graph JSON in backward mode — produced with `--to-class`/`--to-method`.
+`calltree` flat graph JSON in backward mode — produced with `--to`.
 
 ## Output Example
 
-Live output from `calltree --to-class com.example.app.JdbcOrderRepository --to-method findById
+Live output from `calltree --to com.example.app.JdbcOrderRepository#findById
 | frames-print` against `test-fixtures`:
 
 ```
@@ -69,7 +69,6 @@ uv run --project python frames-print --input backward.json --output backward.txt
 # Piped from calltree backward mode
 uv run --project python calltree \
   --callgraph callgraph.json \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-method findById \
+  --to com.example.app.JdbcOrderRepository#findById \
   | uv run --project python frames-print
 ```

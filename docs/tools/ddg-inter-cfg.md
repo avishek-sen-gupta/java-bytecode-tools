@@ -161,8 +161,7 @@ Existing artifacts on disk must be regenerated after upgrading.
 # Piped from calltree
 uv run --project python calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | scripts/bytecode.sh --prefix com.example. test-fixtures/classes ddg-inter-cfg \
   > ddg-artifact.json
@@ -170,8 +169,7 @@ uv run --project python calltree \
 # With heap edges
 uv run --project python calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | scripts/bytecode.sh --prefix com.example. test-fixtures/classes ddg-inter-cfg --unbounded \
   > ddg-artifact.json

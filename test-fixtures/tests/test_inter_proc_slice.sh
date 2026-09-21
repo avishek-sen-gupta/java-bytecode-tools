@@ -11,8 +11,7 @@ echo "  (tests pre-computed PARAM and RETURN edges in DDG)"
 # Build calltree rooted at OrderService.processOrder
 $UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg 2>/dev/null \
   | tee "$OUT/inter-proc-ddg.json" > /dev/null

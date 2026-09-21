@@ -3,10 +3,14 @@
 calltree — forward and backward call graph traversal from a callgraph.json file.
 
 Usage:
-  Forward:       calltree -g PATH --from-class FQCN --from-method NAME [--pattern REGEX]...
-  Backward:      calltree -g PATH --to-class FQCN --to-method NAME [--pattern REGEX]...
-  Bidirectional: calltree -g PATH --from-class FQCN --from-method NAME \\
-                          --to-class FQCN --to-method NAME [--pattern REGEX]...
+  Forward:       calltree -g PATH --from SPEC [--pattern REGEX]...
+  Backward:      calltree -g PATH --to SPEC [--pattern REGEX]...
+  Bidirectional: calltree -g PATH --from SPEC --to SPEC [--pattern REGEX]...
+
+SPEC names one method, in one of three forms:
+  '<com.example.Foo: void bar()>'   exact signature
+  com.example.Foo#bar               class and method name
+  com.example.Foo:42                class and a line inside the method
 """
 
 import argparse
@@ -17,6 +21,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TypedDict
 
+from org.mojo.tools.method_spec import parse_method_spec, resolve_method_spec
 from org.mojo.tools.node_types import NodeType
 
 
@@ -26,7 +31,7 @@ def extract_class(sig: str) -> str:
 
 
 def extract_method(sig: str) -> str:
-    m = re.match(r"<[^:]+:[^)]+\b(\w+)\(", sig)
+    m = re.match(r"<[^:]+:[^(]*\s<?([\w$]+)>?\(", sig)
     return m.group(1) if m else ""
 
 
@@ -46,12 +51,6 @@ def _node_entry(sig: str, method_lines: dict[str, dict]) -> dict:
         base["lineStart"] = line_start
         base["lineEnd"] = line_end
     return base
-
-
-def find_target_sig(cls: str, method: str, all_sigs: set[str]) -> str:
-    """Return the first sig in all_sigs whose class matches cls and method name matches method."""
-    entry_re = re.compile(rf"^<{re.escape(cls)}: .+\b{re.escape(method)}\(")
-    return next((sig for sig in all_sigs if entry_re.match(sig)), "")
 
 
 class CallSite(TypedDict, total=False):
@@ -198,7 +197,7 @@ def assert_not_backward_on_seeded(
     if not roots:
         return
     raise SystemExit(
-        "backward queries (--to-class/--to-method) need a whole-program call graph; "
+        "backward queries (--to) need a whole-program call graph; "
         "this one is root-seeded from " + ", ".join(roots) + ". "
         "Re-run buildcg without --from."
     )
@@ -422,10 +421,8 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--callgraph", "-g", type=Path, required=True, metavar="PATH")
-    parser.add_argument("--from-class", dest="from_cls", metavar="FQCN")
-    parser.add_argument("--from-method", dest="from_method", metavar="NAME")
-    parser.add_argument("--to-class", dest="to_cls", metavar="FQCN")
-    parser.add_argument("--to-method", dest="to_method", metavar="NAME")
+    parser.add_argument("--from", dest="from_spec", default="", metavar="SPEC")
+    parser.add_argument("--to", dest="to_spec", default="", metavar="SPEC")
     parser.add_argument(
         "--pattern",
         action="append",
@@ -438,21 +435,13 @@ def main() -> None:
     parser.add_argument("--output", "-o", type=Path, metavar="PATH")
     args = parser.parse_args()
 
-    forward = bool(args.from_cls and args.from_method)
-    backward = bool(args.to_cls and args.to_method)
+    forward = bool(args.from_spec)
+    backward = bool(args.to_spec)
 
     if not forward and not backward:
         print(
-            "ERROR: supply --from-class/--from-method (forward), "
-            "--to-class/--to-method (backward), or both",
-            file=sys.stderr,
+            "ERROR: supply --from (forward), --to (backward), or both", file=sys.stderr
         )
-        sys.exit(1)
-    if args.from_cls and not args.from_method:
-        print("ERROR: --from-class requires --from-method", file=sys.stderr)
-        sys.exit(1)
-    if args.to_cls and not args.to_method:
-        print("ERROR: --to-class requires --to-method", file=sys.stderr)
         sys.exit(1)
 
     with open(args.callgraph) as f:
@@ -481,17 +470,17 @@ def main() -> None:
         print()
 
 
-def _not_found_message(cls: str, method: str, cg_data: Mapping[str, object]) -> str:
+def _not_found_message(spec_text: str, cg_data: Mapping[str, object]) -> str:
     """The plain 'not found' message, unless the graph is root-seeded or backward-sliced -- in
     which case the common misuse is asking the graph a question its shape cannot answer, not a
-    typo'd class/method. The method genuinely exists; the GRAPH doesn't have it. Say so, or the
+    typo'd spec. The method genuinely exists; the GRAPH doesn't have it. Say so, or the
     user hunts for a typo that isn't there.
 
     A `--from` root missing from a `seededTo` graph's `callees` keys is the COMMON case -- that
-    graph holds path edges to its targets only, not a full forward index -- and `find_target_sig`
+    graph holds path edges to its targets only, not a full forward index -- and resolving the spec
     fails before `assert_can_answer` ever runs, so this is the only place that failure is caught.
     """
-    plain = f"ERROR: method '{method}' not found in '{cls}'"
+    plain = f"ERROR: '{spec_text}' not found"
     targets = seeded_to(cg_data)
     if targets:
         return (
@@ -513,6 +502,19 @@ def _not_found_message(cls: str, method: str, cg_data: Mapping[str, object]) -> 
     )
 
 
+def _resolve_or_exit(
+    spec_text: str,
+    all_sigs: set[str],
+    method_lines: dict[str, dict],
+    cg_data: Mapping[str, object],
+) -> str:
+    sig = resolve_method_spec(parse_method_spec(spec_text), all_sigs, method_lines)
+    if not sig:
+        print(_not_found_message(spec_text, cg_data), file=sys.stderr)
+        sys.exit(1)
+    return sig
+
+
 def _run_query(
     args: argparse.Namespace,
     cg_data: Mapping[str, object],
@@ -529,20 +531,12 @@ def _run_query(
     Raises ValueError for a seeded-graph refusal (assert_can_answer); exits directly (via
     sys.exit) for a not-found target, matching every other calltree CLI error.
     """
-    assert_not_backward_on_seeded(
-        cg_data, wants_backward=bool(args.to_cls or args.to_method)
-    )
+    assert_not_backward_on_seeded(cg_data, wants_backward=bool(args.to_spec))
 
     if backward and not forward:
         # ── Backward-only ──────────────────────────────────────────────────────
         max_depth = args.max_depth if args.max_depth > 0 else 20
-        target_sig = find_target_sig(args.to_cls, args.to_method, all_sigs)
-        if not target_sig:
-            print(
-                _not_found_message(args.to_cls, args.to_method, cg_data),
-                file=sys.stderr,
-            )
-            sys.exit(1)
+        target_sig = _resolve_or_exit(args.to_spec, all_sigs, method_lines, cg_data)
         callers_map = build_reverse_map(cg)
         reachable = bfs_backward(target_sig, callers_map, max_depth)
         if not reachable:
@@ -562,31 +556,23 @@ def _run_query(
         )
         metadata: dict = {
             "tool": "calltree",
-            "toClass": args.to_cls,
-            "toMethod": args.to_method,
+            "toClass": extract_class(target_sig),
+            "toMethod": extract_method(target_sig),
         }
 
     else:
         # ── Forward or bidirectional ───────────────────────────────────────────
-        entry_sig = find_target_sig(args.from_cls, args.from_method, all_sigs)
-        if not entry_sig:
-            print(
-                _not_found_message(args.from_cls, args.from_method, cg_data),
-                file=sys.stderr,
-            )
-            sys.exit(1)
+        entry_sig = _resolve_or_exit(args.from_spec, all_sigs, method_lines, cg_data)
         assert_can_answer(cg_data, entry_sig)
 
+        target_sig = (
+            _resolve_or_exit(args.to_spec, all_sigs, method_lines, cg_data)
+            if backward
+            else ""
+        )
         scope_sigs: frozenset[str] = frozenset()
         if backward:
             # Bidirectional: pre-compute backward reachability from --to
-            target_sig = find_target_sig(args.to_cls, args.to_method, all_sigs)
-            if not target_sig:
-                print(
-                    _not_found_message(args.to_cls, args.to_method, cg_data),
-                    file=sys.stderr,
-                )
-                sys.exit(1)
             bfs_depth = args.max_depth if args.max_depth > 0 else len(all_sigs)
             callers_map = build_reverse_map(cg)
             reachable = bfs_backward(target_sig, callers_map, bfs_depth)
@@ -622,7 +608,7 @@ def _run_query(
         if not found:
             print(
                 f"ERROR: no methods matching '{' | '.join(args.patterns or ['.*'])}'"
-                f" reachable from '{args.from_method}'",
+                f" reachable from '{entry_sig}'",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -631,16 +617,16 @@ def _run_query(
         if backward:
             metadata = {
                 "tool": "calltree",
-                "fromClass": args.from_cls,
-                "fromMethod": args.from_method,
-                "toClass": args.to_cls,
-                "toMethod": args.to_method,
+                "fromClass": extract_class(entry_sig),
+                "fromMethod": extract_method(entry_sig),
+                "toClass": extract_class(target_sig),
+                "toMethod": extract_method(target_sig),
             }
         else:
             metadata = {
                 "tool": "calltree",
-                "entryClass": args.from_cls,
-                "entryMethod": args.from_method,
+                "entryClass": extract_class(entry_sig),
+                "entryMethod": extract_method(entry_sig),
                 "root": entry_sig,
             }
 

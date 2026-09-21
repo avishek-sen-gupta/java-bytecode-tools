@@ -51,6 +51,15 @@ class TestExtractMethod:
             == "processOrder"
         )
 
+    def test_keeps_the_dollar_signs_of_synthetic_method_names(self):
+        from org.mojo.tools.calltree import extract_method
+
+        assert extract_method("<com.example.Foo: void lambda$bar$0()>") == (
+            "lambda$bar$0"
+        )
+        assert extract_method("<com.example.Foo: int access$000(Foo)>") == "access$000"
+        assert extract_method("<com.example.Foo: void <init>(int)>") == "init"
+
     def test_returns_empty_for_invalid_sig(self):
         from org.mojo.tools.calltree import extract_method
 
@@ -96,33 +105,138 @@ class TestNodeEntry:
         assert method_lines == original
 
 
-ALL_SIGS = frozenset({SIG_A, SIG_B, SIG_C, SIG_D})
+class TestMainResolvesAMethodSpec:
+    """--from/--to take one self-contained spec, the same three forms as buildcg's --from."""
 
+    OVERLOAD = "<com.example.A: int foo(int)>"
+    LAMBDA = "<com.example.A: void lambda$foo$0()>"
 
-class TestFindTargetSig:
-    def test_finds_by_class_and_method(self):
-        from org.mojo.tools.calltree import find_target_sig
+    def _run(self, tmp_path, monkeypatch, capsys, *flags: str) -> dict:
+        cg = tmp_path / "callgraph.json"
+        cg.write_text(
+            json.dumps(
+                {
+                    "callees": {SIG_A: [SIG_B], SIG_B: [SIG_C], self.LAMBDA: [SIG_D]},
+                    "callsites": {},
+                    "methodLines": {
+                        **METHOD_LINES,
+                        self.LAMBDA: {"line_start": 14, "line_end": 16},
+                    },
+                }
+            )
+        )
+        monkeypatch.setattr("sys.argv", ["calltree", "--callgraph", str(cg), *flags])
+        from org.mojo.tools.calltree import main
 
-        assert find_target_sig("com.example.A", "foo", ALL_SIGS) == SIG_A
+        main()
+        return json.loads(capsys.readouterr().out)
 
-    def test_returns_empty_when_class_not_found(self):
-        from org.mojo.tools.calltree import find_target_sig
+    def _fails(self, tmp_path, monkeypatch, capsys, *flags: str) -> str:
+        import pytest
 
-        assert find_target_sig("com.example.Missing", "foo", ALL_SIGS) == ""
+        with pytest.raises(SystemExit) as exc_info:
+            self._run(tmp_path, monkeypatch, capsys, *flags)
+        assert exc_info.value.code != 0
+        return capsys.readouterr().err
 
-    def test_returns_empty_when_method_not_found(self):
-        from org.mojo.tools.calltree import find_target_sig
+    def test_forward_from_class_and_method(self, tmp_path, monkeypatch, capsys):
+        out = self._run(tmp_path, monkeypatch, capsys, "--from", "com.example.A#foo")
+        assert out["metadata"] == {
+            "tool": "calltree",
+            "entryClass": "com.example.A",
+            "entryMethod": "foo",
+            "root": SIG_A,
+        }
+        assert set(out["nodes"]) == {SIG_A, SIG_B, SIG_C}
 
-        assert find_target_sig("com.example.A", "nonexistent", ALL_SIGS) == ""
+    def test_forward_from_exact_signature(self, tmp_path, monkeypatch, capsys):
+        out = self._run(tmp_path, monkeypatch, capsys, "--from", SIG_B)
+        assert out["metadata"]["root"] == SIG_B
+        assert set(out["nodes"]) == {SIG_B, SIG_C}
 
-    def test_matches_method_name_in_overloaded_class(self):
-        from org.mojo.tools.calltree import find_target_sig
+    def test_forward_from_a_line_picks_the_innermost_body(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        enclosing = self._run(
+            tmp_path, monkeypatch, capsys, "--from", "com.example.A:12"
+        )
+        assert enclosing["metadata"]["root"] == SIG_A
+        in_lambda = self._run(
+            tmp_path, monkeypatch, capsys, "--from", "com.example.A:15"
+        )
+        assert in_lambda["metadata"]["root"] == self.LAMBDA
+        assert in_lambda["metadata"]["entryMethod"] == "lambda$foo$0"
 
-        sig_overload = "<com.example.A: int foo(int)>"
-        sigs = frozenset({SIG_A, sig_overload})
-        # Returns first match — either overload is acceptable
-        result = find_target_sig("com.example.A", "foo", sigs)
-        assert result in {SIG_A, sig_overload}
+    def test_backward_to_a_line(self, tmp_path, monkeypatch, capsys):
+        out = self._run(tmp_path, monkeypatch, capsys, "--to", "com.example.C:55")
+        assert out["metadata"] == {
+            "tool": "calltree",
+            "toClass": "com.example.C",
+            "toMethod": "baz",
+        }
+        assert set(out["nodes"]) == {SIG_A, SIG_B, SIG_C}
+
+    def test_bidirectional_metadata_is_derived_from_the_resolved_signatures(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        out = self._run(
+            tmp_path, monkeypatch, capsys, "--from", SIG_A, "--to", "com.example.C#baz"
+        )
+        assert out["metadata"] == {
+            "tool": "calltree",
+            "fromClass": "com.example.A",
+            "fromMethod": "foo",
+            "toClass": "com.example.C",
+            "toMethod": "baz",
+        }
+
+    def test_overloaded_name_fails_listing_the_candidates(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        cg = tmp_path / "callgraph.json"
+        cg.write_text(
+            json.dumps({"callees": {SIG_A: [], self.OVERLOAD: []}, "callsites": {}})
+        )
+        import pytest
+        from org.mojo.tools.calltree import main
+
+        monkeypatch.setattr(
+            "sys.argv", ["calltree", "-g", str(cg), "--from", "com.example.A#foo"]
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code != 0
+        err = capsys.readouterr().err
+        assert "ambiguous" in err and SIG_A in err and self.OVERLOAD in err
+
+    def test_malformed_spec_fails_naming_the_forms(self, tmp_path, monkeypatch, capsys):
+        err = self._fails(tmp_path, monkeypatch, capsys, "--from", "com.example.A")
+        assert "'com.example.A' names no method" in err
+        assert "Traceback" not in err
+
+    def test_line_outside_every_body_is_not_found(self, tmp_path, monkeypatch, capsys):
+        err = self._fails(tmp_path, monkeypatch, capsys, "--to", "com.example.A:99")
+        assert "'com.example.A:99' not found" in err
+
+    def test_neither_direction_fails_naming_both_flags(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        err = self._fails(tmp_path, monkeypatch, capsys)
+        assert "--from" in err and "--to" in err
+
+    def test_the_split_class_and_method_flags_are_gone(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        err = self._fails(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            "--from-class",
+            "com.example.A",
+            "--from-method",
+            "foo",
+        )
+        assert "unrecognized arguments" in err
 
 
 class TestBuildGraph:
@@ -842,7 +956,7 @@ class TestSeededGraphGuard:
 
 
 class TestAssertNotBackwardOnSeeded:
-    """`calltree --to-class/--to-method` (backward queries) walk the reverse call graph. A
+    """`calltree --to` (backward queries) walk the reverse call graph. A
     root-seeded graph only holds what its seed root reached, so backward queries against it
     would silently return truncated results. This must refuse loudly, and it is the one branch
     of the guard main() wires up directly rather than through assert_can_answer."""
@@ -910,10 +1024,8 @@ class TestMainWiresTheSeededGraphGuard:
                 "calltree",
                 "--callgraph",
                 str(cg),
-                "--from-class",
-                "com.example.B",
-                "--from-method",
-                "bar",
+                "--from",
+                "com.example.B#bar",
             ],
         )
         with pytest.raises(SystemExit) as exc_info:
@@ -939,10 +1051,8 @@ class TestMainWiresTheSeededGraphGuard:
                 "calltree",
                 "--callgraph",
                 str(cg),
-                "--to-class",
-                "com.example.B",
-                "--to-method",
-                "bar",
+                "--to",
+                "com.example.B#bar",
             ],
         )
         with pytest.raises(SystemExit) as exc_info:
@@ -968,10 +1078,8 @@ class TestMainWiresTheSeededGraphGuard:
                 "calltree",
                 "--callgraph",
                 str(cg),
-                "--from-class",
-                "com.example.A",
-                "--from-method",
-                "foo",
+                "--from",
+                "com.example.A#foo",
             ],
         )
         main()
@@ -1002,10 +1110,8 @@ class TestNotFoundMisdiagnosisOnASeededGraph:
                 "calltree",
                 "--callgraph",
                 str(cg),
-                "--from-class",
-                "com.example.NeverSeeded",
-                "--from-method",
-                "handleException",
+                "--from",
+                "com.example.NeverSeeded#handleException",
             ],
         )
         with pytest.raises(SystemExit) as exc_info:
@@ -1035,10 +1141,8 @@ class TestNotFoundMisdiagnosisOnASeededGraph:
                 "calltree",
                 "--callgraph",
                 str(cg),
-                "--from-class",
-                "com.example.NeverSeeded",
-                "--from-method",
-                "handleException",
+                "--from",
+                "com.example.NeverSeeded#handleException",
             ],
         )
         with pytest.raises(SystemExit) as exc_info:
@@ -1052,7 +1156,7 @@ class TestNotFoundMisdiagnosisOnASeededGraph:
         self, tmp_path, monkeypatch, capsys
     ) -> None:
         """A `--from` root outside a `seededTo` graph's `callees` keys is the COMMON case --
-        the graph only holds path edges to its targets. `find_target_sig` fails and `main()`
+        the graph only holds path edges to its targets. Resolving the spec fails and `main()`
         exits before `assert_can_answer` ever runs, so without this the user is told the
         method was 'not found', as if it were a typo, when the graph is simply the wrong
         shape for a forward query."""
@@ -1071,10 +1175,8 @@ class TestNotFoundMisdiagnosisOnASeededGraph:
                 "calltree",
                 "--callgraph",
                 str(cg),
-                "--from-class",
-                "com.example.NeverSeeded",
-                "--from-method",
-                "handleException",
+                "--from",
+                "com.example.NeverSeeded#handleException",
             ],
         )
         with pytest.raises(SystemExit) as exc_info:
@@ -1116,10 +1218,8 @@ class TestMainReportsAStaleSchemaConsistently:
                 "calltree",
                 "--callgraph",
                 str(cg),
-                "--from-class",
-                "com.example.A",
-                "--from-method",
-                "foo",
+                "--from",
+                "com.example.A#foo",
             ],
         )
         with pytest.raises(SystemExit) as exc_info:

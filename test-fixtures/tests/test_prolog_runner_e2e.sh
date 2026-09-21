@@ -34,8 +34,7 @@ assert_file_contains "$OUT/pr-expanded.json" "blocks" \
 
 $UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --from-class "$ENTRY_CLASS" \
-  --from-method "$ENTRY_METHOD" \
+  --from "$ENTRY_CLASS#$ENTRY_METHOD" \
   --pattern 'com\.example' \
   --output "$OUT/pr-fw-calltree.json"
 

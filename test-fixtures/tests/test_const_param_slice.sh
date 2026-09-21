@@ -13,8 +13,7 @@ echo "  entry(\"PGM0001\", 1300) -> middle(name, len) -> sink(name, len)"
 
 $UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --from-class com.example.app.ConstArgFixture \
-  --from-method entry \
+  --from com.example.app.ConstArgFixture#entry \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg 2>/dev/null \
   | tee "$OUT/const-param-ddg.json" > /dev/null

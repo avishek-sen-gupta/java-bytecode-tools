@@ -34,7 +34,7 @@ import picocli.CommandLine.Spec;
       "  a consumer rendering a method's children must say so rather than present it as fully",
       "  expanded. 'seededTo' is how it knows.",
       "",
-      "The output answers BACKWARD queries only (calltree --to-method/--to-class), and answers",
+      "The output answers BACKWARD queries only (calltree --to), and answers",
       "  them for ANY method present in it, not just the targets: if a method is in the slice it",
       "  reaches a target, so all of its callers are in the slice too. Forward queries are",
       "  refused by every consumer -- use buildcg for those.",

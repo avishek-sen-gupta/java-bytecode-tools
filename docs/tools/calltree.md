@@ -9,24 +9,41 @@ Walks the call graph from a named entry point (forward) or toward a target metho
 | Option | Required | Description |
 |--------|----------|-------------|
 | `--callgraph <file>`, `-g <file>` | yes | Call graph JSON from [`buildcg`](buildcg.md) |
-| `--from-class <fqcn>` | no* | Entry class for forward or bidirectional traversal |
-| `--from-method <name>` | no* | Entry method for forward or bidirectional traversal |
-| `--to-class <fqcn>` | no* | Target class for backward or bidirectional traversal |
-| `--to-method <name>` | no* | Target method for backward or bidirectional traversal |
+| `--from <spec>` | no* | Entry method for forward or bidirectional traversal |
+| `--to <spec>` | no* | Target method for backward or bidirectional traversal |
 | `--pattern <regex>` | no | Restrict traversal to methods matching this regex (repeatable; patterns are ORed) |
 | `--max-depth <n>` | no | Cap backward BFS depth |
 | `--max-chains <n>` | no | Cap number of returned chains (default: 50) |
 | `--output <file>`, `-o <file>` | no | Write to file instead of stdout |
 
-\* At least one of `--from-*` or `--to-*` is required.
+\* At least one of `--from` or `--to` is required.
+
+### Method specs
+
+`--from` and `--to` each take one self-contained string naming one method, in the same forms as
+[`buildcg --from`](buildcg.md):
+
+| Form | Example | Names |
+|------|---------|-------|
+| `<C: R m(A)>` | `'<com.example.Foo: void bar(int)>'` | exactly that signature |
+| `C#m` | `com.example.Foo#bar` | the method `bar` declared in `Foo` |
+| `C:line` | `com.example.Foo:42` | the method of `Foo` whose body spans line 42 |
+
+- A leading `<` always means a signature, so its own colons are never read as a line number.
+- `C#m` naming an overloaded method fails and lists every overload, rather than picking one.
+  Pass the exact signature instead.
+- `C:line` uses the `methodLines` ranges in the call graph. A lambda's body sits inside its
+  enclosing method's range, so the narrowest range spanning the line wins: a line in the lambda
+  names the lambda. Two methods with identical ranges fail as ambiguous.
+- A bare class name is not a spec.
 
 ## Traversal Modes
 
 | Flags | Mode |
 |-------|------|
-| `--from-class` + `--from-method` | **Forward** — all transitively reachable methods |
-| `--to-class` + `--to-method` | **Backward** — all call chains reaching the target |
-| Both `--from-*` and `--to-*` | **Bidirectional** — chains from entry to target |
+| `--from` | **Forward** — all transitively reachable methods |
+| `--to` | **Backward** — all call chains reaching the target |
+| Both `--from` and `--to` | **Bidirectional** — chains from entry to target |
 
 ## Input
 
@@ -110,39 +127,33 @@ subtree per edge would redraw the whole subtree once per call site, compounding 
 # Forward call tree
 uv run --project python calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   > calltree.json
 
 # Backward trace (all callers reaching a target)
 uv run --project python calltree \
   --callgraph callgraph.json \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-method findById \
+  --to com.example.app.JdbcOrderRepository#findById \
   > backward.json
 
 # Bidirectional (from entry to target)
 uv run --project python calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderController \
-  --from-method handleGet \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-method findById
+  --from com.example.app.OrderController#handleGet \
+  --to com.example.app.JdbcOrderRepository#findById
 
 # Pipe to ASCII print
 uv run --project python calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | uv run --project python calltree-print
 
 # Pipe to SVG
 uv run --project python calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | uv run --project python calltree-to-dot --svg -o calltree.svg
 ```
@@ -162,9 +173,9 @@ See [`buildcg`](buildcg.md#rooted-mode-root-seeded-cha) for what `--from`/`seede
 root-seeded `callgraph.json` holds only what its seed root reached, so `calltree` refuses queries
 it cannot answer rather than silently returning a truncated result:
 
-- **`--from-class`/`--from-method`** naming a root not in `seededFrom` → refused, naming both the
+- **`--from`** naming a root not in `seededFrom` → refused, naming both the
   graph's seed root(s) and the requested root.
-- **`--to-class`/`--to-method`** (backward queries, including bidirectional) → always refused
+- **`--to`** (backward queries, including bidirectional) → always refused
   against a root-seeded graph. Backward search walks the reverse graph, which a root-seeded graph
   cannot answer soundly for any root.
 - Querying a method that is not in the graph at all — the common case when the graph is
@@ -179,12 +190,12 @@ existed.
 See [`buildcg`](buildcg.md#seededto--backward-slices-and-the-three-graph-states) for what
 `seededTo` means. A `seededTo` graph is the mirror image of a `seededFrom` one:
 
-- **`--to-class`/`--to-method`** (backward queries) → **allowed**. The guard is presence in
+- **`--to`** (backward queries) → **allowed**. The guard is presence in
   `callees`, not presence in `seededTo` itself: a `seededTo` graph is complete for any backward
   query rooted at a method it knows about, because every caller of a method already in the slice
   also reaches the same target. A rendering of the result always announces itself, since
   `seededTo`'s callees are path edges only, not any method's full callee set:
   [`frames-print`](frames-print.md) prints `backward slice — non-path calls omitted` once in the
   header of its output whenever any node in the graph carries the annotation.
-- **`--from-class`/`--from-method`** (forward queries, including bidirectional) → refused. A
+- **`--from`** (forward queries, including bidirectional) → refused. A
   `seededTo` graph has no full callee sets to walk forward over.

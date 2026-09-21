@@ -70,7 +70,7 @@ fi
 # a forward query on a backward slice must be REFUSED, with a message naming the graph as
 # backward-sliced -- not merely a non-zero exit, which could as easily be an unrelated failure.
 if $UV calltree --callgraph "$OUT/backward-cg.json" \
-        --from-class com.example.app.BwSink --from-method record \
+        --from com.example.app.BwSink#record \
         >/dev/null 2>"$OUT/calltree-fwd-err.txt"; then
     fail "calltree accepted a forward query on a backward-sliced graph" "it must refuse"
 else
@@ -85,7 +85,7 @@ fi
 # a backward query on the SAME backward slice must be ACCEPTED -- that is the whole point of the
 # completeness property: any method present in the slice answers a backward query soundly.
 if $UV calltree --callgraph "$OUT/backward-cg.json" \
-        --to-class com.example.app.BwSink --to-method record \
+        --to com.example.app.BwSink#record \
         >"$OUT/calltree-back.json" 2>/dev/null; then
     assert_json_contains "$OUT/calltree-back.json" \
         '.nodes | length > 0' \

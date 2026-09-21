@@ -9,8 +9,7 @@ echo "field provenance: ddg-slice follows heap edges through field read/write"
 
 $UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --from-class com.example.app.FieldProvenanceService \
-  --from-method caller \
+  --from com.example.app.FieldProvenanceService#caller \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg --unbounded 2>/dev/null \
   | tee "$OUT/field-provenance-ddg.json" > /dev/null

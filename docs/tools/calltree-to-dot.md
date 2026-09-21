@@ -35,16 +35,14 @@ uv run --project python calltree-to-dot --input calltree.json --output calltree.
 # Piped from calltree
 uv run --project python calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | uv run --project python calltree-to-dot --svg -o calltree.svg
 
 # Backward call tree
 uv run --project python calltree \
   --callgraph callgraph.json \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-method findById \
+  --to com.example.app.JdbcOrderRepository#findById \
   | uv run --project python calltree-to-dot --svg --output backward.svg
 
 # JSP map

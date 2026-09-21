@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
-# Test: rev-calltree --from-class --to-class finds path between two methods.
+# Test: calltree --from --to finds path between two methods.
 source "$(cd "$(dirname "$0")/.." && pwd)/lib-test.sh"
 setup; load_line_numbers
 
-echo "rev-calltree --from-class --to-class (bidirectional)"
+echo "calltree --from --to (bidirectional)"
 
 $UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --from-class com.example.app.OrderController \
-  --from-method handleGet \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-method findById \
+  --from com.example.app.OrderController#handleGet \
+  --to com.example.app.JdbcOrderRepository#findById \
   2>/dev/null | tee "$OUT/bidirectional.json" > /dev/null
 
 assert_json_contains "$OUT/bidirectional.json" \

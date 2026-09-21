@@ -74,7 +74,7 @@ inverted graph of callee → caller edges.
 
 If method M is present in the output, M reaches one of the targets. Therefore every caller of M
 also reaches that target, and is also in the output. This means a backward query
-(`calltree --to-class`/`--to-method`) is answerable **from any method the graph contains**, not
+(`calltree --to`) is answerable **from any method the graph contains**, not
 only from the exact targets it was built for — the guard downstream tools use is presence in
 `callees`, not presence in `seededTo` itself. Forward queries, by contrast, are refused by every
 consumer against a `seededTo` graph, because the graph has no full callee sets to walk forward
@@ -123,7 +123,7 @@ scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg-to \
 
 # Backward query against the result
 uv run --project python calltree --callgraph backward-cg.json \
-  --to-class com.example.app.BwSink --to-method record
+  --to com.example.app.BwSink#record
 ```
 
 ## Measured cost

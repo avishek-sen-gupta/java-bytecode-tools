@@ -96,7 +96,7 @@ Notes:
 
 - Output has the same schema as `buildcg`, plus `seededTo` naming the resolved targets; carries
   **path edges only** (a caller's non-path call sites are absent)
-- Backward queries (`calltree --to-class`/`--to-method`) work from any method present in the
+- Backward queries (`calltree --to`) work from any method present in the
   output, not just the targets it was built for; forward queries are refused
 - Static initialisers are covered: a caller that reaches the target only by triggering some
   class's `<clinit>` is found, and `<clinit>` itself is a valid target
@@ -166,8 +166,7 @@ Read a `calltree` artifact and emit a typed `{metadata, calltree, ddg}` artifact
 ```bash
 $UV calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg > ddg-artifact.json
 ```
@@ -177,8 +176,7 @@ With heap edge analysis (field read/write dependencies across methods):
 ```bash
 $UV calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg --unbounded > ddg-artifact.json
 ```
@@ -356,8 +354,7 @@ Forward (all transitively reachable methods from an entry point):
 ```bash
 $UV calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   > calltree.json
 ```
@@ -367,8 +364,7 @@ Backward (all call chains reaching a target):
 ```bash
 $UV calltree \
   --callgraph callgraph.json \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-method findById \
+  --to com.example.app.JdbcOrderRepository#findById \
   --max-depth 8 \
   --max-chains 20 \
   > backward.json
@@ -379,10 +375,8 @@ Bidirectional (from entry to target):
 ```bash
 $UV calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderController \
-  --from-method handleGet \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-method findById
+  --from com.example.app.OrderController#handleGet \
+  --to com.example.app.JdbcOrderRepository#findById
 ```
 
 Inspect nodes and edges:
@@ -406,8 +400,7 @@ Pipe from `calltree`:
 ```bash
 $UV calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | $UV calltree-print
 ```
@@ -417,8 +410,7 @@ $UV calltree \
 ```bash
 $UV calltree \
   --callgraph callgraph.json \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-method findById \
+  --to com.example.app.JdbcOrderRepository#findById \
   | $UV frames-print --output backward.txt
 ```
 
@@ -437,8 +429,7 @@ Pipe from `calltree` (forward or backward):
 ```bash
 $UV calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | $UV calltree-to-dot --svg --output calltree.svg
 ```
@@ -998,8 +989,7 @@ $UV xtrace-validate --input semantic.json
 ```bash
 $UV calltree \
   --callgraph callgraph.json \
-  --to-class com.example.app.JdbcOrderRepository \
-  --to-method findById \
+  --to com.example.app.JdbcOrderRepository#findById \
   > backward.json
 
 $UV frames-print --input backward.json --output backward.txt
@@ -1011,8 +1001,7 @@ $UV calltree-to-dot --input backward.json --svg --output backward.svg
 ```bash
 $UV calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern '^com\.example\.' \
   > calltree.json
 
@@ -1047,8 +1036,7 @@ Find all statements that `orderId` in `processOrder` depends on, across method b
 ```bash
 $UV calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg --unbounded \
   | $B ddg-slice \
@@ -1072,7 +1060,7 @@ $UV xtrace-slice --expand-refs --input forward.json --output expanded.json
 
 $UV calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderController --from-method handleGet \
+  --from com.example.app.OrderController#handleGet \
   --pattern 'com\.example' \
   --output calltree.json
 
@@ -1095,8 +1083,7 @@ Without heap edges (LOCAL/PARAM/RETURN only):
 ```bash
 $UV calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg \
   | $B ddg-slice \

@@ -115,3 +115,7 @@ fileignoreconfig:
     checksum: 467f61003af7ad51c6913d165500e52b7906db975bbe33274cf611bb16690d87
   - filename: java/bytecode-analysis/src/main/java/org/mojo/tools/bytecode/BackwardResolver.java
     checksum: 73b6501f93371e538d600627e8e12e58ce12e27e52f319be0d74f1422368b329
+  - filename: test-fixtures/tests/test_frames_backward.sh
+    checksum: 9a432bfd012634c57b86a8b73ad144e7c4d0ef92ab83c63baf55e10ed0dfca6c
+  - filename: python/tests/test_calltree.py
+    checksum: 738b6b11d3e32546440961e8921bbdf870ae0ec3ba733e082c7c083758ab2ab0

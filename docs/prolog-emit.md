@@ -79,7 +79,7 @@ in that envelope with their full method bodies.
 ```bash
 scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
   cfg-root --call-graph "$OUT/callgraph.json" \
-  --from "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
+  --from "$ENTRY_CLASS#$ENTRY_METHOD" \
   --cfg-output "$OUT/forward.json"
 
 uv run --project python xtrace-slice --expand-refs \
@@ -96,8 +96,7 @@ enriches it with per-method data dependency graphs and CFG edges.
 ```bash
 uv run --project python calltree \
   --callgraph "$OUT/callgraph.json" \
-  --from-class "$ENTRY_CLASS" \
-  --from-method "$ENTRY_METHOD" \
+  --from "$ENTRY_CLASS#$ENTRY_METHOD" \
   --pattern "${PREFIX%.}" \
   --output "$OUT/calltree.json"
 
@@ -110,7 +109,7 @@ Or piped:
 ```bash
 uv run --project python calltree \
   --callgraph "$OUT/callgraph.json" \
-  --from-class "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
+  --from "$ENTRY_CLASS#$ENTRY_METHOD" \
   --pattern "${PREFIX%.}" \
   | scripts/bytecode.sh --prefix "$PREFIX" "$CP" ddg-inter-cfg \
   --output "$OUT/ddg-artifact.json"
@@ -187,7 +186,7 @@ scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
 
 scripts/bytecode.sh --prefix "$PREFIX" "$CP" \
   cfg-root --call-graph "$OUT/callgraph.json" \
-  --from "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
+  --from "$ENTRY_CLASS#$ENTRY_METHOD" \
   --cfg-output "$OUT/forward.json"
 
 uv run --project python xtrace-slice --expand-refs \
@@ -195,7 +194,7 @@ uv run --project python xtrace-slice --expand-refs \
 
 uv run --project python calltree \
   --callgraph "$OUT/callgraph.json" \
-  --from-class "$ENTRY_CLASS" --from-method "$ENTRY_METHOD" \
+  --from "$ENTRY_CLASS#$ENTRY_METHOD" \
   --pattern 'com\.example' \
   --output "$OUT/calltree.json"
 

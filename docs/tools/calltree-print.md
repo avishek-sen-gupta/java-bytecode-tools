@@ -22,8 +22,7 @@ uv run --project python calltree-print --input calltree.json
 # Piped from calltree
 uv run --project python calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | uv run --project python calltree-print
 ```

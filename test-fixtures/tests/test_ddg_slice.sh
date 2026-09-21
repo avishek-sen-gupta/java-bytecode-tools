@@ -8,8 +8,7 @@ echo "ddg-slice stdin -> stdout pipeline"
 
 $UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg 2>/dev/null \
   | $B ddg-slice \
@@ -46,8 +45,7 @@ echo "ddg-slice --input/--output file mode"
 
 $UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg 2>/dev/null > "$OUT/ddg-inter-cfg.json"
 

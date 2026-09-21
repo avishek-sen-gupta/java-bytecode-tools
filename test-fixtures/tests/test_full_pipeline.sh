@@ -86,8 +86,7 @@ echo "Phase 3: Backward trace pipeline"
 
 $UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --to-class "$TARGET_CLASS" \
-  --to-method findById \
+  --to "$TARGET_CLASS#findById" \
   > "$OUT/fp-rev-calltree.json"
 
 assert_json_contains "$OUT/fp-rev-calltree.json" '.nodes | length > 0' \
@@ -116,8 +115,7 @@ echo "Phase 4: Forward call tree pipeline"
 
 $UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --from-class "$ENTRY_CLASS" \
-  --from-method "$ENTRY_METHOD" \
+  --from "$ENTRY_CLASS#$ENTRY_METHOD" \
   --pattern 'com\.example' \
   --output "$OUT/fp-fw-calltree.json"
 

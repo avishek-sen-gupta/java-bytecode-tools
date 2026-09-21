@@ -139,8 +139,7 @@ scripts/bytecode.sh --prefix com.example. test-fixtures/classes ddg-slice \
 # Full piped pipeline
 uv run --project python calltree \
   --callgraph callgraph.json \
-  --from-class com.example.app.OrderController \
-  --from-method handleGet \
+  --from com.example.app.OrderController#handleGet \
   --pattern 'com\.example' \
   | scripts/bytecode.sh --prefix com.example. test-fixtures/classes ddg-inter-cfg \
   | scripts/bytecode.sh --prefix com.example. test-fixtures/classes ddg-slice \

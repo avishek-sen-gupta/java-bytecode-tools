@@ -6,8 +6,7 @@ echo "ddg-inter-cfg stdin -> stdout"
 
 $UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   | $B ddg-inter-cfg 2>/dev/null | tee "$OUT/ddg-inter-cfg.json" > /dev/null
 
@@ -40,8 +39,7 @@ echo "ddg-inter-cfg --input/--output"
 
 $UV calltree \
   --callgraph "$OUT/callgraph.json" \
-  --from-class com.example.app.OrderService \
-  --from-method processOrder \
+  --from com.example.app.OrderService#processOrder \
   --pattern 'com\.example' \
   > "$OUT/fw-calltree.json"
 

@@ -83,7 +83,7 @@ fi
 
 # calltree --from a root not in seededFrom: refused loudly.
 if $UV calltree --callgraph "$OUT/rooted-cg.json" \
-        --from-class com.example.app.ExceptionService --from-method handleException \
+        --from com.example.app.ExceptionService#handleException \
         >/dev/null 2>"$OUT/calltree-fwd-err.txt"; then
     fail "calltree forward ACCEPTED a seeded graph for a root it was not seeded from" \
         "a truncated forward tree is indistinguishable from a correct one"
@@ -98,7 +98,7 @@ fi
 
 # calltree --to (backward) against ANY root-seeded graph: always refused, no approximation offered.
 if $UV calltree --callgraph "$OUT/rooted-cg.json" \
-        --to-class com.example.app.OrderService --to-method processOrder \
+        --to com.example.app.OrderService#processOrder \
         >/dev/null 2>"$OUT/calltree-back-err.txt"; then
     fail "calltree backward ACCEPTED a root-seeded graph" \
         "backward queries need a whole-program graph; no approximation is sound"
@@ -113,7 +113,7 @@ fi
 
 # calltree accepts the seeded graph for a FORWARD query against its own seed root.
 if $UV calltree --callgraph "$OUT/rooted-cg.json" \
-        --from-class "$ROOT_CLS" --from-method "$ROOT_METHOD" \
+        --from "$ROOT_CLS#$ROOT_METHOD" \
         >"$OUT/calltree-own.json" 2>/dev/null; then
     assert_json_contains "$OUT/calltree-own.json" \
         '.nodes | length > 0' \

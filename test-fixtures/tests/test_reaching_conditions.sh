@@ -27,10 +27,8 @@ run_cfg_root "$OUT/rc-branch-rooted.json" \
 
 $UV xtrace-slice --expand-refs \
   --input "$OUT/rc-branch-rooted.json" \
-  --from "$FIXTURE_CLASS" \
-  --from-line "$BRANCH_START" \
-  --to "$FIXTURE_CLASS" \
-  --to-line "$BRANCH_SINK" \
+  --from "$FIXTURE_CLASS:$BRANCH_START" \
+  --to "$FIXTURE_CLASS:$BRANCH_SINK" \
   --output "$OUT/rc-branch-sliced.json"
 
 $UV reaching-conditions \
@@ -72,10 +70,8 @@ run_cfg_root "$OUT/rc-field-rooted.json" \
 
 $UV xtrace-slice --expand-refs \
   --input "$OUT/rc-field-rooted.json" \
-  --from "$FIXTURE_CLASS" \
-  --from-line "$FIELD_START" \
-  --to "$FIXTURE_CLASS" \
-  --to-line "$FIELD_SINK" \
+  --from "$FIXTURE_CLASS:$FIELD_START" \
+  --to "$FIXTURE_CLASS:$FIELD_SINK" \
   --output "$OUT/rc-field-sliced.json"
 
 $UV reaching-conditions \
@@ -120,10 +116,8 @@ run_cfg_root "$OUT/rc-ternary-rooted.json" \
 
 $UV xtrace-slice --expand-refs \
   --input "$OUT/rc-ternary-rooted.json" \
-  --from "$FIXTURE_CLASS" \
-  --from-line "$TERNARY_INVOKE_LINE" \
-  --to "$FIXTURE_CLASS" \
-  --to-line "$TERNARY_INVOKE_LINE" \
+  --from "$FIXTURE_CLASS:$TERNARY_INVOKE_LINE" \
+  --to "$FIXTURE_CLASS:$TERNARY_INVOKE_LINE" \
   --output "$OUT/rc-ternary-sliced.json"
 
 $UV reaching-conditions \

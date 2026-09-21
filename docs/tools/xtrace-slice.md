@@ -10,20 +10,36 @@ Consolidates ref expansion, interprocedural slicing, and intraprocedural slicing
 |--------|----------|-------------|
 | `--input <file>` | no | `cfg-root` envelope JSON (reads stdin if omitted) |
 | `--output <file>` | no | Write result envelope JSON to file (writes stdout if omitted) |
-| `--expand-refs` | no | Replace `ref: true` leaves with full method bodies from `refIndex`. Avoids cyclic expansion. **Pass this before `--to-line`** — raw `ref` nodes have `lineStart: null`. |
-| `--from <fqcn>` | no | Subtree rooted at this class |
-| `--from-line <n>` | no | Combined with `--from`: subtree rooted at the method containing this line |
-| `--to <fqcn>` | no | Keep only paths from root reaching this class |
-| `--to-line <n>` | no | Combined with `--to`: keep paths reaching this specific line |
+| `--expand-refs` | no | Replace `ref: true` leaves with full method bodies from `refIndex`. Avoids cyclic expansion. **Pass this before a `--to C:line`** — raw `ref` nodes have `lineStart: null`. |
+| `--from <spec>` | no | Subtree rooted at the first node (DFS) matching the spec |
+| `--to <spec>` | no | Keep only paths from root reaching nodes matching the spec |
+
+### Node specs
+
+`--from` and `--to` take the same method spec as [`calltree`](calltree.md#method-specs) and
+[`buildcg --from`](buildcg.md), plus a bare class. Each is matched against trace nodes:
+
+| Form | Example | Matches a node |
+|------|---------|----------------|
+| `C` | `com.example.Foo` | of class `Foo` (the slice starts/stops at method entry) |
+| `C:line` | `com.example.Foo:42` | of class `Foo` whose `lineStart`–`lineEnd` spans 42 |
+| `C#m` | `com.example.Foo#bar` | for method `bar` of `Foo` |
+| `<C: R m(A)>` | `'<com.example.Foo: void bar(int)>'` | with exactly that `methodSignature` |
+
+The line of a `C:line` spec does a second job: it bounds the intraprocedural slice below.
 
 ## Slice Modes
 
 | Flags | Mode |
 |-------|------|
 | `--expand-refs` only | Inline all `ref` bodies, no pruning |
-| `--to CLASS` | Interprocedural: keep paths reaching the target class |
-| `--from CLASS` | Interprocedural: subtree rooted at the named class/method |
-| `--from C --to C --from-line N --to-line M` (same class) | **Intraprocedural**: slice within one class between two source lines |
+| `--to SPEC` | Interprocedural: keep paths reaching the matching nodes |
+| `--from SPEC` | Interprocedural: subtree rooted at the matching node |
+| `--from C:N --to C:M`, where the `--from` node itself matches `--to` | **Intraprocedural**: slice within that one method between lines N and M |
+
+Intraprocedural slicing is chosen when the node `--from` navigated to (the trace root when
+there is no `--from`) itself matches `--to`. Two methods of the same class are therefore an
+interprocedural slice, not an intraprocedural one.
 
 ## Input
 
@@ -42,9 +58,9 @@ Same envelope shape as the input, with `refIndex` reduced to only the signatures
 }
 ```
 
-When any of `--from`, `--from-line`, `--to`, `--to-line` is supplied, a `sliceParams` key is
-prepended to the envelope recording the flags actually used (only the supplied ones — e.g.
-`--to` alone yields `{"toClass": "..."}` with no `fromClass`/`fromLine`/`toLine` keys):
+When `--from` or `--to` is supplied, a `sliceParams` key is prepended to the envelope recording
+the class of each spec, and its line when the spec was `C:line` (only the supplied ones — e.g.
+`--to C` alone yields `{"toClass": "..."}` with no `fromClass`/`fromLine`/`toLine` keys):
 
 ```json
 {
@@ -85,9 +101,8 @@ uv run --project python xtrace-slice --expand-refs \
 # Intraprocedural slice (same class, between two lines)
 uv run --project python xtrace-slice \
   --input forward.json \
-  --from com.example.app.OrderService \
-  --to com.example.app.OrderService \
-  --from-line 17 --to-line 23 \
+  --from com.example.app.OrderService:17 \
+  --to com.example.app.OrderService:23 \
   --output intra.json
 
 # Full pipeline piped

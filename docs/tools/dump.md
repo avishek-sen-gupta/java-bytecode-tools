@@ -1,6 +1,6 @@
 # dump — Inspect Class Methods and Line Ranges
 
-Lists every method in a class with its source line range. Use this to find the `lineStart`/`lineEnd` values needed by `cfg-root --from C:line` and `reaching-conditions --to-line`.
+Lists every method in a class with its source line range. Use this to find the `lineStart`/`lineEnd` values needed by `cfg-root --from C:line` and `xtrace-slice --to C:line`.
 
 **Invocation:** `scripts/bytecode.sh [--prefix <pkg>]... <classpath> dump <fully-qualified-class> [options]`
 
@@ -63,7 +63,7 @@ jq '.methods[] | select(.method == "processOrder") | {method, lineStart, lineEnd
 # List all methods with line ranges
 jq '.methods[] | {method, lineStart, lineEnd}' order-service.json
 
-# Find the last line of a method (useful for --to-line)
+# Find the last line of a method (useful for --to C:line)
 scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
   dump com.example.app.OrderService \
   | jq '.methods[] | select(.method == "processOrder") | .lineEnd'

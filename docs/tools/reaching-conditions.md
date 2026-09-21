@@ -84,7 +84,7 @@ scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
 uv run --project python xtrace-slice \
   --input forward.json \
   --from com.example.app.OrderService:17 \
-  --to com.example.app.OrderService --to-line 23 \
+  --to com.example.app.OrderService:23 \
   --output slice.json
 
 # Enumerate reaching conditions

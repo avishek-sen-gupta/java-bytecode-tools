@@ -4,8 +4,15 @@ Consolidates xtrace_inter_slice, xtrace_intra_slice, and xtrace_expand_refs into
 
 Usage:
     xtrace ... > trace.json
-    xtrace_slice [--from FQCN] [--from-line N] [--to FQCN] [--to-line N] [--expand-refs]
+    xtrace_slice [--from SPEC] [--to SPEC] [--expand-refs]
                  [--input trace.json] [--output sliced.json]
+
+SPEC names trace nodes, in one of four forms:
+    com.example.Foo                   any node of the class, sliced from method entry
+    com.example.Foo:42                a node of the class whose body spans line 42
+    com.example.Foo#bar               a node for the method bar
+    '<com.example.Foo: void bar()>'   a node for exactly that signature
+The line of the C:42 form also bounds the intra-method slice.
 
 Execution order (when applicable):
     1. Expand refs  (--expand-refs)
@@ -20,6 +27,14 @@ import sys
 from pathlib import Path
 from typing import cast
 
+from org.mojo.tools.method_spec import (
+    LINE_SEPARATOR,
+    METHOD_SEPARATOR,
+    SIGNATURE_PREFIX,
+    MethodSpec,
+    SpecForm,
+    parse_method_spec,
+)
 from org.mojo.tools.xtrace_types import MethodCFG, RawBlock, RawBlockEdge, RawTrap
 
 _log = logging.getLogger(__name__)
@@ -109,37 +124,70 @@ def _index_walk(
         _index_walk(child, signatures, acc)
 
 
-def matches(node: MethodCFG, class_name: str, line: int) -> bool:
-    """Return True if node matches the given class name and (if line > 0) contains that line."""
-    class_match = node.get("class", "") == class_name
-    if line == 0:
-        return class_match
-    return class_match and node.get("lineStart", 0) <= line <= node.get("lineEnd", 0)
+_NO_SPEC = MethodSpec(form=SpecForm.CLASS_AND_LINE, text="")
 
 
-def find_subtree(tree: MethodCFG, class_name: str, line: int) -> list[MethodCFG]:
-    """DFS search for first node matching class_name (+line). Returns [node] or []."""
-    if matches(tree, class_name, line):
+def _is_bare_class(text: str) -> bool:
+    return bool(text) and not (
+        text.startswith(SIGNATURE_PREFIX)
+        or METHOD_SEPARATOR in text
+        or LINE_SEPARATOR in text
+    )
+
+
+def parse_node_spec(text: str) -> MethodSpec:
+    """method_spec's three forms, plus a bare class. Unlike calltree, a slice has always been
+    able to start or stop at any node of a class, from method entry: line 0."""
+    if _is_bare_class(text):
+        return MethodSpec(
+            form=SpecForm.CLASS_AND_LINE, text=text, class_name=text, line=0
+        )
+    return parse_method_spec(text)
+
+
+def _spans(node: MethodCFG, line: int) -> bool:
+    return line == 0 or node.get("lineStart", 0) <= line <= node.get("lineEnd", 0)
+
+
+def matches(node: MethodCFG, spec: MethodSpec) -> bool:
+    if spec.form == SpecForm.SIGNATURE:
+        return node.get("methodSignature", "") == spec.signature
+    if node.get("class", "") != spec.class_name:
+        return False
+    if spec.form == SpecForm.CLASS_AND_METHOD:
+        return node.get("method", "") == spec.method_name
+    return _spans(node, spec.line)
+
+
+def spec_class(spec: MethodSpec) -> str:
+    if spec.form == SpecForm.SIGNATURE:
+        return class_from_signature(spec.signature)
+    return spec.class_name
+
+
+def find_subtree(tree: MethodCFG, spec: MethodSpec) -> list[MethodCFG]:
+    """DFS search for first node matching spec. Returns [node] or []."""
+    if matches(tree, spec):
         return [tree]
     return next(
         (
             result
             for child in tree.get("children", [])
-            for result in [find_subtree(child, class_name, line)]
+            for result in [find_subtree(child, spec)]
             if result
         ),
         [],
     )
 
 
-def prune_to_target(node: MethodCFG, class_name: str, line: int) -> list[MethodCFG]:
+def prune_to_target(node: MethodCFG, spec: MethodSpec) -> list[MethodCFG]:
     """Return [node_with_pruned_children] if target is reachable, [] otherwise."""
-    if matches(node, class_name, line):
+    if matches(node, spec):
         return [{**node, "children": []}]
     pruned_children = [
         pruned
         for child in node.get("children", [])
-        for pruned in prune_to_target(child, class_name, line)
+        for pruned in prune_to_target(child, spec)
     ]
     if not pruned_children:
         return []
@@ -312,24 +360,10 @@ def main() -> None:
     parser.add_argument("--input", type=Path, help="xtrace JSON file (default: stdin)")
     parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
     parser.add_argument(
-        "--from", dest="from_class", metavar="FQCN", help="Start class FQCN"
+        "--from", dest="from_spec", default="", metavar="SPEC", help="Start node"
     )
     parser.add_argument(
-        "--from-line",
-        dest="from_line",
-        type=int,
-        default=0,
-        metavar="N",
-        help="Line within --from class (0 = method entry)",
-    )
-    parser.add_argument("--to", dest="to_class", metavar="FQCN", help="Sink class FQCN")
-    parser.add_argument(
-        "--to-line",
-        dest="to_line",
-        type=int,
-        default=0,
-        metavar="N",
-        help="Line within --to class (0 = method entry)",
+        "--to", dest="to_spec", default="", metavar="SPEC", help="Sink node"
     )
     parser.add_argument(
         "--expand-refs",
@@ -339,8 +373,11 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    if args.to_line and not args.to_class:
-        print("Error: --to-line requires --to", file=sys.stderr)
+    try:
+        from_spec = parse_node_spec(args.from_spec) if args.from_spec else _NO_SPEC
+        to_spec = parse_node_spec(args.to_spec) if args.to_spec else _NO_SPEC
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
 
     raw = args.input.read_text() if args.input else sys.stdin.read()
@@ -354,34 +391,29 @@ def main() -> None:
         ref_index = {}
 
     # Step 2: navigate to --from subtree
-    if args.from_class:
-        results = find_subtree(trace, args.from_class, args.from_line)
+    if from_spec.text:
+        results = find_subtree(trace, from_spec)
         if not results:
-            print(
-                f"Error: --from {args.from_class} (line {args.from_line}) not found in trace",
-                file=sys.stderr,
-            )
+            print(f"Error: --from {from_spec.text} not found in trace", file=sys.stderr)
             sys.exit(1)
         trace = results[0]
 
     # Step 3: prune/slice to --to
-    if args.to_class:
-        from_cls = args.from_class or cast(str, trace.get("class", ""))
-        if from_cls == args.to_class:
-            # Same class: intra-slice directly on the current trace node
-            trace = intra_slice(trace, args.from_line, args.to_line)
+    if to_spec.text:
+        if matches(trace, to_spec):
+            trace = intra_slice(trace, from_spec.line, to_spec.line)
             if not trace.get("blocks"):
                 print(
-                    f"Error: no path between line {args.from_line} and {args.to_line}",
+                    f"Error: no path between line {from_spec.line} and {to_spec.line}",
                     file=sys.stderr,
                 )
                 sys.exit(1)
         else:
-            # Different class: inter-slice (--to-line narrows which target node matches)
-            pruned = prune_to_target(trace, args.to_class, args.to_line)
+            pruned = prune_to_target(trace, to_spec)
             if not pruned:
                 print(
-                    f"Error: no path from {from_cls} to {args.to_class}",
+                    f"Error: no path from {trace.get('methodSignature', '')}"
+                    f" to {to_spec.text}",
                     file=sys.stderr,
                 )
                 sys.exit(1)
@@ -393,14 +425,14 @@ def main() -> None:
 
     # Build sliceParams (only include supplied/non-zero fields)
     slice_params: dict[str, str | int] = {}
-    if args.from_class:
-        slice_params["fromClass"] = args.from_class
-    if args.from_line:
-        slice_params["fromLine"] = args.from_line
-    if args.to_class:
-        slice_params["toClass"] = args.to_class
-    if args.to_line:
-        slice_params["toLine"] = args.to_line
+    if from_spec.text:
+        slice_params["fromClass"] = spec_class(from_spec)
+    if from_spec.line:
+        slice_params["fromLine"] = from_spec.line
+    if to_spec.text:
+        slice_params["toClass"] = spec_class(to_spec)
+    if to_spec.line:
+        slice_params["toLine"] = to_spec.line
 
     out: dict = {"trace": trace, "refIndex": scoped_ref_index}
     if slice_params:

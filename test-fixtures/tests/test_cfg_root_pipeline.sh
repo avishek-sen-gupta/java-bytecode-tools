@@ -92,7 +92,7 @@ assert_file_contains "$OUT/complex-semantic.dot" "digraph" \
 assert_file_contains "$OUT/complex-semantic.dot" "ExceptionService" \
     "xtrace-semantic-to-dot: ExceptionService appears in graph"
 
-# ── inter-slice with --to-line ───────────────────────────────────────────────
+# ── inter-slice with --to C:line ──────────────────────────────────────────
 # Root at OrderController.handleGet, expand refs, then slice to OrderService.processOrder
 # at a specific line (requires expand-refs so lineStart/lineEnd are populated on ref nodes).
 
@@ -102,16 +102,33 @@ run_cfg_root "$OUT/ctrl-rooted.json" \
 
 $UV xtrace-slice --expand-refs \
   --input "$OUT/ctrl-rooted.json" \
-  --to com.example.app.OrderService \
-  --to-line "$PROCESS_LINE" \
+  --to "com.example.app.OrderService:$PROCESS_LINE" \
   --output "$OUT/ctrl-toline.json"
 
 assert_json_contains "$OUT/ctrl-toline.json" \
     '.trace.children[0].class == "com.example.app.OrderService"' \
-    "--to-line: OrderService is child"
+    "--to C:line: OrderService is child"
 
 assert_json_contains "$OUT/ctrl-toline.json" \
     ".sliceParams.toLine == $PROCESS_LINE" \
-    "--to-line: sliceParams.toLine recorded"
+    "--to C:line: sliceParams.toLine recorded"
+
+# ── inter-slice with --to C#m: the same path as the line form ─────────────
+$UV xtrace-slice --expand-refs \
+  --input "$OUT/ctrl-rooted.json" \
+  --to com.example.app.OrderService#processOrder \
+  --output "$OUT/ctrl-tomethod.json"
+
+assert_json_contains "$OUT/ctrl-tomethod.json" \
+    '[.trace.children[].methodSignature] | length > 0 and all(test("OrderService: .* processOrder\\("))' \
+    "--to C#m: every child is OrderService.processOrder"
+
+TOLINE_CHILDREN=$(jq '.trace.children | length' "$OUT/ctrl-toline.json")
+if [ "$(jq -S '.trace' "$OUT/ctrl-tomethod.json")" = "$(jq -S '.trace' "$OUT/ctrl-toline.json")" ] \
+    && [ "$TOLINE_CHILDREN" -gt 0 ]; then
+    pass "--to C#m and --to C:line slice the same trace ($TOLINE_CHILDREN children)"
+else
+    fail "--to C#m and --to C:line slice different traces" "compare ctrl-tomethod.json with ctrl-toline.json"
+fi
 
 report

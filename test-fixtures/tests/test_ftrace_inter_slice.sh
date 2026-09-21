@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test: xtrace-slice pipeline (expand-refs + from/to inter-slice + to-line).
+# Test: xtrace-slice pipeline (expand-refs + from/to inter-slice + --to C:line).
 source "$(cd "$(dirname "$0")/.." && pwd)/lib-test.sh"
 setup; load_line_numbers
 
@@ -109,34 +109,32 @@ assert_file_contains "$OUT/piped.dot" "handleException" \
 # ── expand-first pipeline (correct order) ───────────────────────────────────
 #
 # OrderController.handleGet traces to OrderService.processOrder as a ref node.
-# Ref nodes have null lineStart/lineEnd in the raw cfg-root output, so --to-line
+# Ref nodes have null lineStart/lineEnd in the raw cfg-root output, so --to C:line
 # fails on the raw trace. Expanding refs first populates line info on every
-# node, making --to-line work correctly.
+# node, making --to C:line work correctly.
 
 run_cfg_root "$OUT/ctrl-trace.json" \
     --from com.example.app.OrderController#handleGet \
     2>/dev/null
 
-# Verify that --to-line fails on the raw trace (ref node has null lineStart/lineEnd)
+# Verify that --to C:line fails on the raw trace (ref node has null lineStart/lineEnd)
 if $UV xtrace-slice --input "$OUT/ctrl-trace.json" \
-       --to com.example.app.OrderService \
-       --to-line "$PROCESS_LINE" \
+       --to "com.example.app.OrderService:$PROCESS_LINE" \
        --output /dev/null 2>/dev/null; then
-    fail "--to-line on raw trace should fail for ref nodes" "unexpectedly succeeded"
+    fail "--to C:line on raw trace should fail for ref nodes" "unexpectedly succeeded"
 else
-    pass "--to-line on raw trace fails for ref node with null line info"
+    pass "--to C:line on raw trace fails for ref node with null line info"
 fi
 
-# Expand refs first, then slice with --to-line (single xtrace-slice call)
+# Expand refs first, then slice with --to C:line (single xtrace-slice call)
 $UV xtrace-slice --expand-refs \
-    --to com.example.app.OrderService \
-    --to-line "$PROCESS_LINE" \
+    --to "com.example.app.OrderService:$PROCESS_LINE" \
     --input "$OUT/ctrl-trace.json" \
     --output "$OUT/ctrl-sliced-toline.json"
 
 assert_json_contains "$OUT/ctrl-sliced-toline.json" \
     '.trace.children[0].class == "com.example.app.OrderService"' \
-    "expand-first: --to-line finds OrderService ref node after expansion"
+    "expand-first: --to C:line finds OrderService ref node after expansion"
 
 assert_json_contains "$OUT/ctrl-sliced-toline.json" \
     '.trace.children[0].lineStart != null' \
@@ -149,12 +147,11 @@ assert_json_contains "$OUT/ctrl-sliced-toline.json" \
 # Piped: cfg-root | xtrace-slice --expand-refs --to (recommended order)
 cat "$OUT/ctrl-trace.json" \
   | $UV xtrace-slice --expand-refs \
-      --to com.example.app.OrderService \
-      --to-line "$PROCESS_LINE" \
+      --to "com.example.app.OrderService:$PROCESS_LINE" \
       --output "$OUT/ctrl-piped-toline.json"
 
 assert_json_contains "$OUT/ctrl-piped-toline.json" \
     '.trace.children[0].class == "com.example.app.OrderService"' \
-    "piped expand-first: cfg-root | expand-refs | inter-slice --to-line works end-to-end"
+    "piped expand-first: cfg-root | expand-refs | inter-slice --to C:line works end-to-end"
 
 report

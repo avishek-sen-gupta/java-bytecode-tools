@@ -240,4 +240,4 @@ This is refused outright.
 - Takes `buildcg` output — rebuild whenever the call graph changes
 - `ref` leaves in the raw output have no `lineStart` key at all (it is omitted, not
   present with a `null` value) — pass `--expand-refs` to `xtrace-slice` before using
-  `--to-line` matching
+  a `--to C:line` spec

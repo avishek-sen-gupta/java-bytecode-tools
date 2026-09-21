@@ -8,6 +8,7 @@ from pathlib import Path
 
 _PYTHON_DIR = Path(__file__).parent.parent
 
+from org.mojo.tools.method_spec import SpecForm, parse_method_spec
 from org.mojo.tools.xtrace_slice import (
     backward_reachable,
     blocks_containing_line,
@@ -20,6 +21,7 @@ from org.mojo.tools.xtrace_slice import (
     intra_slice,
     lines_in_kept_blocks,
     matches,
+    parse_node_spec,
     prune_to_target,
     slice_blocks,
     slice_children,
@@ -325,18 +327,26 @@ class TestMatches:
 
     def test_matches_by_class_only(self):
         assert (
-            matches(self._node("com.example.Service"), "com.example.Service", 0) is True
+            matches(
+                self._node("com.example.Service"),
+                parse_node_spec("com.example.Service"),
+            )
+            is True
         )
 
     def test_rejects_class_mismatch(self):
         assert (
-            matches(self._node("com.example.Service"), "com.example.Other", 0) is False
+            matches(
+                self._node("com.example.Service"), parse_node_spec("com.example.Other")
+            )
+            is False
         )
 
     def test_matches_line_within_range(self):
         assert (
             matches(
-                self._node("com.example.Service", 10, 50), "com.example.Service", 30
+                self._node("com.example.Service", 10, 50),
+                parse_node_spec("com.example.Service:30"),
             )
             is True
         )
@@ -344,7 +354,8 @@ class TestMatches:
     def test_matches_line_at_start(self):
         assert (
             matches(
-                self._node("com.example.Service", 10, 50), "com.example.Service", 10
+                self._node("com.example.Service", 10, 50),
+                parse_node_spec("com.example.Service:10"),
             )
             is True
         )
@@ -352,7 +363,8 @@ class TestMatches:
     def test_matches_line_at_end(self):
         assert (
             matches(
-                self._node("com.example.Service", 10, 50), "com.example.Service", 50
+                self._node("com.example.Service", 10, 50),
+                parse_node_spec("com.example.Service:50"),
             )
             is True
         )
@@ -360,14 +372,18 @@ class TestMatches:
     def test_rejects_line_out_of_range(self):
         assert (
             matches(
-                self._node("com.example.Service", 10, 50), "com.example.Service", 60
+                self._node("com.example.Service", 10, 50),
+                parse_node_spec("com.example.Service:60"),
             )
             is False
         )
 
     def test_rejects_line_before_range(self):
         assert (
-            matches(self._node("com.example.Service", 10, 50), "com.example.Service", 5)
+            matches(
+                self._node("com.example.Service", 10, 50),
+                parse_node_spec("com.example.Service:5"),
+            )
             is False
         )
 
@@ -375,8 +391,7 @@ class TestMatches:
         assert (
             matches(
                 {"class": "com.example.Service", "children": []},
-                "com.example.Service",
-                0,
+                parse_node_spec("com.example.Service"),
             )
             is True
         )
@@ -385,15 +400,59 @@ class TestMatches:
         assert (
             matches(
                 {"class": "com.example.Service", "children": []},
-                "com.example.Service",
-                42,
+                parse_node_spec("com.example.Service:42"),
             )
             is False
         )
 
+    def test_class_and_method_matches_on_the_method_name(self):
+        node = {"class": "com.example.Service", "method": "run", "children": []}
+        assert matches(node, parse_node_spec("com.example.Service#run")) is True
+        assert matches(node, parse_node_spec("com.example.Service#walk")) is False
+        assert matches(node, parse_node_spec("com.example.Other#run")) is False
+
+    def test_signature_matches_on_the_whole_signature(self):
+        node = {
+            "class": "com.example.Service",
+            "method": "run",
+            "methodSignature": "<com.example.Service: void run(int)>",
+            "children": [],
+        }
+        assert (
+            matches(node, parse_node_spec("<com.example.Service: void run(int)>"))
+            is True
+        )
+        assert (
+            matches(node, parse_node_spec("<com.example.Service: void run()>")) is False
+        )
+
     def test_node_missing_line_end_doesnt_match_positive_line(self):
         # lineEnd absent → default 0; 1 > 0 → False. Distinguishes default 0 from 1.
-        assert matches({"class": "X", "lineStart": 0}, "X", 1) is False
+        assert matches({"class": "X", "lineStart": 0}, parse_node_spec("X:1")) is False
+
+
+class TestParseNodeSpec:
+    def test_bare_class_means_any_node_of_the_class_from_method_entry(self):
+        spec = parse_node_spec("com.example.Service")
+        assert (spec.form, spec.class_name, spec.line) == (
+            SpecForm.CLASS_AND_LINE,
+            "com.example.Service",
+            0,
+        )
+
+    def test_the_three_method_forms_are_parsed_as_method_spec_does(self):
+        for text in [
+            "com.example.Service:42",
+            "com.example.Service#run",
+            "<C: void r()>",
+        ]:
+            assert parse_node_spec(text) == parse_method_spec(text)
+
+    def test_malformed_method_form_is_still_rejected(self):
+        import pytest
+
+        with pytest.raises(ValueError, match="names no method"):
+            parse_node_spec("com.example.Service#")
 
 
 # ---------------------------------------------------------------------------
@@ -404,7 +463,7 @@ class TestMatches:
 class TestFindSubtree:
     def test_finds_node_at_root(self):
         node = {"class": "com.example.A", "lineStart": 1, "lineEnd": 10, "children": []}
-        assert find_subtree(node, "com.example.A", 0) == [node]
+        assert find_subtree(node, parse_node_spec("com.example.A")) == [node]
 
     def test_finds_node_in_children(self):
         child = {
@@ -414,7 +473,7 @@ class TestFindSubtree:
             "children": [],
         }
         root = {"class": "com.example.A", "children": [child]}
-        assert find_subtree(root, "com.example.B", 0) == [child]
+        assert find_subtree(root, parse_node_spec("com.example.B")) == [child]
 
     def test_finds_node_in_grandchildren(self):
         grandchild = {
@@ -425,11 +484,14 @@ class TestFindSubtree:
         }
         child = {"class": "com.example.B", "children": [grandchild]}
         root = {"class": "com.example.A", "children": [child]}
-        assert find_subtree(root, "com.example.C", 0) == [grandchild]
+        assert find_subtree(root, parse_node_spec("com.example.C")) == [grandchild]
 
     def test_returns_empty_when_not_found(self):
         assert (
-            find_subtree({"class": "com.example.A", "children": []}, "com.example.Z", 0)
+            find_subtree(
+                {"class": "com.example.A", "children": []},
+                parse_node_spec("com.example.Z"),
+            )
             == []
         )
 
@@ -449,7 +511,8 @@ class TestFindSubtree:
             "marker": "second",
         }
         result = find_subtree(
-            {"class": "com.example.A", "children": [first, second]}, "com.example.B", 0
+            {"class": "com.example.A", "children": [first, second]},
+            parse_node_spec("com.example.B"),
         )
         assert result[0].get("marker") == "first"
 
@@ -459,7 +522,7 @@ class TestFindSubtree:
             "children": [{"class": "com.example.B", "children": []}],
         }
         original = copy.deepcopy(node)
-        find_subtree(node, "com.example.B", 0)
+        find_subtree(node, parse_node_spec("com.example.B"))
         assert node == original
 
 
@@ -472,7 +535,8 @@ class TestPruneToTarget:
     def test_returns_empty_when_not_reachable(self):
         assert (
             prune_to_target(
-                {"class": "com.example.A", "children": []}, "com.example.Z", 0
+                {"class": "com.example.A", "children": []},
+                parse_node_spec("com.example.Z"),
             )
             == []
         )
@@ -484,7 +548,7 @@ class TestPruneToTarget:
             "lineEnd": 10,
             "children": [{"class": "com.example.B", "children": []}],
         }
-        result = prune_to_target(node, "com.example.A", 0)
+        result = prune_to_target(node, parse_node_spec("com.example.A"))
         assert len(result) == 1
         assert result[0]["children"] == []
 
@@ -498,7 +562,7 @@ class TestPruneToTarget:
         branch = {"class": "com.example.B", "children": [target]}
         sibling = {"class": "com.example.X", "children": []}
         root = {"class": "com.example.A", "children": [branch, sibling]}
-        result = prune_to_target(root, "com.example.C", 0)
+        result = prune_to_target(root, parse_node_spec("com.example.C"))
         assert len(result) == 1
         pruned = result[0]
         assert len(pruned["children"]) == 1
@@ -526,7 +590,7 @@ class TestPruneToTarget:
                 {"class": "com.example.X", "children": []},
             ],
         }
-        result = prune_to_target(root, "com.example.C", 0)
+        result = prune_to_target(root, parse_node_spec("com.example.C"))
         assert len(result[0]["children"]) == 2
         child_classes = {c["class"] for c in result[0]["children"]}
         assert child_classes == {"com.example.B1", "com.example.B2"}
@@ -540,7 +604,7 @@ class TestPruneToTarget:
             "children": [deeper],
         }
         root = {"class": "com.example.A", "children": [target]}
-        result = prune_to_target(root, "com.example.C", 0)
+        result = prune_to_target(root, parse_node_spec("com.example.C"))
         target_node = result[0]["children"][0]
         assert target_node["class"] == "com.example.C"
         assert target_node["children"] == []
@@ -554,7 +618,7 @@ class TestPruneToTarget:
         }
         root = {"class": "com.example.A", "children": [target]}
         original = copy.deepcopy(root)
-        prune_to_target(root, "com.example.C", 0)
+        prune_to_target(root, parse_node_spec("com.example.C"))
         assert root == original
 
 
@@ -1196,13 +1260,9 @@ class TestXtraceSliceInterSliceCLI:
         out = _run_xtrace_slice(
             [
                 "--from",
-                "com.example.A",
-                "--from-line",
-                "10",
+                "com.example.A:10",
                 "--to",
-                "com.example.B",
-                "--to-line",
-                "20",
+                "com.example.B:20",
             ],
             _inter_envelope(),
         )
@@ -1221,9 +1281,7 @@ class TestXtraceSliceInterSliceCLI:
         assert "toLine" not in params
 
     def test_to_only_omits_from_fields(self):
-        out = _run_xtrace_slice(
-            ["--to", "com.example.B", "--to-line", "20"], _inter_envelope()
-        )
+        out = _run_xtrace_slice(["--to", "com.example.B:20"], _inter_envelope())
         params = out["sliceParams"]
         assert params["toClass"] == "com.example.B"
         assert params["toLine"] == 20
@@ -1231,9 +1289,7 @@ class TestXtraceSliceInterSliceCLI:
         assert "fromLine" not in params
 
     def test_from_line_zero_omitted_from_params(self):
-        out = _run_xtrace_slice(
-            ["--from", "com.example.A", "--from-line", "0"], _inter_envelope()
-        )
+        out = _run_xtrace_slice(["--from", "com.example.A:0"], _inter_envelope())
         params = out["sliceParams"]
         assert params["fromClass"] == "com.example.A"
         assert "fromLine" not in params
@@ -1242,16 +1298,79 @@ class TestXtraceSliceInterSliceCLI:
         out = _run_xtrace_slice([], _inter_envelope())
         assert "sliceParams" not in out
 
-    def test_to_line_without_to_exits_nonzero(self):
+    def test_the_separate_line_flags_are_gone(self):
         result = subprocess.run(
-            [sys.executable, "-m", "org.mojo.tools.xtrace_slice", "--to-line", "10"],
+            [
+                sys.executable,
+                "-m",
+                "org.mojo.tools.xtrace_slice",
+                "--to",
+                "com.example.B",
+                "--to-line",
+                "20",
+            ],
             input=json.dumps(_inter_envelope()),
             capture_output=True,
             text=True,
             cwd=_PYTHON_DIR,
         )
         assert result.returncode != 0
-        assert "--to-line requires --to" in result.stderr
+        assert "unrecognized arguments: --to-line" in result.stderr
+
+    def test_malformed_spec_exits_nonzero_naming_the_forms(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "org.mojo.tools.xtrace_slice", "--to", "C#"],
+            input=json.dumps(_inter_envelope()),
+            capture_output=True,
+            text=True,
+            cwd=_PYTHON_DIR,
+        )
+        assert result.returncode != 0
+        assert "'C#' names no method" in result.stderr
+        assert "Traceback" not in result.stderr
+
+    def test_from_class_and_method_navigates_to_that_method(self):
+        out = _run_xtrace_slice(["--from", "com.example.B#helper"], _inter_envelope())
+        assert out["trace"]["methodSignature"] == "<com.example.B: void helper()>"
+        assert out["sliceParams"] == {"fromClass": "com.example.B"}
+
+    def test_to_exact_signature_prunes_to_that_method(self):
+        out = _run_xtrace_slice(
+            ["--to", "<com.example.B: void helper()>"], _inter_envelope()
+        )
+        assert [c["methodSignature"] for c in out["trace"]["children"]] == [
+            "<com.example.B: void helper()>"
+        ]
+        assert out["sliceParams"] == {"toClass": "com.example.B"}
+
+    def test_same_class_but_a_different_method_is_an_inter_slice(self):
+        envelope = _inter_envelope()
+        callee = envelope["trace"]["children"][0]
+        envelope["trace"]["children"] = [
+            {**callee, "class": "com.example.A", "method": "helper"}
+        ]
+        out = _run_xtrace_slice(
+            ["--from", "com.example.A#doStuff", "--to", "com.example.A#helper"],
+            envelope,
+        )
+        assert [c["method"] for c in out["trace"]["children"]] == ["helper"]
+
+    def test_to_a_method_the_trace_lacks_exits_nonzero(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "org.mojo.tools.xtrace_slice",
+                "--to",
+                "com.example.B#missing",
+            ],
+            input=json.dumps(_inter_envelope()),
+            capture_output=True,
+            text=True,
+            cwd=_PYTHON_DIR,
+        )
+        assert result.returncode != 0
+        assert "com.example.B#missing" in result.stderr
 
     def test_from_not_found_exits_nonzero(self):
         result = subprocess.run(
@@ -1277,13 +1396,9 @@ class TestXtraceSliceIntraSliceCLI:
         out = _run_xtrace_slice(
             [
                 "--from",
-                "com.example.Svc",
-                "--from-line",
-                "10",
+                "com.example.Svc:10",
                 "--to",
-                "com.example.Svc",
-                "--to-line",
-                "30",
+                "com.example.Svc:30",
             ],
             _intra_envelope(),
         )
@@ -1297,13 +1412,9 @@ class TestXtraceSliceIntraSliceCLI:
         out = _run_xtrace_slice(
             [
                 "--from",
-                "com.example.Svc",
-                "--from-line",
-                "10",
+                "com.example.Svc:10",
                 "--to",
-                "com.example.Svc",
-                "--to-line",
-                "20",
+                "com.example.Svc:20",
             ],
             _intra_envelope(),
         )
@@ -1321,13 +1432,9 @@ class TestXtraceSliceIntraSliceCLI:
         out = _run_xtrace_slice(
             [
                 "--from",
-                "org.foo.bar.Baz",
-                "--from-line",
-                "10",
+                "org.foo.bar.Baz:10",
                 "--to",
-                "org.foo.bar.Baz",
-                "--to-line",
-                "30",
+                "org.foo.bar.Baz:30",
             ],
             envelope,
         )

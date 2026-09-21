@@ -335,16 +335,15 @@ Intraprocedural slice (same class, between two lines):
 ```bash
 $UV xtrace-slice \
   --input forward.json \
-  --from com.example.app.OrderService \
-  --to com.example.app.OrderService \
-  --from-line 17 --to-line 23 \
+  --from com.example.app.OrderService:17 \
+  --to com.example.app.OrderService:23 \
   --output intra.json
 ```
 
 Notes:
 
 - Operations execute in this order: `--expand-refs` → navigate to `--from` subtree → prune/slice to `--to`
-- Pass `--expand-refs` before using `--to-line` — raw `ref` nodes have `lineStart: null`
+- Pass `--expand-refs` before using `--to C:line` — raw `ref` nodes have `lineStart: null`
 - Input: `cfg-root` envelope JSON — `{ trace, refIndex }`
 
 ### `calltree` — Forward and backward method-level call tree
@@ -477,7 +476,7 @@ $B cfg-root --call-graph callgraph.json \
 $UV xtrace-slice \
   --input forward.json \
   --from com.example.app.OrderService:17 \
-  --to com.example.app.JdbcOrderRepository --to-line 7 \
+  --to com.example.app.JdbcOrderRepository:7 \
   | $UV xtrace-src-flat-paths \
       --source-root /path/to/project \
       --output paths.json
@@ -963,7 +962,7 @@ $B cfg-root --call-graph callgraph.json \
   --cfg-output forward.json
 
 $UV xtrace-slice --expand-refs --input forward.json \
-  --to com.example.app.JdbcOrderRepository --to-line 7 \
+  --to com.example.app.JdbcOrderRepository:7 \
   | $UV xtrace-semantic \
   | $UV xtrace-semantic-to-dot --output trace.svg
 ```
@@ -977,7 +976,7 @@ $B cfg-root --call-graph callgraph.json \
   --cfg-output forward.json
 
 $UV xtrace-slice --expand-refs --input forward.json \
-  --to com.example.app.JdbcOrderRepository --to-line 7 \
+  --to com.example.app.JdbcOrderRepository:7 \
   | $UV xtrace-semantic \
   > semantic.json
 
@@ -1020,7 +1019,7 @@ $B cfg-root --call-graph callgraph.json \
 $UV xtrace-slice \
   --input forward.json \
   --from com.example.app.OrderService:17 \
-  --to com.example.app.JdbcOrderRepository --to-line 7 \
+  --to com.example.app.JdbcOrderRepository:7 \
   | $UV xtrace-src-flat-paths \
       --source-root /path/to/project \
       --output paths.json

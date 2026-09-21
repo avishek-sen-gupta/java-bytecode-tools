@@ -97,8 +97,8 @@ class BuildCgCommandIntegrationTest {
   }
 
   /**
-   * {@code --from-line} on a line inside {@code process(int)} must select exactly that overload --
-   * the same one the full signature would -- proving line-based resolution disambiguates where
+   * {@code --from C:line} on a line inside {@code process(int)} must select exactly that overload
+   * -- the same one the full signature would -- proving line-based resolution disambiguates where
    * name-based resolution cannot (that path is ambiguous, per the test above).
    */
   @Test
@@ -115,8 +115,8 @@ class BuildCgCommandIntegrationTest {
 
     assertEquals(0, runBuildCg(byLine, "--from", OVERLOAD_CLASS + ":" + line));
 
-    // Ground truth: seed directly by the full signature, bypassing --from-method (which is
-    // ambiguous for "process", per the test above).
+    // Ground truth: seed directly by the full signature, bypassing the C#method form (which
+    // is ambiguous for "process", per the test above).
     org.mojo.tools.bytecode.CallGraphBuilder builder =
         new org.mojo.tools.bytecode.CallGraphBuilder(
             new org.mojo.tools.bytecode.BytecodeTracer(
@@ -129,6 +129,6 @@ class BuildCgCommandIntegrationTest {
     assertEquals(
         bySigResult.graph().keySet(),
         callerKeysOf(byLine),
-        "--from-line must yield the identical caller set as seeding by the full signature");
+        "--from C:line must yield the identical caller set as seeding by the full signature");
   }
 }

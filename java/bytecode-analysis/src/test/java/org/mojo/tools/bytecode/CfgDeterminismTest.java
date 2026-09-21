@@ -131,7 +131,7 @@ class CfgDeterminismTest {
   }
 
   /**
-   * Regression test for the {@code --from-line} nondeterminism bug: {@code
+   * Regression test for the line-form ({@code --from C:line}) nondeterminism bug: {@code
    * AbstractClass.getMethods()} returns an unordered {@code Set}, so {@link
    * MethodResolver#findMethodsContainingLine} used to hand {@code resolveByLine}'s {@code .get(0)}
    * an arbitrary winner whenever two methods of the same class both contained the queried line (a

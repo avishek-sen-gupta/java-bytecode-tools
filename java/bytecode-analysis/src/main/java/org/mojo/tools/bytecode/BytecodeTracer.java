@@ -221,7 +221,7 @@ public class BytecodeTracer {
 
   // ------------------------------------------------------------------
   // Delegating API for CallGraphBuilder, ForwardTracer, and CfgRootCommand's rooted-mode root
-  // resolution (--from/--from-method/--from-line)
+  // resolution (--from in its signature, C#method and C:line forms)
   // ------------------------------------------------------------------
 
   public SootMethod resolveMethodByName(String className, String methodName) {

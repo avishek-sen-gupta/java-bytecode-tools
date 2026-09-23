@@ -171,6 +171,11 @@ def jars_in(directory: Path, recursive: bool = False) -> tuple[Path, ...]:
     return tuple(sorted(directory.glob(pattern)))
 
 
+def webinf_lib_jars(corpus_root: Path) -> tuple[Path, ...]:
+    """Every JAR under any WEB-INF/lib in the corpus tree."""
+    return tuple(sorted(corpus_root.rglob("WEB-INF/lib/*.jar")))
+
+
 # ---------------------------------------------------------------------------
 # Index construction
 # ---------------------------------------------------------------------------
@@ -294,6 +299,15 @@ def main() -> None:
         help="Directory to search recursively for dependency JARs. Repeatable.",
     )
     parser.add_argument(
+        "--webinf-lib",
+        action="append",
+        default=[],
+        metavar="DIR",
+        dest="webinf_roots",
+        help="Corpus root whose WEB-INF/lib directories are searched for JARs. "
+        "Equivalent to passing every WEB-INF/lib subdirectory as --search-dir. Repeatable.",
+    )
+    parser.add_argument(
         "--output",
         metavar="FILE",
         default="",
@@ -306,10 +320,10 @@ def main() -> None:
     search_jars = tuple(
         sorted(
             {jar for d in args.search_dirs for jar in Path(d).rglob("*.jar")}
+            | {jar for r in args.webinf_roots for jar in webinf_lib_jars(Path(r))}
             | set(reactor_jars)
         )
     )
-
     print(f"reactor: {len(reactor_jars)} JARs", file=sys.stderr)
     print(f"search:  {len(search_jars)} JARs", file=sys.stderr)
 

@@ -1,10 +1,10 @@
-# extra-cp — Resolve cross-module classpath dependencies for buildcg
+# extra-cp — Resolve cross-module classpath dependencies for Java EE JARs
 
-Emits a JSONL file mapping each reactor JAR to the additional JARs that must be
-added to its `buildcg` classpath so that cross-module calls — EJB delegates,
+For every JAR in `--reactor-dir`, emits a JSONL record listing the additional
+JARs needed on the `buildcg` classpath so that cross-module calls — EJB delegates,
 CICS links, and similar boundaries — are visible to CHA.
 
-**Invocation:** `uv run --project python extra-cp --reactor-dir <dir> --search-dir <dir> [options]`
+**Invocation:** `uv run --project python extra-cp --reactor-dir <dir> [options]`
 
 ## How it works
 
@@ -25,7 +25,8 @@ Three-pass closure per reactor JAR:
 | Option | Required | Description |
 |--------|----------|-------------|
 | `--reactor-dir <dir>` | yes | Directory containing the own compiled JARs to analyse (non-recursive). |
-| `--search-dir <dir>` | yes (repeatable) | Directory to search recursively for dependency JARs. Repeat for each location. |
+| `--search-dir <dir>` | repeatable | Directory to search recursively for dependency JARs. |
+| `--webinf-lib <dir>` | repeatable | Corpus root whose `WEB-INF/lib` directories are searched for JARs. Equivalent to passing every `WEB-INF/lib` subdirectory as `--search-dir`; use this when your JARs are deployed in standard Java EE WAR layout. |
 | `--output <file>` | no | Write JSONL here instead of stdout. |
 
 ## Output
@@ -41,24 +42,31 @@ JARs with no cross-module dependencies produce no output line.
 ## Examples
 
 ```bash
-# Typical Java EE WAR layout: own JARs in build/jars, deps in WEB-INF/lib
+# Java EE WAR layout: use --webinf-lib to search WEB-INF/lib dirs automatically
 uv run --project python extra-cp \
   --reactor-dir build/jars \
-  --search-dir src/APP/WebContent/WEB-INF/lib \
-  --search-dir build/jars \
-  --output extra-cp.jsonl
+  --webinf-lib  /path/to/corpus \
+  --output      extra-cp.jsonl
+
+# Explicit search directories
+uv run --project python extra-cp \
+  --reactor-dir build/jars \
+  --search-dir  src/APP/WebContent/WEB-INF/lib \
+  --search-dir  build/jars \
+  --output      extra-cp.jsonl
 
 # Pipe to stdout
 uv run --project python extra-cp \
   --reactor-dir build/jars \
-  --search-dir lib \
+  --webinf-lib  /path/to/corpus \
   | jq .
 ```
 
 ## Notes
 
-- `--search-dir` is rglob'd for `*.jar`; pass it multiple times to cover
-  separate library trees (e.g. one per deployed WAR).
+- `--webinf-lib DIR` rglobs `DIR/**/WEB-INF/lib/*.jar`. `--search-dir DIR` rglobs
+  `DIR/**/*.jar`. Use `--webinf-lib` for Java EE corpus roots; use `--search-dir`
+  for arbitrary library directories.
 - The project prefix set is derived automatically from the classes defined in
   `--reactor-dir`. Only classes whose package roots appear in that set are
   considered cross-module references; JDK and third-party classes are ignored.

@@ -17,6 +17,7 @@ from org.mojo.tools.j2ee.extra_cp import (
     jars_in,
     project_prefixes,
     referenced_in,
+    webinf_lib_jars,
 )
 
 # ---------------------------------------------------------------------------
@@ -260,3 +261,13 @@ def test_extra_cp_does_not_include_own_jar(tmp_path: Path):
     prefixes = project_prefixes((own_jar,))
     extras = extra_cp_for(own_jar, prefixes, index, impls)
     assert own_jar not in extras
+
+
+def test_webinf_lib_jars_finds_jars_under_webinf_lib(tmp_path: Path):
+    lib = tmp_path / "APP" / "WebContent" / "WEB-INF" / "lib"
+    lib.mkdir(parents=True)
+    (lib / "dep.jar").write_bytes(b"")
+    (tmp_path / "other.jar").write_bytes(b"")  # not under WEB-INF/lib
+    found = webinf_lib_jars(tmp_path)
+    assert len(found) == 1
+    assert found[0].name == "dep.jar"

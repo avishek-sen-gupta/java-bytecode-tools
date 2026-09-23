@@ -276,6 +276,10 @@ def test_includes_direct_implementor_of_annotated_remote_interface(
     assert {"ejb.jar", "auditbase.jar"} <= extras
 
 
+def test_includes_every_implementor_of_a_remote_interface(compiled_jars: Path):
+    assert {"ejb.jar", "ejb2.jar"} <= _extras_for_web(compiled_jars)
+
+
 def test_matches_remote_implementors_by_simple_name_across_packages(
     compiled_jars: Path,
 ):
@@ -293,6 +297,7 @@ def test_extra_cp_for_web_jar_is_exactly(compiled_jars: Path):
         "auditbase.jar",
         "deep.jar",
         "ejb.jar",
+        "ejb2.jar",
         "legacy.jar",
         "plain.jar",
     }

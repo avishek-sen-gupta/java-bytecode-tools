@@ -27,7 +27,8 @@ import sys
 import zipfile
 from dataclasses import dataclass
 from functools import reduce
-from itertools import accumulate
+from itertools import accumulate, groupby
+from operator import itemgetter
 from pathlib import Path
 
 _MAGIC = b"\xca\xfe\xba\xbe"
@@ -292,26 +293,30 @@ def build_class_index(search_jars: tuple[Path, ...]) -> dict[str, Path]:
     return index
 
 
-def build_implementors(search_jars: tuple[Path, ...]) -> dict[str, Path]:
-    """@Remote interface name (simple and FQ) -> first JAR containing an implementor."""
-    remote_ifaces: frozenset[str] = frozenset(
-        fqcn
+def _simple_name(fqcn: str) -> str:
+    return fqcn.split(".")[-1]
+
+
+def build_implementors(search_jars: tuple[Path, ...]) -> dict[str, frozenset[Path]]:
+    """@Remote interface name (simple and FQ) -> every JAR containing an implementor."""
+    parsed = [
+        (jar, parse_class(data))
         for jar in search_jars
-        for fqcn, data in _class_entries(jar)
-        if parse_class(data).remote
+        for _, data in _class_entries(jar)
+    ]
+    remote_ifaces = frozenset(info.name for _, info in parsed if info.remote)
+    remote_simples = frozenset(_simple_name(n) for n in remote_ifaces)
+    pairs = sorted(
+        (key, jar)
+        for jar, info in parsed
+        for iface in info.interfaces
+        if iface in remote_ifaces or _simple_name(iface) in remote_simples
+        for key in (iface, _simple_name(iface))
     )
-    remote_simples: frozenset[str] = frozenset(n.split(".")[-1] for n in remote_ifaces)
-    implementors: dict[str, Path] = {}
-    for jar in search_jars:
-        for _, data in _class_entries(jar):
-            for iface in parse_class(data).interfaces:
-                simple = iface.split(".")[-1]
-                if iface in remote_ifaces or simple in remote_simples:
-                    if iface not in implementors:
-                        implementors[iface] = jar
-                    if simple not in implementors:
-                        implementors[simple] = jar
-    return implementors
+    return {
+        key: frozenset(jar for _, jar in group)
+        for key, group in groupby(pairs, key=itemgetter(0))
+    }
 
 
 def project_prefixes(reactor_jars: tuple[Path, ...]) -> frozenset[str]:
@@ -337,7 +342,7 @@ def extra_cp_for(
     own_jar: Path,
     prefixes: frozenset[str],
     class_index: dict[str, Path],
-    implementors: dict[str, Path],
+    implementors: dict[str, frozenset[Path]],
 ) -> tuple[Path, ...]:
     """Three-pass closure: fixpoint reference scan + @Remote implementor resolution."""
     result: set[Path] = set()
@@ -367,10 +372,8 @@ def extra_cp_for(
         for fqcn, data in _class_entries(jar):
             if not parse_class(data).remote:
                 continue
-            for key in (fqcn, fqcn.split(".")[-1]):
-                impl_jar = implementors.get(key, own_jar)
-                if impl_jar != own_jar and impl_jar not in result:
-                    result.add(impl_jar)
+            for key in (fqcn, _simple_name(fqcn)):
+                result |= implementors.get(key, frozenset()) - {own_jar}
 
     return tuple(sorted(result))
 

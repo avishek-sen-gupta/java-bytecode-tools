@@ -1,6 +1,7 @@
 """Tests for extra_cp — cross-module classpath dependency resolution."""
 
 import io
+import shutil
 import json
 import struct
 import subprocess
@@ -14,14 +15,15 @@ from org.mojo.tools.j2ee.extra_cp import (
     build_class_index,
     build_remote_index,
     class_refs,
-    defined_in,
+    JarScan,
     extra_cp_for,
     main,
     ClassInfo,
     parse_class,
     jars_in,
     project_prefixes,
-    referenced_in,
+    scan_jar,
+    scan_jars,
     webinf_lib_jars,
 )
 
@@ -106,15 +108,25 @@ def test_class_refs_bad_magic_returns_empty():
     assert class_refs(b"\x00\x00\x00\x00") == frozenset()
 
 
-def test_defined_in_returns_class_names(tmp_path: Path):
-    jar = _make_jar({"com.example.Foo": _class_file("com.example.Foo")}, tmp_path)
-    assert "com.example.Foo" in defined_in(jar)
-
-
-def test_referenced_in_returns_cross_refs(tmp_path: Path):
+def test_scan_jar_reads_each_class_once_into_defined_referenced_and_infos(
+    tmp_path: Path,
+):
     data = _class_file("com.example.Foo", referenced_classes=("com.example.Bar",))
-    jar = _make_jar({"com.example.Foo": data}, tmp_path)
-    assert "com.example.Bar" in referenced_in(jar)
+    jar = _make_jar(
+        {"com.example.Foo": data, "module-info": _class_file("module-info")}, tmp_path
+    )
+    scan = scan_jar(jar)
+    assert scan.defined == frozenset({"com.example.Foo"})
+    assert scan.referenced == frozenset({"com.example.Foo", "com.example.Bar"})
+    assert [info.name for info in scan.classes] == ["com.example.Foo"]
+
+
+def test_scan_jar_of_unreadable_jar_is_empty(tmp_path: Path):
+    jar = tmp_path / "broken.jar"
+    jar.write_bytes(b"not a zip")
+    assert scan_jar(jar) == JarScan(
+        defined=frozenset(), referenced=frozenset(), classes=()
+    )
 
 
 def test_jars_in_finds_jars(tmp_path: Path):
@@ -128,7 +140,7 @@ def test_jars_in_finds_jars(tmp_path: Path):
 
 def test_build_class_index_maps_class_to_jar(tmp_path: Path):
     jar = _make_jar({"com.example.Foo": _class_file("com.example.Foo")}, tmp_path)
-    index = build_class_index((jar,))
+    index = build_class_index(scan_jars((jar,)))
     assert index["com.example.Foo"] == jar
 
 
@@ -136,7 +148,7 @@ def test_project_prefixes_derives_from_reactor(tmp_path: Path):
     jar = _make_jar(
         {"com.example.app.Foo": _class_file("com.example.app.Foo")}, tmp_path
     )
-    prefixes = project_prefixes((jar,))
+    prefixes = project_prefixes([scan_jar(jar)])
     assert "com.example." in prefixes
 
 
@@ -147,21 +159,23 @@ def test_extra_cp_for_finds_direct_dependency(tmp_path: Path):
     own_data = _class_file("com.example.Foo", referenced_classes=("com.example.Bar",))
     own_jar = _make_jar({"com.example.Foo": own_data}, tmp_path, "own.jar")
 
-    index = build_class_index((dep_jar, own_jar))
-    remote = build_remote_index((dep_jar, own_jar))
-    prefixes = project_prefixes((own_jar,))
+    scans = scan_jars((dep_jar, own_jar))
+    index = build_class_index(scans)
+    remote = build_remote_index(scans)
+    prefixes = project_prefixes([scans[own_jar]])
 
-    extras = extra_cp_for(own_jar, prefixes, index, remote)
+    extras = extra_cp_for(own_jar, prefixes, index, remote, scans)
     assert dep_jar in extras
 
 
 def test_extra_cp_does_not_include_own_jar(tmp_path: Path):
     own_data = _class_file("com.example.Foo", referenced_classes=("com.example.Foo",))
     own_jar = _make_jar({"com.example.Foo": own_data}, tmp_path, "own.jar")
-    index = build_class_index((own_jar,))
-    remote = build_remote_index((own_jar,))
-    prefixes = project_prefixes((own_jar,))
-    extras = extra_cp_for(own_jar, prefixes, index, remote)
+    scans = scan_jars((own_jar,))
+    index = build_class_index(scans)
+    remote = build_remote_index(scans)
+    prefixes = project_prefixes([scans[own_jar]])
+    extras = extra_cp_for(own_jar, prefixes, index, remote, scans)
     assert own_jar not in extras
 
 
@@ -225,12 +239,13 @@ def compiled_jars(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def _extras_for_web(root: Path) -> frozenset[str]:
     reactor = jars_in(root / "reactor")
-    search = tuple(sorted(set(jars_in(root / "lib")) | set(reactor)))
+    scans = scan_jars(tuple(sorted(set(jars_in(root / "lib")) | set(reactor))))
     extras = extra_cp_for(
         root / "reactor" / "web.jar",
-        project_prefixes(reactor),
-        build_class_index(search),
-        build_remote_index(search),
+        project_prefixes([scans[jar] for jar in reactor]),
+        build_class_index(scans),
+        build_remote_index(scans),
+        scans,
     )
     return frozenset(p.name for p in extras)
 
@@ -328,6 +343,7 @@ def test_parse_class_reads_annotated_remote_interface(compiled_jars: Path):
         is_interface=True,
         remote=True,
         remote_values=frozenset(),
+        references=_javap_refs(compiled_jars, "com.example.api.OrderService"),
     )
 
 
@@ -340,6 +356,7 @@ def test_parse_class_reads_remote_values_past_fields_and_methods(compiled_jars: 
         is_interface=False,
         remote=True,
         remote_values=frozenset({"com.example.api.PayService"}),
+        references=_javap_refs(compiled_jars, "com.example.pay.PayBean"),
     )
 
 
@@ -369,6 +386,7 @@ def test_parse_class_bad_magic_is_empty():
         is_interface=False,
         remote=False,
         remote_values=frozenset(),
+        references=frozenset(),
     )
 
 
@@ -387,15 +405,20 @@ def _javap_class_entries(root: Path, fqcn: str) -> frozenset[str]:
     )
 
 
+def _javap_refs(root: Path, fqcn: str) -> frozenset[str]:
+    """What class_refs should return, per javap: named, non-array classes."""
+    return frozenset(
+        n
+        for n in _javap_class_entries(root, fqcn)
+        if "." in n and not n.startswith("[")
+    )
+
+
 def test_class_refs_agrees_with_javap_across_every_constant_kind(compiled_jars: Path):
     """Consts has long, double, float, int, string, method handle, method type and
     invokedynamic entries: a wrong skip width for any of them garbles what follows."""
     refs = class_refs(_compiled_class(compiled_jars, "com.example.plain.Consts"))
-    expected = frozenset(
-        n
-        for n in _javap_class_entries(compiled_jars, "com.example.plain.Consts")
-        if "." in n and not n.startswith("[")
-    )
+    expected = _javap_refs(compiled_jars, "com.example.plain.Consts")
     assert "com.example.deep.Deep" in expected
     assert refs == expected
 
@@ -419,13 +442,13 @@ def test_build_class_index_keeps_first_jar_defining_a_class(tmp_path: Path):
     second = _make_jar(
         {"com.example.Foo": _class_file("com.example.Foo")}, tmp_path, "second.jar"
     )
-    assert build_class_index((first, second)) == {"com.example.Foo": first}
-    assert build_class_index((second, first)) == {"com.example.Foo": second}
+    assert build_class_index(scan_jars((first, second))) == {"com.example.Foo": first}
+    assert build_class_index(scan_jars((second, first))) == {"com.example.Foo": second}
 
 
-def _expected_jsonl(root: Path) -> str:
+def _expected_jsonl(lib: Path) -> str:
     extras = [
-        str(root / "lib" / name)
+        str(lib / name)
         for name in sorted(
             [
                 "aaa-other.jar",
@@ -449,28 +472,21 @@ def _expected_jsonl(root: Path) -> str:
     return json.dumps({"jar": "web.jar", "extra_jars": extras}) + "\n"
 
 
-def _run_main(root: Path, monkeypatch: pytest.MonkeyPatch, *extra_args: str) -> None:
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "extra-cp",
-            "--reactor-dir",
-            str(root / "reactor"),
-            "--search-dir",
-            str(root / "lib"),
-            *extra_args,
-        ],
-    )
+def _run_main(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
+    monkeypatch.setattr(sys, "argv", ["extra-cp", *args])
     main()
+
+
+def _search_args(root: Path) -> list[str]:
+    return ["--reactor-dir", str(root / "reactor"), "--search-dir", str(root / "lib")]
 
 
 def test_main_writes_one_line_per_reactor_jar_with_extras_to_output(
     compiled_jars: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     output = tmp_path / "out.jsonl"
-    _run_main(compiled_jars, monkeypatch, "--output", str(output))
-    assert output.read_text() == _expected_jsonl(compiled_jars)
+    _run_main(monkeypatch, *_search_args(compiled_jars), "--output", str(output))
+    assert output.read_text() == _expected_jsonl(compiled_jars / "lib")
 
 
 def test_main_prints_the_same_lines_to_stdout(
@@ -478,5 +494,20 @@ def test_main_prints_the_same_lines_to_stdout(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ):
-    _run_main(compiled_jars, monkeypatch)
-    assert capsys.readouterr().out == _expected_jsonl(compiled_jars)
+    _run_main(monkeypatch, *_search_args(compiled_jars))
+    assert capsys.readouterr().out == _expected_jsonl(compiled_jars / "lib")
+
+
+def test_main_searches_every_webinf_lib_under_a_corpus_root(
+    compiled_jars: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    webinf_lib = tmp_path / "corpus" / "app" / "WebContent" / "WEB-INF" / "lib"
+    shutil.copytree(compiled_jars / "lib", webinf_lib)
+    (tmp_path / "corpus" / "stray.jar").write_bytes(b"")
+    reactor = str(compiled_jars / "reactor")
+    corpus = str(tmp_path / "corpus")
+    _run_main(monkeypatch, "--reactor-dir", reactor, "--webinf-lib", corpus)
+    assert capsys.readouterr().out == _expected_jsonl(webinf_lib)

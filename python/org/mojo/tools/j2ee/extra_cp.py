@@ -177,6 +177,12 @@ def _parse_cp(data: bytes) -> tuple[dict[int, str], dict[int, int], int]:
 def class_refs(data: bytes) -> frozenset[str]:
     """Class names referenced in a .class file's constant pool."""
     utf8, class_to_utf8, _ = _parse_cp(data)
+    return _named_classes(utf8, class_to_utf8)
+
+
+def _named_classes(
+    utf8: dict[int, str], class_to_utf8: dict[int, int]
+) -> frozenset[str]:
     return frozenset(
         utf8[name_idx].replace("/", ".")
         for name_idx in class_to_utf8.values()
@@ -194,6 +200,7 @@ class ClassInfo:
     is_interface: bool
     remote: bool
     remote_values: frozenset[str]
+    references: frozenset[str]
 
 
 _EMPTY_CLASS_INFO = ClassInfo(
@@ -203,6 +210,7 @@ _EMPTY_CLASS_INFO = ClassInfo(
     is_interface=False,
     remote=False,
     remote_values=frozenset(),
+    references=frozenset(),
 )
 
 
@@ -328,6 +336,7 @@ def parse_class(data: bytes) -> ClassInfo:
         remote_values=frozenset(
             _descriptor_to_name(d) for a in remote for d in a.class_values
         ),
+        references=_named_classes(utf8, class_to_utf8),
     )
 
 
@@ -348,14 +357,27 @@ def _class_entries(jar: Path) -> tuple[tuple[str, bytes], ...]:
         return ()
 
 
-def defined_in(jar: Path) -> frozenset[str]:
-    """Class names defined in a JAR."""
-    return frozenset(fqcn for fqcn, _ in _class_entries(jar))
+@dataclass(frozen=True)
+class JarScan:
+    defined: frozenset[str]
+    referenced: frozenset[str]
+    classes: tuple[ClassInfo, ...]
 
 
-def referenced_in(jar: Path) -> frozenset[str]:
-    """Class names referenced from any class in a JAR."""
-    return frozenset(ref for _, data in _class_entries(jar) for ref in class_refs(data))
+def scan_jar(jar: Path) -> JarScan:
+    """Everything extra-cp needs from a JAR, from one read of it."""
+    entries = _class_entries(jar)
+    classes = tuple(parse_class(data) for _, data in entries)
+    return JarScan(
+        defined=frozenset(fqcn for fqcn, _ in entries),
+        referenced=frozenset[str]().union(*(info.references for info in classes)),
+        classes=classes,
+    )
+
+
+def scan_jars(jars: tuple[Path, ...]) -> Mapping[Path, JarScan]:
+    """jar -> its scan, in the order given."""
+    return MappingProxyType({jar: scan_jar(jar) for jar in jars})
 
 
 def jars_in(directory: Path) -> tuple[Path, ...]:
@@ -368,9 +390,13 @@ def webinf_lib_jars(corpus_root: Path) -> tuple[Path, ...]:
     return tuple(sorted(corpus_root.rglob("WEB-INF/lib/*.jar")))
 
 
-def build_class_index(search_jars: tuple[Path, ...]) -> dict[str, Path]:
-    """class name -> first JAR in search_jars that defines it."""
-    return {fqcn: jar for jar in reversed(search_jars) for fqcn in defined_in(jar)}
+def build_class_index(scans: Mapping[Path, JarScan]) -> dict[str, Path]:
+    """class name -> first JAR, in scans' order, that defines it."""
+    return {
+        fqcn: jar
+        for jar, scan in reversed(list(scans.items()))
+        for fqcn in scan.defined
+    }
 
 
 def _simple_name(fqcn: str) -> str:
@@ -404,13 +430,9 @@ def _ancestors(
     return direct.union(*(supertypes(s) for s in direct))
 
 
-def build_remote_index(search_jars: tuple[Path, ...]) -> RemoteIndex:
+def build_remote_index(scans: Mapping[Path, JarScan]) -> RemoteIndex:
     """@Remote interfaces, and interface name (simple and FQ) -> every implementor JAR."""
-    parsed = [
-        (jar, parse_class(data))
-        for jar in search_jars
-        for _, data in _class_entries(jar)
-    ]
+    parsed = [(jar, info) for jar, scan in scans.items() for info in scan.classes]
     remote_ifaces = frozenset(
         iface for _, info in parsed for iface in _remote_interfaces_of(info)
     )
@@ -447,12 +469,12 @@ def build_remote_index(search_jars: tuple[Path, ...]) -> RemoteIndex:
 _PREFIX_DEPTH = 2
 
 
-def project_prefixes(reactor_jars: tuple[Path, ...]) -> frozenset[str]:
+def project_prefixes(reactor_scans: list[JarScan]) -> frozenset[str]:
     """Top-two package segments covering all classes compiled from source."""
     pkgs = frozenset(
         fqcn.rsplit(".", 1)[0]
-        for jar in reactor_jars
-        for fqcn in defined_in(jar)
+        for scan in reactor_scans
+        for fqcn in scan.defined
         if "." in fqcn
     )
     roots = frozenset(".".join(pkg.split(".")[:_PREFIX_DEPTH]) for pkg in pkgs)
@@ -460,7 +482,7 @@ def project_prefixes(reactor_jars: tuple[Path, ...]) -> frozenset[str]:
 
 
 def _provider_jars(
-    jar: Path,
+    scan: JarScan,
     defined: frozenset[str],
     prefixes: frozenset[str],
     class_index: dict[str, Path],
@@ -468,16 +490,16 @@ def _provider_jars(
     """JARs defining the project classes jar references but nothing visited defines."""
     return frozenset(
         class_index[cls]
-        for cls in referenced_in(jar) - defined
+        for cls in scan.referenced - defined
         if cls in class_index and any(cls.startswith(p) for p in prefixes)
     )
 
 
-def _implementor_jars(jar: Path, remote: RemoteIndex) -> frozenset[Path]:
-    """JARs implementing the @Remote interfaces jar defines."""
+def _implementor_jars(scan: JarScan, remote: RemoteIndex) -> frozenset[Path]:
+    """JARs implementing the @Remote interfaces scan's JAR defines."""
     return frozenset(
         impl
-        for fqcn in defined_in(jar)
+        for fqcn in scan.defined
         if fqcn in remote.interfaces
         for name in (fqcn, _simple_name(fqcn))
         for impl in remote.implementors.get(name, frozenset())
@@ -489,18 +511,19 @@ def extra_cp_for(
     prefixes: frozenset[str],
     class_index: dict[str, Path],
     remote: RemoteIndex,
+    scans: Mapping[Path, JarScan],
 ) -> tuple[Path, ...]:
     """Fixpoint over reference providers and @Remote implementors, from own_jar."""
 
     def closure(frontier: frozenset[Path], visited: frozenset[Path]) -> frozenset[Path]:
         if not frontier:
             return visited
-        defined = frozenset[str]().union(*(defined_in(jar) for jar in visited))
+        defined = frozenset[str]().union(*(scans[jar].defined for jar in visited))
         found = (
             frozenset[Path]().union(
                 *(
-                    _provider_jars(jar, defined, prefixes, class_index)
-                    | _implementor_jars(jar, remote)
+                    _provider_jars(scans[jar], defined, prefixes, class_index)
+                    | _implementor_jars(scans[jar], remote)
                     for jar in frontier
                 )
             )
@@ -560,9 +583,10 @@ def main() -> None:
     print(f"reactor: {len(reactor_jars)} JARs", file=sys.stderr)
     print(f"search:  {len(search_jars)} JARs", file=sys.stderr)
 
-    class_index = build_class_index(search_jars)
-    remote = build_remote_index(search_jars)
-    prefixes = project_prefixes(reactor_jars)
+    scans = scan_jars(search_jars)
+    class_index = build_class_index(scans)
+    remote = build_remote_index(scans)
+    prefixes = project_prefixes([scans[jar] for jar in reactor_jars])
 
     print(
         f"indexed: {len(class_index):,} classes, "
@@ -572,7 +596,8 @@ def main() -> None:
     print(f"prefixes: {len(prefixes)}", file=sys.stderr)
 
     extras_by_jar = [
-        (jar, extra_cp_for(jar, prefixes, class_index, remote)) for jar in reactor_jars
+        (jar, extra_cp_for(jar, prefixes, class_index, remote, scans))
+        for jar in reactor_jars
     ]
     lines = [
         json.dumps({"jar": jar.name, "extra_jars": [str(p) for p in extras]})

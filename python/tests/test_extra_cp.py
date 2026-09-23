@@ -2,9 +2,11 @@
 
 import io
 import struct
+import subprocess
 import zipfile
 from pathlib import Path
 
+import pytest
 
 from org.mojo.tools.j2ee.extra_cp import (
     build_class_index,
@@ -271,3 +273,100 @@ def test_webinf_lib_jars_finds_jars_under_webinf_lib(tmp_path: Path):
     found = webinf_lib_jars(tmp_path)
     assert len(found) == 1
     assert found[0].name == "dep.jar"
+
+
+_FIXTURE_SRC = Path(__file__).parent / "fixtures" / "extra_cp" / "src"
+
+_JAR_OF_PACKAGE = {
+    "javax.ejb": "lib/api.jar",
+    "jakarta.ejb": "lib/api.jar",
+    "com.example.api": "lib/api.jar",
+    "com.example.web": "reactor/web.jar",
+    "com.example.plain": "lib/plain.jar",
+    "com.example.deep": "lib/deep.jar",
+    "com.example.ejb": "lib/ejb.jar",
+    "com.example.util": "lib/util.jar",
+    "com.example.ejb2": "lib/ejb2.jar",
+    "com.example.pay": "lib/pay.jar",
+    "com.example.ship": "lib/ship.jar",
+    "com.example.auditbase": "lib/auditbase.jar",
+    "com.example.audit": "lib/audit.jar",
+    "com.example.inv": "lib/inv.jar",
+    "com.example.jk": "lib/jk.jar",
+    "com.example.stub": "lib/stub.jar",
+    "com.example.legacy": "lib/legacy.jar",
+    "org.other": "lib/aaa-other.jar",
+    "org.thirdparty": "lib/thirdparty.jar",
+}
+
+
+@pytest.fixture(scope="module")
+def compiled_jars(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """javac-compiled fixture sources, packed into one JAR per _JAR_OF_PACKAGE entry."""
+    root = tmp_path_factory.mktemp("extra_cp")
+    classes = root / "classes"
+    sources = sorted(str(p) for p in _FIXTURE_SRC.rglob("*.java"))
+    subprocess.run(
+        ["javac", "--release", "21", "-d", str(classes), *sources], check=True
+    )
+    class_files = sorted(classes.rglob("*.class"))
+    jar_of = {
+        f: _JAR_OF_PACKAGE[".".join(f.relative_to(classes).parent.parts)]
+        for f in class_files
+    }
+    for jar in sorted(set(jar_of.values())):
+        (root / jar).parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(root / jar, "w") as z:
+            for f in (f for f in class_files if jar_of[f] == jar):
+                z.write(f, f.relative_to(classes).as_posix())
+    return root
+
+
+def _extras_for_web(root: Path) -> frozenset[str]:
+    reactor = jars_in(root / "reactor")
+    search = tuple(sorted(set(jars_in(root / "lib")) | set(reactor)))
+    extras = extra_cp_for(
+        root / "reactor" / "web.jar",
+        project_prefixes(reactor),
+        build_class_index(search),
+        build_implementors(search),
+    )
+    return frozenset(p.name for p in extras)
+
+
+def test_follows_project_references_transitively(compiled_jars: Path):
+    extras = _extras_for_web(compiled_jars)
+    assert {"api.jar", "plain.jar", "deep.jar"} <= extras
+
+
+def test_ignores_references_outside_project_prefixes(compiled_jars: Path):
+    assert "thirdparty.jar" not in _extras_for_web(compiled_jars)
+
+
+def test_includes_direct_implementor_of_annotated_remote_interface(
+    compiled_jars: Path,
+):
+    extras = _extras_for_web(compiled_jars)
+    assert {"ejb.jar", "auditbase.jar"} <= extras
+
+
+def test_matches_remote_implementors_by_simple_name_across_packages(
+    compiled_jars: Path,
+):
+    """Deliberate: a bean may implement a same-named copy of the remote interface in
+    another package, as client stubs do. The price is that an unrelated class with the
+    same simple name also matches."""
+    extras = _extras_for_web(compiled_jars)
+    assert {"legacy.jar", "aaa-other.jar"} <= extras
+
+
+def test_extra_cp_for_web_jar_is_exactly(compiled_jars: Path):
+    assert _extras_for_web(compiled_jars) == {
+        "aaa-other.jar",
+        "api.jar",
+        "auditbase.jar",
+        "deep.jar",
+        "ejb.jar",
+        "legacy.jar",
+        "plain.jar",
+    }

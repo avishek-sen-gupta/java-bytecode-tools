@@ -118,7 +118,7 @@ fileignoreconfig:
   - filename: test-fixtures/tests/test_frames_backward.sh
     checksum: 9a432bfd012634c57b86a8b73ad144e7c4d0ef92ab83c63baf55e10ed0dfca6c
   - filename: python/tests/test_calltree.py
-    checksum: 738b6b11d3e32546440961e8921bbdf870ae0ec3ba733e082c7c083758ab2ab0
+    checksum: 9bbd171c9bb8325326c0c8ccbfdd514a217114b2f9dca32b44901a2a75b7ef9d
   - filename: test-fixtures/tests/test_cfg_root_pipeline.sh
     checksum: ec5e1604a54bf57dce50705f42d7de917b859248b4619bec50a8f419166e48d7
   - filename: test-fixtures/tests/test_ftrace_inter_slice.sh
@@ -131,3 +131,5 @@ fileignoreconfig:
     checksum: c51b68a17f638e6ee2f2daeb5cbf6b711d9ae46c0f7925bd9b033cbc3acb9436
   - filename: python/tests/test_extra_cp.py
     checksum: 3ce943c370685b02103345f5a3ebbf3f53e931b9b77dfe603e07141d40d3d98c
+  - filename: test-fixtures/tests/test_buildcg_rooted.sh
+    checksum: 8f013887ce5a3b31de78482b613e032e692c077570cee9cb394547122f174ab9

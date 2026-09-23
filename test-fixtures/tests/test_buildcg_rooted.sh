@@ -96,20 +96,37 @@ else
     fi
 fi
 
-# calltree --to (backward) against ANY root-seeded graph: always refused, no approximation offered.
-if $UV calltree --callgraph "$OUT/rooted-cg.json" \
-        --to com.example.app.OrderService#processOrder \
-        >/dev/null 2>"$OUT/calltree-back-err.txt"; then
-    fail "calltree backward ACCEPTED a root-seeded graph" \
-        "backward queries need a whole-program graph; no approximation is sound"
-else
+# calltree --to (backward) against a root-seeded graph: answered within the seeds' reach, the
+# scope recorded in metadata and announced on stderr. JdbcOrderRepository.findById has two callers,
+# processOrder and orderExists; only processOrder is reachable from the seed root.
+FIND_BY_ID=com.example.app.JdbcOrderRepository#findById
+if $UV calltree --callgraph "$OUT/rooted-cg.json" --to "$FIND_BY_ID" \
+        >"$OUT/calltree-back.json" 2>"$OUT/calltree-back-err.txt"; then
+    assert_json_contains "$OUT/calltree-back.json" \
+        '[.nodes | keys[] | select(test("OrderService: .* processOrder\\("))] | length == 1' \
+        "calltree backward on a root-seeded graph finds the caller the seed root reaches"
+    assert_json_contains "$OUT/calltree-back.json" \
+        '[.nodes | keys[] | select(test("orderExists"))] | length == 0' \
+        "calltree backward on a root-seeded graph omits the caller the seed root does not reach"
+    assert_json_contains "$OUT/calltree-back.json" \
+        '.metadata.seededFrom[0] | contains("processOrder")' \
+        "calltree backward on a root-seeded graph records seededFrom in its metadata"
     if grep -q "root-seeded" "$OUT/calltree-back-err.txt"; then
-        pass "calltree backward refuses a root-seeded graph, and says why"
+        pass "calltree backward on a root-seeded graph announces its scope on stderr"
     else
-        fail "calltree backward failed, but not with the seeded-graph error" \
+        fail "calltree backward on a root-seeded graph said nothing about its scope" \
             "$(head -3 "$OUT/calltree-back-err.txt")"
     fi
+else
+    fail "calltree backward REFUSED a root-seeded graph" "$(head -3 "$OUT/calltree-back-err.txt")"
 fi
+
+# Control: on the whole-program graph the same query finds BOTH callers, so the omission above
+# is the seeded scope, not a lost edge.
+$UV calltree --callgraph "$OUT/callgraph.json" --to "$FIND_BY_ID" >"$OUT/calltree-back-whole.json"
+assert_json_contains "$OUT/calltree-back-whole.json" \
+    '[.nodes | keys[] | select(test("orderExists|processOrder\\("))] | length == 2' \
+    "calltree backward on the whole-program graph finds both callers of findById"
 
 # calltree accepts the seeded graph for a FORWARD query against its own seed root.
 if $UV calltree --callgraph "$OUT/rooted-cg.json" \

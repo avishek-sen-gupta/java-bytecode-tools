@@ -193,8 +193,10 @@ truncated** output. Consumers therefore **refuse**:
 
 - **`cfg-root --from Y`** against a graph seeded from X → error naming both roots.
 - **`calltree --from`** against a root not in `seededFrom` → error naming both roots.
-- **`calltree --to`** (backward queries) → error. They need a whole-program graph, and no
-  approximation is offered.
+- **`calltree --to`** (backward queries) → **answered, scoped**: the callers among what the seed
+  roots reach. The output's `metadata.seededFrom` records the roots and stderr says the callers
+  are limited to them, so the answer is never mistaken for a whole-program one. With `--from` a
+  seed root as well, the answer is complete: every path from that root lies inside the graph.
 - **`jspmap`** → error naming the first EL-derived entry point not in `seededFrom`. jspmap's roots
   come from JSP EL expressions, so a rooted graph almost never covers all of them.
 - **`cfg-ui`** (`cfg_lookup.load_callgraph_index`) → error at startup. cfg-ui is inherently a
@@ -217,7 +219,7 @@ graph; a graph claiming both is rejected at write time.
 | `seededFrom` | `seededTo` | Meaning | Forward queries (`calltree --from`, `cfg-root`, `jspmap`, `cfg-ui`) | Backward queries (`calltree --to`) |
 |---|---|---|---|---|
 | absent | absent | whole-program | any root | any target |
-| present | absent | forward slice from those roots | only a root in `seededFrom` | refused |
+| present | absent | forward slice from those roots | only a root in `seededFrom` | any target, callers limited to the seeds' reach |
 | absent | present | backward slice to those targets | refused | any method present in `callees` |
 
 The backward-query rule is **presence in `callees`, not presence in `seededTo` itself** — a

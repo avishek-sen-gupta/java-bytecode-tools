@@ -955,46 +955,66 @@ class TestSeededGraphGuard:
             assert_can_answer(cg, SIG_B)
 
 
-class TestAssertNotBackwardOnSeeded:
-    """`calltree --to` (backward queries) walk the reverse call graph. A
-    root-seeded graph only holds what its seed root reached, so backward queries against it
-    would silently return truncated results. This must refuse loudly, and it is the one branch
-    of the guard main() wires up directly rather than through assert_can_answer."""
+class TestBackwardQueriesOnARootSeededGraph:
+    """`calltree --to` on a root-seeded graph answers within the graph's scope: the callers
+    among what the seed roots reach. That scope is recorded in the output's metadata and
+    announced on stderr, so the answer is never mistaken for a whole-program one."""
 
-    def test_backward_query_on_seeded_graph_raises(self) -> None:
-        import pytest
-        from org.mojo.tools.calltree import assert_not_backward_on_seeded
+    SEEDED = {"seededFrom": [SIG_A], "callees": {SIG_A: [SIG_B]}, "callsites": {}}
 
-        cg = {"seededFrom": [SIG_A], "callees": {}}
-        with pytest.raises(SystemExit, match="root-seeded"):
-            assert_not_backward_on_seeded(cg, wants_backward=True)
+    def _run(self, tmp_path, monkeypatch, capsys, cg_data: dict, *query: str):
+        from org.mojo.tools.calltree import main
 
-    def test_backward_query_on_seeded_graph_names_the_seed_root(self) -> None:
-        import pytest
-        from org.mojo.tools.calltree import assert_not_backward_on_seeded
+        cg = tmp_path / "callgraph.json"
+        cg.write_text(json.dumps(cg_data))
+        monkeypatch.setattr("sys.argv", ["calltree", "--callgraph", str(cg), *query])
+        main()
+        captured = capsys.readouterr()
+        return json.loads(captured.out), captured.err
 
-        cg = {"seededFrom": [SIG_A], "callees": {}}
-        with pytest.raises(SystemExit) as e:
-            assert_not_backward_on_seeded(cg, wants_backward=True)
-        assert SIG_A in str(e.value)
-        assert "buildcg" in str(e.value)
+    def test_backward_query_answers_with_the_callers_the_seeds_reach(
+        self, tmp_path, monkeypatch, capsys
+    ) -> None:
+        out, err = self._run(
+            tmp_path, monkeypatch, capsys, self.SEEDED, "--to", "com.example.B#bar"
+        )
+        assert set(out["nodes"]) == {SIG_A, SIG_B}
+        assert [(c["from"], c["to"]) for c in out["calls"]] == [(SIG_A, SIG_B)]
+        assert out["metadata"]["seededFrom"] == [SIG_A]
+        assert "root-seeded" in err and SIG_A in err
 
-    def test_backward_query_on_whole_program_graph_does_not_raise(self) -> None:
-        from org.mojo.tools.calltree import assert_not_backward_on_seeded
+    def test_bidirectional_query_from_a_seed_root_is_complete_and_unannotated(
+        self, tmp_path, monkeypatch, capsys
+    ) -> None:
+        """Every path from a seed root lies inside the seeded graph, so nothing is missing."""
+        out, err = self._run(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            self.SEEDED,
+            "--from",
+            "com.example.A#foo",
+            "--to",
+            "com.example.B#bar",
+        )
+        assert set(out["nodes"]) == {SIG_A, SIG_B}
+        assert "seededFrom" not in out["metadata"]
+        assert "root-seeded" not in err
 
-        assert_not_backward_on_seeded({"callees": {}}, wants_backward=True)
-
-    def test_forward_query_on_seeded_graph_does_not_raise(self) -> None:
-        """Forward-only queries are assert_can_answer's job, not this guard's -- a seeded
-        graph can always answer forward for its own root."""
-        from org.mojo.tools.calltree import assert_not_backward_on_seeded
-
-        cg = {"seededFrom": [SIG_A], "callees": {}}
-        assert_not_backward_on_seeded(cg, wants_backward=False)
+    def test_backward_query_on_a_whole_program_graph_is_unannotated(
+        self, tmp_path, monkeypatch, capsys
+    ) -> None:
+        whole = {"callees": {SIG_A: [SIG_B]}, "callsites": {}}
+        out, err = self._run(
+            tmp_path, monkeypatch, capsys, whole, "--to", "com.example.B#bar"
+        )
+        assert set(out["nodes"]) == {SIG_A, SIG_B}
+        assert "seededFrom" not in out["metadata"]
+        assert "root-seeded" not in err
 
 
 class TestMainWiresTheSeededGraphGuard:
-    """Every guard test above calls assert_can_answer / assert_not_backward_on_seeded DIRECTLY.
+    """Every guard test above calls assert_can_answer DIRECTLY.
     Nothing here exercises calltree.main() itself -- so deleting the call site in main() would
     leave every one of those tests green. These tests invoke main() (via monkeypatched argv) and
     prove the CLI actually refuses, closing that gap.
@@ -1034,33 +1054,6 @@ class TestMainWiresTheSeededGraphGuard:
         err = capsys.readouterr().err
         assert "root-seeded" in err
         assert SIG_A in err and SIG_B in err
-
-    def test_main_backward_refuses_a_seeded_graph(
-        self, tmp_path, monkeypatch, capsys
-    ) -> None:
-        import pytest
-        from org.mojo.tools.calltree import main
-
-        cg = self._write_cg(
-            tmp_path,
-            {"seededFrom": [SIG_A], "callees": {SIG_A: [SIG_B]}, "callsites": {}},
-        )
-        monkeypatch.setattr(
-            "sys.argv",
-            [
-                "calltree",
-                "--callgraph",
-                str(cg),
-                "--to",
-                "com.example.B#bar",
-            ],
-        )
-        with pytest.raises(SystemExit) as exc_info:
-            main()
-        # assert_not_backward_on_seeded raises SystemExit(message) directly rather than
-        # printing -- Python only prints a SystemExit's message when it propagates
-        # uncaught to the interpreter, which pytest.raises intercepts before that happens.
-        assert "root-seeded" in str(exc_info.value)
 
     def test_main_forward_accepts_a_seeded_graph_for_its_own_root(
         self, tmp_path, monkeypatch, capsys
@@ -1253,31 +1246,27 @@ class TestBackwardQueryAllowedOnSeededTo:
     that target and is in the slice too. The guard is therefore presence in `callees`, not
     presence in `seededTo` itself."""
 
-    def test_backward_query_is_allowed_on_seeded_to_but_refused_on_seeded_from(
-        self,
+    def test_backward_query_on_seeded_to_answers_without_the_seeded_from_note(
+        self, tmp_path, monkeypatch, capsys
     ) -> None:
-        """A fixture with no `seededFrom` at all cannot distinguish the new `seededTo` early
-        return from the pre-existing `if not roots: return` -- both pass it for the same
-        reason. Asserting the `seededFrom` half too makes this test able to actually fail if
-        the `seededTo` check were ever removed or misordered relative to it."""
-        import pytest
-        from org.mojo.tools import calltree
+        from org.mojo.tools.calltree import main
 
-        seeded_to_data = {
-            "seededTo": [
-                "<com.example.app.BwSink: java.lang.String record(java.lang.String)>"
-            ],
-            "callees": {"<A: void a()>": ["<B: void b()>"]},
-        }
-        calltree.assert_not_backward_on_seeded(
-            seeded_to_data, wants_backward=True
-        )  # must not raise
-
-        seeded_from_data = {"seededFrom": [SIG_A], "callees": {}}
-        with pytest.raises(SystemExit, match="root-seeded"):
-            calltree.assert_not_backward_on_seeded(
-                seeded_from_data, wants_backward=True
+        cg = tmp_path / "callgraph.json"
+        cg.write_text(
+            json.dumps(
+                {"seededTo": [SIG_B], "callees": {SIG_A: [SIG_B]}, "callsites": {}}
             )
+        )
+        monkeypatch.setattr(
+            "sys.argv",
+            ["calltree", "--callgraph", str(cg), "--to", "com.example.B#bar"],
+        )
+        main()
+        captured = capsys.readouterr()
+        out = json.loads(captured.out)
+        assert set(out["nodes"]) == {SIG_A, SIG_B}
+        assert "seededFrom" not in out["metadata"]
+        assert "root-seeded" not in captured.err
 
     def test_forward_query_is_refused_on_a_backward_sliced_graph(self) -> None:
         import pytest

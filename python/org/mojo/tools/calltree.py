@@ -177,29 +177,22 @@ def assert_can_answer(cg_data: Mapping[str, object], root_sig: str) -> None:
     )
 
 
-def assert_not_backward_on_seeded(
-    cg_data: Mapping[str, object], wants_backward: bool
-) -> None:
-    """Backward queries need a whole-program graph OR a `seededTo` backward slice: a
-    `seededFrom`-rooted one only sees the callers its seed root reached, so `who calls X`
-    would return a truncated, plausible answer.
+def seeded_scope_note(cg_data: Mapping[str, object]) -> str:
+    """Why a backward-only answer from this graph may be partial, or "" when it is not.
 
-    A `seededTo` graph is COMPLETE for any backward query rooted at a method it knows about:
-    if M is in the slice, M reaches a target, so every caller of M also reaches that target and
-    is in the slice too. A backward slice is exactly what a backward query wants, so it returns
-    early rather than refusing.
+    A `seededFrom` graph holds only what its seed roots reach, so `who calls X` answers with
+    the callers among those methods: a caller outside that reach is absent without trace. A
+    whole-program graph misses nothing, and neither does a `seededTo` slice, which keeps every
+    caller of anything in it.
     """
-    if not wants_backward:
-        return
-    if seeded_to(cg_data):
-        return
     roots = seeded_from(cg_data)
     if not roots:
-        return
-    raise SystemExit(
-        "backward queries (--to) need a whole-program call graph; "
-        "this one is root-seeded from " + ", ".join(roots) + ". "
-        "Re-run buildcg without --from."
+        return ""
+    return (
+        "NOTE: this call graph is root-seeded from\n  "
+        + "\n  ".join(roots)
+        + "\nCallers are limited to what those roots reach. Re-run buildcg without --from "
+        "for every caller."
     )
 
 
@@ -531,8 +524,6 @@ def _run_query(
     Raises ValueError for a seeded-graph refusal (assert_can_answer); exits directly (via
     sys.exit) for a not-found target, matching every other calltree CLI error.
     """
-    assert_not_backward_on_seeded(cg_data, wants_backward=bool(args.to_spec))
-
     if backward and not forward:
         # ── Backward-only ──────────────────────────────────────────────────────
         max_depth = args.max_depth if args.max_depth > 0 else 20
@@ -559,6 +550,10 @@ def _run_query(
             "toClass": extract_class(target_sig),
             "toMethod": extract_method(target_sig),
         }
+        scope_note = seeded_scope_note(cg_data)
+        if scope_note:
+            print(scope_note, file=sys.stderr)
+            metadata["seededFrom"] = seeded_from(cg_data)
 
     else:
         # ── Forward or bidirectional ───────────────────────────────────────────

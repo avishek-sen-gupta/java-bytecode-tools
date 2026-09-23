@@ -170,14 +170,19 @@ uv run --project python calltree \
 ## Root-seeded call graphs
 
 See [`buildcg`](buildcg.md#rooted-mode-root-seeded-cha) for what `--from`/`seededFrom` mean. A
-root-seeded `callgraph.json` holds only what its seed root reached, so `calltree` refuses queries
-it cannot answer rather than silently returning a truncated result:
+root-seeded `callgraph.json` holds only what its seed root reached, so `calltree` refuses forward
+queries it cannot answer, and labels backward answers with their scope, rather than silently
+returning a truncated result:
 
 - **`--from`** naming a root not in `seededFrom` → refused, naming both the
   graph's seed root(s) and the requested root.
-- **`--to`** (backward queries, including bidirectional) → always refused
-  against a root-seeded graph. Backward search walks the reverse graph, which a root-seeded graph
-  cannot answer soundly for any root.
+- **`--to`** alone (backward queries) → answered, **within the graph's scope**: the callers of
+  the target among the methods the seed roots reach. A caller the seeds never reach is absent, so
+  the output's `metadata` gains `"seededFrom": [...]` and stderr prints a note naming the roots.
+  The backward graph itself (`nodes`, `calls`) has the same shape as a whole-program answer.
+- **`--from R --to X`** (bidirectional) with `R` in `seededFrom` → answered in full, with no
+  note: every path from a seed root lies inside the seeded graph. `R` not in `seededFrom` is
+  refused, as for `--from` alone.
 - Querying a method that is not in the graph at all — the common case when the graph is
   root-seeded and the method simply wasn't reached — is diagnosed as such (naming the seed
   root(s)), not reported as a plain "not found" that sends you hunting for a typo.

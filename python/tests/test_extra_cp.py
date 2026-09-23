@@ -10,7 +10,7 @@ import pytest
 
 from org.mojo.tools.j2ee.extra_cp import (
     build_class_index,
-    build_implementors,
+    build_remote_index,
     class_refs,
     defined_in,
     extra_cp_for,
@@ -174,10 +174,10 @@ def test_extra_cp_for_finds_direct_dependency(tmp_path: Path):
     own_jar = _make_jar({"com.example.Foo": own_data}, tmp_path, "own.jar")
 
     index = build_class_index((dep_jar, own_jar))
-    impls = build_implementors((dep_jar, own_jar))
+    remote = build_remote_index((dep_jar, own_jar))
     prefixes = project_prefixes((own_jar,))
 
-    extras = extra_cp_for(own_jar, prefixes, index, impls)
+    extras = extra_cp_for(own_jar, prefixes, index, remote)
     assert dep_jar in extras
 
 
@@ -185,9 +185,9 @@ def test_extra_cp_does_not_include_own_jar(tmp_path: Path):
     own_data = _class_file("com.example.Foo", referenced_classes=("com.example.Foo",))
     own_jar = _make_jar({"com.example.Foo": own_data}, tmp_path, "own.jar")
     index = build_class_index((own_jar,))
-    impls = build_implementors((own_jar,))
+    remote = build_remote_index((own_jar,))
     prefixes = project_prefixes((own_jar,))
-    extras = extra_cp_for(own_jar, prefixes, index, impls)
+    extras = extra_cp_for(own_jar, prefixes, index, remote)
     assert own_jar not in extras
 
 
@@ -255,7 +255,7 @@ def _extras_for_web(root: Path) -> frozenset[str]:
         root / "reactor" / "web.jar",
         project_prefixes(reactor),
         build_class_index(search),
-        build_implementors(search),
+        build_remote_index(search),
     )
     return frozenset(p.name for p in extras)
 
@@ -284,6 +284,16 @@ def test_follows_the_project_references_of_implementor_jars(compiled_jars: Path)
     assert {"util.jar", "stub.jar"} <= _extras_for_web(compiled_jars)
 
 
+def test_includes_bean_naming_its_remote_interface_in_the_annotation(
+    compiled_jars: Path,
+):
+    assert "pay.jar" in _extras_for_web(compiled_jars)
+
+
+def test_includes_bean_with_bare_remote_annotation(compiled_jars: Path):
+    assert "ship.jar" in _extras_for_web(compiled_jars)
+
+
 def test_matches_remote_implementors_by_simple_name_across_packages(
     compiled_jars: Path,
 ):
@@ -303,7 +313,9 @@ def test_extra_cp_for_web_jar_is_exactly(compiled_jars: Path):
         "ejb.jar",
         "ejb2.jar",
         "legacy.jar",
+        "pay.jar",
         "plain.jar",
+        "ship.jar",
         "stub.jar",
         "util.jar",
     }

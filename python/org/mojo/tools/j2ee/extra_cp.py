@@ -298,26 +298,51 @@ def _simple_name(fqcn: str) -> str:
     return fqcn.split(".")[-1]
 
 
-def build_implementors(search_jars: tuple[Path, ...]) -> dict[str, frozenset[Path]]:
-    """@Remote interface name (simple and FQ) -> every JAR containing an implementor."""
+@dataclass(frozen=True)
+class RemoteIndex:
+    interfaces: frozenset[str]
+    implementors: dict[str, frozenset[Path]]
+
+
+def _remote_interfaces_of(info: ClassInfo) -> frozenset[str]:
+    """Interfaces info's @Remote annotation makes remote."""
+    if not info.remote:
+        return frozenset()
+    if info.is_interface:
+        return frozenset({info.name})
+    return info.remote_values or info.interfaces
+
+
+def build_remote_index(search_jars: tuple[Path, ...]) -> RemoteIndex:
+    """@Remote interfaces, and interface name (simple and FQ) -> every implementor JAR."""
     parsed = [
         (jar, parse_class(data))
         for jar in search_jars
         for _, data in _class_entries(jar)
     ]
-    remote_ifaces = frozenset(info.name for _, info in parsed if info.remote)
-    remote_simples = frozenset(_simple_name(n) for n in remote_ifaces)
-    pairs = sorted(
-        (key, jar)
-        for jar, info in parsed
-        for iface in info.interfaces
-        if iface in remote_ifaces or _simple_name(iface) in remote_simples
-        for key in (iface, _simple_name(iface))
+    remote_ifaces = frozenset(
+        iface for _, info in parsed for iface in _remote_interfaces_of(info)
     )
-    return {
-        key: frozenset(jar for _, jar in group)
-        for key, group in groupby(pairs, key=itemgetter(0))
-    }
+    remote_simples = frozenset(_simple_name(n) for n in remote_ifaces)
+    implemented = (
+        (iface, jar)
+        for jar, info in parsed
+        if not info.is_interface
+        for iface in info.interfaces | info.remote_values
+    )
+    pairs = sorted(
+        (name, jar)
+        for iface, jar in implemented
+        if iface in remote_ifaces or _simple_name(iface) in remote_simples
+        for name in (iface, _simple_name(iface))
+    )
+    return RemoteIndex(
+        interfaces=remote_ifaces,
+        implementors={
+            name: frozenset(jar for _, jar in group)
+            for name, group in groupby(pairs, key=itemgetter(0))
+        },
+    )
 
 
 def project_prefixes(reactor_jars: tuple[Path, ...]) -> frozenset[str]:
@@ -353,16 +378,14 @@ def _provider_jars(
     )
 
 
-def _implementor_jars(
-    jar: Path, implementors: dict[str, frozenset[Path]]
-) -> frozenset[Path]:
+def _implementor_jars(jar: Path, remote: RemoteIndex) -> frozenset[Path]:
     """JARs implementing the @Remote interfaces jar defines."""
     return frozenset(
         impl
-        for fqcn, data in _class_entries(jar)
-        if parse_class(data).remote
+        for fqcn in defined_in(jar)
+        if fqcn in remote.interfaces
         for name in (fqcn, _simple_name(fqcn))
-        for impl in implementors.get(name, frozenset())
+        for impl in remote.implementors.get(name, frozenset())
     )
 
 
@@ -370,7 +393,7 @@ def extra_cp_for(
     own_jar: Path,
     prefixes: frozenset[str],
     class_index: dict[str, Path],
-    implementors: dict[str, frozenset[Path]],
+    remote: RemoteIndex,
 ) -> tuple[Path, ...]:
     """Fixpoint over reference providers and @Remote implementors, from own_jar."""
 
@@ -382,7 +405,7 @@ def extra_cp_for(
             frozenset[Path]().union(
                 *(
                     _provider_jars(jar, defined, prefixes, class_index)
-                    | _implementor_jars(jar, implementors)
+                    | _implementor_jars(jar, remote)
                     for jar in frontier
                 )
             )
@@ -448,12 +471,12 @@ def main() -> None:
     print(f"search:  {len(search_jars)} JARs", file=sys.stderr)
 
     class_index = build_class_index(search_jars)
-    implementors = build_implementors(search_jars)
+    remote = build_remote_index(search_jars)
     prefixes = project_prefixes(reactor_jars)
 
     print(
         f"indexed: {len(class_index):,} classes, "
-        f"{len(implementors):,} @Remote implementors",
+        f"{len(remote.interfaces):,} @Remote interfaces",
         file=sys.stderr,
     )
     print(f"prefixes: {len(prefixes)}", file=sys.stderr)
@@ -461,7 +484,7 @@ def main() -> None:
     lines = [
         json.dumps({"jar": jar.name, "extra_jars": [str(p) for p in extras]})
         for jar in reactor_jars
-        for extras in (extra_cp_for(jar, prefixes, class_index, implementors),)
+        for extras in (extra_cp_for(jar, prefixes, class_index, remote),)
         if extras
     ]
 

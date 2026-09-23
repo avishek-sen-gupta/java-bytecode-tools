@@ -4,14 +4,15 @@ For every JAR in --reactor-dir, emits a JSONL record listing the additional
 JARs needed on the buildcg classpath so that cross-module calls (EJB delegates,
 CICS links, etc.) are visible to CHA.
 
-Three-pass closure:
+Fixpoint from each own JAR. Every JAR added in one round contributes, in the
+next:
 
-  Pass 1+2 (fixpoint): scan each own JAR's constant pool for project-prefix
-  class references not defined locally; locate their provider JARs in the
-  search paths; repeat until stable.
+  - the search-path JARs defining the project-prefix classes it references
+    that no JAR added so far defines;
+  - every JAR holding an implementor of a @Remote interface it defines.
 
-  Pass 3: find @Remote-annotated interfaces visible in the current classpath;
-  add the JAR containing each interface's implementor.
+It stops when a round adds nothing, so an implementor JAR's own references
+are followed too.
 
 Usage:
     extra-cp --reactor-dir build/jars \\
@@ -338,44 +339,59 @@ def project_prefixes(reactor_jars: tuple[Path, ...]) -> frozenset[str]:
 # ---------------------------------------------------------------------------
 
 
+def _provider_jars(
+    jar: Path,
+    defined: frozenset[str],
+    prefixes: frozenset[str],
+    class_index: dict[str, Path],
+) -> frozenset[Path]:
+    """JARs defining the project classes jar references but nothing visited defines."""
+    return frozenset(
+        class_index[cls]
+        for cls in referenced_in(jar) - defined
+        if cls in class_index and any(cls.startswith(p) for p in prefixes)
+    )
+
+
+def _implementor_jars(
+    jar: Path, implementors: dict[str, frozenset[Path]]
+) -> frozenset[Path]:
+    """JARs implementing the @Remote interfaces jar defines."""
+    return frozenset(
+        impl
+        for fqcn, data in _class_entries(jar)
+        if parse_class(data).remote
+        for name in (fqcn, _simple_name(fqcn))
+        for impl in implementors.get(name, frozenset())
+    )
+
+
 def extra_cp_for(
     own_jar: Path,
     prefixes: frozenset[str],
     class_index: dict[str, Path],
     implementors: dict[str, frozenset[Path]],
 ) -> tuple[Path, ...]:
-    """Three-pass closure: fixpoint reference scan + @Remote implementor resolution."""
-    result: set[Path] = set()
-    all_defined: set[str] = set(defined_in(own_jar))
-    pending: set[Path] = {own_jar}
+    """Fixpoint over reference providers and @Remote implementors, from own_jar."""
 
-    while pending:
-        new_providers: set[Path] = set()
-        for jar in pending:
-            all_defined |= defined_in(jar)
-            unresolved = {
-                cls
-                for cls in referenced_in(jar) - all_defined
-                if any(cls.startswith(p) for p in prefixes)
-            }
-            new_providers |= {
-                class_index[cls]
-                for cls in unresolved
-                if cls in class_index
-                and class_index[cls] != own_jar
-                and class_index[cls] not in result
-            }
-        result |= new_providers
-        pending = new_providers
+    def closure(frontier: frozenset[Path], visited: frozenset[Path]) -> frozenset[Path]:
+        if not frontier:
+            return visited
+        defined = frozenset[str]().union(*(defined_in(jar) for jar in visited))
+        found = (
+            frozenset[Path]().union(
+                *(
+                    _provider_jars(jar, defined, prefixes, class_index)
+                    | _implementor_jars(jar, implementors)
+                    for jar in frontier
+                )
+            )
+            - visited
+        )
+        return closure(found, visited | found)
 
-    for jar in tuple(result) + (own_jar,):
-        for fqcn, data in _class_entries(jar):
-            if not parse_class(data).remote:
-                continue
-            for key in (fqcn, _simple_name(fqcn)):
-                result |= implementors.get(key, frozenset()) - {own_jar}
-
-    return tuple(sorted(result))
+    start = frozenset({own_jar})
+    return tuple(sorted(closure(start, start) - start))
 
 
 # ---------------------------------------------------------------------------

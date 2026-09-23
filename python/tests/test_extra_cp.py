@@ -280,6 +280,10 @@ def test_includes_every_implementor_of_a_remote_interface(compiled_jars: Path):
     assert {"ejb.jar", "ejb2.jar"} <= _extras_for_web(compiled_jars)
 
 
+def test_follows_the_project_references_of_implementor_jars(compiled_jars: Path):
+    assert {"util.jar", "stub.jar"} <= _extras_for_web(compiled_jars)
+
+
 def test_matches_remote_implementors_by_simple_name_across_packages(
     compiled_jars: Path,
 ):
@@ -300,6 +304,8 @@ def test_extra_cp_for_web_jar_is_exactly(compiled_jars: Path):
         "ejb2.jar",
         "legacy.jar",
         "plain.jar",
+        "stub.jar",
+        "util.jar",
     }
 
 

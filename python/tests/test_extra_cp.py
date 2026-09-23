@@ -306,6 +306,10 @@ def test_includes_bean_implementing_a_subinterface_of_remote_interface(
     assert "inv.jar" in _extras_for_web(compiled_jars)
 
 
+def test_includes_implementor_of_jakarta_remote_interface(compiled_jars: Path):
+    assert "jk.jar" in _extras_for_web(compiled_jars)
+
+
 def test_matches_remote_implementors_by_simple_name_across_packages(
     compiled_jars: Path,
 ):
@@ -326,6 +330,7 @@ def test_extra_cp_for_web_jar_is_exactly(compiled_jars: Path):
         "ejb.jar",
         "ejb2.jar",
         "inv.jar",
+        "jk.jar",
         "legacy.jar",
         "pay.jar",
         "plain.jar",

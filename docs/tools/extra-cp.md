@@ -8,17 +8,34 @@ CICS links, and similar boundaries — are visible to CHA.
 
 ## How it works
 
-Three-pass closure per reactor JAR:
+One fixpoint per reactor JAR, starting from that JAR. Every JAR added in one
+round contributes, in the next:
 
-1. **Fixpoint reference scan** — reads each class file's constant pool for
-   class names not defined in the own JAR; locates their provider JARs in the
-   search paths; repeats on each newly-found JAR until no new providers appear.
+- **Reference providers** — the search-path JARs defining the project-prefix
+  classes its constant pool references that no JAR added so far defines.
+- **@Remote implementors** — every JAR holding a class that implements a remote
+  interface it defines. This bridges the EJB client/implementation split that
+  references alone cannot cross, because the client JAR deliberately never
+  references the implementation class.
 
-2. **@Remote implementor resolution** — scans the resulting classpath for
-   `@Remote`-annotated EJB interfaces; adds the JAR containing each interface's
-   concrete implementor. This bridges the EJB client/implementation split that
-   pass 1 cannot reach, because the client JAR deliberately never references the
-   implementation class.
+It stops when a round adds nothing, so an implementor JAR's own references are
+followed too.
+
+Which interfaces are remote is read from the whole search path, since the
+annotation may sit on either side:
+
+- an interface annotated `@Remote`;
+- the interfaces a bean class names in `@Remote(X.class, …)`;
+- a bean class's business interfaces, when it carries a bare `@Remote`.
+
+A class implements an interface if any of its superclasses or superinterfaces,
+transitively, is that interface. Both `javax.ejb.Remote` and
+`jakarta.ejb.Remote` are recognised.
+
+Implementors are also matched by **simple name**, deliberately: a bean may
+implement a same-named copy of the remote interface in another package, as
+client stubs do. The price is that an unrelated class with the same simple name
+also matches, which adds a JAR but never loses one.
 
 ## Options
 
@@ -73,5 +90,5 @@ uv run --project python extra-cp \
 - The output is consumed by `buildcg` via a colon-separated classpath argument.
   Concatenate `own_jar + ":" + ":".join(extra_jars)` before passing to
   `scripts/bytecode.sh`.
-- Pass 2 handles EJB 3.x `@Remote` interfaces only. EJB 2.x home interfaces and
+- Implementor resolution handles EJB 3.x `@Remote` interfaces only. EJB 2.x home interfaces and
   Spring/CDI injection require different resolution strategies not covered here.

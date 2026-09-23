@@ -26,8 +26,8 @@ import json
 import struct
 import sys
 import zipfile
-from dataclasses import dataclass
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import cache, reduce
 from itertools import accumulate, groupby
 from operator import itemgetter
@@ -92,7 +92,9 @@ def class_refs(data: bytes) -> frozenset[str]:
     )
 
 
-_REMOTE_ANNOTATIONS: frozenset[str] = frozenset({"Ljavax/ejb/Remote;"})
+_REMOTE_ANNOTATIONS: frozenset[str] = frozenset(
+    {"Ljavax/ejb/Remote;", "Ljakarta/ejb/Remote;"}
+)
 _RUNTIME_VISIBLE_ANNOTATIONS = "RuntimeVisibleAnnotations"
 _ACC_INTERFACE = 0x0200
 _MEMBER_HEADER = 6

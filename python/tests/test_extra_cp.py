@@ -1,8 +1,10 @@
 """Tests for extra_cp — cross-module classpath dependency resolution."""
 
 import io
+import json
 import struct
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -14,6 +16,7 @@ from org.mojo.tools.j2ee.extra_cp import (
     class_refs,
     defined_in,
     extra_cp_for,
+    main,
     ClassInfo,
     parse_class,
     jars_in,
@@ -208,6 +211,7 @@ _JAR_OF_PACKAGE = {
     "jakarta.ejb": "lib/api.jar",
     "com.example.api": "lib/api.jar",
     "com.example.web": "reactor/web.jar",
+    "com.example.lonely": "reactor/lonely.jar",
     "com.example.plain": "lib/plain.jar",
     "com.example.deep": "lib/deep.jar",
     "com.example.ejb": "lib/ejb.jar",
@@ -395,3 +399,113 @@ def test_parse_class_bad_magic_is_empty():
         remote=False,
         remote_values=frozenset(),
     )
+
+
+def _javap_class_entries(root: Path, fqcn: str) -> frozenset[str]:
+    """CONSTANT_Class names per javap, independent of our constant-pool parser."""
+    listing = subprocess.run(
+        ["javap", "-v", "-cp", str(root / "classes"), fqcn],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return frozenset(
+        line.split("// ")[-1].strip().strip('"').replace("/", ".")
+        for line in listing.splitlines()
+        if "= Class " in line
+    )
+
+
+def test_class_refs_agrees_with_javap_across_every_constant_kind(compiled_jars: Path):
+    """Consts has long, double, float, int, string, method handle, method type and
+    invokedynamic entries: a wrong skip width for any of them garbles what follows."""
+    refs = class_refs(_compiled_class(compiled_jars, "com.example.plain.Consts"))
+    expected = frozenset(
+        n
+        for n in _javap_class_entries(compiled_jars, "com.example.plain.Consts")
+        if "." in n and not n.startswith("[")
+    )
+    assert "com.example.deep.Deep" in expected
+    assert refs == expected
+
+
+def test_parse_class_reads_remote_after_annotation_of_every_element_kind(
+    compiled_jars: Path,
+):
+    info = parse_class(
+        _compiled_class(compiled_jars, "com.example.ship.TaggedShipBean")
+    )
+    assert (info.remote, info.remote_values) == (
+        True,
+        frozenset({"com.example.api.ShipService"}),
+    )
+
+
+def test_build_class_index_keeps_first_jar_defining_a_class(tmp_path: Path):
+    first = _make_jar(
+        {"com.example.Foo": _class_file("com.example.Foo")}, tmp_path, "first.jar"
+    )
+    second = _make_jar(
+        {"com.example.Foo": _class_file("com.example.Foo")}, tmp_path, "second.jar"
+    )
+    assert build_class_index((first, second)) == {"com.example.Foo": first}
+    assert build_class_index((second, first)) == {"com.example.Foo": second}
+
+
+def _expected_jsonl(root: Path) -> str:
+    extras = [
+        str(root / "lib" / name)
+        for name in sorted(
+            [
+                "aaa-other.jar",
+                "api.jar",
+                "audit.jar",
+                "auditbase.jar",
+                "deep.jar",
+                "ejb.jar",
+                "ejb2.jar",
+                "inv.jar",
+                "jk.jar",
+                "legacy.jar",
+                "pay.jar",
+                "plain.jar",
+                "ship.jar",
+                "stub.jar",
+                "util.jar",
+            ]
+        )
+    ]
+    return json.dumps({"jar": "web.jar", "extra_jars": extras}) + "\n"
+
+
+def _run_main(root: Path, monkeypatch: pytest.MonkeyPatch, *extra_args: str) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "extra-cp",
+            "--reactor-dir",
+            str(root / "reactor"),
+            "--search-dir",
+            str(root / "lib"),
+            *extra_args,
+        ],
+    )
+    main()
+
+
+def test_main_writes_one_line_per_reactor_jar_with_extras_to_output(
+    compiled_jars: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    output = tmp_path / "out.jsonl"
+    _run_main(compiled_jars, monkeypatch, "--output", str(output))
+    assert output.read_text() == _expected_jsonl(compiled_jars)
+
+
+def test_main_prints_the_same_lines_to_stdout(
+    compiled_jars: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    _run_main(compiled_jars, monkeypatch)
+    assert capsys.readouterr().out == _expected_jsonl(compiled_jars)

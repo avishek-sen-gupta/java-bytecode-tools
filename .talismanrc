@@ -129,3 +129,5 @@ fileignoreconfig:
     checksum: 314db373c8eb505c08c560f036cffcbfc0b613b7d81157dbbaa19718137d8986
   - filename: docs/tools/extra-cp.md
     checksum: c51b68a17f638e6ee2f2daeb5cbf6b711d9ae46c0f7925bd9b033cbc3acb9436
+  - filename: python/tests/test_extra_cp.py
+    checksum: 23809a24324da4be7b64a82eab0398cb5d8b1529ad1b0ac00860afebcbc9fd11

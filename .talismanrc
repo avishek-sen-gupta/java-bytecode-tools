@@ -125,3 +125,5 @@ fileignoreconfig:
     checksum: 1e64d09c5308e06cd8c081d920605bd2e3f819918304d39e40a5039d6069bf40
   - filename: docs/tools/xtrace-slice.md
     checksum: be6d8a5a61f9b4bae05afefede8b62e53b547aebcf390ab18cc4f5bde27bf9b9
+  - filename: python/org/mojo/tools/j2ee/extra_cp.py
+    checksum: a44144406187047b6913179110e736347160d1eea2ee7f85c1a85b2f90a5042d

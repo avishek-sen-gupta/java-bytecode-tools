@@ -294,6 +294,18 @@ def test_includes_bean_with_bare_remote_annotation(compiled_jars: Path):
     assert "ship.jar" in _extras_for_web(compiled_jars)
 
 
+def test_includes_bean_inheriting_remote_interface_from_its_superclass(
+    compiled_jars: Path,
+):
+    assert {"auditbase.jar", "audit.jar"} <= _extras_for_web(compiled_jars)
+
+
+def test_includes_bean_implementing_a_subinterface_of_remote_interface(
+    compiled_jars: Path,
+):
+    assert "inv.jar" in _extras_for_web(compiled_jars)
+
+
 def test_matches_remote_implementors_by_simple_name_across_packages(
     compiled_jars: Path,
 ):
@@ -308,10 +320,12 @@ def test_extra_cp_for_web_jar_is_exactly(compiled_jars: Path):
     assert _extras_for_web(compiled_jars) == {
         "aaa-other.jar",
         "api.jar",
+        "audit.jar",
         "auditbase.jar",
         "deep.jar",
         "ejb.jar",
         "ejb2.jar",
+        "inv.jar",
         "legacy.jar",
         "pay.jar",
         "plain.jar",

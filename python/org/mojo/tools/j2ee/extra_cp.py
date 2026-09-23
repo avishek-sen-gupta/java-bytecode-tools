@@ -27,7 +27,8 @@ import struct
 import sys
 import zipfile
 from dataclasses import dataclass
-from functools import reduce
+from collections.abc import Callable
+from functools import cache, reduce
 from itertools import accumulate, groupby
 from operator import itemgetter
 from pathlib import Path
@@ -313,6 +314,18 @@ def _remote_interfaces_of(info: ClassInfo) -> frozenset[str]:
     return info.remote_values or info.interfaces
 
 
+def _direct_supertypes(info: ClassInfo) -> frozenset[str]:
+    return (info.interfaces | {info.superclass}) - {""}
+
+
+def _ancestors(
+    info: ClassInfo, supertypes: Callable[[str], frozenset[str]]
+) -> frozenset[str]:
+    """Every superclass and superinterface of info, transitively."""
+    direct = _direct_supertypes(info)
+    return direct.union(*(supertypes(s) for s in direct))
+
+
 def build_remote_index(search_jars: tuple[Path, ...]) -> RemoteIndex:
     """@Remote interfaces, and interface name (simple and FQ) -> every implementor JAR."""
     parsed = [
@@ -324,11 +337,17 @@ def build_remote_index(search_jars: tuple[Path, ...]) -> RemoteIndex:
         iface for _, info in parsed for iface in _remote_interfaces_of(info)
     )
     remote_simples = frozenset(_simple_name(n) for n in remote_ifaces)
+    by_name = {info.name: info for _, info in reversed(parsed)}
+
+    @cache
+    def supertypes(name: str) -> frozenset[str]:
+        return _ancestors(by_name.get(name, _EMPTY_CLASS_INFO), supertypes)
+
     implemented = (
         (iface, jar)
         for jar, info in parsed
         if not info.is_interface
-        for iface in info.interfaces | info.remote_values
+        for iface in _ancestors(info, supertypes) | info.remote_values
     )
     pairs = sorted(
         (name, jar)

@@ -25,10 +25,12 @@ import json
 import struct
 import sys
 import zipfile
+from dataclasses import dataclass
+from functools import reduce
+from itertools import accumulate
 from pathlib import Path
 
 _MAGIC = b"\xca\xfe\xba\xbe"
-_REMOTE_DESC = b"Ljavax/ejb/Remote;"
 
 # ---------------------------------------------------------------------------
 # Constant pool parsing
@@ -87,54 +89,153 @@ def class_refs(data: bytes) -> frozenset[str]:
     )
 
 
-def is_remote_interface(data: bytes) -> bool:
-    """True if the class file's constant pool contains the @Remote annotation descriptor."""
-    if data[:4] != _MAGIC:
-        return False
-    cp_count = struct.unpack_from(">H", data, 8)[0]
-    pos = 10
-    i = 1
-    while i < cp_count:
-        tag = data[pos]
-        pos += 1
-        if tag == _TAG_UTF8:
-            length = struct.unpack_from(">H", data, pos)[0]
-            pos += 2
-            if data[pos : pos + length] == _REMOTE_DESC:
-                return True
-            pos += length
-        elif tag == _TAG_CLASS:
-            pos += 2
-        elif tag in _SKIP2:
-            pos += 2
-        elif tag in _SKIP4:
-            pos += 4
-        elif tag in _SKIP3:
-            pos += 3
-        elif tag in _SKIP8:
-            pos += 8
-            i += 1
-        i += 1
-    return False
+_REMOTE_ANNOTATIONS: frozenset[str] = frozenset({"Ljavax/ejb/Remote;"})
+_RUNTIME_VISIBLE_ANNOTATIONS = "RuntimeVisibleAnnotations"
+_ACC_INTERFACE = 0x0200
+_MEMBER_HEADER = 6
+_ATTRIBUTE_HEADER = 6
 
 
-def declared_interfaces(data: bytes) -> tuple[str, ...]:
-    """Interface names in the implements[] clause of a class file."""
+@dataclass(frozen=True)
+class ClassInfo:
+    name: str
+    superclass: str
+    interfaces: frozenset[str]
+    is_interface: bool
+    remote: bool
+    remote_values: frozenset[str]
+
+
+@dataclass(frozen=True)
+class _Annotation:
+    descriptor: str
+    class_values: frozenset[str]
+
+
+_EMPTY_CLASS_INFO = ClassInfo(
+    name="",
+    superclass="",
+    interfaces=frozenset(),
+    is_interface=False,
+    remote=False,
+    remote_values=frozenset(),
+)
+
+
+def _u2(data: bytes, pos: int) -> int:
+    return struct.unpack_from(">H", data, pos)[0]
+
+
+def _u4(data: bytes, pos: int) -> int:
+    return struct.unpack_from(">I", data, pos)[0]
+
+
+def _attribute_offsets(data: bytes, pos: int) -> list[int]:
+    """Start of each attribute in an attributes table at pos, then the table's end."""
+    return list(
+        accumulate(
+            range(_u2(data, pos)),
+            lambda p, _: p + _ATTRIBUTE_HEADER + _u4(data, p + 2),
+            initial=pos + 2,
+        )
+    )
+
+
+def _skip_members(data: bytes, pos: int) -> int:
+    """End of a fields or methods table at pos."""
+    return reduce(
+        lambda p, _: _attribute_offsets(data, p + _MEMBER_HEADER)[-1],
+        range(_u2(data, pos)),
+        pos + 2,
+    )
+
+
+def _element_value(
+    data: bytes, pos: int, utf8: dict[int, str]
+) -> tuple[frozenset[str], int]:
+    """Class descriptors in the element_value at pos, and its end."""
+    tag = chr(data[pos])
+    if tag == "c":
+        return frozenset({utf8.get(_u2(data, pos + 1), "")}), pos + 3
+    if tag == "e":
+        return frozenset(), pos + 5
+    if tag == "@":
+        nested = _annotation(data, pos + 1, utf8)
+        return nested[0].class_values, nested[1]
+    if tag == "[":
+        return reduce(
+            lambda acc, _: _union_with(_element_value(data, acc[1], utf8), acc[0]),
+            range(_u2(data, pos + 1)),
+            (frozenset[str](), pos + 3),
+        )
+    return frozenset(), pos + 3
+
+
+def _union_with(
+    parsed: tuple[frozenset[str], int], seen: frozenset[str]
+) -> tuple[frozenset[str], int]:
+    return seen | parsed[0], parsed[1]
+
+
+def _annotation(data: bytes, pos: int, utf8: dict[int, str]) -> tuple[_Annotation, int]:
+    """The annotation at pos, and its end."""
+    classes, end = reduce(
+        lambda acc, _: _union_with(_element_value(data, acc[1] + 2, utf8), acc[0]),
+        range(_u2(data, pos + 2)),
+        (frozenset[str](), pos + 4),
+    )
+    return _Annotation(utf8.get(_u2(data, pos), ""), classes), end
+
+
+def _annotations_in(data: bytes, pos: int, utf8: dict[int, str]) -> list[_Annotation]:
+    """Annotations in the RuntimeVisibleAnnotations body at pos."""
+    return reduce(
+        lambda acc, _: _appended(acc, _annotation(data, acc[1], utf8)),
+        range(_u2(data, pos)),
+        ([], pos + 2),
+    )[0]
+
+
+def _appended(
+    acc: tuple[list[_Annotation], int], parsed: tuple[_Annotation, int]
+) -> tuple[list[_Annotation], int]:
+    return acc[0] + [parsed[0]], parsed[1]
+
+
+def _descriptor_to_name(descriptor: str) -> str:
+    return descriptor[1:-1].replace("/", ".")
+
+
+def parse_class(data: bytes) -> ClassInfo:
+    """Name, supertypes and @Remote annotation of a class file."""
     utf8, class_to_utf8, pos = _parse_cp(data)
     if not utf8:
-        return ()
-    pos += 6  # skip access_flags, this_class, super_class
-    iface_count = struct.unpack_from(">H", data, pos)[0]
-    pos += 2
-    result: list[str] = []
-    for _ in range(iface_count):
-        idx = struct.unpack_from(">H", data, pos)[0]
-        pos += 2
-        utf8_idx = class_to_utf8.get(idx, 0)
-        name: str = utf8.get(utf8_idx, "")
-        if name:
-            result.append(name.replace("/", "."))
-    return tuple(result)
+        return _EMPTY_CLASS_INFO
+
+    def class_name(idx: int) -> str:
+        return utf8.get(class_to_utf8.get(idx, 0), "").replace("/", ".")
+
+    iface_count = _u2(data, pos + 6)
+    iface_indices = [_u2(data, pos + 8 + 2 * i) for i in range(iface_count)]
+    methods_end = _skip_members(data, _skip_members(data, pos + 8 + 2 * iface_count))
+    attributes = _attribute_offsets(data, methods_end)[:-1]
+    annotations = [
+        annotation
+        for offset in attributes
+        if utf8.get(_u2(data, offset), "") == _RUNTIME_VISIBLE_ANNOTATIONS
+        for annotation in _annotations_in(data, offset + _ATTRIBUTE_HEADER, utf8)
+    ]
+    remote = [a for a in annotations if a.descriptor in _REMOTE_ANNOTATIONS]
+    return ClassInfo(
+        name=class_name(_u2(data, pos + 2)),
+        superclass=class_name(_u2(data, pos + 4)),
+        interfaces=frozenset(class_name(i) for i in iface_indices),
+        is_interface=bool(_u2(data, pos) & _ACC_INTERFACE),
+        remote=bool(remote),
+        remote_values=frozenset(
+            _descriptor_to_name(d) for a in remote for d in a.class_values
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -197,13 +298,13 @@ def build_implementors(search_jars: tuple[Path, ...]) -> dict[str, Path]:
         fqcn
         for jar in search_jars
         for fqcn, data in _class_entries(jar)
-        if is_remote_interface(data)
+        if parse_class(data).remote
     )
     remote_simples: frozenset[str] = frozenset(n.split(".")[-1] for n in remote_ifaces)
     implementors: dict[str, Path] = {}
     for jar in search_jars:
         for _, data in _class_entries(jar):
-            for iface in declared_interfaces(data):
+            for iface in parse_class(data).interfaces:
                 simple = iface.split(".")[-1]
                 if iface in remote_ifaces or simple in remote_simples:
                     if iface not in implementors:
@@ -264,7 +365,7 @@ def extra_cp_for(
 
     for jar in tuple(result) + (own_jar,):
         for fqcn, data in _class_entries(jar):
-            if not is_remote_interface(data):
+            if not parse_class(data).remote:
                 continue
             for key in (fqcn, fqcn.split(".")[-1]):
                 impl_jar = implementors.get(key, own_jar)

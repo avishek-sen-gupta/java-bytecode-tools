@@ -12,10 +12,10 @@ from org.mojo.tools.j2ee.extra_cp import (
     build_class_index,
     build_implementors,
     class_refs,
-    declared_interfaces,
     defined_in,
     extra_cp_for,
-    is_remote_interface,
+    ClassInfo,
+    parse_class,
     jars_in,
     project_prefixes,
     referenced_in,
@@ -90,10 +90,6 @@ def _class_file(
     )
 
 
-def _remote_interface_file(name: str) -> bytes:
-    return _class_file(name, extra_utf8=("Ljavax/ejb/Remote;",))
-
-
 def _make_jar(
     classes: dict[str, bytes], tmp_path: Path, name: str = "test.jar"
 ) -> Path:
@@ -124,26 +120,6 @@ def test_class_refs_excludes_arrays():
 
 def test_class_refs_bad_magic_returns_empty():
     assert class_refs(b"\x00\x00\x00\x00") == frozenset()
-
-
-def test_is_remote_interface_detects_annotation():
-    data = _remote_interface_file("com.example.MyRemote")
-    assert is_remote_interface(data)
-
-
-def test_is_remote_interface_absent():
-    data = _class_file("com.example.Foo")
-    assert not is_remote_interface(data)
-
-
-def test_declared_interfaces_extracts_names():
-    data = _class_file("com.example.Bean", interfaces=("com.example.BeanRemote",))
-    assert "com.example.BeanRemote" in declared_interfaces(data)
-
-
-def test_declared_interfaces_empty_when_none():
-    data = _class_file("com.example.Foo")
-    assert declared_interfaces(data) == ()
 
 
 # ---------------------------------------------------------------------------
@@ -182,26 +158,6 @@ def test_build_class_index_maps_class_to_jar(tmp_path: Path):
     assert index["com.example.Foo"] == jar
 
 
-def test_build_implementors_finds_remote_impl(tmp_path: Path):
-    iface_jar = _make_jar(
-        {"com.example.MyRemote": _remote_interface_file("com.example.MyRemote")},
-        tmp_path,
-        "client.jar",
-    )
-    impl_jar = _make_jar(
-        {
-            "com.example.MyBean": _class_file(
-                "com.example.MyBean", interfaces=("com.example.MyRemote",)
-            )
-        },
-        tmp_path,
-        "impl.jar",
-    )
-    impls = build_implementors((iface_jar, impl_jar))
-    assert impls.get("com.example.MyRemote") == impl_jar
-    assert impls.get("MyRemote") == impl_jar
-
-
 def test_project_prefixes_derives_from_reactor(tmp_path: Path):
     jar = _make_jar(
         {"com.example.app.Foo": _class_file("com.example.app.Foo")}, tmp_path
@@ -223,36 +179,6 @@ def test_extra_cp_for_finds_direct_dependency(tmp_path: Path):
 
     extras = extra_cp_for(own_jar, prefixes, index, impls)
     assert dep_jar in extras
-
-
-def test_extra_cp_for_resolves_remote_implementor(tmp_path: Path):
-    iface_jar = _make_jar(
-        {"com.example.MyRemote": _remote_interface_file("com.example.MyRemote")},
-        tmp_path,
-        "client.jar",
-    )
-    impl_jar = _make_jar(
-        {
-            "com.example.MyBean": _class_file(
-                "com.example.MyBean", interfaces=("com.example.MyRemote",)
-            )
-        },
-        tmp_path,
-        "impl.jar",
-    )
-    # own references MyRemote (via client jar)
-    own_data = _class_file(
-        "com.example.Foo", referenced_classes=("com.example.MyRemote",)
-    )
-    own_jar = _make_jar({"com.example.Foo": own_data}, tmp_path, "own.jar")
-
-    search = (iface_jar, impl_jar, own_jar)
-    index = build_class_index(search)
-    impls = build_implementors(search)
-    prefixes = project_prefixes((own_jar,))
-
-    extras = extra_cp_for(own_jar, prefixes, index, impls)
-    assert impl_jar in extras
 
 
 def test_extra_cp_does_not_include_own_jar(tmp_path: Path):
@@ -370,3 +296,60 @@ def test_extra_cp_for_web_jar_is_exactly(compiled_jars: Path):
         "legacy.jar",
         "plain.jar",
     }
+
+
+def _compiled_class(root: Path, fqcn: str) -> bytes:
+    return (root / "classes" / (fqcn.replace(".", "/") + ".class")).read_bytes()
+
+
+def test_parse_class_reads_annotated_remote_interface(compiled_jars: Path):
+    info = parse_class(_compiled_class(compiled_jars, "com.example.api.OrderService"))
+    assert info == ClassInfo(
+        name="com.example.api.OrderService",
+        superclass="java.lang.Object",
+        interfaces=frozenset(),
+        is_interface=True,
+        remote=True,
+        remote_values=frozenset(),
+    )
+
+
+def test_parse_class_reads_remote_values_past_fields_and_methods(compiled_jars: Path):
+    info = parse_class(_compiled_class(compiled_jars, "com.example.pay.PayBean"))
+    assert info == ClassInfo(
+        name="com.example.pay.PayBean",
+        superclass="java.lang.Object",
+        interfaces=frozenset({"com.example.api.PayService"}),
+        is_interface=False,
+        remote=True,
+        remote_values=frozenset({"com.example.api.PayService"}),
+    )
+
+
+def test_parse_class_reads_bare_remote_on_bean_class(compiled_jars: Path):
+    info = parse_class(_compiled_class(compiled_jars, "com.example.ship.ShipBean"))
+    assert (info.remote, info.remote_values, info.is_interface) == (
+        True,
+        frozenset(),
+        False,
+    )
+
+
+def test_parse_class_reads_superclass_of_unannotated_class(compiled_jars: Path):
+    info = parse_class(_compiled_class(compiled_jars, "com.example.audit.AuditBean"))
+    assert (info.superclass, info.interfaces, info.remote) == (
+        "com.example.auditbase.AbstractAuditBean",
+        frozenset(),
+        False,
+    )
+
+
+def test_parse_class_bad_magic_is_empty():
+    assert parse_class(b"\x00\x00\x00\x00") == ClassInfo(
+        name="",
+        superclass="",
+        interfaces=frozenset(),
+        is_interface=False,
+        remote=False,
+        remote_values=frozenset(),
+    )

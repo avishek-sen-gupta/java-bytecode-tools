@@ -26,58 +26,152 @@ import json
 import struct
 import sys
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from functools import cache, reduce
-from itertools import accumulate, groupby
+from functools import cache
+from itertools import accumulate, groupby, repeat, takewhile
 from operator import itemgetter
 from pathlib import Path
+from types import MappingProxyType
 
 _MAGIC = b"\xca\xfe\xba\xbe"
-
-# ---------------------------------------------------------------------------
-# Constant pool parsing
-# ---------------------------------------------------------------------------
+_CP_COUNT_OFFSET = 8
+_TAG_WIDTH = 1
+_UTF8_HEADER = 3
+_CP_START = 10
 
 _TAG_UTF8 = 1
+_TAG_INTEGER = 3
+_TAG_FLOAT = 4
+_TAG_LONG = 5
+_TAG_DOUBLE = 6
 _TAG_CLASS = 7
-_SKIP2: frozenset[int] = frozenset({8, 16, 19, 20})
-_SKIP4: frozenset[int] = frozenset({9, 10, 11, 12, 17, 18, 3, 4})
-_SKIP3: frozenset[int] = frozenset({15})
-_SKIP8: frozenset[int] = frozenset({5, 6})
+_TAG_STRING = 8
+_TAG_FIELDREF = 9
+_TAG_METHODREF = 10
+_TAG_INTERFACE_METHODREF = 11
+_TAG_NAME_AND_TYPE = 12
+_TAG_METHOD_HANDLE = 15
+_TAG_METHOD_TYPE = 16
+_TAG_DYNAMIC = 17
+_TAG_INVOKE_DYNAMIC = 18
+_TAG_MODULE = 19
+_TAG_PACKAGE = 20
+
+# Bytes after the tag, for every tag but UTF8, whose length is in the entry.
+_CP_PAYLOAD_WIDTH: dict[int, int] = {
+    _TAG_INTEGER: 4,
+    _TAG_FLOAT: 4,
+    _TAG_LONG: 8,
+    _TAG_DOUBLE: 8,
+    _TAG_CLASS: 2,
+    _TAG_STRING: 2,
+    _TAG_FIELDREF: 4,
+    _TAG_METHODREF: 4,
+    _TAG_INTERFACE_METHODREF: 4,
+    _TAG_NAME_AND_TYPE: 4,
+    _TAG_METHOD_HANDLE: 3,
+    _TAG_METHOD_TYPE: 2,
+    _TAG_DYNAMIC: 4,
+    _TAG_INVOKE_DYNAMIC: 4,
+    _TAG_MODULE: 2,
+    _TAG_PACKAGE: 2,
+}
+# JVMS 4.4.5: a long or double takes two constant-pool indices.
+_TWO_SLOT_TAGS: frozenset[int] = frozenset({_TAG_LONG, _TAG_DOUBLE})
+
+_ACCESS_FLAGS_OFFSET = 0
+_THIS_CLASS_OFFSET = 2
+_SUPER_CLASS_OFFSET = 4
+_INTERFACES_COUNT_OFFSET = 6
+_INTERFACES_OFFSET = 8
+_ACC_INTERFACE = 0x0200
+
+_MEMBER_HEADER = 6
+_ATTRIBUTE_HEADER = 6
+_ANNOTATION_PAIRS_OFFSET = 4
+
+_ELEMENT_CLASS = "c"
+_ELEMENT_ENUM = "e"
+_ELEMENT_ANNOTATION = "@"
+_ELEMENT_ARRAY = "["
+_ENUM_ELEMENT_WIDTH = 4
+_CONST_ELEMENT_WIDTH = 2
+
+_REMOTE_ANNOTATIONS: frozenset[str] = frozenset(
+    {"Ljavax/ejb/Remote;", "Ljakarta/ejb/Remote;"}
+)
+_RUNTIME_VISIBLE_ANNOTATIONS = "RuntimeVisibleAnnotations"
+
+
+def _u2(data: bytes, pos: int) -> int:
+    return struct.unpack_from(">H", data, pos)[0]
+
+
+def _u4(data: bytes, pos: int) -> int:
+    return struct.unpack_from(">I", data, pos)[0]
+
+
+def _starts(start: int, count: int, end_of: Callable[[int], int]) -> list[int]:
+    """Start of each of count consecutive entries from start, then the end of the last."""
+    return list(accumulate(range(count), lambda pos, _: end_of(pos), initial=start))
+
+
+@dataclass(frozen=True)
+class _CpEntry:
+    index: int
+    pos: int
+
+
+def _cp_entry_end(data: bytes, pos: int) -> int:
+    tag = data[pos]
+    if tag == _TAG_UTF8:
+        return pos + _UTF8_HEADER + _u2(data, pos + _TAG_WIDTH)
+    return pos + _TAG_WIDTH + _CP_PAYLOAD_WIDTH.get(tag, 0)
+
+
+def _next_cp_entry(data: bytes, entry: _CpEntry) -> _CpEntry:
+    slots = 2 if data[entry.pos] in _TWO_SLOT_TAGS else 1
+    return _CpEntry(entry.index + slots, _cp_entry_end(data, entry.pos))
+
+
+def _cp_walk(data: bytes) -> Iterator[_CpEntry]:
+    """Consecutive constant-pool entries from the first, without end."""
+    return accumulate(
+        repeat(None),
+        lambda entry, _: _next_cp_entry(data, entry),
+        initial=_CpEntry(1, _CP_START),
+    )
+
+
+def _in_pool(data: bytes) -> Callable[[_CpEntry], bool]:
+    count = _u2(data, _CP_COUNT_OFFSET)
+    return lambda entry: entry.index < count
+
+
+def _decode_utf8_entry(data: bytes, pos: int) -> str:
+    text_at = pos + _UTF8_HEADER
+    length = _u2(data, pos + _TAG_WIDTH)
+    return data[text_at : text_at + length].decode("utf-8", errors="replace")
 
 
 def _parse_cp(data: bytes) -> tuple[dict[int, str], dict[int, int], int]:
     """Parse constant pool; return (utf8_table, class_to_utf8, end_offset)."""
-    if data[:4] != _MAGIC:
-        return {}, {}, 10
-    cp_count = struct.unpack_from(">H", data, 8)[0]
-    utf8: dict[int, str] = {}
-    class_to_utf8: dict[int, int] = {}
-    pos = 10
-    i = 1
-    while i < cp_count:
-        tag = data[pos]
-        pos += 1
-        if tag == _TAG_UTF8:
-            length = struct.unpack_from(">H", data, pos)[0]
-            pos += 2
-            utf8[i] = data[pos : pos + length].decode("utf-8", errors="replace")
-            pos += length
-        elif tag == _TAG_CLASS:
-            class_to_utf8[i] = struct.unpack_from(">H", data, pos)[0]
-            pos += 2
-        elif tag in _SKIP2:
-            pos += 2
-        elif tag in _SKIP4:
-            pos += 4
-        elif tag in _SKIP3:
-            pos += 3
-        elif tag in _SKIP8:
-            pos += 8
-            i += 1
-        i += 1
-    return utf8, class_to_utf8, pos
+    if not data.startswith(_MAGIC):
+        return {}, {}, _CP_START
+    entries = list(takewhile(_in_pool(data), _cp_walk(data)))
+    end = _cp_entry_end(data, entries[-1].pos) if entries else _CP_START
+    utf8 = {
+        e.index: _decode_utf8_entry(data, e.pos)
+        for e in entries
+        if data[e.pos] == _TAG_UTF8
+    }
+    class_to_utf8 = {
+        e.index: _u2(data, e.pos + _TAG_WIDTH)
+        for e in entries
+        if data[e.pos] == _TAG_CLASS
+    }
+    return utf8, class_to_utf8, end
 
 
 def class_refs(data: bytes) -> frozenset[str]:
@@ -92,15 +186,6 @@ def class_refs(data: bytes) -> frozenset[str]:
     )
 
 
-_REMOTE_ANNOTATIONS: frozenset[str] = frozenset(
-    {"Ljavax/ejb/Remote;", "Ljakarta/ejb/Remote;"}
-)
-_RUNTIME_VISIBLE_ANNOTATIONS = "RuntimeVisibleAnnotations"
-_ACC_INTERFACE = 0x0200
-_MEMBER_HEADER = 6
-_ATTRIBUTE_HEADER = 6
-
-
 @dataclass(frozen=True)
 class ClassInfo:
     name: str
@@ -109,12 +194,6 @@ class ClassInfo:
     is_interface: bool
     remote: bool
     remote_values: frozenset[str]
-
-
-@dataclass(frozen=True)
-class _Annotation:
-    descriptor: str
-    class_values: frozenset[str]
 
 
 _EMPTY_CLASS_INFO = ClassInfo(
@@ -127,84 +206,91 @@ _EMPTY_CLASS_INFO = ClassInfo(
 )
 
 
-def _u2(data: bytes, pos: int) -> int:
-    return struct.unpack_from(">H", data, pos)[0]
+@dataclass(frozen=True)
+class _Annotation:
+    descriptor: str
+    class_values: frozenset[str]
 
 
-def _u4(data: bytes, pos: int) -> int:
-    return struct.unpack_from(">I", data, pos)[0]
+@dataclass(frozen=True)
+class _ClassFile:
+    """A class file's bytes and its constant pool, for reading past the pool."""
 
+    data: bytes
+    utf8: dict[int, str]
 
-def _attribute_offsets(data: bytes, pos: int) -> list[int]:
-    """Start of each attribute in an attributes table at pos, then the table's end."""
-    return list(
-        accumulate(
-            range(_u2(data, pos)),
-            lambda p, _: p + _ATTRIBUTE_HEADER + _u4(data, p + 2),
-            initial=pos + 2,
+    def u2(self, pos: int) -> int:
+        return _u2(self.data, pos)
+
+    def utf8_at(self, pos: int) -> str:
+        return self.utf8.get(self.u2(pos), "")
+
+    def attributes_end(self, pos: int) -> int:
+        return self.attribute_starts(pos)[-1]
+
+    def attribute_starts(self, pos: int) -> list[int]:
+        return _starts(
+            pos + 2,
+            self.u2(pos),
+            lambda at: at + _ATTRIBUTE_HEADER + _u4(self.data, at + 2),
         )
-    )
 
+    def members_end(self, pos: int) -> int:
+        """End of a fields or methods table."""
+        return _starts(
+            pos + 2,
+            self.u2(pos),
+            lambda at: self.attributes_end(at + _MEMBER_HEADER),
+        )[-1]
 
-def _skip_members(data: bytes, pos: int) -> int:
-    """End of a fields or methods table at pos."""
-    return reduce(
-        lambda p, _: _attribute_offsets(data, p + _MEMBER_HEADER)[-1],
-        range(_u2(data, pos)),
-        pos + 2,
-    )
+    def element_end(self, pos: int) -> int:
+        tag = chr(self.data[pos])
+        if tag == _ELEMENT_ANNOTATION:
+            return self.annotation_end(pos + 1)
+        if tag == _ELEMENT_ARRAY:
+            return self.array_starts(pos)[-1]
+        if tag == _ELEMENT_ENUM:
+            return pos + 1 + _ENUM_ELEMENT_WIDTH
+        return pos + 1 + _CONST_ELEMENT_WIDTH
 
+    def array_starts(self, pos: int) -> list[int]:
+        return _starts(pos + 3, self.u2(pos + 1), self.element_end)
 
-def _element_value(
-    data: bytes, pos: int, utf8: dict[int, str]
-) -> tuple[frozenset[str], int]:
-    """Class descriptors in the element_value at pos, and its end."""
-    tag = chr(data[pos])
-    if tag == "c":
-        return frozenset({utf8.get(_u2(data, pos + 1), "")}), pos + 3
-    if tag == "e":
-        return frozenset(), pos + 5
-    if tag == "@":
-        nested = _annotation(data, pos + 1, utf8)
-        return nested[0].class_values, nested[1]
-    if tag == "[":
-        return reduce(
-            lambda acc, _: _union_with(_element_value(data, acc[1], utf8), acc[0]),
-            range(_u2(data, pos + 1)),
-            (frozenset[str](), pos + 3),
+    def pair_starts(self, pos: int) -> list[int]:
+        """Start of each element_value_pair of the annotation at pos, then its end."""
+        return _starts(
+            pos + _ANNOTATION_PAIRS_OFFSET,
+            self.u2(pos + 2),
+            lambda at: self.element_end(at + 2),
         )
-    return frozenset(), pos + 3
 
+    def annotation_end(self, pos: int) -> int:
+        return self.pair_starts(pos)[-1]
 
-def _union_with(
-    parsed: tuple[frozenset[str], int], seen: frozenset[str]
-) -> tuple[frozenset[str], int]:
-    return seen | parsed[0], parsed[1]
+    def element_classes(self, pos: int) -> frozenset[str]:
+        """Class descriptors anywhere in the element_value at pos."""
+        tag = chr(self.data[pos])
+        if tag == _ELEMENT_CLASS:
+            return frozenset({self.utf8_at(pos + 1)})
+        if tag == _ELEMENT_ANNOTATION:
+            return self.annotation_classes(pos + 1)
+        if tag == _ELEMENT_ARRAY:
+            return frozenset[str]().union(
+                *(self.element_classes(at) for at in self.array_starts(pos)[:-1])
+            )
+        return frozenset()
 
+    def annotation_classes(self, pos: int) -> frozenset[str]:
+        return frozenset[str]().union(
+            *(self.element_classes(at + 2) for at in self.pair_starts(pos)[:-1])
+        )
 
-def _annotation(data: bytes, pos: int, utf8: dict[int, str]) -> tuple[_Annotation, int]:
-    """The annotation at pos, and its end."""
-    classes, end = reduce(
-        lambda acc, _: _union_with(_element_value(data, acc[1] + 2, utf8), acc[0]),
-        range(_u2(data, pos + 2)),
-        (frozenset[str](), pos + 4),
-    )
-    return _Annotation(utf8.get(_u2(data, pos), ""), classes), end
-
-
-def _annotations_in(data: bytes, pos: int, utf8: dict[int, str]) -> list[_Annotation]:
-    """Annotations in the RuntimeVisibleAnnotations body at pos."""
-    return reduce(
-        lambda acc, _: _appended(acc, _annotation(data, acc[1], utf8)),
-        range(_u2(data, pos)),
-        ([], pos + 2),
-    )[0]
-
-
-def _appended(
-    acc: tuple[list[_Annotation], int], parsed: tuple[_Annotation, int]
-) -> tuple[list[_Annotation], int]:
-    return acc[0] + [parsed[0]], parsed[1]
+    def annotations(self, pos: int) -> list[_Annotation]:
+        """Annotations in the RuntimeVisibleAnnotations body at pos."""
+        return [
+            _Annotation(self.utf8_at(at), self.annotation_classes(at))
+            for at in _starts(pos + 2, self.u2(pos), self.annotation_end)[:-1]
+        ]
 
 
 def _descriptor_to_name(descriptor: str) -> str:
@@ -216,26 +302,28 @@ def parse_class(data: bytes) -> ClassInfo:
     utf8, class_to_utf8, pos = _parse_cp(data)
     if not utf8:
         return _EMPTY_CLASS_INFO
+    cf = _ClassFile(data, utf8)
 
     def class_name(idx: int) -> str:
         return utf8.get(class_to_utf8.get(idx, 0), "").replace("/", ".")
 
-    iface_count = _u2(data, pos + 6)
-    iface_indices = [_u2(data, pos + 8 + 2 * i) for i in range(iface_count)]
-    methods_end = _skip_members(data, _skip_members(data, pos + 8 + 2 * iface_count))
-    attributes = _attribute_offsets(data, methods_end)[:-1]
+    iface_count = cf.u2(pos + _INTERFACES_COUNT_OFFSET)
+    ifaces_at = pos + _INTERFACES_OFFSET
+    fields_at = ifaces_at + 2 * iface_count
     annotations = [
         annotation
-        for offset in attributes
-        if utf8.get(_u2(data, offset), "") == _RUNTIME_VISIBLE_ANNOTATIONS
-        for annotation in _annotations_in(data, offset + _ATTRIBUTE_HEADER, utf8)
+        for at in cf.attribute_starts(cf.members_end(cf.members_end(fields_at)))[:-1]
+        if cf.utf8_at(at) == _RUNTIME_VISIBLE_ANNOTATIONS
+        for annotation in cf.annotations(at + _ATTRIBUTE_HEADER)
     ]
     remote = [a for a in annotations if a.descriptor in _REMOTE_ANNOTATIONS]
     return ClassInfo(
-        name=class_name(_u2(data, pos + 2)),
-        superclass=class_name(_u2(data, pos + 4)),
-        interfaces=frozenset(class_name(i) for i in iface_indices),
-        is_interface=bool(_u2(data, pos) & _ACC_INTERFACE),
+        name=class_name(cf.u2(pos + _THIS_CLASS_OFFSET)),
+        superclass=class_name(cf.u2(pos + _SUPER_CLASS_OFFSET)),
+        interfaces=frozenset(
+            class_name(cf.u2(ifaces_at + 2 * i)) for i in range(iface_count)
+        ),
+        is_interface=bool(cf.u2(pos + _ACCESS_FLAGS_OFFSET) & _ACC_INTERFACE),
         remote=bool(remote),
         remote_values=frozenset(
             _descriptor_to_name(d) for a in remote for d in a.class_values
@@ -243,9 +331,8 @@ def parse_class(data: bytes) -> ClassInfo:
     )
 
 
-# ---------------------------------------------------------------------------
-# JAR scanning helpers
-# ---------------------------------------------------------------------------
+_CLASS_SUFFIX = ".class"
+_MODULE_INFO = "module-info.class"
 
 
 def _class_entries(jar: Path) -> tuple[tuple[str, bytes], ...]:
@@ -253,9 +340,9 @@ def _class_entries(jar: Path) -> tuple[tuple[str, bytes], ...]:
     try:
         with zipfile.ZipFile(jar) as z:
             return tuple(
-                (entry[:-6].replace("/", "."), z.read(entry))
+                (entry.removesuffix(_CLASS_SUFFIX).replace("/", "."), z.read(entry))
                 for entry in z.namelist()
-                if entry.endswith(".class") and not entry.endswith("module-info.class")
+                if entry.endswith(_CLASS_SUFFIX) and not entry.endswith(_MODULE_INFO)
             )
     except (zipfile.BadZipFile, KeyError):
         return ()
@@ -271,10 +358,9 @@ def referenced_in(jar: Path) -> frozenset[str]:
     return frozenset(ref for _, data in _class_entries(jar) for ref in class_refs(data))
 
 
-def jars_in(directory: Path, recursive: bool = False) -> tuple[Path, ...]:
-    """JARs in a directory, optionally recursive."""
-    pattern = "**/*.jar" if recursive else "*.jar"
-    return tuple(sorted(directory.glob(pattern)))
+def jars_in(directory: Path) -> tuple[Path, ...]:
+    """JARs directly in a directory."""
+    return tuple(sorted(directory.glob("*.jar")))
 
 
 def webinf_lib_jars(corpus_root: Path) -> tuple[Path, ...]:
@@ -282,19 +368,9 @@ def webinf_lib_jars(corpus_root: Path) -> tuple[Path, ...]:
     return tuple(sorted(corpus_root.rglob("WEB-INF/lib/*.jar")))
 
 
-# ---------------------------------------------------------------------------
-# Index construction
-# ---------------------------------------------------------------------------
-
-
 def build_class_index(search_jars: tuple[Path, ...]) -> dict[str, Path]:
     """class name -> first JAR in search_jars that defines it."""
-    index: dict[str, Path] = {}
-    for jar in search_jars:
-        for fqcn in defined_in(jar):
-            if fqcn not in index:
-                index[fqcn] = jar
-    return index
+    return {fqcn: jar for jar in reversed(search_jars) for fqcn in defined_in(jar)}
 
 
 def _simple_name(fqcn: str) -> str:
@@ -304,7 +380,7 @@ def _simple_name(fqcn: str) -> str:
 @dataclass(frozen=True)
 class RemoteIndex:
     interfaces: frozenset[str]
-    implementors: dict[str, frozenset[Path]]
+    implementors: Mapping[str, frozenset[Path]]
 
 
 def _remote_interfaces_of(info: ClassInfo) -> frozenset[str]:
@@ -359,11 +435,16 @@ def build_remote_index(search_jars: tuple[Path, ...]) -> RemoteIndex:
     )
     return RemoteIndex(
         interfaces=remote_ifaces,
-        implementors={
-            name: frozenset(jar for _, jar in group)
-            for name, group in groupby(pairs, key=itemgetter(0))
-        },
+        implementors=MappingProxyType(
+            {
+                name: frozenset(jar for _, jar in group)
+                for name, group in groupby(pairs, key=itemgetter(0))
+            }
+        ),
     )
+
+
+_PREFIX_DEPTH = 2
 
 
 def project_prefixes(reactor_jars: tuple[Path, ...]) -> frozenset[str]:
@@ -374,15 +455,8 @@ def project_prefixes(reactor_jars: tuple[Path, ...]) -> frozenset[str]:
         for fqcn in defined_in(jar)
         if "." in fqcn
     )
-    roots = frozenset(
-        ".".join(pkg.split(".")[:2]) if pkg.count(".") >= 1 else pkg for pkg in pkgs
-    )
+    roots = frozenset(".".join(pkg.split(".")[:_PREFIX_DEPTH]) for pkg in pkgs)
     return frozenset(r + "." for r in roots if r)
-
-
-# ---------------------------------------------------------------------------
-# Core computation
-# ---------------------------------------------------------------------------
 
 
 def _provider_jars(
@@ -436,11 +510,6 @@ def extra_cp_for(
 
     start = frozenset({own_jar})
     return tuple(sorted(closure(start, start) - start))
-
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 
 
 def main() -> None:
@@ -502,10 +571,12 @@ def main() -> None:
     )
     print(f"prefixes: {len(prefixes)}", file=sys.stderr)
 
+    extras_by_jar = [
+        (jar, extra_cp_for(jar, prefixes, class_index, remote)) for jar in reactor_jars
+    ]
     lines = [
         json.dumps({"jar": jar.name, "extra_jars": [str(p) for p in extras]})
-        for jar in reactor_jars
-        for extras in (extra_cp_for(jar, prefixes, class_index, remote),)
+        for jar, extras in extras_by_jar
         if extras
     ]
 

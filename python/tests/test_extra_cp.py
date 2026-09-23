@@ -25,12 +25,15 @@ from org.mojo.tools.j2ee.extra_cp import (
     webinf_lib_jars,
 )
 
-# ---------------------------------------------------------------------------
-# Minimal class file builders
-# ---------------------------------------------------------------------------
-
 _MAGIC = b"\xca\xfe\xba\xbe"
 _VERSION = b"\x00\x00\x00\x3d"  # Java 17
+_ACC_PUBLIC_SUPER = b"\x00\x21"
+_NO_SUPERCLASS = 0
+_EMPTY_TABLE = b"\x00\x00"
+
+
+def _u2(value: int) -> bytes:
+    return struct.pack(">H", value)
 
 
 def _utf8(s: str) -> bytes:
@@ -48,48 +51,31 @@ def _class_file(
     extra_utf8: tuple[str, ...] = (),
     referenced_classes: tuple[str, ...] = (),
 ) -> bytes:
-    """Build a minimal .class file with controlled constant pool."""
-    entries: list[tuple[int, bytes]] = []
-    idx = 1
-
-    def add(data: bytes) -> int:
-        nonlocal idx
-        entries.append((idx, data))
-        idx += 1
-        return idx - 1
-
-    # Build utf8 and class entries
-    class_names = (this_class,) + interfaces + referenced_classes + extra_utf8
-    name_to_utf8_idx: dict[str, int] = {}
-    for name in class_names:
-        if name not in name_to_utf8_idx:
-            name_to_utf8_idx[name] = add(_utf8(name.replace(".", "/")))
-
-    name_to_class_idx: dict[str, int] = {}
-    for name in (this_class,) + interfaces + referenced_classes:
-        name_to_class_idx[name] = add(_class_ref(name_to_utf8_idx[name]))
-
-    cp_count = struct.pack(">H", idx)
-    cp_bytes = b"".join(data for _, data in entries)
-
-    this_idx = struct.pack(">H", name_to_class_idx[this_class])
-    super_idx = struct.pack(">H", 0)
-    iface_count = struct.pack(">H", len(interfaces))
-    iface_refs = b"".join(struct.pack(">H", name_to_class_idx[i]) for i in interfaces)
-
+    """Build a minimal .class file with controlled constant pool: every UTF8 entry
+    first, then one Class entry per class name, repeats included."""
+    utf8_names = list(
+        dict.fromkeys((this_class,) + interfaces + referenced_classes + extra_utf8)
+    )
+    class_names = (this_class,) + interfaces + referenced_classes
+    utf8_index = {name: i + 1 for i, name in enumerate(utf8_names)}
+    first_class_index = len(utf8_names) + 1
+    class_index = {name: first_class_index + i for i, name in enumerate(class_names)}
+    constant_pool = b"".join(_utf8(n.replace(".", "/")) for n in utf8_names) + b"".join(
+        _class_ref(utf8_index[n]) for n in class_names
+    )
     return (
         _MAGIC
         + _VERSION
-        + cp_count
-        + cp_bytes
-        + b"\x00\x21"  # access_flags: public
-        + this_idx
-        + super_idx
-        + iface_count
-        + iface_refs
-        + b"\x00\x00"  # fields_count
-        + b"\x00\x00"  # methods_count
-        + b"\x00\x00"  # attributes_count
+        + _u2(first_class_index + len(class_names))
+        + constant_pool
+        + _ACC_PUBLIC_SUPER
+        + _u2(class_index[this_class])
+        + _u2(_NO_SUPERCLASS)
+        + _u2(len(interfaces))
+        + b"".join(_u2(class_index[i]) for i in interfaces)
+        + _EMPTY_TABLE  # fields
+        + _EMPTY_TABLE  # methods
+        + _EMPTY_TABLE  # attributes
     )
 
 
@@ -105,11 +91,6 @@ def _make_jar(
     return jar_path
 
 
-# ---------------------------------------------------------------------------
-# Unit tests: bytecode parsing
-# ---------------------------------------------------------------------------
-
-
 def test_class_refs_returns_referenced_classes():
     data = _class_file("com.example.Foo", referenced_classes=("com.example.Bar",))
     assert "com.example.Bar" in class_refs(data)
@@ -123,11 +104,6 @@ def test_class_refs_excludes_arrays():
 
 def test_class_refs_bad_magic_returns_empty():
     assert class_refs(b"\x00\x00\x00\x00") == frozenset()
-
-
-# ---------------------------------------------------------------------------
-# Unit tests: JAR scanning
-# ---------------------------------------------------------------------------
 
 
 def test_defined_in_returns_class_names(tmp_path: Path):
@@ -148,11 +124,6 @@ def test_jars_in_finds_jars(tmp_path: Path):
     found = jars_in(tmp_path)
     assert len(found) == 2
     assert all(p.suffix == ".jar" for p in found)
-
-
-# ---------------------------------------------------------------------------
-# Integration tests: index building and closure
-# ---------------------------------------------------------------------------
 
 
 def test_build_class_index_maps_class_to_jar(tmp_path: Path):

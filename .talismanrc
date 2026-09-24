@@ -137,3 +137,5 @@ fileignoreconfig:
     checksum: 30b1af82af9bca4ab2cdb5c70cef5db7fdad55327f813536b9f954bab6053170
   - filename: docs/superpowers/plans/2026-09-24-src-xcfg.md
     checksum: 0b01a1016e7ca71ea6ed81877c631b082925ae746193bf5258bddfae0a6af4f1
+  - filename: java/source-cfg/src/test/java/org/mojo/tools/sourcecfg/SignatureNamerTest.java
+    checksum: 89e19776b4074edc0d9a09d19e2d8dd6a83a718e75a9057d36d7d8e78a483d3f

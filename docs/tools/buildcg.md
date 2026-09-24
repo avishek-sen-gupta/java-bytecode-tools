@@ -199,8 +199,6 @@ truncated** output. Consumers therefore **refuse**:
   seed root as well, the answer is complete: every path from that root lies inside the graph.
 - **`jspmap`** → error naming the first EL-derived entry point not in `seededFrom`. jspmap's roots
   come from JSP EL expressions, so a rooted graph almost never covers all of them.
-- **`cfg-ui`** (`cfg_lookup.load_callgraph_index`) → error at startup. cfg-ui is inherently a
-  whole-program browser: any class, any method.
 
 The rule is that your root must appear **verbatim in `seededFrom`** — not merely be *reachable* in
 the graph. A method CHA explored but which has no callees is absent from `callees`, and so is a
@@ -216,7 +214,7 @@ the slice was built for — and holds **path edges only**: edges that lie on som
 not a method's full callee set. `seededFrom` and `seededTo` never appear together on the same
 graph; a graph claiming both is rejected at write time.
 
-| `seededFrom` | `seededTo` | Meaning | Forward queries (`calltree --from`, `cfg-root`, `jspmap`, `cfg-ui`) | Backward queries (`calltree --to`) |
+| `seededFrom` | `seededTo` | Meaning | Forward queries (`calltree --from`, `cfg-root`, `jspmap`) | Backward queries (`calltree --to`) |
 |---|---|---|---|---|
 | absent | absent | whole-program | any root | any target |
 | present | absent | forward slice from those roots | only a root in `seededFrom` | any target, callers limited to the seeds' reach |

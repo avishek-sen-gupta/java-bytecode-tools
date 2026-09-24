@@ -154,20 +154,4 @@ else
     fi
 fi
 
-# cfg-ui / cfg_lookup: inherently a whole-program browser -- refuses ANY root-seeded graph outright.
-if UV_NO_SYNC=1 uv --directory "$REPO_ROOT/ui" run python -c \
-        "from pathlib import Path; from cfg_lookup import load_callgraph_index; load_callgraph_index(Path('$OUT/rooted-cg.json'))" \
-        >/dev/null 2>"$OUT/cfg-lookup-err.txt"; then
-    fail "cfg_lookup.load_callgraph_index ACCEPTED a root-seeded graph" \
-        "cfg-ui is a whole-program browser; every method outside the seed root's reach would" \
-        "silently render with zero call candidates and zero drilldown links"
-else
-    if grep -q "root-seeded" "$OUT/cfg-lookup-err.txt"; then
-        pass "cfg_lookup.load_callgraph_index refuses a root-seeded graph, and says why"
-    else
-        fail "cfg_lookup.load_callgraph_index failed, but not with the seeded-graph error" \
-            "$(head -5 "$OUT/cfg-lookup-err.txt")"
-    fi
-fi
-
 report

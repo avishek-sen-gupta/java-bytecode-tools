@@ -11,15 +11,9 @@ There are two parallel CFG paths, each suited to different questions:
 
 Operates on compiled `.class` files. Resolves polymorphic dispatch, crosses method boundaries, and produces interprocedural CFGs, call graphs, and data dependency graphs. Use this when you need to reason across methods, follow virtual dispatch, or trace data flow through the heap. Requires a compiled classpath.
 
-**JavaParser / tree-sitter — source analysis** (`java-src-cfg`, `symbol-types`)
+**javac / JavaParser — source analysis** (`src-xcfg`, `symbol-types`)
 
-`java-src-cfg` builds intraprocedural CFGs directly from `.java` source text using tree-sitter. `symbol-types` resolves declared types, scopes, use sites, and call-site signatures using JavaParser + JavaSymbolSolver, optionally enriched with JARs. The CFG structure is source-derived; the call graph from `buildcg` can be layered on for dispatch resolution.
-
-**Source CFG sample (`java-src-cfg`):**
-
-<p align="center">
-  <img src="docs/src-cfg-sample.png" alt="Source CFG sample" width="700">
-</p>
+`src-xcfg` builds a whole-program, source-shaped interprocedural CFG from javac-attributed `.java` source: nodes are source statements and whole conditions (no Jimple temporaries or split `&&`), calls are resolved by javac and dispatched by CHA over source classes, and library calls are opaque nodes named by their exact signature. Render it with `src-xcfg-to-dot`. `symbol-types` resolves declared types, scopes, use sites, and call-site signatures using JavaParser + JavaSymbolSolver, optionally enriched with JARs.
 
 **Forward trace of `OrderService.processOrder`:**
 
@@ -150,7 +144,7 @@ calls X".
 A seeded `callgraph.json` carries `"seededFrom": [...]`; the key is absent for whole-program
 output, so every pre-existing call graph stays valid. Because a seeded graph has the same schema as
 a whole-program one but answers fewer questions, downstream tools (`cfg-root`, `calltree`,
-`jspmap`, `cfg-ui`) refuse queries it cannot answer soundly rather than silently returning a
+`jspmap`) refuse queries it cannot answer soundly rather than silently returning a
 truncated result. See
 [docs/tools/buildcg.md](docs/tools/buildcg.md#seededfrom--and-what-a-rooted-graph-cannot-do) for
 the full rule and which tool refuses what.
@@ -213,8 +207,8 @@ BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
 | `xtrace-validate` | [docs/tools/xtrace-validate.md](docs/tools/xtrace-validate.md) |
 | `xtrace-semantic-to-dot` | [docs/tools/xtrace-semantic-to-dot.md](docs/tools/xtrace-semantic-to-dot.md) |
 | `xtrace-to-dot` | [docs/tools/xtrace-to-dot.md](docs/tools/xtrace-to-dot.md) |
-| `java-src-cfg` | [docs/tools/java-src-cfg.md](docs/tools/java-src-cfg.md) |
-| `java-src-cfg-to-dot` | [docs/tools/java-src-cfg-to-dot.md](docs/tools/java-src-cfg-to-dot.md) |
+| `src-xcfg` (Java) | [docs/tools/src-xcfg.md](docs/tools/src-xcfg.md) |
+| `src-xcfg-to-dot` | [docs/tools/src-xcfg-to-dot.md](docs/tools/src-xcfg-to-dot.md) |
 
 #### Python — Call tree and DDG
 
@@ -246,7 +240,6 @@ Full pipeline guide: [docs/j2ee-pipeline.md](docs/j2ee-pipeline.md)
 
 | Tool | Docs |
 |---|---|
-| `cfg-ui` (interactive CFG web UI) | [docs/tools/cfg-ui.md](docs/tools/cfg-ui.md) |
 | `logging-agent` (JVM instrumentation agent) | [docs/tools/logging-agent.md](docs/tools/logging-agent.md) |
 | `trace-walk` (agent trace to invocation graph) | [docs/tools/trace-walk.md](docs/tools/trace-walk.md) |
 | `trace-project` (what each source construct decided) | [docs/tools/trace-project.md](docs/tools/trace-project.md) |

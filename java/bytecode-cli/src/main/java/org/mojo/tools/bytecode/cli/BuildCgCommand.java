@@ -27,7 +27,7 @@ import picocli.CommandLine.Spec;
       "Without --from or --class: whole-program. With either: CHA is seeded from just",
       "  those roots, producing an identical forward tree restricted to what they can",
       "  reach -- much cheaper on a large codebase. The output records which root(s) it",
-      "  was seeded from so downstream consumers (cfg-root, calltree, jspmap, cfg-ui)",
+      "  was seeded from so downstream consumers (cfg-root, calltree, jspmap)",
       "  can refuse queries it can't answer.",
       "",
       "Both options repeat and ADD UP. --class stands for every method a class declares:",
@@ -36,7 +36,7 @@ import picocli.CommandLine.Spec;
       "  merely depend on.",
       "",
       "The output file is consumed by cfg-root (--call-graph), calltree (--callgraph),",
-      "jspmap (--call-graph), and cfg-ui (--call-graph).",
+      "and jspmap (--call-graph).",
       "Build it once and reuse; rebuild only when classes change."
     })
 class BuildCgCommand extends BaseCommand {

@@ -36,10 +36,9 @@ flowchart LR
         astemit[ast-emit]:::view
     end
 
-    subgraph javaparser["JavaParser / tree-sitter — source"]
-        javasrccfg[java-src-cfg]:::entry
-        jscfgdot[java-src-cfg-to-dot]:::view
-        cfgui[cfg-ui]:::view
+    subgraph javac["javac — source"]
+        srcxcfg[src-xcfg]:::entry
+        srcxcfgdot[src-xcfg-to-dot]:::view
     end
 
     subgraph j2ee["J2EE / JSP"]
@@ -71,7 +70,6 @@ flowchart LR
 
     buildcg --> calltree
     buildcg --> cfgroot
-    buildcg --> cfgui
     buildcgto --> calltree
 
     cfgroot --> xslice
@@ -80,7 +78,8 @@ flowchart LR
     xslice --> flatpaths
 
     src --> flatpaths
-    src --> javasrccfg
+    src --> srcxcfg
+    cp --> srcxcfg
     src --> astemit
     calltree --> astemit
 
@@ -96,8 +95,7 @@ flowchart LR
     ddgcfg --> ddgslice
     ddgslice --> ddgfmt
 
-    javasrccfg --> cfgui
-    javasrccfg --> jscfgdot
+    srcxcfg --> srcxcfgdot
 
     cfgroot --> xdot
     cfgroot -->|ir sidecar| rc
@@ -153,8 +151,8 @@ flowchart LR
 | `xtrace-validate` | [tools/xtrace-validate.md](tools/xtrace-validate.md) |
 | `xtrace-semantic-to-dot` | [tools/xtrace-semantic-to-dot.md](tools/xtrace-semantic-to-dot.md) |
 | `xtrace-to-dot` | [tools/xtrace-to-dot.md](tools/xtrace-to-dot.md) |
-| `java-src-cfg` | [tools/java-src-cfg.md](tools/java-src-cfg.md) |
-| `java-src-cfg-to-dot` | [tools/java-src-cfg-to-dot.md](tools/java-src-cfg-to-dot.md) |
+| `src-xcfg` | [tools/src-xcfg.md](tools/src-xcfg.md) |
+| `src-xcfg-to-dot` | [tools/src-xcfg-to-dot.md](tools/src-xcfg-to-dot.md) |
 
 #### Call tree
 
@@ -201,6 +199,5 @@ flowchart LR
 
 | Tool | Documentation |
 |---|---|
-| `cfg-ui` (FastAPI web server) | [tools/cfg-ui.md](tools/cfg-ui.md) |
 | `logging-agent` (JVM agent) | [tools/logging-agent.md](tools/logging-agent.md) |
 | `reindex` (SCIP index; not part of any pipeline) | [tools/reindex.md](tools/reindex.md) |

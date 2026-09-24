@@ -568,20 +568,18 @@ $UV xtrace-to-dot --input forward.json > forward.dot
 `ref` children render as leaf stubs; pipe through `xtrace-slice --expand-refs` first to inline
 callee bodies.
 
-### `java-src-cfg` — Intraprocedural CFG from source text
+### `src-xcfg` — Source-level interprocedural CFG
 
 ```bash
-$UV java-src-cfg \
-  --source-file src/main/java/com/example/app/OrderService.java \
-  --class com.example.app.OrderService \
-  --method processOrder \
-  --output cfg.json
+scripts/src-xcfg.sh --src-root /path/to/repo --cp "$(cat cp.txt)" \
+  --root 'com.example.app.OrderController#handleGet' --output g.json
 
-$UV java-src-cfg-to-dot --input cfg.json --output cfg.svg
+$UV src-xcfg-to-dot --input g.json --output g.dot && dot -Tsvg g.dot -o g.svg
 ```
 
-- `--method '<init>'` for a constructor or instance initializer
-- `--class '' --method <name> --line <n>` reaches a method of an anonymous class
+- `--root` takes `pkg.Class#method` (`#<init>`, `#<clinit>` too) or a full `<C: R m(A)>` signature
+- the sources must compile: exit 3 on compile errors unless `--allow-errors`
+- `--cp-dir DIR` adds every JAR under a deployed `WEB-INF/lib`-style tree
 
 ### `bean-registry` — Unified bean registry in one command
 

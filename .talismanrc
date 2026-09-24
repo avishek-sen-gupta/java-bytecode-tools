@@ -143,3 +143,9 @@ fileignoreconfig:
     checksum: 8ccb3ff1d4f315ae4f72c48761a12103123737f72a307811194e6c077140538a
   - filename: java/source-cfg/src/test/java/org/mojo/tools/sourcecfg/SourceSpansTest.java
     checksum: b0d67e55b6cac1fec16fe800c137675c8564164188c6fdaf1ed721428ffe091d
+  - filename: java/source-cfg/src/main/java/org/mojo/tools/sourcecfg/cfg/Jump.java
+    checksum: 40419cea56503bb076864b9b21b430c43023ad65bcc168f03c5f75bd729c8c70
+  - filename: java/source-cfg/src/main/java/org/mojo/tools/sourcecfg/cfg/Assembly.java
+    checksum: fdc3418ea17908d480521a027b2a99a3706f8b2c761cbc480dae3aa8652dad9f
+  - filename: java/source-cfg/src/main/java/org/mojo/tools/sourcecfg/cfg/MethodBuild.java
+    checksum: 82b841bccb1788404e53dc447c0d109b0b120547b7c4d85dd69ffac6643ef6cc

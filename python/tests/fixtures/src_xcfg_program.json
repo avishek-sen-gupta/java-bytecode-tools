@@ -1,0 +1,295 @@
+{
+  "root": "<demo.App: double total(demo.Shape)>",
+  "nodes": [
+    {
+      "id": "m0:n0",
+      "kind": "entry",
+      "method": "<demo.App: double total(demo.Shape)>",
+      "sourcePath": "fixtures/program/demo/App.java",
+      "fileName": "App.java",
+      "startLine": 7,
+      "endLine": 7,
+      "text": "double total(Shape s)",
+      "source": "double total(Shape s)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m0:n1",
+      "kind": "exit",
+      "method": "<demo.App: double total(demo.Shape)>",
+      "sourcePath": "fixtures/program/demo/App.java",
+      "fileName": "App.java",
+      "startLine": 9,
+      "endLine": 9,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m0:n2",
+      "kind": "return",
+      "method": "<demo.App: double total(demo.Shape)>",
+      "sourcePath": "fixtures/program/demo/App.java",
+      "fileName": "App.java",
+      "startLine": 8,
+      "endLine": 8,
+      "text": "return s.area() + Math.abs(-1);",
+      "source": "return s.area() + Math.abs(-1);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<demo.Shape: double area()>",
+          "targets": [
+            "<demo.Circle: double area()>",
+            "<demo.Square: double area()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<java.lang.Math: int abs(int)>",
+          "targets": [
+            "<java.lang.Math: int abs(int)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m1:n0",
+      "kind": "entry",
+      "method": "<demo.Circle: double area()>",
+      "sourcePath": "fixtures/program/demo/App.java",
+      "fileName": "App.java",
+      "startLine": 5,
+      "endLine": 5,
+      "text": "public double area()",
+      "source": "public double area()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m1:n1",
+      "kind": "exit",
+      "method": "<demo.Circle: double area()>",
+      "sourcePath": "fixtures/program/demo/App.java",
+      "fileName": "App.java",
+      "startLine": 5,
+      "endLine": 5,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m1:n2",
+      "kind": "return",
+      "method": "<demo.Circle: double area()>",
+      "sourcePath": "fixtures/program/demo/App.java",
+      "fileName": "App.java",
+      "startLine": 5,
+      "endLine": 5,
+      "text": "return 3;",
+      "source": "return 3;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m2:n0",
+      "kind": "entry",
+      "method": "<demo.Square: double area()>",
+      "sourcePath": "fixtures/program/demo/App.java",
+      "fileName": "App.java",
+      "startLine": 4,
+      "endLine": 4,
+      "text": "public double area()",
+      "source": "public double area()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m2:n1",
+      "kind": "exit",
+      "method": "<demo.Square: double area()>",
+      "sourcePath": "fixtures/program/demo/App.java",
+      "fileName": "App.java",
+      "startLine": 4,
+      "endLine": 4,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m2:n2",
+      "kind": "return",
+      "method": "<demo.Square: double area()>",
+      "sourcePath": "fixtures/program/demo/App.java",
+      "fileName": "App.java",
+      "startLine": 4,
+      "endLine": 4,
+      "text": "return side();",
+      "source": "return side();",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<demo.Square: double side()>",
+          "targets": [
+            "<demo.Square: double side()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m3:n0",
+      "kind": "entry",
+      "method": "<demo.Square: double side()>",
+      "sourcePath": "fixtures/program/demo/App.java",
+      "fileName": "App.java",
+      "startLine": 4,
+      "endLine": 4,
+      "text": "double side()",
+      "source": "double side()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m3:n1",
+      "kind": "exit",
+      "method": "<demo.Square: double side()>",
+      "sourcePath": "fixtures/program/demo/App.java",
+      "fileName": "App.java",
+      "startLine": 4,
+      "endLine": 4,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m3:n2",
+      "kind": "return",
+      "method": "<demo.Square: double side()>",
+      "sourcePath": "fixtures/program/demo/App.java",
+      "fileName": "App.java",
+      "startLine": 4,
+      "endLine": 4,
+      "text": "return 1;",
+      "source": "return 1;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "o0",
+      "kind": "opaque",
+      "method": "<java.lang.Math: int abs(int)>"
+    }
+  ],
+  "edges": [
+    {
+      "from": "m0:n0",
+      "to": "m0:n2",
+      "kind": "flow",
+      "label": ""
+    },
+    {
+      "from": "m0:n2",
+      "to": "m0:n1",
+      "kind": "flow",
+      "label": ""
+    },
+    {
+      "from": "m1:n0",
+      "to": "m1:n2",
+      "kind": "flow",
+      "label": ""
+    },
+    {
+      "from": "m1:n2",
+      "to": "m1:n1",
+      "kind": "flow",
+      "label": ""
+    },
+    {
+      "from": "m2:n0",
+      "to": "m2:n2",
+      "kind": "flow",
+      "label": ""
+    },
+    {
+      "from": "m2:n2",
+      "to": "m2:n1",
+      "kind": "flow",
+      "label": ""
+    },
+    {
+      "from": "m3:n0",
+      "to": "m3:n2",
+      "kind": "flow",
+      "label": ""
+    },
+    {
+      "from": "m3:n2",
+      "to": "m3:n1",
+      "kind": "flow",
+      "label": ""
+    },
+    {
+      "from": "m0:n2",
+      "to": "m1:n0",
+      "kind": "call",
+      "label": ""
+    },
+    {
+      "from": "m1:n1",
+      "to": "m0:n2",
+      "kind": "return",
+      "label": ""
+    },
+    {
+      "from": "m0:n2",
+      "to": "m2:n0",
+      "kind": "call",
+      "label": ""
+    },
+    {
+      "from": "m2:n1",
+      "to": "m0:n2",
+      "kind": "return",
+      "label": ""
+    },
+    {
+      "from": "m0:n2",
+      "to": "o0",
+      "kind": "call",
+      "label": ""
+    },
+    {
+      "from": "m2:n2",
+      "to": "m3:n0",
+      "kind": "call",
+      "label": ""
+    },
+    {
+      "from": "m3:n1",
+      "to": "m2:n2",
+      "kind": "return",
+      "label": ""
+    }
+  ]
+}

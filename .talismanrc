@@ -153,3 +153,7 @@ fileignoreconfig:
     checksum: 6703a68a0925123955beb4c99fa7951f948dab299f61e390324b9384bc43eb60
   - filename: test-fixtures/tests/test_src_xcfg.sh
     checksum: c2501c7ef1a156cd10b10303df4b5b777d9833a459404aa5d676f58d5b2db739
+  - filename: python/tests/test_src_xcfg_to_dot.py
+    checksum: 848bea7c2450046740e8c765575ee12d7019e6363aabdb80b398ebd8aa26dbdf
+  - filename: python/org/mojo/tools/src_xcfg_to_dot.py
+    checksum: 515292d4dd8ed211cbc0e5f7568264ef00b284bbb8d13688dace8a14f44f6e16

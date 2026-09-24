@@ -72,4 +72,11 @@ else
         "$(tail -n +2 "$OUT/xcfg-compare.txt" | head -10)"
 fi
 
+if $UV src-xcfg-to-dot --input "$OUT/xcfg/1.json" --output "$OUT/xcfg-1.dot" 2>/dev/null \
+        && grep -q "subgraph cluster_0" "$OUT/xcfg-1.dot"; then
+    pass "src-xcfg-to-dot renders real src-xcfg output"
+else
+    fail "src-xcfg-to-dot failed on real src-xcfg output" "$OUT/xcfg/1.json"
+fi
+
 report

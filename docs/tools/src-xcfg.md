@@ -205,6 +205,17 @@ straight from the raising node to `exit` — otherwise every call in every metho
 - String concatenation and boxing calls are not listed.
 - Switch expressions inside `if`/loop conditions and `for` headers stay inline in that node.
 - Record accessors and enum `values()` / `valueOf` have no source trees, so they are opaque.
+- A record's implicit canonical constructor shows only `super();` — the field assignments javac
+  generates have no source.
+- An exhaustive enum `switch` *statement* that uses `case null` (with no `default` and no patterns)
+  gets a spurious `default` edge to the join.
+- The entry node of an anonymous class's javac-generated constructor has empty `text`.
+- A `--root` that matches nothing is refused without suggesting candidates (an overloaded one does
+  list them).
+- On a large codebase, calls on an `Object` receiver scan every concrete source class; results are
+  not cached per (type, method).
+- Under `--allow-errors`, a `catch` of an unresolved type is treated as catching every exception,
+  and `raises` may show `<any>`. One crash in one method still aborts the whole run.
 
 ## Verification
 

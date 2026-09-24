@@ -135,6 +135,22 @@ Options (all value-taking; repeatable ones may be given several times):
 `-Xmx`: javac holds every attributed tree in memory. Start at 8g for a large codebase; if it
 OOMs, raise it or narrow the source roots.
 
+**What counts as a source root.** Conventionally, the directory at the top of the package tree
+(the one containing `com/`, `org/`, …) — in Maven, `<module>/src/main/java`, one per module. For
+this spike the exact directory matters less than that: each `--src` directory is walked
+recursively and javac is handed an explicit list of `.java` files, taking each file's package from
+its `package` declaration, not its path. So `--src` may be any ancestor. What actually matters is
+**which files end up included**:
+
+- **Include** every module's main sources, plus any generated sources the code references (JAXB,
+  WSDL stubs, annotation-processor output under `target/generated-sources`) — otherwise those
+  references become compile errors.
+- **Exclude** test sources (they need test-only JARs and do not belong in the graph) and duplicate
+  copies of the same class (these produce "duplicate class" errors).
+
+That is why `--src-root /path/to/repo` looks only for `src/main/java` directories: exactly one root
+per module, main code only.
+
 **Source-root layouts that `--src-root` misses** (e.g. `src/` directly, `JavaSource/`,
 generated sources under `target/generated-sources`): pass those with `--src` explicitly. Generated
 sources that the code references *must* be included, either as source or as a JAR on the

@@ -12,6 +12,7 @@ import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -37,13 +38,19 @@ public final class DeclarationIndex {
   private final Trees trees;
   private final SignatureNamer namer;
   private final Map<String, Declaration> bySignature;
+  private final List<String> unenteredClasses;
+  private final AttributedSources sources;
 
   public DeclarationIndex(AttributedSources sources, SignatureNamer namer) {
     this.trees = sources.trees();
     this.namer = namer;
+    this.sources = sources;
+    List<TreePath> classes = sources.units().stream().flatMap(this::classesIn).toList();
+    this.unenteredClasses = classes.stream().filter(c -> !entered(c)).map(this::describe).toList();
     this.bySignature =
-        sources.units().stream()
-            .flatMap(this::declarationsIn)
+        classes.stream()
+            .filter(this::entered)
+            .flatMap(c -> declarationsOf(c.getCompilationUnit(), c))
             .collect(
                 Collectors.collectingAndThen(
                     Collectors.toMap(
@@ -56,6 +63,14 @@ public final class DeclarationIndex {
 
   public Map<String, Declaration> bySignature() {
     return bySignature;
+  }
+
+  /**
+   * Classes javac never gave symbols to — e.g. the second copy of a duplicate class — as "fqcn
+   * (path)". Only possible with compile errors; they are left out of the index.
+   */
+  public List<String> unenteredClasses() {
+    return unenteredClasses;
   }
 
   public Declaration root(String spec) {
@@ -88,7 +103,7 @@ public final class DeclarationIndex {
         .toList();
   }
 
-  private Stream<Declaration> declarationsIn(CompilationUnitTree unit) {
+  private Stream<TreePath> classesIn(CompilationUnitTree unit) {
     List<TreePath> classes = new ArrayList<>();
     new TreePathScanner<Void, Void>() {
       @Override
@@ -97,7 +112,23 @@ public final class DeclarationIndex {
         return super.visitClass(tree, unused);
       }
     }.scan(unit, null);
-    return classes.stream().flatMap(c -> declarationsOf(unit, c));
+    return classes.stream();
+  }
+
+  private boolean entered(TreePath classPath) {
+    return sources.entered(classPath);
+  }
+
+  private String describe(TreePath classPath) {
+    String pkg =
+        Optional.ofNullable(classPath.getCompilationUnit().getPackageName())
+            .map(p -> p + ".")
+            .orElse("");
+    return pkg
+        + ((ClassTree) classPath.getLeaf()).getSimpleName()
+        + " ("
+        + Path.of(classPath.getCompilationUnit().getSourceFile().toUri())
+        + ")";
   }
 
   private Stream<Declaration> declarationsOf(CompilationUnitTree unit, TreePath classPath) {

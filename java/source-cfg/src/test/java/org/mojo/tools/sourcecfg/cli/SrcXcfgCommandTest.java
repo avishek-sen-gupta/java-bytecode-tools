@@ -96,6 +96,24 @@ class SrcXcfgCommandTest {
   }
 
   @Test
+  void aDuplicateClassIsLeftOutLoudly() {
+    Run run =
+        run(
+            "--src",
+            dir("duplicate"),
+            "--root",
+            "demo.Page#action",
+            "--output",
+            tmp.resolve("d.json").toString(),
+            "--allow-errors");
+
+    assertEquals(0, run.exit(), run.err());
+    assertTrue(run.err().contains("WARNING: 1 class was not entered by javac"), run.err());
+    assertTrue(run.err().contains("two/demo/Base.java"), run.err());
+    assertTrue(run.err().contains("2 methods with source"), run.err());
+  }
+
+  @Test
   void aRootWithNoSourceIsAUsageError() {
     Run run = run("--src", dir("program"), "--root", "demo.App#nope");
 

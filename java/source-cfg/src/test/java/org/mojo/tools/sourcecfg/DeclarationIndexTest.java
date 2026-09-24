@@ -80,6 +80,31 @@ class DeclarationIndexTest {
   }
 
   @Test
+  void classesJavacNeverEnteredAreReportedNotIndexed() {
+    AttributedSources duplicated = new FixtureCompiler().compileAllowingErrors("duplicate");
+    DeclarationIndex withDuplicate =
+        new DeclarationIndex(duplicated, new SignatureNamer(duplicated));
+
+    assertTrue(
+        duplicated.errors().get(0).contains("duplicate class: demo.Base"),
+        duplicated.errors().get(0));
+    assertEquals(
+        Set.of(
+            "<demo.Base: void <init>()>",
+            "<demo.Base: java.lang.Object getBean(java.lang.String)>",
+            "<demo.Page: void <init>()>",
+            "<demo.Page: java.lang.String action()>"),
+        withDuplicate.bySignature().keySet());
+    assertEquals(1, withDuplicate.unenteredClasses().size());
+    assertTrue(
+        withDuplicate.unenteredClasses().get(0).startsWith("demo.Base ("),
+        withDuplicate.unenteredClasses().get(0));
+    assertTrue(
+        withDuplicate.unenteredClasses().get(0).endsWith("two/demo/Base.java)"),
+        withDuplicate.unenteredClasses().get(0));
+  }
+
+  @Test
   void abstractMethodIsNotARoot() {
     RootSpecException e = assertThrows(RootSpecException.class, () -> index.root("demo.Base#run"));
     assertTrue(e.getMessage().contains("no method with source"), e.getMessage());

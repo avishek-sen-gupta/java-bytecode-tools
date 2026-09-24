@@ -86,7 +86,9 @@ public final class HierarchyIndex {
                 new TreePathScanner<Void, Void>() {
                   @Override
                   public Void visitClass(ClassTree tree, Void unused) {
-                    found.add((TypeElement) trees.getElement(getCurrentPath()));
+                    if (sources.entered(getCurrentPath())) {
+                      found.add((TypeElement) trees.getElement(getCurrentPath()));
+                    }
                     return super.visitClass(tree, unused);
                   }
                 }.scan(unit, null));

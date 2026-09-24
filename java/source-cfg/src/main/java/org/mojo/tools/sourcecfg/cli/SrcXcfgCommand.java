@@ -102,7 +102,7 @@ public final class SrcXcfgCommand implements Callable<Integer> {
       err.flush();
       return COMPILE_ERRORS;
     }
-    ProgramGraph graph = graph(sources);
+    ProgramGraph graph = graph(sources, err);
     write(graph);
     err.printf(
         "[src-xcfg] %d methods with source, %d opaque%n",
@@ -111,15 +111,28 @@ public final class SrcXcfgCommand implements Callable<Integer> {
     return CommandLine.ExitCode.OK;
   }
 
-  private ProgramGraph graph(AttributedSources sources) {
+  private ProgramGraph graph(AttributedSources sources, PrintWriter err) {
     SignatureNamer namer = new SignatureNamer(sources);
     DeclarationIndex index = new DeclarationIndex(sources, namer);
+    warnUnentered(index.unenteredClasses(), err);
     MethodCfgBuilder methods =
         new MethodCfgBuilder(
             new CallResolver(sources, namer, new HierarchyIndex(sources, namer)),
             new SourceSpans(sources),
             new ExceptionTypes(sources, namer));
     return new ProgramGraphBuilder(index, methods).build(rootDeclaration(index));
+  }
+
+  /** Loud, because a class missing from the graph is otherwise indistinguishable from dead code. */
+  private void warnUnentered(List<String> unentered, PrintWriter err) {
+    if (unentered.isEmpty()) {
+      return;
+    }
+    err.printf(
+        "[src-xcfg] WARNING: %d class%s not entered by javac (see compile errors, e.g. duplicate"
+            + " class) and left out of the graph:%n",
+        unentered.size(), unentered.size() == 1 ? " was" : "es were");
+    unentered.stream().limit(REPORTED_ERRORS).forEach(c -> err.println("  " + c));
   }
 
   private Declaration rootDeclaration(DeclarationIndex index) {

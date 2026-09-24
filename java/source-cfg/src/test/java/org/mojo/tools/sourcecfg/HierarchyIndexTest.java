@@ -82,6 +82,22 @@ class HierarchyIndexTest {
   }
 
   @Test
+  void skipsClassesJavacNeverEntered() {
+    AttributedSources duplicated = new FixtureCompiler().compileAllowingErrors("duplicate");
+    SignatureNamer duplicateNamer = new SignatureNamer(duplicated);
+
+    HierarchyIndex index = new HierarchyIndex(duplicated, duplicateNamer);
+
+    assertEquals(
+        Set.of("demo.Page"),
+        index
+            .concreteSubtypesOf(duplicated.elements().getTypeElement("demo.Base").asType())
+            .stream()
+            .map(duplicateNamer::binaryName)
+            .collect(Collectors.toSet()));
+  }
+
+  @Test
   void knowsWhichTypesHaveSource() {
     assertTrue(hierarchy.declaredInSource(type("demo.Shape")));
     assertFalse(hierarchy.declaredInSource(type("java.util.List")));

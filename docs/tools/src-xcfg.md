@@ -44,6 +44,12 @@ are included**:
 - **Exclude** test sources (they need test-only JARs and do not belong in the graph) and duplicate
   copies of the same class ("duplicate class" errors).
 
+  With `--allow-errors`, javac enters only the **first** copy of a duplicated class (files are taken
+  in sorted path order); every later copy gets no symbols and is left out of the graph. Each one is
+  named on stderr — `WARNING: N classes were not entered by javac … left out of the graph` — with
+  its file, so a missing class never looks like dead code. Frameworks that generate the same class
+  into every web module produce exactly this; if the copies differ, pass only the module you want.
+
 `--src-root /path/to/repo` does exactly that for standard layouts: one `src/main/java` per module,
 main code only. `module-info.java` files are always skipped: compilation is classpath-mode, and
 several module declarations cannot share one javac run. Add non-standard roots (`src/`, `JavaSource/`, generated sources) with `--src`.

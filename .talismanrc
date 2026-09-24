@@ -157,3 +157,5 @@ fileignoreconfig:
     checksum: 848bea7c2450046740e8c765575ee12d7019e6363aabdb80b398ebd8aa26dbdf
   - filename: python/org/mojo/tools/src_xcfg_to_dot.py
     checksum: 515292d4dd8ed211cbc0e5f7568264ef00b284bbb8d13688dace8a14f44f6e16
+  - filename: docs/design/flow-explainer/mockups.html
+    checksum: 4307ce8c767db9091f0e44524048a9cefad42df087f4a3910c2ff299853d052e

@@ -13,11 +13,14 @@ import com.sun.source.tree.DefaultCaseLabelTree;
 import com.sun.source.tree.DoWhileLoopTree;
 import com.sun.source.tree.EmptyStatementTree;
 import com.sun.source.tree.EnhancedForLoopTree;
+import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.ForLoopTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.IfTree;
 import com.sun.source.tree.LabeledStatementTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.PatternCaseLabelTree;
 import com.sun.source.tree.ReturnTree;
@@ -68,6 +71,8 @@ final class MethodBuild {
   private static final String EXCEPTION_KEY = "exception";
   private static final String CLOSE_SUFFIX = ".close()";
 
+  private static final Set<String> CONSTRUCTOR_CALLS = Set.of("super", "this");
+
   private final CallResolver resolver;
   private final SourceSpans spans;
   private final ExceptionTypes exceptions;
@@ -103,7 +108,14 @@ final class MethodBuild {
   }
 
   MethodCfg build() {
-    asm.link(seq(bodyStatements(), out(entry, FlowLabels.NONE), NO_FRAMES), exit);
+    List<Pending> start = out(entry, FlowLabels.NONE);
+    List<Pending> end =
+        switch (declaration.kind()) {
+          case METHOD -> seq(bodyStatements(), start, NO_FRAMES);
+          case CONSTRUCTOR -> constructorBody(start);
+          case CLASS_INITIALIZER -> initializers(start);
+        };
+    asm.link(end, exit);
     return asm.finish(declaration);
   }
 
@@ -396,6 +408,36 @@ final class MethodBuild {
         List.of(),
         frames,
         false);
+  }
+
+  /**
+   * javac runs a constructor's super(...) call, then the class's instance initializers, then the
+   * rest of the body. The index leaves the prelude empty for a constructor that calls this(...).
+   */
+  private List<Pending> constructorBody(List<Pending> start) {
+    List<TreePath> statements = bodyStatements();
+    boolean explicitCall = !statements.isEmpty() && isConstructorCall(statements.get(0));
+    List<Pending> afterCall = explicitCall ? stmt(statements.get(0), start, NO_FRAMES) : start;
+    List<TreePath> rest = explicitCall ? statements.subList(1, statements.size()) : statements;
+    return seq(rest, initializers(afterCall), NO_FRAMES);
+  }
+
+  private boolean isConstructorCall(TreePath statement) {
+    return statement.getLeaf() instanceof ExpressionStatementTree expression
+        && expression.getExpression() instanceof MethodInvocationTree call
+        && call.getMethodSelect() instanceof IdentifierTree name
+        && CONSTRUCTOR_CALLS.contains(name.getName().toString());
+  }
+
+  private List<Pending> initializers(List<Pending> in) {
+    return declaration.prelude().stream()
+        .reduce(in, (pending, member) -> initializer(member, pending), (a, b) -> b);
+  }
+
+  private List<Pending> initializer(TreePath member, List<Pending> in) {
+    return member.getLeaf() instanceof BlockTree
+        ? stmt(member, in, NO_FRAMES)
+        : out(expressionNode(NodeKind.STMT, member, List.of(), in, NO_FRAMES), FlowLabels.NONE);
   }
 
   private List<Pending> labelled(

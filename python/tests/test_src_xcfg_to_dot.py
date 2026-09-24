@@ -25,8 +25,16 @@ def _node(node_id: str, kind: str, text: str = "", line: int = 0) -> XcfgNode:
     }
 
 
-def _edge(source: str, target: str, kind: str, label: str = "") -> XcfgEdge:
-    return {"from": source, "to": target, "kind": kind, "label": label}
+def _edge(
+    source: str, target: str, kind: str, category: str, detail: str = ""
+) -> XcfgEdge:
+    return {
+        "from": source,
+        "to": target,
+        "kind": kind,
+        "category": category,
+        "detail": detail,
+    }
 
 
 def test_node_shapes_and_labels_follow_kind():
@@ -50,18 +58,32 @@ def test_node_shapes_and_labels_follow_kind():
     )
 
 
-def test_edge_styles_follow_kind_and_label():
-    assert edge_statement(_edge("a", "b", "flow")) == '  "a" -> "b";'
-    assert edge_statement(_edge("a", "b", "flow", "T")) == '  "a" -> "b" [label="T"];'
+def test_edge_labels_and_styles_follow_the_typed_category():
+    assert edge_statement(_edge("a", "b", "flow", "sequential")) == '  "a" -> "b";'
     assert (
-        edge_statement(_edge("a", "b", "call"))
-        == '  "a" -> "b" [color=red, style=dashed];'
+        edge_statement(_edge("a", "b", "flow", "true")) == '  "a" -> "b" [label="T"];'
     )
     assert (
-        edge_statement(_edge("a", "b", "return"))
-        == '  "a" -> "b" [color=grey, style=dotted];'
+        edge_statement(_edge("a", "b", "flow", "false")) == '  "a" -> "b" [label="F"];'
     )
-    assert edge_statement(_edge("a", "b", "flow", "exc:java.lang.Error")) == (
+    assert (
+        edge_statement(_edge("a", "b", "flow", "next"))
+        == '  "a" -> "b" [label="next"];'
+    )
+    assert edge_statement(_edge("a", "b", "flow", "case", '"a", "b"')) == (
+        '  "a" -> "b" [label="case \\"a\\", \\"b\\""];'
+    )
+    assert (
+        edge_statement(_edge("a", "b", "flow", "default"))
+        == '  "a" -> "b" [label="default"];'
+    )
+    assert edge_statement(_edge("a", "b", "call", "call")) == (
+        '  "a" -> "b" [color=red, style=dashed];'
+    )
+    assert edge_statement(_edge("a", "b", "return", "return")) == (
+        '  "a" -> "b" [color=grey, style=dotted];'
+    )
+    assert edge_statement(_edge("a", "b", "flow", "exception", "java.lang.Error")) == (
         '  "a" -> "b" [label="exc:java.lang.Error", color=orange];'
     )
     assert edge_statement(_edge("a", "EXIT", "flow", "throw")) == (

@@ -103,7 +103,8 @@ public final class GraphJsonWriter {
         .put("from", edge.from())
         .put("to", edge.to())
         .put("kind", lower(edge.kind()))
-        .put("label", edge.label());
+        .put("category", lower(edge.label().category()))
+        .put("detail", edge.label().detail());
   }
 
   private String lower(Enum<?> value) {

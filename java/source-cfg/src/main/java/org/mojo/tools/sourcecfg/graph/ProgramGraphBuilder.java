@@ -16,6 +16,7 @@ import org.mojo.tools.sourcecfg.MethodSignature;
 import org.mojo.tools.sourcecfg.SourceSpan;
 import org.mojo.tools.sourcecfg.cfg.CfgNode;
 import org.mojo.tools.sourcecfg.cfg.Continuation;
+import org.mojo.tools.sourcecfg.cfg.EdgeLabel;
 import org.mojo.tools.sourcecfg.cfg.MethodCfg;
 import org.mojo.tools.sourcecfg.cfg.MethodCfgBuilder;
 import org.mojo.tools.sourcecfg.cfg.NodeKind;
@@ -28,7 +29,6 @@ import org.mojo.tools.sourcecfg.cfg.NodeKind;
 public final class ProgramGraphBuilder {
   private static final Set<CallKind> LINKED =
       EnumSet.of(CallKind.INVOKE, CallKind.NEW, CallKind.IMPLICIT);
-  private static final String NO_LABEL = "";
   private static final int ENTRY = 0;
   private static final int EXIT = 1;
 
@@ -159,12 +159,14 @@ public final class ProgramGraphBuilder {
 
   private Stream<GraphEdge> callAndReturn(
       String site, String target, Map<String, String> ids, Map<String, Integer> position) {
-    GraphEdge call = new GraphEdge(site, ids.get(target), EdgeKind.CALL, NO_LABEL);
+    GraphEdge call = new GraphEdge(site, ids.get(target), EdgeKind.CALL, EdgeLabel.CALL);
     return Optional.ofNullable(position.get(target))
         .map(
             callee ->
                 Stream.of(
-                    call, new GraphEdge(methodNode(callee, EXIT), site, EdgeKind.RETURN, NO_LABEL)))
+                    call,
+                    new GraphEdge(
+                        methodNode(callee, EXIT), site, EdgeKind.RETURN, EdgeLabel.RETURN)))
         .orElse(Stream.of(call));
   }
 

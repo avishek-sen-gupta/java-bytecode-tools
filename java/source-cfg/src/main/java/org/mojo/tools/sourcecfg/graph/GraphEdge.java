@@ -1,3 +1,5 @@
 package org.mojo.tools.sourcecfg.graph;
 
-public record GraphEdge(String from, String to, EdgeKind kind, String label) {}
+import org.mojo.tools.sourcecfg.cfg.EdgeLabel;
+
+public record GraphEdge(String from, String to, EdgeKind kind, EdgeLabel label) {}

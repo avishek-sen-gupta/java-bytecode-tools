@@ -205,91 +205,106 @@
       "from": "m0:n0",
       "to": "m0:n2",
       "kind": "flow",
-      "label": ""
+      "category": "sequential",
+      "detail": ""
     },
     {
       "from": "m0:n2",
       "to": "m0:n1",
       "kind": "flow",
-      "label": ""
+      "category": "sequential",
+      "detail": ""
     },
     {
       "from": "m1:n0",
       "to": "m1:n2",
       "kind": "flow",
-      "label": ""
+      "category": "sequential",
+      "detail": ""
     },
     {
       "from": "m1:n2",
       "to": "m1:n1",
       "kind": "flow",
-      "label": ""
+      "category": "sequential",
+      "detail": ""
     },
     {
       "from": "m2:n0",
       "to": "m2:n2",
       "kind": "flow",
-      "label": ""
+      "category": "sequential",
+      "detail": ""
     },
     {
       "from": "m2:n2",
       "to": "m2:n1",
       "kind": "flow",
-      "label": ""
+      "category": "sequential",
+      "detail": ""
     },
     {
       "from": "m3:n0",
       "to": "m3:n2",
       "kind": "flow",
-      "label": ""
+      "category": "sequential",
+      "detail": ""
     },
     {
       "from": "m3:n2",
       "to": "m3:n1",
       "kind": "flow",
-      "label": ""
+      "category": "sequential",
+      "detail": ""
     },
     {
       "from": "m0:n2",
       "to": "m1:n0",
       "kind": "call",
-      "label": ""
+      "category": "call",
+      "detail": ""
     },
     {
       "from": "m1:n1",
       "to": "m0:n2",
       "kind": "return",
-      "label": ""
+      "category": "return",
+      "detail": ""
     },
     {
       "from": "m0:n2",
       "to": "m2:n0",
       "kind": "call",
-      "label": ""
+      "category": "call",
+      "detail": ""
     },
     {
       "from": "m2:n1",
       "to": "m0:n2",
       "kind": "return",
-      "label": ""
+      "category": "return",
+      "detail": ""
     },
     {
       "from": "m0:n2",
       "to": "o0",
       "kind": "call",
-      "label": ""
+      "category": "call",
+      "detail": ""
     },
     {
       "from": "m2:n2",
       "to": "m3:n0",
       "kind": "call",
-      "label": ""
+      "category": "call",
+      "detail": ""
     },
     {
       "from": "m3:n1",
       "to": "m2:n2",
       "kind": "return",
-      "label": ""
+      "category": "return",
+      "detail": ""
     }
   ]
 }

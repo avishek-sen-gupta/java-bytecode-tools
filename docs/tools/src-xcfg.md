@@ -118,9 +118,9 @@ source text as `static`.
     {"id": "o0", "kind": "opaque", "method": "<java.lang.String: java.lang.String toUpperCase()>"}
   ],
   "edges": [
-    {"from": "m0:n0", "to": "m0:n2", "kind": "flow", "label": ""},
-    {"from": "m0:n2", "to": "m1:n0", "kind": "call", "label": ""},
-    {"from": "m1:n1", "to": "m0:n2", "kind": "return", "label": ""}
+    {"from": "m0:n0", "to": "m0:n2", "kind": "flow", "category": "sequential", "detail": ""},
+    {"from": "m0:n2", "to": "m1:n0", "kind": "call", "category": "call", "detail": ""},
+    {"from": "m1:n1", "to": "m0:n2", "kind": "return", "category": "return", "detail": ""}
   ]
 }
 ```
@@ -148,9 +148,19 @@ source text as `static`.
   `unresolved`. `deferredArg` marks a call with a lambda or method-reference argument.
 - **Edge kinds**: `flow` (within a method), `call` (call site → callee entry or opaque node, one per
   target), `return` (callee exit → call site).
-- **Flow labels**: `""`, `T`, `F`, `next` (enhanced-`for` body), `case <labels>`, `default`,
-  `exc:<type>` (to a catch, or into a finally/close copy on the exception path), `throw` (uncaught,
-  to `exit`).
+- **Edge categories** (`category`, always present; `detail` is `""` unless noted):
+
+  | `category` | `kind` | Meaning | `detail` |
+  |---|---|---|---|
+  | `sequential` | flow | Ordinary fall-through to the next node | |
+  | `true` / `false` | flow | Condition outcome (`if`, loop header, `when` guard, `assert`) | |
+  | `next` | flow | Enhanced `for` enters its body | |
+  | `case` | flow | `switch` selector to a case | the case labels, e.g. `2, 3` or `"a"` |
+  | `default` | flow | `switch` default, or the implicit no-match edge | |
+  | `exception` | flow | Exception path into a `catch`, or into a `finally`/`close()` copy | the exception type, e.g. `java.io.IOException` |
+  | `throw` | flow | Uncaught exception leaving the method (to `exit`) | |
+  | `call` | call | Call site to callee entry or opaque node | |
+  | `return` | return | Callee exit back to the call site | |
 
 Callees are **shared, not inlined** per call site, so the graph stays linear in the number of
 reachable methods. Call/return is therefore not matched per site: anything that walks paths must

@@ -37,7 +37,19 @@ final class CfgRender {
     };
   }
 
-  private String arrow(String label) {
-    return label.isEmpty() ? " -> " : " -" + label + "-> ";
+  /** The compact label notation the CFG tests are written in: T, F, case "a", exc:Type, ... */
+  private String arrow(EdgeLabel label) {
+    String shown =
+        switch (label.category()) {
+          case SEQUENTIAL, CALL, RETURN -> "";
+          case TRUE -> "T";
+          case FALSE -> "F";
+          case NEXT -> "next";
+          case CASE -> "case " + label.detail();
+          case DEFAULT -> "default";
+          case EXCEPTION -> "exc:" + label.detail();
+          case THROW -> "throw";
+        };
+    return shown.isEmpty() ? " -> " : " -" + shown + "-> ";
   }
 }

@@ -108,7 +108,7 @@ final class MethodBuild {
   }
 
   MethodCfg build() {
-    List<Pending> start = out(entry, FlowLabels.NONE);
+    List<Pending> start = out(entry, EdgeLabel.SEQUENTIAL);
     List<Pending> end =
         switch (declaration.kind()) {
           case METHOD -> seq(bodyStatements(), start, NO_FRAMES);
@@ -145,7 +145,8 @@ final class MethodBuild {
       case TryTree t -> tryStatement(path, t, in, frames);
       case ClassTree localClass -> in;
       case EmptyStatementTree empty -> in;
-      default -> out(expressionNode(NodeKind.STMT, path, List.of(), in, frames), FlowLabels.NONE);
+      default ->
+          out(expressionNode(NodeKind.STMT, path, List.of(), in, frames), EdgeLabel.SEQUENTIAL);
     };
   }
 
@@ -192,7 +193,7 @@ final class MethodBuild {
             && cases.stream().noneMatch(this::hasPattern);
     List<Pending> remaining = concat(flow.intoBody(), flow.intoTest());
     return concat(
-        concat(flow.done(), remaining), unmatched ? out(select, FlowLabels.DEFAULT) : List.of());
+        concat(flow.done(), remaining), unmatched ? out(select, EdgeLabel.DEFAULT) : List.of());
   }
 
   private CaseFlow oneCase(TreePath casePath, int select, CaseFlow acc, List<Frame> frames) {
@@ -202,8 +203,8 @@ final class MethodBuild {
         Optional.ofNullable(c.getGuard())
             .map(g -> condition(child(casePath, g), "when ", tested, frames));
     List<Pending> entering =
-        concat(acc.intoBody(), guard.map(g -> out(g, FlowLabels.TRUE)).orElse(tested));
-    List<Pending> guardFalse = guard.map(g -> out(g, FlowLabels.FALSE)).orElse(List.of());
+        concat(acc.intoBody(), guard.map(g -> out(g, EdgeLabel.TRUE)).orElse(tested));
+    List<Pending> guardFalse = guard.map(g -> out(g, EdgeLabel.FALSE)).orElse(List.of());
     if (c.getCaseKind() == CaseTree.CaseKind.RULE) {
       return new CaseFlow(
           List.of(),
@@ -223,7 +224,7 @@ final class MethodBuild {
     TreePath bodyPath = child(casePath, body);
     return body instanceof StatementTree
         ? stmt(bodyPath, in, frames)
-        : out(expressionNode(NodeKind.STMT, bodyPath, List.of(), in, frames), FlowLabels.NONE);
+        : out(expressionNode(NodeKind.STMT, bodyPath, List.of(), in, frames), EdgeLabel.SEQUENTIAL);
   }
 
   private boolean isDefault(CaseTree c) {
@@ -234,14 +235,15 @@ final class MethodBuild {
     return c.getLabels().stream().anyMatch(PatternCaseLabelTree.class::isInstance);
   }
 
-  private String caseLabel(CaseTree c) {
+  private EdgeLabel caseLabel(CaseTree c) {
     List<? extends CaseLabelTree> labels = c.getLabels();
     return labels.stream().allMatch(DefaultCaseLabelTree.class::isInstance)
-        ? FlowLabels.DEFAULT
-        : FlowLabels.CASE_PREFIX
-            + labels.stream()
+        ? EdgeLabel.DEFAULT
+        : new EdgeLabel(
+            EdgeCategory.CASE,
+            labels.stream()
                 .map(l -> spans.collapse(spans.of(unit, l).source()))
-                .collect(Collectors.joining(", "));
+                .collect(Collectors.joining(", ")));
   }
 
   private List<TreePath> switchExpressionsIn(TreePath path) {
@@ -274,7 +276,7 @@ final class MethodBuild {
         .ifPresent(
             target ->
                 route(
-                    out(id, FlowLabels.NONE),
+                    out(id, EdgeLabel.SEQUENTIAL),
                     frames,
                     new Jump(
                         Continuation.YIELD,
@@ -338,7 +340,8 @@ final class MethodBuild {
 
   private List<Pending> catchBody(TreePath catchPath, Handler handler, List<Frame> frames) {
     CatchTree clause = (CatchTree) catchPath.getLeaf();
-    return stmt(child(catchPath, clause.getBlock()), out(handler.entry(), FlowLabels.NONE), frames);
+    return stmt(
+        child(catchPath, clause.getBlock()), out(handler.entry(), EdgeLabel.SEQUENTIAL), frames);
   }
 
   /** Resources open in order; each is inside a frame that closes the ones opened before it. */
@@ -363,7 +366,7 @@ final class MethodBuild {
         resource.getLeaf() instanceof VariableTree
             ? out(
                 expressionNode(NodeKind.STMT, resource, List.of(), acc.pending(), scope),
-                FlowLabels.NONE)
+                EdgeLabel.SEQUENTIAL)
             : acc.pending();
     return new ResourceFlow(
         after, concat(acc.closers(), List.of(new Closer(resource, resourceName(resource)))));
@@ -394,15 +397,15 @@ final class MethodBuild {
   private Cleanup finallyCopy(HandlerFrame frame, Continuation kind) {
     int id =
         asm.add(NodeKind.FINALLY, frame.finallySpan(), FINALLY, List.of(), List.of(), false, kind);
-    return new Cleanup(id, seq(frame.finallyBody(), out(id, FlowLabels.NONE), frame.outer()));
+    return new Cleanup(id, seq(frame.finallyBody(), out(id, EdgeLabel.SEQUENTIAL), frame.outer()));
   }
 
   private Cleanup closeCopy(ResourceFrame frame) {
     List<Integer> ids =
         frame.closers().reversed().stream().map(c -> closeNode(c, frame.outer())).toList();
     IntStream.range(1, ids.size())
-        .forEach(i -> asm.link(out(ids.get(i - 1), FlowLabels.NONE), ids.get(i)));
-    return new Cleanup(ids.get(0), out(ids.get(ids.size() - 1), FlowLabels.NONE));
+        .forEach(i -> asm.link(out(ids.get(i - 1), EdgeLabel.SEQUENTIAL), ids.get(i)));
+    return new Cleanup(ids.get(0), out(ids.get(ids.size() - 1), EdgeLabel.SEQUENTIAL));
   }
 
   private int closeNode(Closer closer, List<Frame> frames) {
@@ -443,7 +446,8 @@ final class MethodBuild {
   private List<Pending> initializer(TreePath member, List<Pending> in) {
     return member.getLeaf() instanceof BlockTree
         ? stmt(member, in, NO_FRAMES)
-        : out(expressionNode(NodeKind.STMT, member, List.of(), in, NO_FRAMES), FlowLabels.NONE);
+        : out(
+            expressionNode(NodeKind.STMT, member, List.of(), in, NO_FRAMES), EdgeLabel.SEQUENTIAL);
   }
 
   private List<Pending> labelled(
@@ -468,11 +472,11 @@ final class MethodBuild {
   private List<Pending> ifStatement(TreePath path, IfTree t, List<Pending> in, List<Frame> frames) {
     int cond = condition(child(path, t.getCondition()), "if ", in, frames);
     List<Pending> thenOut =
-        stmt(child(path, t.getThenStatement()), out(cond, FlowLabels.TRUE), frames);
+        stmt(child(path, t.getThenStatement()), out(cond, EdgeLabel.TRUE), frames);
     List<Pending> elseOut =
         Optional.ofNullable(t.getElseStatement())
-            .map(e -> stmt(child(path, e), out(cond, FlowLabels.FALSE), frames))
-            .orElse(out(cond, FlowLabels.FALSE));
+            .map(e -> stmt(child(path, e), out(cond, EdgeLabel.FALSE), frames))
+            .orElse(out(cond, EdgeLabel.FALSE));
     return concat(thenOut, elseOut);
   }
 
@@ -481,8 +485,8 @@ final class MethodBuild {
     int cond = condition(child(path, t.getCondition()), "while ", in, frames);
     LoopFrame frame = new LoopFrame(asm.newFrameId(), label, cond);
     asm.link(
-        stmt(child(path, t.getStatement()), out(cond, FlowLabels.TRUE), push(frame, frames)), cond);
-    return concat(out(cond, FlowLabels.FALSE), asm.collected(frame.id()));
+        stmt(child(path, t.getStatement()), out(cond, EdgeLabel.TRUE), push(frame, frames)), cond);
+    return concat(out(cond, EdgeLabel.FALSE), asm.collected(frame.id()));
   }
 
   /**
@@ -495,10 +499,13 @@ final class MethodBuild {
     LoopFrame frame = new LoopFrame(asm.newFrameId(), label, cond);
     int sentinel = asm.newSentinel();
     asm.link(
-        stmt(child(path, t.getStatement()), out(sentinel, FlowLabels.NONE), push(frame, frames)),
+        stmt(
+            child(path, t.getStatement()),
+            out(sentinel, EdgeLabel.SEQUENTIAL),
+            push(frame, frames)),
         cond);
-    asm.rewire(sentinel, in).forEach(bodyEntry -> asm.link(out(cond, FlowLabels.TRUE), bodyEntry));
-    return concat(out(cond, FlowLabels.FALSE), asm.collected(frame.id()));
+    asm.rewire(sentinel, in).forEach(bodyEntry -> asm.link(out(cond, EdgeLabel.TRUE), bodyEntry));
+    return concat(out(cond, EdgeLabel.FALSE), asm.collected(frame.id()));
   }
 
   private List<Pending> forLoop(
@@ -512,9 +519,9 @@ final class MethodBuild {
         t.getUpdate().isEmpty() ? cond : updateNode(path, t.getUpdate(), cond, frames);
     LoopFrame frame = new LoopFrame(asm.newFrameId(), label, continueTarget);
     asm.link(
-        stmt(child(path, t.getStatement()), out(cond, FlowLabels.TRUE), push(frame, frames)),
+        stmt(child(path, t.getStatement()), out(cond, EdgeLabel.TRUE), push(frame, frames)),
         continueTarget);
-    List<Pending> exhausted = test.isPresent() ? out(cond, FlowLabels.FALSE) : List.of();
+    List<Pending> exhausted = test.isPresent() ? out(cond, EdgeLabel.FALSE) : List.of();
     return concat(exhausted, asm.collected(frame.id()));
   }
 
@@ -526,7 +533,7 @@ final class MethodBuild {
             .flatMap(u -> resolver.callsIn(u, Set.of()).stream())
             .toList();
     int id = raisingNode(NodeKind.STMT, span, spans.label(span), calls, List.of(), frames, false);
-    asm.link(out(id, FlowLabels.NONE), cond);
+    asm.link(out(id, EdgeLabel.SEQUENTIAL), cond);
     return id;
   }
 
@@ -538,8 +545,8 @@ final class MethodBuild {
     int cond = header(spans.loopHeader(unit, t, t.getStatement()), calls, in, frames);
     LoopFrame frame = new LoopFrame(asm.newFrameId(), label, cond);
     asm.link(
-        stmt(child(path, t.getStatement()), out(cond, FlowLabels.NEXT), push(frame, frames)), cond);
-    return concat(out(cond, FlowLabels.FALSE), asm.collected(frame.id()));
+        stmt(child(path, t.getStatement()), out(cond, EdgeLabel.NEXT), push(frame, frames)), cond);
+    return concat(out(cond, EdgeLabel.FALSE), asm.collected(frame.id()));
   }
 
   private List<Pending> synchronizedBlock(
@@ -548,13 +555,13 @@ final class MethodBuild {
     List<ResolvedCall> calls = resolver.callsIn(child(path, t.getExpression()), Set.of());
     int id = raisingNode(NodeKind.STMT, span, spans.label(span), calls, List.of(), frames, false);
     asm.link(in, id);
-    return stmt(child(path, t.getBlock()), out(id, FlowLabels.NONE), frames);
+    return stmt(child(path, t.getBlock()), out(id, EdgeLabel.SEQUENTIAL), frames);
   }
 
   private List<Pending> returnStatement(TreePath path, List<Pending> in, List<Frame> frames) {
     int id = expressionNode(NodeKind.RETURN, path, List.of(), in, frames);
     route(
-        out(id, FlowLabels.NONE),
+        out(id, EdgeLabel.SEQUENTIAL),
         frames,
         new Jump(Continuation.RETURN, RETURN_KEY, f -> false, pending -> asm.link(pending, exit)));
     return List.of();
@@ -577,7 +584,7 @@ final class MethodBuild {
         .ifPresent(
             target ->
                 route(
-                    out(id, FlowLabels.NONE),
+                    out(id, EdgeLabel.SEQUENTIAL),
                     frames,
                     new Jump(
                         Continuation.BREAK,
@@ -608,7 +615,7 @@ final class MethodBuild {
         .ifPresent(
             target ->
                 route(
-                    out(id, FlowLabels.NONE),
+                    out(id, EdgeLabel.SEQUENTIAL),
                     frames,
                     new Jump(
                         Continuation.CONTINUE,
@@ -634,8 +641,8 @@ final class MethodBuild {
             List.of(exceptions.assertionError()),
             frames,
             false);
-    asm.link(out(cond, FlowLabels.FALSE), failure);
-    return out(cond, FlowLabels.TRUE);
+    asm.link(out(cond, EdgeLabel.FALSE), failure);
+    return out(cond, EdgeLabel.TRUE);
   }
 
   // ── nodes ──────────────────────────────────────────────────────────────────
@@ -719,8 +726,8 @@ final class MethodBuild {
             .distinct()
             .toList();
     int id = asm.add(kind, span, text, calls, raises, synthetic, Continuation.NONE);
-    declared.forEach(t -> routeException(out(id, FlowLabels.NONE), t, frames, true));
-    baseline.forEach(t -> routeException(out(id, FlowLabels.NONE), t, frames, false));
+    declared.forEach(t -> routeException(out(id, EdgeLabel.SEQUENTIAL), t, frames, true));
+    baseline.forEach(t -> routeException(out(id, EdgeLabel.SEQUENTIAL), t, frames, false));
     return id;
   }
 
@@ -766,7 +773,7 @@ final class MethodBuild {
   void routeException(List<Pending> in, TypeMirror type, List<Frame> frames, boolean escapes) {
     if (frames.isEmpty()) {
       if (escapes) {
-        asm.link(relabel(in, FlowLabels.THROW), exit);
+        asm.link(relabel(in, EdgeLabel.THROW), exit);
       }
       return;
     }
@@ -780,7 +787,7 @@ final class MethodBuild {
         .ifPresentOrElse(
             build ->
                 throughForType(
-                    relabel(in, FlowLabels.EXCEPTION_PREFIX + typeName),
+                    relabel(in, new EdgeLabel(EdgeCategory.EXCEPTION, typeName)),
                     head.id() + "|" + EXCEPTION_KEY,
                     typeName,
                     build,
@@ -815,7 +822,9 @@ final class MethodBuild {
   }
 
   private void linkHandler(List<Pending> in, TypeMirror caughtAs, Handler handler) {
-    asm.link(relabel(in, FlowLabels.EXCEPTION_PREFIX + exceptions.name(caughtAs)), handler.entry());
+    asm.link(
+        relabel(in, new EdgeLabel(EdgeCategory.EXCEPTION, exceptions.name(caughtAs))),
+        handler.entry());
   }
 
   /** One exception cleanup copy per frame, routed onward once per exception type reaching it. */
@@ -881,7 +890,7 @@ final class MethodBuild {
     return Stream.concat(Stream.of(frame), frames.stream()).toList();
   }
 
-  List<Pending> out(int node, String label) {
+  List<Pending> out(int node, EdgeLabel label) {
     return List.of(new Pending(node, label));
   }
 
@@ -889,7 +898,7 @@ final class MethodBuild {
     return Stream.concat(first.stream(), second.stream()).toList();
   }
 
-  List<Pending> relabel(List<Pending> in, String label) {
+  List<Pending> relabel(List<Pending> in, EdgeLabel label) {
     return in.stream().map(p -> new Pending(p.from(), label)).toList();
   }
 

@@ -35,6 +35,19 @@ class EdgeKind(Enum):
     RETURN = "return"
 
 
+class EdgeCategory(Enum):
+    SEQUENTIAL = "sequential"
+    TRUE = "true"
+    FALSE = "false"
+    NEXT = "next"
+    CASE = "case"
+    DEFAULT = "default"
+    EXCEPTION = "exception"
+    THROW = "throw"
+    CALL = "call"
+    RETURN = "return"
+
+
 class XcfgNode(TypedDict):
     id: str
     kind: str
@@ -43,7 +56,9 @@ class XcfgNode(TypedDict):
     text: NotRequired[str]
 
 
-XcfgEdge = TypedDict("XcfgEdge", {"from": str, "to": str, "kind": str, "label": str})
+XcfgEdge = TypedDict(
+    "XcfgEdge", {"from": str, "to": str, "kind": str, "category": str, "detail": str}
+)
 
 
 class XcfgGraph(TypedDict):
@@ -63,8 +78,7 @@ EDGE_STYLES: dict[EdgeKind, str] = {
     EdgeKind.CALL: "color=red, style=dashed",
     EdgeKind.RETURN: "color=grey, style=dotted",
 }
-EXCEPTION_PREFIX = "exc:"
-THROW_LABEL = "throw"
+EXCEPTIONAL = frozenset({EdgeCategory.EXCEPTION, EdgeCategory.THROW})
 EXCEPTION_STYLE = "color=orange"
 HEADER = ["digraph xcfg {", '  node [fontname="monospace", fontsize=10];']
 
@@ -84,20 +98,31 @@ def node_statement(node: XcfgNode) -> str:
     return f'  "{node["id"]}" [shape={shape}, label="{escape(label)}"];'
 
 
-def _is_exceptional(label: str) -> bool:
-    return label.startswith(EXCEPTION_PREFIX) or label == THROW_LABEL
+def edge_label(category: EdgeCategory, detail: str) -> str:
+    """The compact notation drawn on an edge: T, F, next, case <labels>, exc:<type>, ..."""
+    match category:
+        case EdgeCategory.TRUE:
+            return "T"
+        case EdgeCategory.FALSE:
+            return "F"
+        case EdgeCategory.NEXT | EdgeCategory.DEFAULT | EdgeCategory.THROW:
+            return category.value
+        case EdgeCategory.CASE:
+            return f"case {detail}"
+        case EdgeCategory.EXCEPTION:
+            return f"exc:{detail}"
+        case _:
+            return ""
 
 
 def edge_statement(edge: XcfgEdge) -> str:
-    label = edge["label"]
+    category = EdgeCategory(edge["category"])
+    kind = EdgeKind(edge["kind"])
+    label = edge_label(category, edge["detail"])
     attributes = [
         *([f'label="{escape(label)}"'] if label else []),
-        *([EXCEPTION_STYLE] if _is_exceptional(label) else []),
-        *(
-            [EDGE_STYLES[EdgeKind(edge["kind"])]]
-            if EdgeKind(edge["kind"]) in EDGE_STYLES
-            else []
-        ),
+        *([EXCEPTION_STYLE] if category in EXCEPTIONAL else []),
+        *([EDGE_STYLES[kind]] if kind in EDGE_STYLES else []),
     ]
     suffix = f' [{", ".join(attributes)}]' if attributes else ""
     return f'  "{edge["from"]}" -> "{edge["to"]}"{suffix};'

@@ -40,7 +40,7 @@ final class Assembly {
 
   List<Pending> link(List<Pending> from, int to) {
     from.forEach(p -> edges.add(new FlowEdge(p.from(), to, p.label())));
-    return List.of(new Pending(to, FlowLabels.NONE));
+    return List.of(new Pending(to, EdgeLabel.SEQUENTIAL));
   }
 
   int newFrameId() {

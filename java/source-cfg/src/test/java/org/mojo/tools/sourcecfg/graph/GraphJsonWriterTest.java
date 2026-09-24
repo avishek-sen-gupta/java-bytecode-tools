@@ -72,11 +72,48 @@ class GraphJsonWriterTest {
             .filter(e -> e.get("to").asText().equals("o0"))
             .findFirst()
             .orElseThrow();
+    assertEquals(List.of("from", "to", "kind", "category", "detail"), fieldNames(callEdge));
     assertEquals(
-        List.of("m0:n2", "call", ""),
+        java.util.Set.of("return"),
+        StreamSupport.stream(json.get("edges").spliterator(), false)
+            .filter(e -> e.get("kind").asText().equals("return"))
+            .map(e -> e.get("category").asText())
+            .collect(java.util.stream.Collectors.toSet()));
+    assertEquals(
+        List.of("m0:n2", "call", "call", ""),
         List.of(
             callEdge.get("from").asText(),
             callEdge.get("kind").asText(),
-            callEdge.get("label").asText()));
+            callEdge.get("category").asText(),
+            callEdge.get("detail").asText()));
+  }
+
+  @Test
+  void flowEdgesCarryATypedCategoryAndDetail() throws Exception {
+    ProgramGraph graph = new ProgramFixture("program").graph("demo.App#branch");
+    JsonNode json = mapper.readTree(new GraphJsonWriter(mapper).toJson(graph));
+    List<JsonNode> edges = StreamSupport.stream(json.get("edges").spliterator(), false).toList();
+
+    assertEquals(
+        java.util.Set.of(
+            "flow sequential ",
+            "flow true ",
+            "flow false ",
+            "flow case 1, 2",
+            "flow default ",
+            "flow exception java.lang.NumberFormatException",
+            "call call "),
+        edges.stream()
+            .map(
+                e ->
+                    e.get("kind").asText()
+                        + " "
+                        + e.get("category").asText()
+                        + " "
+                        + e.get("detail").asText())
+            .collect(java.util.stream.Collectors.toSet()));
+    assertEquals(
+        java.util.Set.of(List.of("from", "to", "kind", "category", "detail")),
+        edges.stream().map(this::fieldNames).collect(java.util.stream.Collectors.toSet()));
   }
 }

@@ -11,4 +11,20 @@ class App {
   int fact(int n) {
     return n <= 1 ? 1 : n * fact(n - 1);
   }
+
+  int branch(int x) {
+    try {
+      if (x > 0) {
+        return Integer.parseInt("1");
+      }
+    } catch (NumberFormatException e) {
+      return -1;
+    }
+    switch (x) {
+      case 1, 2:
+        return 1;
+      default:
+        return 0;
+    }
+  }
 }

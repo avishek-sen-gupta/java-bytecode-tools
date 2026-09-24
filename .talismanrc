@@ -135,3 +135,5 @@ fileignoreconfig:
     checksum: 8f013887ce5a3b31de78482b613e032e692c077570cee9cb394547122f174ab9
   - filename: spikes/src-xcfg/SrcXcfgSpike.java
     checksum: 30b1af82af9bca4ab2cdb5c70cef5db7fdad55327f813536b9f954bab6053170
+  - filename: docs/superpowers/plans/2026-09-24-src-xcfg.md
+    checksum: 0b01a1016e7ca71ea6ed81877c631b082925ae746193bf5258bddfae0a6af4f1

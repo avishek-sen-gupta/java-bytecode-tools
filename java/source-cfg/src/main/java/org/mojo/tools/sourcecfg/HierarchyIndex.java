@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
@@ -36,7 +35,7 @@ public final class HierarchyIndex {
     this.concreteSubtypes =
         declared.stream()
             .filter(this::isConcrete)
-            .flatMap(c -> supertypes(c.asType()).map(s -> Map.entry(namer.typeName(s), c)))
+            .flatMap(c -> supertypeNames(c.asType()).stream().map(s -> Map.entry(s, c)))
             .collect(
                 Collectors.groupingBy(
                     Map.Entry::getKey,
@@ -65,9 +64,17 @@ public final class HierarchyIndex {
         && !type.getModifiers().contains(Modifier.ABSTRACT);
   }
 
-  private Stream<TypeMirror> supertypes(TypeMirror type) {
-    return Stream.concat(
-        Stream.of(type), types.directSupertypes(type).stream().flatMap(this::supertypes));
+  private Set<String> supertypeNames(TypeMirror type) {
+    Set<String> seen = new LinkedHashSet<>();
+    collectSupertypes(type, seen);
+    return seen;
+  }
+
+  /** Visits each supertype once: interface diamonds make the path count exponential in depth. */
+  private void collectSupertypes(TypeMirror type, Set<String> seen) {
+    if (seen.add(namer.typeName(type))) {
+      types.directSupertypes(type).forEach(s -> collectSupertypes(s, seen));
+    }
   }
 
   private List<TypeElement> declaredTypes(Trees trees, AttributedSources sources) {

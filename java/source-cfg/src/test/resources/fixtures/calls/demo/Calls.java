@@ -112,6 +112,14 @@ class Calls {
     try (Box b = new Box()) {}
   }
 
+  <T extends Object & Iterable<String>> void boundedLoop(T t) {
+    for (String s : t) {}
+  }
+
+  <R extends Object & AutoCloseable> void boundedResource(R r) throws Exception {
+    try (r) {}
+  }
+
   void io() throws java.io.IOException {}
 
   void callsIo() throws java.io.IOException {

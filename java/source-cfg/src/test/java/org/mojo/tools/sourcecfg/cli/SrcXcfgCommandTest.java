@@ -71,6 +71,31 @@ class SrcXcfgCommandTest {
   }
 
   @Test
+  void allowErrorsSurvivesUnresolvedResourcesAndStrayJumps() {
+    Run resource =
+        run(
+            "--src",
+            dir("broken"),
+            "--root",
+            "demo.Broken#resource",
+            "--output",
+            tmp.resolve("r.json").toString(),
+            "--allow-errors");
+    Run stray =
+        run(
+            "--src",
+            dir("broken"),
+            "--root",
+            "demo.Broken#stray",
+            "--output",
+            tmp.resolve("s.json").toString(),
+            "--allow-errors");
+
+    assertEquals(0, resource.exit(), resource.err());
+    assertEquals(0, stray.exit(), stray.err());
+  }
+
+  @Test
   void aRootWithNoSourceIsAUsageError() {
     Run run = run("--src", dir("program"), "--root", "demo.App#nope");
 

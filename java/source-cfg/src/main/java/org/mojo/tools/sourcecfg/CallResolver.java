@@ -27,8 +27,10 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
+import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
@@ -105,23 +107,14 @@ public final class CallResolver {
   }
 
   public List<ResolvedCall> iteratorCalls(TreePath iterable) {
-    TypeMirror type = types.erasure(trees.getTypeMirror(iterable));
-    if (type.getKind() != TypeKind.DECLARED) {
-      return List.of();
-    }
-    ExecutableElement iterator = member(type, ITERATOR);
-    TypeMirror iteratorType =
-        types.erasure(
-            ((ExecutableType) types.asMemberOf((DeclaredType) type, iterator)).getReturnType());
-    return List.of(
-        implicit(iterator, type),
-        implicit(member(iteratorType, HAS_NEXT), iteratorType),
-        implicit(member(iteratorType, NEXT), iteratorType));
+    return memberOf(trees.getTypeMirror(iterable), ITERATOR).map(this::iteration).orElse(List.of());
   }
 
+  /** Unresolved when javac could not type the resource (only possible with --allow-errors). */
   public ResolvedCall closeCall(TreePath resource) {
-    TypeMirror type = types.erasure(trees.getTypeMirror(resource));
-    return implicit(member(type, CLOSE), type);
+    return memberOf(trees.getTypeMirror(resource), CLOSE)
+        .map(this::implicit)
+        .orElseGet(() -> unresolved(resource.getLeaf()));
   }
 
   public TypeMirror typeOf(TreePath expression) {
@@ -166,6 +159,22 @@ public final class CallResolver {
                     List.of(),
                     false))
         .orElseGet(() -> unresolved(tree));
+  }
+
+  private record Member(ExecutableElement method, DeclaredType receiver) {}
+
+  private List<ResolvedCall> iteration(Member iterator) {
+    TypeMirror iteratorType =
+        ((ExecutableType) types.asMemberOf(iterator.receiver(), iterator.method())).getReturnType();
+    return Stream.of(
+            Optional.of(iterator), memberOf(iteratorType, HAS_NEXT), memberOf(iteratorType, NEXT))
+        .flatMap(Optional::stream)
+        .map(this::implicit)
+        .toList();
+  }
+
+  private ResolvedCall implicit(Member member) {
+    return implicit(member.method(), member.receiver());
   }
 
   private ResolvedCall implicit(ExecutableElement method, TypeMirror receiver) {
@@ -249,9 +258,30 @@ public final class CallResolver {
         .findFirst();
   }
 
-  /** The no-argument member named {@code name} that no other visible member overrides. */
-  private ExecutableElement member(TypeMirror type, String name) {
-    TypeElement element = (TypeElement) types.asElement(type);
+  /**
+   * The no-argument member named {@code name}, looked up through type-variable bounds and
+   * intersection components (the erasure of {@code T extends Object & Iterable<X>} is Object).
+   */
+  private Optional<Member> memberOf(TypeMirror type, String name) {
+    return declaredCandidates(type).stream()
+        .flatMap(t -> mostSpecific(t, name).map(m -> new Member(m, t)).stream())
+        .findFirst();
+  }
+
+  private List<DeclaredType> declaredCandidates(TypeMirror type) {
+    return switch (type.getKind()) {
+      case DECLARED -> List.of((DeclaredType) types.erasure(type));
+      case TYPEVAR -> declaredCandidates(((TypeVariable) type).getUpperBound());
+      case INTERSECTION ->
+          ((IntersectionType) type)
+              .getBounds().stream().flatMap(b -> declaredCandidates(b).stream()).toList();
+      default -> List.of();
+    };
+  }
+
+  /** Among same-named members, the one no other visible member overrides. */
+  private Optional<ExecutableElement> mostSpecific(DeclaredType type, String name) {
+    TypeElement element = (TypeElement) type.asElement();
     List<ExecutableElement> candidates =
         ElementFilter.methodsIn(elements.getAllMembers(element)).stream()
             .filter(m -> m.getSimpleName().contentEquals(name) && m.getParameters().isEmpty())
@@ -259,8 +289,7 @@ public final class CallResolver {
     return candidates.stream()
         .filter(
             m -> candidates.stream().noneMatch(o -> o != m && elements.overrides(o, m, element)))
-        .findFirst()
-        .orElseThrow();
+        .findFirst();
   }
 
   private boolean superQualified(ExpressionTree select) {

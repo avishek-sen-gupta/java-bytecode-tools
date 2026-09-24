@@ -28,8 +28,9 @@ node is a line of code you can point at.
 | `--output FILE` | no | JSON output (stdout when omitted) |
 | `--allow-errors` | no | Build even if the sources do not compile |
 
-JVM options come from `SRC_XCFG_JAVA_OPTS` (default `-Xmx8g`): javac holds every attributed tree in
-memory, so raise it for a large codebase.
+JVM options come from `SRC_XCFG_JAVA_OPTS` (default `-Xmx8g -Xss64m`): javac holds every attributed
+tree in memory, so raise `-Xmx` for a large codebase; the large stack is for generated code, whose
+else-if chains run to thousands of arms (javac and the CFG builder both recurse once per arm).
 
 ## What to pass as source
 
@@ -44,7 +45,8 @@ are included**:
   copies of the same class ("duplicate class" errors).
 
 `--src-root /path/to/repo` does exactly that for standard layouts: one `src/main/java` per module,
-main code only. Add non-standard roots (`src/`, `JavaSource/`, generated sources) with `--src`.
+main code only. `module-info.java` files are always skipped: compilation is classpath-mode, and
+several module declarations cannot share one javac run. Add non-standard roots (`src/`, `JavaSource/`, generated sources) with `--src`.
 
 Only code passed as source gets a CFG. A module present only as a JAR comes out as opaque nodes.
 

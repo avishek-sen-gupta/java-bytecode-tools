@@ -80,6 +80,30 @@ class TryCfgTest {
   }
 
   @Test
+  void noCleanupCopyIsBuiltForAPathThatCannotHappen() {
+    assertEquals(
+        Set.of(
+            "ENTRY -> return 1;",
+            "return 1; -> finally[return]",
+            "finally[return] -> c();",
+            "c(); -> EXIT"),
+        edges("alwaysReturns"));
+    assertEquals(
+        Set.of(
+            "ENTRY -> throw new IllegalStateException();",
+            "throw new IllegalStateException(); -exc:java.lang.IllegalStateException->"
+                + " finally[exception]",
+            "throw new IllegalStateException(); -exc:java.lang.RuntimeException->"
+                + " finally[exception]",
+            "throw new IllegalStateException(); -exc:java.lang.Error-> finally[exception]",
+            "finally[exception] -> return 1;",
+            "return 1; -> finally[return]",
+            "finally[return] -> c();",
+            "c(); -> EXIT"),
+        edges("swallowed"));
+  }
+
+  @Test
   void resourcesCloseOnEveryPathBeforeCatchesRun() {
     assertEquals(
         Set.of(

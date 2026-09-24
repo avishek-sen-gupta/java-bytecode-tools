@@ -92,9 +92,7 @@ public final class SignatureNamer {
     if (owner.getKind() == ElementKind.ENUM) {
       return ENUM_PARAMETERS;
     }
-    return hasEnclosingInstance(owner)
-        ? List.of(binaryName(enclosingClass(trees.getPath(owner))))
-        : List.of();
+    return hasEnclosingInstance(owner) ? List.of(binaryName(enclosingType(owner))) : List.of();
   }
 
   private boolean hasEnclosingInstance(TypeElement owner) {
@@ -106,6 +104,13 @@ public final class SignatureNamer {
       case LOCAL, ANONYMOUS -> !inStaticContext(trees.getPath(owner).getParentPath());
       default -> false;
     };
+  }
+
+  /** A member class may come from a classpath jar, with no tree; local and anonymous never do. */
+  private TypeElement enclosingType(TypeElement owner) {
+    return owner.getNestingKind() == NestingKind.MEMBER
+        ? (TypeElement) owner.getEnclosingElement()
+        : enclosingClass(trees.getPath(owner));
   }
 
   private TypeElement enclosingClass(TreePath classPath) {

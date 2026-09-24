@@ -29,6 +29,7 @@ class SourceDiscoveryTest {
     Path b = touch("b/src/main/java/y/B.java");
     touch("other/Z.java");
     touch("a/src/main/java/x/notes.txt");
+    touch("a/src/main/java/module-info.java");
 
     assertEquals(List.of(a, b), discovery.javaFiles(List.of(), List.of(tmp)));
   }

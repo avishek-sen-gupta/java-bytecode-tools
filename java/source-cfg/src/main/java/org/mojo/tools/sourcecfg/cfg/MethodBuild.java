@@ -268,20 +268,19 @@ final class MethodBuild {
 
   private List<Pending> yieldStatement(TreePath path, List<Pending> in, List<Frame> frames) {
     int id = expressionNode(NodeKind.YIELD, path, List.of(), in, frames);
-    YieldFrame target =
-        frames.stream()
-            .filter(YieldFrame.class::isInstance)
-            .map(YieldFrame.class::cast)
-            .findFirst()
-            .orElseThrow();
-    route(
-        out(id, FlowLabels.NONE),
-        frames,
-        new Jump(
-            Continuation.YIELD,
-            "yield:" + target.id(),
-            f -> f.id() == target.id(),
-            pending -> asm.collect(target.id(), pending)));
+    frames.stream()
+        .filter(YieldFrame.class::isInstance)
+        .findFirst()
+        .ifPresent(
+            target ->
+                route(
+                    out(id, FlowLabels.NONE),
+                    frames,
+                    new Jump(
+                        Continuation.YIELD,
+                        "yield:" + target.id(),
+                        f -> f.id() == target.id(),
+                        pending -> asm.collect(target.id(), pending))));
     return List.of();
   }
 
@@ -309,7 +308,9 @@ final class MethodBuild {
             .flatMap(List::stream)
             .toList();
     List<Pending> normal = concat(bodyOut, catchOut);
-    return hasFinally ? afterCleanup(normal, finallyCopy(tryFrame, Continuation.NORMAL)) : normal;
+    return hasFinally
+        ? afterCleanup(normal, () -> finallyCopy(tryFrame, Continuation.NORMAL))
+        : normal;
   }
 
   private Handler handler(TreePath catchPath) {
@@ -353,7 +354,7 @@ final class MethodBuild {
     List<Pending> body = stmt(child(path, t.getBlock()), opened.pending(), bodyFrames);
     return opened.closers().isEmpty()
         ? body
-        : afterCleanup(body, closeCopy((ResourceFrame) bodyFrames.get(0)));
+        : afterCleanup(body, () -> closeCopy((ResourceFrame) bodyFrames.get(0)));
   }
 
   private ResourceFlow open(TreePath resource, ResourceFlow acc, List<Frame> frames) {
@@ -380,7 +381,12 @@ final class MethodBuild {
         : spans.of(unit, resource.getLeaf()).source();
   }
 
-  private List<Pending> afterCleanup(List<Pending> in, Cleanup cleanup) {
+  /** Nothing completes normally into it (every path returned or threw): build no copy at all. */
+  private List<Pending> afterCleanup(List<Pending> in, Supplier<Cleanup> build) {
+    if (in.isEmpty()) {
+      return List.of();
+    }
+    Cleanup cleanup = build.get();
     asm.link(in, cleanup.entry());
     return cleanup.exits();
   }
@@ -565,15 +571,19 @@ final class MethodBuild {
       TreePath path, BreakTree t, List<Pending> in, List<Frame> frames) {
     int id = expressionNode(NodeKind.BREAK, path, List.of(), in, frames);
     String label = labelOf(t.getLabel());
-    Frame target = frames.stream().filter(f -> breaksTo(f, label)).findFirst().orElseThrow();
-    route(
-        out(id, FlowLabels.NONE),
-        frames,
-        new Jump(
-            Continuation.BREAK,
-            "break:" + target.id(),
-            f -> f.id() == target.id(),
-            pending -> asm.collect(target.id(), pending)));
+    frames.stream()
+        .filter(f -> breaksTo(f, label))
+        .findFirst()
+        .ifPresent(
+            target ->
+                route(
+                    out(id, FlowLabels.NONE),
+                    frames,
+                    new Jump(
+                        Continuation.BREAK,
+                        "break:" + target.id(),
+                        f -> f.id() == target.id(),
+                        pending -> asm.collect(target.id(), pending))));
     return List.of();
   }
 
@@ -590,21 +600,21 @@ final class MethodBuild {
       TreePath path, ContinueTree t, List<Pending> in, List<Frame> frames) {
     int id = expressionNode(NodeKind.CONTINUE, path, List.of(), in, frames);
     String label = labelOf(t.getLabel());
-    LoopFrame target =
-        frames.stream()
-            .filter(LoopFrame.class::isInstance)
-            .map(LoopFrame.class::cast)
-            .filter(loop -> label.isEmpty() || label.equals(loop.label()))
-            .findFirst()
-            .orElseThrow();
-    route(
-        out(id, FlowLabels.NONE),
-        frames,
-        new Jump(
-            Continuation.CONTINUE,
-            "continue:" + target.id(),
-            f -> f.id() == target.id(),
-            pending -> asm.link(pending, target.continueTarget())));
+    frames.stream()
+        .filter(LoopFrame.class::isInstance)
+        .map(LoopFrame.class::cast)
+        .filter(loop -> label.isEmpty() || label.equals(loop.label()))
+        .findFirst()
+        .ifPresent(
+            target ->
+                route(
+                    out(id, FlowLabels.NONE),
+                    frames,
+                    new Jump(
+                        Continuation.CONTINUE,
+                        "continue:" + target.id(),
+                        f -> f.id() == target.id(),
+                        pending -> asm.link(pending, target.continueTarget()))));
     return List.of();
   }
 
@@ -815,6 +825,9 @@ final class MethodBuild {
       String typeName,
       Supplier<Cleanup> build,
       Consumer<List<Pending>> onward) {
+    if (in.isEmpty()) {
+      return;
+    }
     Cleanup cleanup = asm.cleanup(key).orElseGet(() -> asm.remember(key, build.get()));
     asm.link(in, cleanup.entry());
     if (asm.firstRoute(key + "|" + typeName)) {

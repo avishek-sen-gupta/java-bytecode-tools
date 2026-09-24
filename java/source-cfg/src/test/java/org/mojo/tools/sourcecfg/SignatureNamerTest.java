@@ -153,6 +153,37 @@ class SignatureNamerTest {
   }
 
   @Test
+  void libraryInnerClassConstructorTakesItsEnclosingInstance(@TempDir Path tmp) throws Exception {
+    java.nio.file.Path lib = tmp.resolve("lib/libp/Outer.java");
+    java.nio.file.Files.createDirectories(lib.getParent());
+    java.nio.file.Files.writeString(
+        lib, "package libp; public class Outer { public class Inner {} }");
+    java.nio.file.Path user = tmp.resolve("src/demo/U.java");
+    java.nio.file.Files.createDirectories(user.getParent());
+    java.nio.file.Files.writeString(
+        user, "package demo; class U { Object f(libp.Outer o) { return o.new Inner(); } }");
+    Path libClasses = tmp.resolve("classes");
+    assertEquals(
+        0,
+        ToolProvider.getSystemJavaCompiler()
+            .run(null, null, null, "-d", libClasses.toString(), lib.toString()));
+    AttributedSources withLibrary =
+        new SourceModel(ToolProvider.getSystemJavaCompiler())
+            .compile(
+                List.of(user),
+                List.of(libClasses.toString()),
+                java.nio.charset.StandardCharsets.UTF_8);
+    ExecutableElement constructor =
+        javax.lang.model.util.ElementFilter.constructorsIn(
+                withLibrary.elements().getTypeElement("libp.Outer.Inner").getEnclosedElements())
+            .get(0);
+
+    assertEquals(
+        "<libp.Outer$Inner: void <init>(libp.Outer)>",
+        new SignatureNamer(withLibrary).of(constructor).value());
+  }
+
+  @Test
   void classInitializerSignature() {
     assertEquals(
         new MethodSignature("<demo.Sigs: void <clinit>()>", false),

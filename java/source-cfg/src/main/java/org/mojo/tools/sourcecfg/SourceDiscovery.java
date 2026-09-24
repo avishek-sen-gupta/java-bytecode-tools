@@ -15,10 +15,14 @@ public final class SourceDiscovery {
   private static final String JAVA_SUFFIX = ".java";
   private static final String JAR_SUFFIX = ".jar";
 
+  /** Compilation is classpath-mode; several module declarations cannot share one javac run. */
+  private static final String MODULE_INFO = "module-info.java";
+
   public List<Path> javaFiles(List<Path> srcDirs, List<Path> srcRoots) {
     Stream<Path> dirs =
         Stream.concat(srcDirs.stream(), srcRoots.stream().flatMap(this::mainJavaDirsUnder));
     return dirs.flatMap(dir -> filesEndingWith(dir, JAVA_SUFFIX))
+        .filter(p -> !p.getFileName().toString().equals(MODULE_INFO))
         .map(p -> p.toAbsolutePath().normalize())
         .distinct()
         .sorted()

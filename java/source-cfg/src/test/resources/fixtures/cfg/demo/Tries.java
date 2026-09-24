@@ -47,6 +47,26 @@ class Tries {
     }
   }
 
+  int alwaysReturns() {
+    try {
+      return 1;
+    } finally {
+      c();
+    }
+  }
+
+  int swallowed() {
+    try {
+      try {
+        throw new IllegalStateException();
+      } finally {
+        return 1;
+      }
+    } finally {
+      c();
+    }
+  }
+
   void resources() {
     try (StringReader r = new StringReader("x")) {
       a();

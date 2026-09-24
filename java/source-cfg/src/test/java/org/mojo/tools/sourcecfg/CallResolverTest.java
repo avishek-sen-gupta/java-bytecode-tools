@@ -163,6 +163,24 @@ class CallResolverTest {
   }
 
   @Test
+  void implicitCallsOnIntersectionBoundsResolveThroughTheBound() {
+    TreePath loop = firstStatement("demo.Calls#boundedLoop");
+    TreePath iterable = new TreePath(loop, ((EnhancedForLoopTree) loop.getLeaf()).getExpression());
+    TreePath attempt = firstStatement("demo.Calls#boundedResource");
+    TreePath resource = new TreePath(attempt, ((TryTree) attempt.getLeaf()).getResources().get(0));
+
+    assertEquals(
+        List.of(
+            "<java.lang.Iterable: java.util.Iterator iterator()>",
+            "<java.util.Iterator: boolean hasNext()>",
+            "<java.util.Iterator: java.lang.Object next()>"),
+        resolver.iteratorCalls(iterable).stream().map(c -> c.staticTarget().value()).toList());
+    assertEquals(
+        "<java.lang.AutoCloseable: void close()>",
+        resolver.closeCall(resource).staticTarget().value());
+  }
+
+  @Test
   void declaredExceptionsAreCarried() {
     assertEquals(
         List.of("java.io.IOException"),

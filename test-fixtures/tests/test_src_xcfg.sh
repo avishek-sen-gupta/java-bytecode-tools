@@ -79,4 +79,22 @@ else
     fail "src-xcfg-to-dot failed on real src-xcfg output" "$OUT/xcfg/1.json"
 fi
 
+
+# Generated dispatch code has else-if chains thousands of arms long; javac compiles them, and so
+# must src-xcfg with its launcher defaults (both recurse once per arm).
+mkdir -p "$OUT/chain/demo"
+python3 - "$OUT/chain/demo/Chain.java" <<'EOF'
+import sys
+
+arms = "\n".join(f"    else if (x == {i}) {{ y = {i}; }}" for i in range(1, 3000))
+source = f"package demo;\nclass Chain {{\n  int f(int x) {{\n    int y = 0;\n    if (x == 0) {{ y = -1; }}\n{arms}\n    return y;\n  }}\n}}\n"
+open(sys.argv[1], "w").write(source)
+EOF
+if "$X" --src "$OUT/chain" --root 'demo.Chain#f' --output "$OUT/chain.json" 2>"$OUT/chain-err.txt"; then
+    pass "a 3000-arm else-if chain builds with the launcher defaults"
+else
+    fail "a 3000-arm else-if chain fails with the launcher defaults" \
+        "$(grep -m1 -i -e overflow -e exception "$OUT/chain-err.txt")"
+fi
+
 report

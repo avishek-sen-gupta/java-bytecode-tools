@@ -159,3 +159,5 @@ fileignoreconfig:
     checksum: 515292d4dd8ed211cbc0e5f7568264ef00b284bbb8d13688dace8a14f44f6e16
   - filename: docs/design/flow-explainer/mockups.html
     checksum: 4307ce8c767db9091f0e44524048a9cefad42df087f4a3910c2ff299853d052e
+  - filename: python/org/mojo/tools/flow_explain/structure.py
+    checksum: e4a7b17176d6b41026037bbae1eb75db79c0c1ce43c6e93b7ae65f22215d33d5

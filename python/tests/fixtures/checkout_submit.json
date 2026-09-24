@@ -1,0 +1,4332 @@
+{
+  "root": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+  "nodes": [
+    {
+      "id": "m0:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 33,
+      "endLine": 33,
+      "text": "public String submit(String orderId, String cardToken)",
+      "source": "public String submit(String orderId, String cardToken)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m0:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 53,
+      "endLine": 53,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m0:n2",
+      "kind": "stmt",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 34,
+      "endLine": 34,
+      "text": "Order order = orders.find(orderId);",
+      "source": "Order order = orders.find(orderId);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.OrderService: com.example.checkout.orders.Order find(java.lang.String)>",
+          "targets": [
+            "<com.example.checkout.orders.OrderService: com.example.checkout.orders.Order find(java.lang.String)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m0:n3",
+      "kind": "cond",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 35,
+      "endLine": 35,
+      "text": "if (order == null)",
+      "source": "(order == null)",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m0:n4",
+      "kind": "return",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 36,
+      "endLine": 36,
+      "text": "return \"NOT_FOUND\";",
+      "source": "return \"NOT_FOUND\";",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m0:n5",
+      "kind": "stmt",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 38,
+      "endLine": 38,
+      "text": "int backOrdered = inventory.reserve(order);",
+      "source": "int backOrdered = inventory.reserve(order);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.inventory.InventoryService: int reserve(com.example.checkout.orders.Order)>",
+          "targets": [
+            "<com.example.checkout.inventory.InventoryService: int reserve(com.example.checkout.orders.Order)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m0:n6",
+      "kind": "cond",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 39,
+      "endLine": 39,
+      "text": "if (backOrdered > 0 && !order.acceptsBackOrder())",
+      "source": "(backOrdered > 0 && !order.acceptsBackOrder())",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: boolean acceptsBackOrder()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: boolean acceptsBackOrder()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m0:n7",
+      "kind": "stmt",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 40,
+      "endLine": 40,
+      "text": "inventory.release(order);",
+      "source": "inventory.release(order);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.inventory.InventoryService: void release(com.example.checkout.orders.Order)>",
+          "targets": [
+            "<com.example.checkout.inventory.InventoryService: void release(com.example.checkout.orders.Order)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m0:n8",
+      "kind": "return",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 41,
+      "endLine": 41,
+      "text": "return \"OUT_OF_STOCK\";",
+      "source": "return \"OUT_OF_STOCK\";",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m0:n9",
+      "kind": "stmt",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 43,
+      "endLine": 43,
+      "text": "Delivery delivery = shipping.choose(order);",
+      "source": "Delivery delivery = shipping.choose(order);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.pricing.ShippingPolicy: com.example.checkout.pricing.Delivery choose(com.example.checkout.orders.Order)>",
+          "targets": [
+            "<com.example.checkout.pricing.ShippingPolicy: com.example.checkout.pricing.Delivery choose(com.example.checkout.orders.Order)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m0:n10",
+      "kind": "catch",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 46,
+      "endLine": 46,
+      "text": "catch (PaymentDeclinedException e)",
+      "source": "catch (PaymentDeclinedException e)",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m0:n11",
+      "kind": "stmt",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 45,
+      "endLine": 45,
+      "text": "payments.charge(order, cardToken, delivery);",
+      "source": "payments.charge(order, cardToken, delivery);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.payments.PaymentService: void charge(com.example.checkout.orders.Order,java.lang.String,com.example.checkout.pricing.Delivery)>",
+          "targets": [
+            "<com.example.checkout.payments.PaymentService: void charge(com.example.checkout.orders.Order,java.lang.String,com.example.checkout.pricing.Delivery)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "com.example.checkout.payments.PaymentDeclinedException",
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m0:n12",
+      "kind": "stmt",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 47,
+      "endLine": 47,
+      "text": "inventory.release(order);",
+      "source": "inventory.release(order);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.inventory.InventoryService: void release(com.example.checkout.orders.Order)>",
+          "targets": [
+            "<com.example.checkout.inventory.InventoryService: void release(com.example.checkout.orders.Order)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m0:n13",
+      "kind": "return",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 48,
+      "endLine": 48,
+      "text": "return \"PAYMENT_DECLINED\";",
+      "source": "return \"PAYMENT_DECLINED\";",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m0:n14",
+      "kind": "stmt",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 50,
+      "endLine": 50,
+      "text": "orders.confirm(order);",
+      "source": "orders.confirm(order);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.OrderService: void confirm(com.example.checkout.orders.Order)>",
+          "targets": [
+            "<com.example.checkout.orders.OrderService: void confirm(com.example.checkout.orders.Order)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m0:n15",
+      "kind": "stmt",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 51,
+      "endLine": 51,
+      "text": "notifier.sendReceipt(order);",
+      "source": "notifier.sendReceipt(order);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.notify.Notifier: void sendReceipt(com.example.checkout.orders.Order)>",
+          "targets": [
+            "<com.example.checkout.notify.Notifier: void sendReceipt(com.example.checkout.orders.Order)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m0:n16",
+      "kind": "return",
+      "method": "<com.example.checkout.web.CheckoutController: java.lang.String submit(java.lang.String,java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/web/CheckoutController.java",
+      "fileName": "CheckoutController.java",
+      "startLine": 52,
+      "endLine": 52,
+      "text": "return \"CONFIRMED\";",
+      "source": "return \"CONFIRMED\";",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m1:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.inventory.InventoryService: int reserve(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 14,
+      "endLine": 14,
+      "text": "public int reserve(Order order)",
+      "source": "public int reserve(Order order)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m1:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.inventory.InventoryService: int reserve(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 25,
+      "endLine": 25,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m1:n2",
+      "kind": "stmt",
+      "method": "<com.example.checkout.inventory.InventoryService: int reserve(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 15,
+      "endLine": 15,
+      "text": "int shortLines = 0;",
+      "source": "int shortLines = 0;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m1:n3",
+      "kind": "cond",
+      "method": "<com.example.checkout.inventory.InventoryService: int reserve(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 16,
+      "endLine": 16,
+      "text": "for (Line line : order.lines())",
+      "source": "for (Line line : order.lines())",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: java.util.List lines()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: java.util.List lines()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "implicit",
+          "static": "<java.util.List: java.util.Iterator iterator()>",
+          "targets": [
+            "<java.util.List: java.util.Iterator iterator()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "implicit",
+          "static": "<java.util.Iterator: boolean hasNext()>",
+          "targets": [
+            "<java.util.Iterator: boolean hasNext()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "implicit",
+          "static": "<java.util.Iterator: java.lang.Object next()>",
+          "targets": [
+            "<java.util.Iterator: java.lang.Object next()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m1:n4",
+      "kind": "cond",
+      "method": "<com.example.checkout.inventory.InventoryService: int reserve(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 17,
+      "endLine": 17,
+      "text": "if (stock.onHand(line.sku()) >= line.quantity())",
+      "source": "(stock.onHand(line.sku()) >= line.quantity())",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Line: java.lang.String sku()>",
+          "targets": [
+            "<com.example.checkout.orders.Line: java.lang.String sku()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.inventory.StockLedger: int onHand(java.lang.String)>",
+          "targets": [
+            "<com.example.checkout.inventory.StockLedger: int onHand(java.lang.String)>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Line: int quantity()>",
+          "targets": [
+            "<com.example.checkout.orders.Line: int quantity()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m1:n5",
+      "kind": "stmt",
+      "method": "<com.example.checkout.inventory.InventoryService: int reserve(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 18,
+      "endLine": 18,
+      "text": "stock.take(line.sku(), line.quantity());",
+      "source": "stock.take(line.sku(), line.quantity());",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Line: java.lang.String sku()>",
+          "targets": [
+            "<com.example.checkout.orders.Line: java.lang.String sku()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Line: int quantity()>",
+          "targets": [
+            "<com.example.checkout.orders.Line: int quantity()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.inventory.StockLedger: void take(java.lang.String,int)>",
+          "targets": [
+            "<com.example.checkout.inventory.StockLedger: void take(java.lang.String,int)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m1:n6",
+      "kind": "stmt",
+      "method": "<com.example.checkout.inventory.InventoryService: int reserve(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 20,
+      "endLine": 20,
+      "text": "line.markBackOrdered();",
+      "source": "line.markBackOrdered();",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Line: void markBackOrdered()>",
+          "targets": [
+            "<com.example.checkout.orders.Line: void markBackOrdered()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m1:n7",
+      "kind": "stmt",
+      "method": "<com.example.checkout.inventory.InventoryService: int reserve(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 21,
+      "endLine": 21,
+      "text": "shortLines++;",
+      "source": "shortLines++;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m1:n8",
+      "kind": "return",
+      "method": "<com.example.checkout.inventory.InventoryService: int reserve(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 24,
+      "endLine": 24,
+      "text": "return shortLines;",
+      "source": "return shortLines;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m2:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.inventory.InventoryService: void release(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 27,
+      "endLine": 27,
+      "text": "public void release(Order order)",
+      "source": "public void release(Order order)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m2:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.inventory.InventoryService: void release(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 33,
+      "endLine": 33,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m2:n2",
+      "kind": "cond",
+      "method": "<com.example.checkout.inventory.InventoryService: void release(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 28,
+      "endLine": 28,
+      "text": "for (Line line : order.lines())",
+      "source": "for (Line line : order.lines())",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: java.util.List lines()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: java.util.List lines()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "implicit",
+          "static": "<java.util.List: java.util.Iterator iterator()>",
+          "targets": [
+            "<java.util.List: java.util.Iterator iterator()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "implicit",
+          "static": "<java.util.Iterator: boolean hasNext()>",
+          "targets": [
+            "<java.util.Iterator: boolean hasNext()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "implicit",
+          "static": "<java.util.Iterator: java.lang.Object next()>",
+          "targets": [
+            "<java.util.Iterator: java.lang.Object next()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m2:n3",
+      "kind": "cond",
+      "method": "<com.example.checkout.inventory.InventoryService: void release(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 29,
+      "endLine": 29,
+      "text": "if (!line.backOrdered())",
+      "source": "(!line.backOrdered())",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Line: boolean backOrdered()>",
+          "targets": [
+            "<com.example.checkout.orders.Line: boolean backOrdered()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m2:n4",
+      "kind": "stmt",
+      "method": "<com.example.checkout.inventory.InventoryService: void release(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/InventoryService.java",
+      "fileName": "InventoryService.java",
+      "startLine": 30,
+      "endLine": 30,
+      "text": "stock.put(line.sku(), line.quantity());",
+      "source": "stock.put(line.sku(), line.quantity());",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Line: java.lang.String sku()>",
+          "targets": [
+            "<com.example.checkout.orders.Line: java.lang.String sku()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Line: int quantity()>",
+          "targets": [
+            "<com.example.checkout.orders.Line: int quantity()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.inventory.StockLedger: void put(java.lang.String,int)>",
+          "targets": [
+            "<com.example.checkout.inventory.StockLedger: void put(java.lang.String,int)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m3:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.notify.Notifier: void sendReceipt(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/notify/Notifier.java",
+      "fileName": "Notifier.java",
+      "startLine": 15,
+      "endLine": 15,
+      "text": "public void sendReceipt(Order order)",
+      "source": "public void sendReceipt(Order order)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m3:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.notify.Notifier: void sendReceipt(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/notify/Notifier.java",
+      "fileName": "Notifier.java",
+      "startLine": 22,
+      "endLine": 22,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m3:n2",
+      "kind": "stmt",
+      "method": "<com.example.checkout.notify.Notifier: void sendReceipt(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/notify/Notifier.java",
+      "fileName": "Notifier.java",
+      "startLine": 16,
+      "endLine": 16,
+      "text": "String body = \"Thank you. Your order \" + order.id() + \" is confirmed.\";",
+      "source": "String body = \"Thank you. Your order \" + order.id() + \" is confirmed.\";",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: java.lang.String id()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: java.lang.String id()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m3:n3",
+      "kind": "stmt",
+      "method": "<com.example.checkout.notify.Notifier: void sendReceipt(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/notify/Notifier.java",
+      "fileName": "Notifier.java",
+      "startLine": 18,
+      "endLine": 18,
+      "text": "mail.send(order.customer().email(), \"Your order\", body);",
+      "source": "mail.send(order.customer().email(), \"Your order\", body);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: com.example.checkout.orders.Customer customer()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: com.example.checkout.orders.Customer customer()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Customer: java.lang.String email()>",
+          "targets": [
+            "<com.example.checkout.orders.Customer: java.lang.String email()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.notify.MailClient: void send(java.lang.String,java.lang.String,java.lang.String)>",
+          "targets": [
+            "<com.example.checkout.notify.MailClient: void send(java.lang.String,java.lang.String,java.lang.String)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m3:n4",
+      "kind": "finally",
+      "method": "<com.example.checkout.notify.Notifier: void sendReceipt(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/notify/Notifier.java",
+      "fileName": "Notifier.java",
+      "startLine": 19,
+      "endLine": 19,
+      "text": "finally",
+      "source": "finally",
+      "calls": [],
+      "raises": [],
+      "continuation": "exception"
+    },
+    {
+      "id": "m3:n5",
+      "kind": "stmt",
+      "method": "<com.example.checkout.notify.Notifier: void sendReceipt(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/notify/Notifier.java",
+      "fileName": "Notifier.java",
+      "startLine": 20,
+      "endLine": 20,
+      "text": "sent.add(order.id());",
+      "source": "sent.add(order.id());",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: java.lang.String id()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: java.lang.String id()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<java.util.List: boolean add(java.lang.Object)>",
+          "targets": [
+            "<java.util.List: boolean add(java.lang.Object)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m3:n6",
+      "kind": "finally",
+      "method": "<com.example.checkout.notify.Notifier: void sendReceipt(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/notify/Notifier.java",
+      "fileName": "Notifier.java",
+      "startLine": 19,
+      "endLine": 19,
+      "text": "finally",
+      "source": "finally",
+      "calls": [],
+      "raises": [],
+      "continuation": "normal"
+    },
+    {
+      "id": "m3:n7",
+      "kind": "stmt",
+      "method": "<com.example.checkout.notify.Notifier: void sendReceipt(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/notify/Notifier.java",
+      "fileName": "Notifier.java",
+      "startLine": 20,
+      "endLine": 20,
+      "text": "sent.add(order.id());",
+      "source": "sent.add(order.id());",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: java.lang.String id()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: java.lang.String id()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<java.util.List: boolean add(java.lang.Object)>",
+          "targets": [
+            "<java.util.List: boolean add(java.lang.Object)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m4:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Order: boolean acceptsBackOrder()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 47,
+      "endLine": 47,
+      "text": "public boolean acceptsBackOrder()",
+      "source": "public boolean acceptsBackOrder()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m4:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Order: boolean acceptsBackOrder()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 49,
+      "endLine": 49,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m4:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.Order: boolean acceptsBackOrder()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 48,
+      "endLine": 48,
+      "text": "return acceptsBackOrder;",
+      "source": "return acceptsBackOrder;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m5:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.OrderService: com.example.checkout.orders.Order find(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderService.java",
+      "fileName": "OrderService.java",
+      "startLine": 10,
+      "endLine": 10,
+      "text": "public Order find(String id)",
+      "source": "public Order find(String id)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m5:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.OrderService: com.example.checkout.orders.Order find(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderService.java",
+      "fileName": "OrderService.java",
+      "startLine": 15,
+      "endLine": 15,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m5:n2",
+      "kind": "cond",
+      "method": "<com.example.checkout.orders.OrderService: com.example.checkout.orders.Order find(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderService.java",
+      "fileName": "OrderService.java",
+      "startLine": 11,
+      "endLine": 11,
+      "text": "if (id == null || id.isBlank())",
+      "source": "(id == null || id.isBlank())",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<java.lang.String: boolean isBlank()>",
+          "targets": [
+            "<java.lang.String: boolean isBlank()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m5:n3",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.OrderService: com.example.checkout.orders.Order find(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderService.java",
+      "fileName": "OrderService.java",
+      "startLine": 12,
+      "endLine": 12,
+      "text": "return null;",
+      "source": "return null;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m5:n4",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.OrderService: com.example.checkout.orders.Order find(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderService.java",
+      "fileName": "OrderService.java",
+      "startLine": 14,
+      "endLine": 14,
+      "text": "return repository.load(id.trim());",
+      "source": "return repository.load(id.trim());",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<java.lang.String: java.lang.String trim()>",
+          "targets": [
+            "<java.lang.String: java.lang.String trim()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.OrderRepository: com.example.checkout.orders.Order load(java.lang.String)>",
+          "targets": [
+            "<com.example.checkout.orders.OrderRepository: com.example.checkout.orders.Order load(java.lang.String)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m6:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.OrderService: void confirm(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderService.java",
+      "fileName": "OrderService.java",
+      "startLine": 17,
+      "endLine": 17,
+      "text": "public void confirm(Order order)",
+      "source": "public void confirm(Order order)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m6:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.OrderService: void confirm(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderService.java",
+      "fileName": "OrderService.java",
+      "startLine": 20,
+      "endLine": 20,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m6:n2",
+      "kind": "stmt",
+      "method": "<com.example.checkout.orders.OrderService: void confirm(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderService.java",
+      "fileName": "OrderService.java",
+      "startLine": 18,
+      "endLine": 18,
+      "text": "order.markConfirmed();",
+      "source": "order.markConfirmed();",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: void markConfirmed()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: void markConfirmed()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m6:n3",
+      "kind": "stmt",
+      "method": "<com.example.checkout.orders.OrderService: void confirm(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderService.java",
+      "fileName": "OrderService.java",
+      "startLine": 19,
+      "endLine": 19,
+      "text": "repository.save(order);",
+      "source": "repository.save(order);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.OrderRepository: void save(com.example.checkout.orders.Order)>",
+          "targets": [
+            "<com.example.checkout.orders.OrderRepository: void save(com.example.checkout.orders.Order)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m7:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.payments.PaymentService: void charge(com.example.checkout.orders.Order,java.lang.String,com.example.checkout.pricing.Delivery)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/PaymentService.java",
+      "fileName": "PaymentService.java",
+      "startLine": 13,
+      "endLine": 14,
+      "text": "public void charge(Order order, String cardToken, Delivery delivery) throws PaymentDeclinedException",
+      "source": "public void charge(Order order, String cardToken, Delivery delivery)\n      throws PaymentDeclinedException",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m7:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.payments.PaymentService: void charge(com.example.checkout.orders.Order,java.lang.String,com.example.checkout.pricing.Delivery)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/PaymentService.java",
+      "fileName": "PaymentService.java",
+      "startLine": 24,
+      "endLine": 24,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m7:n2",
+      "kind": "stmt",
+      "method": "<com.example.checkout.payments.PaymentService: void charge(com.example.checkout.orders.Order,java.lang.String,com.example.checkout.pricing.Delivery)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/PaymentService.java",
+      "fileName": "PaymentService.java",
+      "startLine": 15,
+      "endLine": 15,
+      "text": "long amount = order.total() + delivery.fee();",
+      "source": "long amount = order.total() + delivery.fee();",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: long total()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: long total()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.pricing.Delivery: long fee()>",
+          "targets": [
+            "<com.example.checkout.pricing.Delivery: long fee()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m7:n3",
+      "kind": "cond",
+      "method": "<com.example.checkout.payments.PaymentService: void charge(com.example.checkout.orders.Order,java.lang.String,com.example.checkout.pricing.Delivery)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/PaymentService.java",
+      "fileName": "PaymentService.java",
+      "startLine": 16,
+      "endLine": 16,
+      "text": "if (amount <= 0)",
+      "source": "(amount <= 0)",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m7:n4",
+      "kind": "throw",
+      "method": "<com.example.checkout.payments.PaymentService: void charge(com.example.checkout.orders.Order,java.lang.String,com.example.checkout.pricing.Delivery)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/PaymentService.java",
+      "fileName": "PaymentService.java",
+      "startLine": 17,
+      "endLine": 17,
+      "text": "throw new IllegalArgumentException(\"nothing to charge for order \" + order.id());",
+      "source": "throw new IllegalArgumentException(\"nothing to charge for order \" + order.id());",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: java.lang.String id()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: java.lang.String id()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "new",
+          "static": "<java.lang.IllegalArgumentException: void <init>(java.lang.String)>",
+          "targets": [
+            "<java.lang.IllegalArgumentException: void <init>(java.lang.String)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.IllegalArgumentException",
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m7:n5",
+      "kind": "stmt",
+      "method": "<com.example.checkout.payments.PaymentService: void charge(com.example.checkout.orders.Order,java.lang.String,com.example.checkout.pricing.Delivery)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/PaymentService.java",
+      "fileName": "PaymentService.java",
+      "startLine": 19,
+      "endLine": 19,
+      "text": "Receipt receipt = gateway.charge(cardToken, amount);",
+      "source": "Receipt receipt = gateway.charge(cardToken, amount);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.payments.PaymentGateway: com.example.checkout.payments.Receipt charge(java.lang.String,long)>",
+          "targets": [
+            "<com.example.checkout.payments.PaymentGateway: com.example.checkout.payments.Receipt charge(java.lang.String,long)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m7:n6",
+      "kind": "cond",
+      "method": "<com.example.checkout.payments.PaymentService: void charge(com.example.checkout.orders.Order,java.lang.String,com.example.checkout.pricing.Delivery)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/PaymentService.java",
+      "fileName": "PaymentService.java",
+      "startLine": 20,
+      "endLine": 20,
+      "text": "if (!receipt.approved())",
+      "source": "(!receipt.approved())",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.payments.Receipt: boolean approved()>",
+          "targets": [
+            "<com.example.checkout.payments.Receipt: boolean approved()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m7:n7",
+      "kind": "throw",
+      "method": "<com.example.checkout.payments.PaymentService: void charge(com.example.checkout.orders.Order,java.lang.String,com.example.checkout.pricing.Delivery)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/PaymentService.java",
+      "fileName": "PaymentService.java",
+      "startLine": 21,
+      "endLine": 21,
+      "text": "throw new PaymentDeclinedException(receipt.reason());",
+      "source": "throw new PaymentDeclinedException(receipt.reason());",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.payments.Receipt: java.lang.String reason()>",
+          "targets": [
+            "<com.example.checkout.payments.Receipt: java.lang.String reason()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "new",
+          "static": "<com.example.checkout.payments.PaymentDeclinedException: void <init>(java.lang.String)>",
+          "targets": [
+            "<com.example.checkout.payments.PaymentDeclinedException: void <init>(java.lang.String)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "com.example.checkout.payments.PaymentDeclinedException",
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m7:n8",
+      "kind": "stmt",
+      "method": "<com.example.checkout.payments.PaymentService: void charge(com.example.checkout.orders.Order,java.lang.String,com.example.checkout.pricing.Delivery)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/PaymentService.java",
+      "fileName": "PaymentService.java",
+      "startLine": 23,
+      "endLine": 23,
+      "text": "order.recordPayment(receipt.reference());",
+      "source": "order.recordPayment(receipt.reference());",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.payments.Receipt: java.lang.String reference()>",
+          "targets": [
+            "<com.example.checkout.payments.Receipt: java.lang.String reference()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: void recordPayment(java.lang.String)>",
+          "targets": [
+            "<com.example.checkout.orders.Order: void recordPayment(java.lang.String)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m8:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.pricing.ShippingPolicy: com.example.checkout.pricing.Delivery choose(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/pricing/ShippingPolicy.java",
+      "fileName": "ShippingPolicy.java",
+      "startLine": 9,
+      "endLine": 9,
+      "text": "public Delivery choose(Order order)",
+      "source": "public Delivery choose(Order order)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m8:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.pricing.ShippingPolicy: com.example.checkout.pricing.Delivery choose(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/pricing/ShippingPolicy.java",
+      "fileName": "ShippingPolicy.java",
+      "startLine": 22,
+      "endLine": 22,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m8:n2",
+      "kind": "cond",
+      "method": "<com.example.checkout.pricing.ShippingPolicy: com.example.checkout.pricing.Delivery choose(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/pricing/ShippingPolicy.java",
+      "fileName": "ShippingPolicy.java",
+      "startLine": 10,
+      "endLine": 10,
+      "text": "switch (order.deliveryOption())",
+      "source": "(order.deliveryOption())",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: com.example.checkout.pricing.DeliveryOption deliveryOption()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: com.example.checkout.pricing.DeliveryOption deliveryOption()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m8:n3",
+      "kind": "cond",
+      "method": "<com.example.checkout.pricing.ShippingPolicy: com.example.checkout.pricing.Delivery choose(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/pricing/ShippingPolicy.java",
+      "fileName": "ShippingPolicy.java",
+      "startLine": 12,
+      "endLine": 13,
+      "text": "if (order.customer().isGold() && order.total() > GOLD_EXPRESS_THRESHOLD || order.hasManualOverride())",
+      "source": "(order.customer().isGold() && order.total() > GOLD_EXPRESS_THRESHOLD\n            || order.hasManualOverride())",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: com.example.checkout.orders.Customer customer()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: com.example.checkout.orders.Customer customer()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Customer: boolean isGold()>",
+          "targets": [
+            "<com.example.checkout.orders.Customer: boolean isGold()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: long total()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: long total()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: boolean hasManualOverride()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: boolean hasManualOverride()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m8:n4",
+      "kind": "return",
+      "method": "<com.example.checkout.pricing.ShippingPolicy: com.example.checkout.pricing.Delivery choose(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/pricing/ShippingPolicy.java",
+      "fileName": "ShippingPolicy.java",
+      "startLine": 14,
+      "endLine": 14,
+      "text": "return Delivery.EXPRESS_FREE;",
+      "source": "return Delivery.EXPRESS_FREE;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m8:n5",
+      "kind": "return",
+      "method": "<com.example.checkout.pricing.ShippingPolicy: com.example.checkout.pricing.Delivery choose(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/pricing/ShippingPolicy.java",
+      "fileName": "ShippingPolicy.java",
+      "startLine": 16,
+      "endLine": 16,
+      "text": "return order.total() > FREE_STANDARD_THRESHOLD ? Delivery.STANDARD_FREE : Delivery.STANDARD;",
+      "source": "return order.total() > FREE_STANDARD_THRESHOLD ? Delivery.STANDARD_FREE : Delivery.STANDARD;",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: long total()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: long total()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m8:n6",
+      "kind": "return",
+      "method": "<com.example.checkout.pricing.ShippingPolicy: com.example.checkout.pricing.Delivery choose(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/pricing/ShippingPolicy.java",
+      "fileName": "ShippingPolicy.java",
+      "startLine": 18,
+      "endLine": 18,
+      "text": "return Delivery.NEXT_DAY;",
+      "source": "return Delivery.NEXT_DAY;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m8:n7",
+      "kind": "return",
+      "method": "<com.example.checkout.pricing.ShippingPolicy: com.example.checkout.pricing.Delivery choose(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/pricing/ShippingPolicy.java",
+      "fileName": "ShippingPolicy.java",
+      "startLine": 20,
+      "endLine": 20,
+      "text": "return Delivery.COLLECT;",
+      "source": "return Delivery.COLLECT;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m9:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.inventory.StockLedger: int onHand(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/StockLedger.java",
+      "fileName": "StockLedger.java",
+      "startLine": 9,
+      "endLine": 9,
+      "text": "public int onHand(String sku)",
+      "source": "public int onHand(String sku)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m9:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.inventory.StockLedger: int onHand(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/StockLedger.java",
+      "fileName": "StockLedger.java",
+      "startLine": 11,
+      "endLine": 11,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m9:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.inventory.StockLedger: int onHand(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/StockLedger.java",
+      "fileName": "StockLedger.java",
+      "startLine": 10,
+      "endLine": 10,
+      "text": "return onHand.getOrDefault(sku, 0);",
+      "source": "return onHand.getOrDefault(sku, 0);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<java.util.Map: java.lang.Object getOrDefault(java.lang.Object,java.lang.Object)>",
+          "targets": [
+            "<java.util.Map: java.lang.Object getOrDefault(java.lang.Object,java.lang.Object)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m10:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.inventory.StockLedger: void take(java.lang.String,int)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/StockLedger.java",
+      "fileName": "StockLedger.java",
+      "startLine": 13,
+      "endLine": 13,
+      "text": "public void take(String sku, int quantity)",
+      "source": "public void take(String sku, int quantity)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m10:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.inventory.StockLedger: void take(java.lang.String,int)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/StockLedger.java",
+      "fileName": "StockLedger.java",
+      "startLine": 15,
+      "endLine": 15,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m10:n2",
+      "kind": "stmt",
+      "method": "<com.example.checkout.inventory.StockLedger: void take(java.lang.String,int)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/StockLedger.java",
+      "fileName": "StockLedger.java",
+      "startLine": 14,
+      "endLine": 14,
+      "text": "onHand.merge(sku, -quantity, Integer::sum);",
+      "source": "onHand.merge(sku, -quantity, Integer::sum);",
+      "calls": [
+        {
+          "kind": "reference",
+          "static": "<java.lang.Integer: int sum(int,int)>",
+          "targets": [
+            "<java.lang.Integer: int sum(int,int)>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<java.util.Map: java.lang.Object merge(java.lang.Object,java.lang.Object,java.util.function.BiFunction)>",
+          "targets": [
+            "<java.util.Map: java.lang.Object merge(java.lang.Object,java.lang.Object,java.util.function.BiFunction)>"
+          ],
+          "deferredArg": true
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m11:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Line: int quantity()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Line.java",
+      "fileName": "Line.java",
+      "startLine": 19,
+      "endLine": 19,
+      "text": "public int quantity()",
+      "source": "public int quantity()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m11:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Line: int quantity()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Line.java",
+      "fileName": "Line.java",
+      "startLine": 21,
+      "endLine": 21,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m11:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.Line: int quantity()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Line.java",
+      "fileName": "Line.java",
+      "startLine": 20,
+      "endLine": 20,
+      "text": "return quantity;",
+      "source": "return quantity;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m12:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Line: java.lang.String sku()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Line.java",
+      "fileName": "Line.java",
+      "startLine": 15,
+      "endLine": 15,
+      "text": "public String sku()",
+      "source": "public String sku()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m12:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Line: java.lang.String sku()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Line.java",
+      "fileName": "Line.java",
+      "startLine": 17,
+      "endLine": 17,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m12:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.Line: java.lang.String sku()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Line.java",
+      "fileName": "Line.java",
+      "startLine": 16,
+      "endLine": 16,
+      "text": "return sku;",
+      "source": "return sku;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m13:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Line: void markBackOrdered()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Line.java",
+      "fileName": "Line.java",
+      "startLine": 31,
+      "endLine": 31,
+      "text": "public void markBackOrdered()",
+      "source": "public void markBackOrdered()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m13:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Line: void markBackOrdered()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Line.java",
+      "fileName": "Line.java",
+      "startLine": 33,
+      "endLine": 33,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m13:n2",
+      "kind": "stmt",
+      "method": "<com.example.checkout.orders.Line: void markBackOrdered()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Line.java",
+      "fileName": "Line.java",
+      "startLine": 32,
+      "endLine": 32,
+      "text": "backOrdered = true;",
+      "source": "backOrdered = true;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m14:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Order: java.util.List lines()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 39,
+      "endLine": 39,
+      "text": "public List<Line> lines()",
+      "source": "public List<Line> lines()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m14:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Order: java.util.List lines()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 41,
+      "endLine": 41,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m14:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.Order: java.util.List lines()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 40,
+      "endLine": 40,
+      "text": "return lines;",
+      "source": "return lines;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m15:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.inventory.StockLedger: void put(java.lang.String,int)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/StockLedger.java",
+      "fileName": "StockLedger.java",
+      "startLine": 17,
+      "endLine": 17,
+      "text": "public void put(String sku, int quantity)",
+      "source": "public void put(String sku, int quantity)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m15:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.inventory.StockLedger: void put(java.lang.String,int)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/StockLedger.java",
+      "fileName": "StockLedger.java",
+      "startLine": 19,
+      "endLine": 19,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m15:n2",
+      "kind": "stmt",
+      "method": "<com.example.checkout.inventory.StockLedger: void put(java.lang.String,int)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/inventory/StockLedger.java",
+      "fileName": "StockLedger.java",
+      "startLine": 18,
+      "endLine": 18,
+      "text": "onHand.merge(sku, quantity, Integer::sum);",
+      "source": "onHand.merge(sku, quantity, Integer::sum);",
+      "calls": [
+        {
+          "kind": "reference",
+          "static": "<java.lang.Integer: int sum(int,int)>",
+          "targets": [
+            "<java.lang.Integer: int sum(int,int)>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<java.util.Map: java.lang.Object merge(java.lang.Object,java.lang.Object,java.util.function.BiFunction)>",
+          "targets": [
+            "<java.util.Map: java.lang.Object merge(java.lang.Object,java.lang.Object,java.util.function.BiFunction)>"
+          ],
+          "deferredArg": true
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m16:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Line: boolean backOrdered()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Line.java",
+      "fileName": "Line.java",
+      "startLine": 27,
+      "endLine": 27,
+      "text": "public boolean backOrdered()",
+      "source": "public boolean backOrdered()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m16:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Line: boolean backOrdered()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Line.java",
+      "fileName": "Line.java",
+      "startLine": 29,
+      "endLine": 29,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m16:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.Line: boolean backOrdered()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Line.java",
+      "fileName": "Line.java",
+      "startLine": 28,
+      "endLine": 28,
+      "text": "return backOrdered;",
+      "source": "return backOrdered;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m17:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Customer: java.lang.String email()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Customer.java",
+      "fileName": "Customer.java",
+      "startLine": 12,
+      "endLine": 12,
+      "text": "public String email()",
+      "source": "public String email()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m17:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Customer: java.lang.String email()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Customer.java",
+      "fileName": "Customer.java",
+      "startLine": 14,
+      "endLine": 14,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m17:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.Customer: java.lang.String email()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Customer.java",
+      "fileName": "Customer.java",
+      "startLine": 13,
+      "endLine": 13,
+      "text": "return email;",
+      "source": "return email;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m18:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Order: com.example.checkout.orders.Customer customer()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 35,
+      "endLine": 35,
+      "text": "public Customer customer()",
+      "source": "public Customer customer()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m18:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Order: com.example.checkout.orders.Customer customer()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 37,
+      "endLine": 37,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m18:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.Order: com.example.checkout.orders.Customer customer()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 36,
+      "endLine": 36,
+      "text": "return customer;",
+      "source": "return customer;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m19:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Order: java.lang.String id()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 31,
+      "endLine": 31,
+      "text": "public String id()",
+      "source": "public String id()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m19:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Order: java.lang.String id()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 33,
+      "endLine": 33,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m19:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.Order: java.lang.String id()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 32,
+      "endLine": 32,
+      "text": "return id;",
+      "source": "return id;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m20:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.OrderRepository: com.example.checkout.orders.Order load(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderRepository.java",
+      "fileName": "OrderRepository.java",
+      "startLine": 9,
+      "endLine": 9,
+      "text": "public Order load(String id)",
+      "source": "public Order load(String id)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m20:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.OrderRepository: com.example.checkout.orders.Order load(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderRepository.java",
+      "fileName": "OrderRepository.java",
+      "startLine": 11,
+      "endLine": 11,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m20:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.OrderRepository: com.example.checkout.orders.Order load(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderRepository.java",
+      "fileName": "OrderRepository.java",
+      "startLine": 10,
+      "endLine": 10,
+      "text": "return byId.get(id);",
+      "source": "return byId.get(id);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<java.util.Map: java.lang.Object get(java.lang.Object)>",
+          "targets": [
+            "<java.util.Map: java.lang.Object get(java.lang.Object)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m21:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Order: void markConfirmed()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 59,
+      "endLine": 59,
+      "text": "public void markConfirmed()",
+      "source": "public void markConfirmed()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m21:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Order: void markConfirmed()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 61,
+      "endLine": 61,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m21:n2",
+      "kind": "stmt",
+      "method": "<com.example.checkout.orders.Order: void markConfirmed()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 60,
+      "endLine": 60,
+      "text": "status = \"CONFIRMED\";",
+      "source": "status = \"CONFIRMED\";",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m22:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.OrderRepository: void save(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderRepository.java",
+      "fileName": "OrderRepository.java",
+      "startLine": 13,
+      "endLine": 13,
+      "text": "public void save(Order order)",
+      "source": "public void save(Order order)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m22:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.OrderRepository: void save(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderRepository.java",
+      "fileName": "OrderRepository.java",
+      "startLine": 15,
+      "endLine": 15,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m22:n2",
+      "kind": "stmt",
+      "method": "<com.example.checkout.orders.OrderRepository: void save(com.example.checkout.orders.Order)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/OrderRepository.java",
+      "fileName": "OrderRepository.java",
+      "startLine": 14,
+      "endLine": 14,
+      "text": "byId.put(order.id(), order);",
+      "source": "byId.put(order.id(), order);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<com.example.checkout.orders.Order: java.lang.String id()>",
+          "targets": [
+            "<com.example.checkout.orders.Order: java.lang.String id()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<java.util.Map: java.lang.Object put(java.lang.Object,java.lang.Object)>",
+          "targets": [
+            "<java.util.Map: java.lang.Object put(java.lang.Object,java.lang.Object)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m23:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Order: long total()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 55,
+      "endLine": 55,
+      "text": "public long total()",
+      "source": "public long total()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m23:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Order: long total()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 57,
+      "endLine": 57,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m23:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.Order: long total()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 56,
+      "endLine": 56,
+      "text": "return lines.stream().mapToLong(Line::price).sum();",
+      "source": "return lines.stream().mapToLong(Line::price).sum();",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<java.util.Collection: java.util.stream.Stream stream()>",
+          "targets": [
+            "<java.util.Collection: java.util.stream.Stream stream()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "reference",
+          "static": "<com.example.checkout.orders.Line: long price()>",
+          "targets": [
+            "<com.example.checkout.orders.Line: long price()>"
+          ],
+          "deferredArg": false
+        },
+        {
+          "kind": "invoke",
+          "static": "<java.util.stream.Stream: java.util.stream.LongStream mapToLong(java.util.function.ToLongFunction)>",
+          "targets": [
+            "<java.util.stream.Stream: java.util.stream.LongStream mapToLong(java.util.function.ToLongFunction)>"
+          ],
+          "deferredArg": true
+        },
+        {
+          "kind": "invoke",
+          "static": "<java.util.stream.LongStream: long sum()>",
+          "targets": [
+            "<java.util.stream.LongStream: long sum()>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m24:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Order: void recordPayment(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 63,
+      "endLine": 63,
+      "text": "public void recordPayment(String reference)",
+      "source": "public void recordPayment(String reference)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m24:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Order: void recordPayment(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 65,
+      "endLine": 65,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m24:n2",
+      "kind": "stmt",
+      "method": "<com.example.checkout.orders.Order: void recordPayment(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 64,
+      "endLine": 64,
+      "text": "paymentReference = reference;",
+      "source": "paymentReference = reference;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m25:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.payments.PaymentDeclinedException: void <init>(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/PaymentDeclinedException.java",
+      "fileName": "PaymentDeclinedException.java",
+      "startLine": 4,
+      "endLine": 4,
+      "text": "public PaymentDeclinedException(String reason)",
+      "source": "public PaymentDeclinedException(String reason)",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m25:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.payments.PaymentDeclinedException: void <init>(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/PaymentDeclinedException.java",
+      "fileName": "PaymentDeclinedException.java",
+      "startLine": 6,
+      "endLine": 6,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m25:n2",
+      "kind": "stmt",
+      "method": "<com.example.checkout.payments.PaymentDeclinedException: void <init>(java.lang.String)>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/PaymentDeclinedException.java",
+      "fileName": "PaymentDeclinedException.java",
+      "startLine": 5,
+      "endLine": 5,
+      "text": "super(reason);",
+      "source": "super(reason);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<java.lang.Exception: void <init>(java.lang.String)>",
+          "targets": [
+            "<java.lang.Exception: void <init>(java.lang.String)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m26:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.payments.Receipt: boolean approved()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/Receipt.java",
+      "fileName": "Receipt.java",
+      "startLine": 14,
+      "endLine": 14,
+      "text": "public boolean approved()",
+      "source": "public boolean approved()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m26:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.payments.Receipt: boolean approved()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/Receipt.java",
+      "fileName": "Receipt.java",
+      "startLine": 16,
+      "endLine": 16,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m26:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.payments.Receipt: boolean approved()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/Receipt.java",
+      "fileName": "Receipt.java",
+      "startLine": 15,
+      "endLine": 15,
+      "text": "return approved;",
+      "source": "return approved;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m27:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.payments.Receipt: java.lang.String reason()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/Receipt.java",
+      "fileName": "Receipt.java",
+      "startLine": 22,
+      "endLine": 22,
+      "text": "public String reason()",
+      "source": "public String reason()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m27:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.payments.Receipt: java.lang.String reason()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/Receipt.java",
+      "fileName": "Receipt.java",
+      "startLine": 24,
+      "endLine": 24,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m27:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.payments.Receipt: java.lang.String reason()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/Receipt.java",
+      "fileName": "Receipt.java",
+      "startLine": 23,
+      "endLine": 23,
+      "text": "return reason;",
+      "source": "return reason;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m28:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.payments.Receipt: java.lang.String reference()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/Receipt.java",
+      "fileName": "Receipt.java",
+      "startLine": 18,
+      "endLine": 18,
+      "text": "public String reference()",
+      "source": "public String reference()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m28:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.payments.Receipt: java.lang.String reference()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/Receipt.java",
+      "fileName": "Receipt.java",
+      "startLine": 20,
+      "endLine": 20,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m28:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.payments.Receipt: java.lang.String reference()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/payments/Receipt.java",
+      "fileName": "Receipt.java",
+      "startLine": 19,
+      "endLine": 19,
+      "text": "return reference;",
+      "source": "return reference;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m29:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.pricing.Delivery: long fee()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/pricing/Delivery.java",
+      "fileName": "Delivery.java",
+      "startLine": 16,
+      "endLine": 16,
+      "text": "public long fee()",
+      "source": "public long fee()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m29:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.pricing.Delivery: long fee()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/pricing/Delivery.java",
+      "fileName": "Delivery.java",
+      "startLine": 18,
+      "endLine": 18,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m29:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.pricing.Delivery: long fee()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/pricing/Delivery.java",
+      "fileName": "Delivery.java",
+      "startLine": 17,
+      "endLine": 17,
+      "text": "return fee;",
+      "source": "return fee;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m30:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Customer: boolean isGold()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Customer.java",
+      "fileName": "Customer.java",
+      "startLine": 16,
+      "endLine": 16,
+      "text": "public boolean isGold()",
+      "source": "public boolean isGold()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m30:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Customer: boolean isGold()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Customer.java",
+      "fileName": "Customer.java",
+      "startLine": 18,
+      "endLine": 18,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m30:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.Customer: boolean isGold()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Customer.java",
+      "fileName": "Customer.java",
+      "startLine": 17,
+      "endLine": 17,
+      "text": "return \"GOLD\".equals(tier);",
+      "source": "return \"GOLD\".equals(tier);",
+      "calls": [
+        {
+          "kind": "invoke",
+          "static": "<java.lang.String: boolean equals(java.lang.Object)>",
+          "targets": [
+            "<java.lang.String: boolean equals(java.lang.Object)>"
+          ],
+          "deferredArg": false
+        }
+      ],
+      "raises": [
+        "java.lang.RuntimeException",
+        "java.lang.Error"
+      ]
+    },
+    {
+      "id": "m31:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Order: boolean hasManualOverride()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 51,
+      "endLine": 51,
+      "text": "public boolean hasManualOverride()",
+      "source": "public boolean hasManualOverride()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m31:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Order: boolean hasManualOverride()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 53,
+      "endLine": 53,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m31:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.Order: boolean hasManualOverride()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 52,
+      "endLine": 52,
+      "text": "return manualOverride;",
+      "source": "return manualOverride;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m32:n0",
+      "kind": "entry",
+      "method": "<com.example.checkout.orders.Order: com.example.checkout.pricing.DeliveryOption deliveryOption()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 43,
+      "endLine": 43,
+      "text": "public DeliveryOption deliveryOption()",
+      "source": "public DeliveryOption deliveryOption()",
+      "calls": [],
+      "raises": [],
+      "approximateSignature": false
+    },
+    {
+      "id": "m32:n1",
+      "kind": "exit",
+      "method": "<com.example.checkout.orders.Order: com.example.checkout.pricing.DeliveryOption deliveryOption()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 45,
+      "endLine": 45,
+      "text": "EXIT",
+      "source": "}",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "m32:n2",
+      "kind": "return",
+      "method": "<com.example.checkout.orders.Order: com.example.checkout.pricing.DeliveryOption deliveryOption()>",
+      "sourcePath": "test-fixtures/checkout/src/main/java/com/example/checkout/orders/Order.java",
+      "fileName": "Order.java",
+      "startLine": 44,
+      "endLine": 44,
+      "text": "return deliveryOption;",
+      "source": "return deliveryOption;",
+      "calls": [],
+      "raises": []
+    },
+    {
+      "id": "o0",
+      "kind": "opaque",
+      "method": "<java.util.List: java.util.Iterator iterator()>"
+    },
+    {
+      "id": "o1",
+      "kind": "opaque",
+      "method": "<java.util.Iterator: boolean hasNext()>"
+    },
+    {
+      "id": "o2",
+      "kind": "opaque",
+      "method": "<java.util.Iterator: java.lang.Object next()>"
+    },
+    {
+      "id": "o3",
+      "kind": "opaque",
+      "method": "<com.example.checkout.notify.MailClient: void send(java.lang.String,java.lang.String,java.lang.String)>"
+    },
+    {
+      "id": "o4",
+      "kind": "opaque",
+      "method": "<java.util.List: boolean add(java.lang.Object)>"
+    },
+    {
+      "id": "o5",
+      "kind": "opaque",
+      "method": "<java.lang.String: boolean isBlank()>"
+    },
+    {
+      "id": "o6",
+      "kind": "opaque",
+      "method": "<java.lang.String: java.lang.String trim()>"
+    },
+    {
+      "id": "o7",
+      "kind": "opaque",
+      "method": "<java.lang.IllegalArgumentException: void <init>(java.lang.String)>"
+    },
+    {
+      "id": "o8",
+      "kind": "opaque",
+      "method": "<com.example.checkout.payments.PaymentGateway: com.example.checkout.payments.Receipt charge(java.lang.String,long)>"
+    },
+    {
+      "id": "o9",
+      "kind": "opaque",
+      "method": "<java.util.Map: java.lang.Object getOrDefault(java.lang.Object,java.lang.Object)>"
+    },
+    {
+      "id": "o10",
+      "kind": "opaque",
+      "method": "<java.util.Map: java.lang.Object merge(java.lang.Object,java.lang.Object,java.util.function.BiFunction)>"
+    },
+    {
+      "id": "o11",
+      "kind": "opaque",
+      "method": "<java.util.Map: java.lang.Object get(java.lang.Object)>"
+    },
+    {
+      "id": "o12",
+      "kind": "opaque",
+      "method": "<java.util.Map: java.lang.Object put(java.lang.Object,java.lang.Object)>"
+    },
+    {
+      "id": "o13",
+      "kind": "opaque",
+      "method": "<java.util.Collection: java.util.stream.Stream stream()>"
+    },
+    {
+      "id": "o14",
+      "kind": "opaque",
+      "method": "<java.util.stream.Stream: java.util.stream.LongStream mapToLong(java.util.function.ToLongFunction)>"
+    },
+    {
+      "id": "o15",
+      "kind": "opaque",
+      "method": "<java.util.stream.LongStream: long sum()>"
+    },
+    {
+      "id": "o16",
+      "kind": "opaque",
+      "method": "<java.lang.Exception: void <init>(java.lang.String)>"
+    },
+    {
+      "id": "o17",
+      "kind": "opaque",
+      "method": "<java.lang.String: boolean equals(java.lang.Object)>"
+    }
+  ],
+  "edges": [
+    {
+      "from": "m0:n0",
+      "to": "m0:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n2",
+      "to": "m0:n3",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n3",
+      "to": "m0:n4",
+      "kind": "flow",
+      "category": "true",
+      "detail": ""
+    },
+    {
+      "from": "m0:n4",
+      "to": "m0:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n3",
+      "to": "m0:n5",
+      "kind": "flow",
+      "category": "false",
+      "detail": ""
+    },
+    {
+      "from": "m0:n5",
+      "to": "m0:n6",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n6",
+      "to": "m0:n7",
+      "kind": "flow",
+      "category": "true",
+      "detail": ""
+    },
+    {
+      "from": "m0:n7",
+      "to": "m0:n8",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n8",
+      "to": "m0:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n6",
+      "to": "m0:n9",
+      "kind": "flow",
+      "category": "false",
+      "detail": ""
+    },
+    {
+      "from": "m0:n11",
+      "to": "m0:n10",
+      "kind": "flow",
+      "category": "exception",
+      "detail": "com.example.checkout.payments.PaymentDeclinedException"
+    },
+    {
+      "from": "m0:n9",
+      "to": "m0:n11",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n10",
+      "to": "m0:n12",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n12",
+      "to": "m0:n13",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n13",
+      "to": "m0:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n11",
+      "to": "m0:n14",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n14",
+      "to": "m0:n15",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n15",
+      "to": "m0:n16",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n16",
+      "to": "m0:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m1:n0",
+      "to": "m1:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m1:n2",
+      "to": "m1:n3",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m1:n3",
+      "to": "m1:n4",
+      "kind": "flow",
+      "category": "next",
+      "detail": ""
+    },
+    {
+      "from": "m1:n4",
+      "to": "m1:n5",
+      "kind": "flow",
+      "category": "true",
+      "detail": ""
+    },
+    {
+      "from": "m1:n4",
+      "to": "m1:n6",
+      "kind": "flow",
+      "category": "false",
+      "detail": ""
+    },
+    {
+      "from": "m1:n6",
+      "to": "m1:n7",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m1:n5",
+      "to": "m1:n3",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m1:n7",
+      "to": "m1:n3",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m1:n3",
+      "to": "m1:n8",
+      "kind": "flow",
+      "category": "false",
+      "detail": ""
+    },
+    {
+      "from": "m1:n8",
+      "to": "m1:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m2:n0",
+      "to": "m2:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m2:n2",
+      "to": "m2:n3",
+      "kind": "flow",
+      "category": "next",
+      "detail": ""
+    },
+    {
+      "from": "m2:n3",
+      "to": "m2:n4",
+      "kind": "flow",
+      "category": "true",
+      "detail": ""
+    },
+    {
+      "from": "m2:n4",
+      "to": "m2:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m2:n3",
+      "to": "m2:n2",
+      "kind": "flow",
+      "category": "false",
+      "detail": ""
+    },
+    {
+      "from": "m2:n2",
+      "to": "m2:n1",
+      "kind": "flow",
+      "category": "false",
+      "detail": ""
+    },
+    {
+      "from": "m3:n0",
+      "to": "m3:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m3:n4",
+      "to": "m3:n5",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m3:n3",
+      "to": "m3:n4",
+      "kind": "flow",
+      "category": "exception",
+      "detail": "java.lang.RuntimeException"
+    },
+    {
+      "from": "m3:n5",
+      "to": "m3:n1",
+      "kind": "flow",
+      "category": "throw",
+      "detail": ""
+    },
+    {
+      "from": "m3:n3",
+      "to": "m3:n4",
+      "kind": "flow",
+      "category": "exception",
+      "detail": "java.lang.Error"
+    },
+    {
+      "from": "m3:n2",
+      "to": "m3:n3",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m3:n6",
+      "to": "m3:n7",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m3:n3",
+      "to": "m3:n6",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m3:n7",
+      "to": "m3:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m4:n0",
+      "to": "m4:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m4:n2",
+      "to": "m4:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m5:n0",
+      "to": "m5:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m5:n2",
+      "to": "m5:n3",
+      "kind": "flow",
+      "category": "true",
+      "detail": ""
+    },
+    {
+      "from": "m5:n3",
+      "to": "m5:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m5:n2",
+      "to": "m5:n4",
+      "kind": "flow",
+      "category": "false",
+      "detail": ""
+    },
+    {
+      "from": "m5:n4",
+      "to": "m5:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m6:n0",
+      "to": "m6:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m6:n2",
+      "to": "m6:n3",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m6:n3",
+      "to": "m6:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m7:n0",
+      "to": "m7:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m7:n2",
+      "to": "m7:n3",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m7:n4",
+      "to": "m7:n1",
+      "kind": "flow",
+      "category": "throw",
+      "detail": ""
+    },
+    {
+      "from": "m7:n3",
+      "to": "m7:n4",
+      "kind": "flow",
+      "category": "true",
+      "detail": ""
+    },
+    {
+      "from": "m7:n3",
+      "to": "m7:n5",
+      "kind": "flow",
+      "category": "false",
+      "detail": ""
+    },
+    {
+      "from": "m7:n5",
+      "to": "m7:n6",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m7:n7",
+      "to": "m7:n1",
+      "kind": "flow",
+      "category": "throw",
+      "detail": ""
+    },
+    {
+      "from": "m7:n6",
+      "to": "m7:n7",
+      "kind": "flow",
+      "category": "true",
+      "detail": ""
+    },
+    {
+      "from": "m7:n6",
+      "to": "m7:n8",
+      "kind": "flow",
+      "category": "false",
+      "detail": ""
+    },
+    {
+      "from": "m7:n8",
+      "to": "m7:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m8:n0",
+      "to": "m8:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m8:n2",
+      "to": "m8:n3",
+      "kind": "flow",
+      "category": "case",
+      "detail": "STANDARD"
+    },
+    {
+      "from": "m8:n3",
+      "to": "m8:n4",
+      "kind": "flow",
+      "category": "true",
+      "detail": ""
+    },
+    {
+      "from": "m8:n4",
+      "to": "m8:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m8:n3",
+      "to": "m8:n5",
+      "kind": "flow",
+      "category": "false",
+      "detail": ""
+    },
+    {
+      "from": "m8:n5",
+      "to": "m8:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m8:n2",
+      "to": "m8:n6",
+      "kind": "flow",
+      "category": "case",
+      "detail": "NEXT_DAY"
+    },
+    {
+      "from": "m8:n6",
+      "to": "m8:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m8:n2",
+      "to": "m8:n7",
+      "kind": "flow",
+      "category": "default",
+      "detail": ""
+    },
+    {
+      "from": "m8:n7",
+      "to": "m8:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m9:n0",
+      "to": "m9:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m9:n2",
+      "to": "m9:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m10:n0",
+      "to": "m10:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m10:n2",
+      "to": "m10:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m11:n0",
+      "to": "m11:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m11:n2",
+      "to": "m11:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m12:n0",
+      "to": "m12:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m12:n2",
+      "to": "m12:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m13:n0",
+      "to": "m13:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m13:n2",
+      "to": "m13:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m14:n0",
+      "to": "m14:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m14:n2",
+      "to": "m14:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m15:n0",
+      "to": "m15:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m15:n2",
+      "to": "m15:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m16:n0",
+      "to": "m16:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m16:n2",
+      "to": "m16:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m17:n0",
+      "to": "m17:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m17:n2",
+      "to": "m17:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m18:n0",
+      "to": "m18:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m18:n2",
+      "to": "m18:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m19:n0",
+      "to": "m19:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m19:n2",
+      "to": "m19:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m20:n0",
+      "to": "m20:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m20:n2",
+      "to": "m20:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m21:n0",
+      "to": "m21:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m21:n2",
+      "to": "m21:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m22:n0",
+      "to": "m22:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m22:n2",
+      "to": "m22:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m23:n0",
+      "to": "m23:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m23:n2",
+      "to": "m23:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m24:n0",
+      "to": "m24:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m24:n2",
+      "to": "m24:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m25:n0",
+      "to": "m25:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m25:n2",
+      "to": "m25:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m26:n0",
+      "to": "m26:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m26:n2",
+      "to": "m26:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m27:n0",
+      "to": "m27:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m27:n2",
+      "to": "m27:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m28:n0",
+      "to": "m28:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m28:n2",
+      "to": "m28:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m29:n0",
+      "to": "m29:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m29:n2",
+      "to": "m29:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m30:n0",
+      "to": "m30:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m30:n2",
+      "to": "m30:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m31:n0",
+      "to": "m31:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m31:n2",
+      "to": "m31:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m32:n0",
+      "to": "m32:n2",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m32:n2",
+      "to": "m32:n1",
+      "kind": "flow",
+      "category": "sequential",
+      "detail": ""
+    },
+    {
+      "from": "m0:n2",
+      "to": "m5:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m5:n1",
+      "to": "m0:n2",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m0:n5",
+      "to": "m1:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m1:n1",
+      "to": "m0:n5",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m0:n6",
+      "to": "m4:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m4:n1",
+      "to": "m0:n6",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m0:n7",
+      "to": "m2:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m2:n1",
+      "to": "m0:n7",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m0:n9",
+      "to": "m8:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m8:n1",
+      "to": "m0:n9",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m0:n11",
+      "to": "m7:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m7:n1",
+      "to": "m0:n11",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m0:n12",
+      "to": "m2:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m2:n1",
+      "to": "m0:n12",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m0:n14",
+      "to": "m6:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m6:n1",
+      "to": "m0:n14",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m0:n15",
+      "to": "m3:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m3:n1",
+      "to": "m0:n15",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m1:n3",
+      "to": "m14:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m14:n1",
+      "to": "m1:n3",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m1:n3",
+      "to": "o0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m1:n3",
+      "to": "o1",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m1:n3",
+      "to": "o2",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m1:n4",
+      "to": "m12:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m12:n1",
+      "to": "m1:n4",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m1:n4",
+      "to": "m9:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m9:n1",
+      "to": "m1:n4",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m1:n4",
+      "to": "m11:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m11:n1",
+      "to": "m1:n4",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m1:n5",
+      "to": "m12:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m12:n1",
+      "to": "m1:n5",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m1:n5",
+      "to": "m11:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m11:n1",
+      "to": "m1:n5",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m1:n5",
+      "to": "m10:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m10:n1",
+      "to": "m1:n5",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m1:n6",
+      "to": "m13:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m13:n1",
+      "to": "m1:n6",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m2:n2",
+      "to": "m14:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m14:n1",
+      "to": "m2:n2",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m2:n2",
+      "to": "o0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m2:n2",
+      "to": "o1",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m2:n2",
+      "to": "o2",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m2:n3",
+      "to": "m16:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m16:n1",
+      "to": "m2:n3",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m2:n4",
+      "to": "m12:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m12:n1",
+      "to": "m2:n4",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m2:n4",
+      "to": "m11:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m11:n1",
+      "to": "m2:n4",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m2:n4",
+      "to": "m15:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m15:n1",
+      "to": "m2:n4",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m3:n2",
+      "to": "m19:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m19:n1",
+      "to": "m3:n2",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m3:n3",
+      "to": "m18:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m18:n1",
+      "to": "m3:n3",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m3:n3",
+      "to": "m17:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m17:n1",
+      "to": "m3:n3",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m3:n3",
+      "to": "o3",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m3:n5",
+      "to": "m19:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m19:n1",
+      "to": "m3:n5",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m3:n5",
+      "to": "o4",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m3:n7",
+      "to": "m19:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m19:n1",
+      "to": "m3:n7",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m3:n7",
+      "to": "o4",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m5:n2",
+      "to": "o5",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m5:n4",
+      "to": "o6",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m5:n4",
+      "to": "m20:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m20:n1",
+      "to": "m5:n4",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m6:n2",
+      "to": "m21:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m21:n1",
+      "to": "m6:n2",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m6:n3",
+      "to": "m22:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m22:n1",
+      "to": "m6:n3",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m7:n2",
+      "to": "m23:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m23:n1",
+      "to": "m7:n2",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m7:n2",
+      "to": "m29:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m29:n1",
+      "to": "m7:n2",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m7:n4",
+      "to": "m19:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m19:n1",
+      "to": "m7:n4",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m7:n4",
+      "to": "o7",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m7:n5",
+      "to": "o8",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m7:n6",
+      "to": "m26:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m26:n1",
+      "to": "m7:n6",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m7:n7",
+      "to": "m27:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m27:n1",
+      "to": "m7:n7",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m7:n7",
+      "to": "m25:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m25:n1",
+      "to": "m7:n7",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m7:n8",
+      "to": "m28:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m28:n1",
+      "to": "m7:n8",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m7:n8",
+      "to": "m24:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m24:n1",
+      "to": "m7:n8",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m8:n2",
+      "to": "m32:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m32:n1",
+      "to": "m8:n2",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m8:n3",
+      "to": "m18:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m18:n1",
+      "to": "m8:n3",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m8:n3",
+      "to": "m30:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m30:n1",
+      "to": "m8:n3",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m8:n3",
+      "to": "m23:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m23:n1",
+      "to": "m8:n3",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m8:n3",
+      "to": "m31:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m31:n1",
+      "to": "m8:n3",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m8:n5",
+      "to": "m23:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m23:n1",
+      "to": "m8:n5",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m9:n2",
+      "to": "o9",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m10:n2",
+      "to": "o10",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m15:n2",
+      "to": "o10",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m20:n2",
+      "to": "o11",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m22:n2",
+      "to": "m19:n0",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m19:n1",
+      "to": "m22:n2",
+      "kind": "return",
+      "category": "return",
+      "detail": ""
+    },
+    {
+      "from": "m22:n2",
+      "to": "o12",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m23:n2",
+      "to": "o13",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m23:n2",
+      "to": "o14",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m23:n2",
+      "to": "o15",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m25:n2",
+      "to": "o16",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    },
+    {
+      "from": "m30:n2",
+      "to": "o17",
+      "kind": "call",
+      "category": "call",
+      "detail": ""
+    }
+  ]
+}

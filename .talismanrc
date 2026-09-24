@@ -133,3 +133,5 @@ fileignoreconfig:
     checksum: 3ce943c370685b02103345f5a3ebbf3f53e931b9b77dfe603e07141d40d3d98c
   - filename: test-fixtures/tests/test_buildcg_rooted.sh
     checksum: 8f013887ce5a3b31de78482b613e032e692c077570cee9cb394547122f174ab9
+  - filename: spikes/src-xcfg/SrcXcfgSpike.java
+    checksum: 30b1af82af9bca4ab2cdb5c70cef5db7fdad55327f813536b9f954bab6053170

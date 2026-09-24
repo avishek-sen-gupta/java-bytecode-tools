@@ -5,6 +5,7 @@ import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.BreakTree;
 import com.sun.source.tree.CaseLabelTree;
 import com.sun.source.tree.CaseTree;
+import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ContinueTree;
@@ -26,6 +27,9 @@ import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.SynchronizedTree;
 import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.TryTree;
+import com.sun.source.tree.UnionTypeTree;
+import com.sun.source.tree.VariableTree;
 import com.sun.source.tree.WhileLoopTree;
 import com.sun.source.tree.YieldTree;
 import com.sun.source.util.TreePath;
@@ -38,6 +42,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.lang.model.element.Name;
 import javax.lang.model.type.TypeMirror;
@@ -58,6 +63,10 @@ final class MethodBuild {
   private static final String NO_LABEL = "";
   private static final String EXIT_TEXT = "EXIT";
   private static final String RETURN_KEY = "return";
+
+  private static final String FINALLY = "finally";
+  private static final String EXCEPTION_KEY = "exception";
+  private static final String CLOSE_SUFFIX = ".close()";
 
   private final CallResolver resolver;
   private final SourceSpans spans;
@@ -121,6 +130,7 @@ final class MethodBuild {
       case AssertTree t -> assertStatement(path, t, in, frames);
       case SwitchTree t -> switchStatement(path, t, in, frames, NO_LABEL);
       case YieldTree t -> yieldStatement(path, in, frames);
+      case TryTree t -> tryStatement(path, t, in, frames);
       case ClassTree localClass -> in;
       case EmptyStatementTree empty -> in;
       default -> out(expressionNode(NodeKind.STMT, path, List.of(), in, frames), FlowLabels.NONE);
@@ -261,6 +271,131 @@ final class MethodBuild {
             f -> f.id() == target.id(),
             pending -> asm.collect(target.id(), pending)));
     return List.of();
+  }
+
+  private record ResourceFlow(List<Pending> pending, List<Closer> closers) {}
+
+  private List<Pending> tryStatement(
+      TreePath path, TryTree t, List<Pending> in, List<Frame> frames) {
+    int id = asm.newFrameId();
+    List<TreePath> catchPaths = children(path, t.getCatches());
+    List<Handler> handlers = catchPaths.stream().map(this::handler).toList();
+    Optional<BlockTree> finallyBlock = Optional.ofNullable(t.getFinallyBlock());
+    List<TreePath> finallyBody =
+        finallyBlock.map(b -> children(child(path, b), b.getStatements())).orElse(List.of());
+    SourceSpan finallySpan =
+        finallyBlock.map(b -> spans.keyword(unit, FINALLY, b)).orElse(SourceSpan.NONE);
+    boolean hasFinally = finallyBlock.isPresent();
+    HandlerFrame tryFrame =
+        new HandlerFrame(id, handlers, finallyBody, hasFinally, finallySpan, frames);
+    HandlerFrame catchFrame =
+        new HandlerFrame(id, List.of(), finallyBody, hasFinally, finallySpan, frames);
+    List<Pending> bodyOut = resourcesAndBody(path, t, in, push(tryFrame, frames));
+    List<Pending> catchOut =
+        IntStream.range(0, handlers.size())
+            .mapToObj(i -> catchBody(catchPaths.get(i), handlers.get(i), push(catchFrame, frames)))
+            .flatMap(List::stream)
+            .toList();
+    List<Pending> normal = concat(bodyOut, catchOut);
+    return hasFinally ? afterCleanup(normal, finallyCopy(tryFrame, Continuation.NORMAL)) : normal;
+  }
+
+  private Handler handler(TreePath catchPath) {
+    CatchTree clause = (CatchTree) catchPath.getLeaf();
+    SourceSpan span = spans.upTo(unit, clause, clause.getBlock());
+    int id =
+        asm.add(
+            NodeKind.CATCH,
+            span,
+            spans.label(span),
+            List.of(),
+            List.of(),
+            false,
+            Continuation.NONE);
+    return new Handler(id, caughtTypes(catchPath, clause));
+  }
+
+  private List<TypeMirror> caughtTypes(TreePath catchPath, CatchTree clause) {
+    TreePath parameter = child(catchPath, clause.getParameter());
+    TreePath type = child(parameter, clause.getParameter().getType());
+    return type.getLeaf() instanceof UnionTypeTree union
+        ? children(type, union.getTypeAlternatives()).stream().map(resolver::typeOf).toList()
+        : List.of(resolver.typeOf(type));
+  }
+
+  private List<Pending> catchBody(TreePath catchPath, Handler handler, List<Frame> frames) {
+    CatchTree clause = (CatchTree) catchPath.getLeaf();
+    return stmt(child(catchPath, clause.getBlock()), out(handler.entry(), FlowLabels.NONE), frames);
+  }
+
+  /** Resources open in order; each is inside a frame that closes the ones opened before it. */
+  private List<Pending> resourcesAndBody(
+      TreePath path, TryTree t, List<Pending> in, List<Frame> frames) {
+    ResourceFlow opened =
+        children(path, t.getResources()).stream()
+            .reduce(
+                new ResourceFlow(in, List.of()),
+                (acc, resource) -> open(resource, acc, frames),
+                (a, b) -> b);
+    List<Frame> bodyFrames = withResources(opened.closers(), frames);
+    List<Pending> body = stmt(child(path, t.getBlock()), opened.pending(), bodyFrames);
+    return opened.closers().isEmpty()
+        ? body
+        : afterCleanup(body, closeCopy((ResourceFrame) bodyFrames.get(0)));
+  }
+
+  private ResourceFlow open(TreePath resource, ResourceFlow acc, List<Frame> frames) {
+    List<Frame> scope = withResources(acc.closers(), frames);
+    List<Pending> after =
+        resource.getLeaf() instanceof VariableTree
+            ? out(
+                expressionNode(NodeKind.STMT, resource, List.of(), acc.pending(), scope),
+                FlowLabels.NONE)
+            : acc.pending();
+    return new ResourceFlow(
+        after, concat(acc.closers(), List.of(new Closer(resource, resourceName(resource)))));
+  }
+
+  private List<Frame> withResources(List<Closer> closers, List<Frame> frames) {
+    return closers.isEmpty()
+        ? frames
+        : push(new ResourceFrame(asm.newFrameId(), closers, frames), frames);
+  }
+
+  private String resourceName(TreePath resource) {
+    return resource.getLeaf() instanceof VariableTree variable
+        ? variable.getName().toString()
+        : spans.of(unit, resource.getLeaf()).source();
+  }
+
+  private List<Pending> afterCleanup(List<Pending> in, Cleanup cleanup) {
+    asm.link(in, cleanup.entry());
+    return cleanup.exits();
+  }
+
+  private Cleanup finallyCopy(HandlerFrame frame, Continuation kind) {
+    int id =
+        asm.add(NodeKind.FINALLY, frame.finallySpan(), FINALLY, List.of(), List.of(), false, kind);
+    return new Cleanup(id, seq(frame.finallyBody(), out(id, FlowLabels.NONE), frame.outer()));
+  }
+
+  private Cleanup closeCopy(ResourceFrame frame) {
+    List<Integer> ids =
+        frame.closers().reversed().stream().map(c -> closeNode(c, frame.outer())).toList();
+    IntStream.range(1, ids.size())
+        .forEach(i -> asm.link(out(ids.get(i - 1), FlowLabels.NONE), ids.get(i)));
+    return new Cleanup(ids.get(0), out(ids.get(ids.size() - 1), FlowLabels.NONE));
+  }
+
+  private int closeNode(Closer closer, List<Frame> frames) {
+    return raisingNode(
+        NodeKind.STMT,
+        spans.of(unit, closer.resource().getLeaf()),
+        spans.collapse(closer.name() + CLOSE_SUFFIX),
+        List.of(resolver.closeCall(closer.resource())),
+        List.of(),
+        frames,
+        false);
   }
 
   private List<Pending> labelled(
@@ -558,7 +693,12 @@ final class MethodBuild {
   }
 
   Optional<Supplier<Cleanup>> cleanupOf(Frame frame, Continuation kind) {
-    return Optional.empty();
+    return switch (frame) {
+      case HandlerFrame handler when handler.hasFinally() ->
+          Optional.of(() -> finallyCopy(handler, kind));
+      case ResourceFrame resources -> Optional.of(() -> closeCopy(resources));
+      default -> Optional.empty();
+    };
   }
 
   private void through(
@@ -578,7 +718,66 @@ final class MethodBuild {
       }
       return;
     }
-    routeException(in, type, frames.subList(1, frames.size()), escapes);
+    Frame head = frames.get(0);
+    List<Frame> rest = frames.subList(1, frames.size());
+    if (head instanceof HandlerFrame handler && caught(in, type, handler)) {
+      return;
+    }
+    String typeName = exceptions.name(type);
+    cleanupOf(head, Continuation.EXCEPTION)
+        .ifPresentOrElse(
+            build ->
+                throughForType(
+                    relabel(in, FlowLabels.EXCEPTION_PREFIX + typeName),
+                    head.id() + "|" + EXCEPTION_KEY,
+                    typeName,
+                    build,
+                    exits -> routeException(exits, type, rest, true)),
+            () -> routeException(in, type, rest, escapes));
+  }
+
+  /**
+   * Links every clause that may catch {@code type} (each matching alternative of a multi-catch gets
+   * its own labelled edge); true when one definitely does.
+   */
+  private boolean caught(List<Pending> in, TypeMirror type, HandlerFrame frame) {
+    frame.handlers().stream()
+        .takeWhile(h -> matching(h, t -> exceptions.isSubtype(type, t)).isEmpty())
+        .forEach(
+            h ->
+                h.types().stream()
+                    .filter(t -> exceptions.isSubtype(t, type))
+                    .forEach(t -> linkHandler(in, t, h)));
+    Optional<Handler> definite =
+        frame.handlers().stream()
+            .filter(h -> matching(h, t -> exceptions.isSubtype(type, t)).isPresent())
+            .findFirst();
+    definite.ifPresent(
+        h -> linkHandler(in, matching(h, t -> exceptions.isSubtype(type, t)).orElseThrow(), h));
+    return definite.isPresent();
+  }
+
+  private Optional<TypeMirror> matching(
+      Handler handler, java.util.function.Predicate<TypeMirror> test) {
+    return handler.types().stream().filter(test).findFirst();
+  }
+
+  private void linkHandler(List<Pending> in, TypeMirror caughtAs, Handler handler) {
+    asm.link(relabel(in, FlowLabels.EXCEPTION_PREFIX + exceptions.name(caughtAs)), handler.entry());
+  }
+
+  /** One exception cleanup copy per frame, routed onward once per exception type reaching it. */
+  private void throughForType(
+      List<Pending> in,
+      String key,
+      String typeName,
+      Supplier<Cleanup> build,
+      Consumer<List<Pending>> onward) {
+    Cleanup cleanup = asm.cleanup(key).orElseGet(() -> asm.remember(key, build.get()));
+    asm.link(in, cleanup.entry());
+    if (asm.firstRoute(key + "|" + typeName)) {
+      onward.accept(cleanup.exits());
+    }
   }
 
   // ── spans ──────────────────────────────────────────────────────────────────

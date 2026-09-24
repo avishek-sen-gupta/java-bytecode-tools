@@ -148,4 +148,4 @@ fileignoreconfig:
   - filename: java/source-cfg/src/main/java/org/mojo/tools/sourcecfg/cfg/Assembly.java
     checksum: fdc3418ea17908d480521a027b2a99a3706f8b2c761cbc480dae3aa8652dad9f
   - filename: java/source-cfg/src/main/java/org/mojo/tools/sourcecfg/cfg/MethodBuild.java
-    checksum: 82b841bccb1788404e53dc447c0d109b0b120547b7c4d85dd69ffac6643ef6cc
+    checksum: 130cb8984b09256f995556c9a2185c6b002d9044ed29b567ea77b952cd436db6

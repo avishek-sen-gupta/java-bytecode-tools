@@ -139,3 +139,7 @@ fileignoreconfig:
     checksum: 0b01a1016e7ca71ea6ed81877c631b082925ae746193bf5258bddfae0a6af4f1
   - filename: java/source-cfg/src/test/java/org/mojo/tools/sourcecfg/SignatureNamerTest.java
     checksum: 89e19776b4074edc0d9a09d19e2d8dd6a83a718e75a9057d36d7d8e78a483d3f
+  - filename: java/source-cfg/src/main/java/org/mojo/tools/sourcecfg/SourceSpans.java
+    checksum: 8ccb3ff1d4f315ae4f72c48761a12103123737f72a307811194e6c077140538a
+  - filename: java/source-cfg/src/test/java/org/mojo/tools/sourcecfg/SourceSpansTest.java
+    checksum: b0d67e55b6cac1fec16fe800c137675c8564164188c6fdaf1ed721428ffe091d

@@ -167,3 +167,11 @@ fileignoreconfig:
     checksum: 644d5cad466f9d6bac6b057792d55f9d43a7a33c0f79c03789075705e9e6dfba
   - filename: python/org/mojo/tools/flow_explain/conditions.py
     checksum: 8aafb07552f706ef8a42e0172bd1815971e69a7eac2362b2bb6033b11d49eccb
+  - filename: python/org/mojo/tools/flow_explain/render.py
+    checksum: 2c42354a5a27523e419750bedd84c928c5065f34a218b319a0c1b3e044119f9d
+  - filename: test-fixtures/tests/test_flow_explain.sh
+    checksum: 60f885b312bef771a5f5e2ff3dffe5fa875038df0d102ccb6f46d22d6d9622fe
+  - filename: docs/tools/flow-explain.md
+    checksum: 805d564062529f61fd3caccbbe245bb8cbbc656a28a35ac93c631c66e30e49e9
+  - filename: python/org/mojo/tools/flow_explain/template.html
+    checksum: e950ff639045739fb494afb1b4dab9fe27e6b41051065cefc41fc9f7eb3ec9e8

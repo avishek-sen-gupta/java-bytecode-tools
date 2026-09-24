@@ -39,6 +39,8 @@ ANSWERS: dict[EdgeCategory, str] = {
     EdgeCategory.DEFAULT: "Otherwise",
     EdgeCategory.SEQUENTIAL: "",
 }
+# Exits and "always" markers say everything on the canvas; a card beside them would only repeat it.
+UNCARDED = frozenset({RegionKind.SEQUENCE, RegionKind.EXIT, RegionKind.ALWAYS})
 CARD_TITLES = {
     RegionKind.ACTION: "Step",
     RegionKind.CALL: "Hands over to",
@@ -315,7 +317,7 @@ class _Builder:
             ),
             "tone": self.tone(region),
             "target": region.target if region.kind == RegionKind.CALL else "",
-            "card": "" if region.kind == RegionKind.SEQUENCE else region.id,
+            "card": "" if region.kind in UNCARDED else region.id,
             "children": [self.region(c) for c in region.children],
             "arms": [self.arm(a) for a in region.arms],
             "failures": [self.failure(f) for f in region.failures],
@@ -417,7 +419,7 @@ class _Builder:
             r.id: self.card(r)
             for tree in self.trees.values()
             for r in self.all_regions(tree)
-            if r.kind != RegionKind.SEQUENCE
+            if r.kind not in UNCARDED
         }
 
     # ── chapters and rules ──────────────────────────────────────────────────

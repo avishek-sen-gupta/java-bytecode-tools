@@ -39,6 +39,7 @@ flowchart LR
     subgraph javac["javac — source"]
         srcxcfg[src-xcfg]:::entry
         srcxcfgdot[src-xcfg-to-dot]:::view
+        flowexplain[flow-explain]:::view
     end
 
     subgraph j2ee["J2EE / JSP"]
@@ -96,6 +97,7 @@ flowchart LR
     ddgslice --> ddgfmt
 
     srcxcfg --> srcxcfgdot
+    srcxcfg --> flowexplain
 
     cfgroot --> xdot
     cfgroot -->|ir sidecar| rc
@@ -153,6 +155,7 @@ flowchart LR
 | `xtrace-to-dot` | [tools/xtrace-to-dot.md](tools/xtrace-to-dot.md) |
 | `src-xcfg` | [tools/src-xcfg.md](tools/src-xcfg.md) |
 | `src-xcfg-to-dot` | [tools/src-xcfg-to-dot.md](tools/src-xcfg-to-dot.md) |
+| `flow-explain` | [tools/flow-explain.md](tools/flow-explain.md) |
 
 #### Call tree
 

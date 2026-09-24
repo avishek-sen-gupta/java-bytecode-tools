@@ -77,12 +77,20 @@ def test_spine_reads_the_root_flow_as_stations_with_exit_branches():
     ]
 
 
-def test_every_region_except_sequences_has_a_card_with_source_evidence():
+def test_every_explained_region_has_a_card_with_source_evidence():
     vm = model()
     trees = [c["flow"] for c in vm["chapters"].values()]
-    shown = [r for t in trees for r in regions(t) if r["kind"] != "sequence"]
+    shown = [
+        r
+        for t in trees
+        for r in regions(t)
+        if r["kind"] not in ("sequence", "exit", "always")
+    ]
+    markers = [r for t in trees for r in regions(t) if r["kind"] in ("exit", "always")]
 
     assert shown and all(r["card"] in vm["cards"] for r in shown)
+    assert markers and all(r["card"] == "" for r in markers)
+    assert len(vm["cards"]) == len(shown)
     card = vm["cards"][shown[0]["card"]]
     assert card["span"]["file"].endswith("CheckoutController.java")
     assert card["source"] and all(

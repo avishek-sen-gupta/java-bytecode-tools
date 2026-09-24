@@ -581,6 +581,14 @@ $UV src-xcfg-to-dot --input g.json --output g.dot && dot -Tsvg g.dot -o g.svg
 - the sources must compile: exit 3 on compile errors unless `--allow-errors`
 - `--cp-dir DIR` adds every JAR under a deployed `WEB-INF/lib`-style tree
 
+### `flow-explain` — Business-readable explainer page for one flow
+
+```bash
+$UV flow-explain --input g.json --output explainer.html
+```
+
+- Narrative text is lorem ipsum until an LLM narrator is wired in; structure and decision tables are computed
+
 ### `bean-registry` — Unified bean registry in one command
 
 Discovers `faces-config.xml` and the Spring contexts from `web.xml`, reads `@ManagedBean`

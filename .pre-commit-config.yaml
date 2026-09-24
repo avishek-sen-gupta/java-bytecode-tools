@@ -16,6 +16,7 @@ repos:
       - id: pretty-format-java
         args: [--autofix, --google-java-formatter-version=1.27.0]
         files: ^java/
+        exclude: ^java/source-cfg/src/test/resources/
 
   # Secret detection
   - repo: local

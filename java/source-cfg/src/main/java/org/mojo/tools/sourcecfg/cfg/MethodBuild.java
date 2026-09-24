@@ -3,9 +3,12 @@ package org.mojo.tools.sourcecfg.cfg;
 import com.sun.source.tree.AssertTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.BreakTree;
+import com.sun.source.tree.CaseLabelTree;
+import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ContinueTree;
+import com.sun.source.tree.DefaultCaseLabelTree;
 import com.sun.source.tree.DoWhileLoopTree;
 import com.sun.source.tree.EmptyStatementTree;
 import com.sun.source.tree.EnhancedForLoopTree;
@@ -13,20 +16,28 @@ import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.ForLoopTree;
 import com.sun.source.tree.IfTree;
 import com.sun.source.tree.LabeledStatementTree;
+import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.PatternCaseLabelTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.StatementTree;
+import com.sun.source.tree.SwitchExpressionTree;
+import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.SynchronizedTree;
 import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.WhileLoopTree;
+import com.sun.source.tree.YieldTree;
 import com.sun.source.util.TreePath;
+import com.sun.source.util.TreePathScanner;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.lang.model.element.Name;
 import javax.lang.model.type.TypeMirror;
@@ -108,10 +119,148 @@ final class MethodBuild {
       case BreakTree t -> breakStatement(path, t, in, frames);
       case ContinueTree t -> continueStatement(path, t, in, frames);
       case AssertTree t -> assertStatement(path, t, in, frames);
+      case SwitchTree t -> switchStatement(path, t, in, frames, NO_LABEL);
+      case YieldTree t -> yieldStatement(path, in, frames);
       case ClassTree localClass -> in;
       case EmptyStatementTree empty -> in;
       default -> out(expressionNode(NodeKind.STMT, path, List.of(), in, frames), FlowLabels.NONE);
     };
+  }
+
+  private record CaseFlow(List<Pending> intoBody, List<Pending> intoTest, List<Pending> done) {}
+
+  private List<Pending> switchStatement(
+      TreePath path, SwitchTree t, List<Pending> in, List<Frame> frames, String label) {
+    BreakFrame frame = new BreakFrame(asm.newFrameId(), label, true);
+    List<Pending> arms =
+        cases(path, t.getExpression(), t.getCases(), in, push(frame, frames), false);
+    return concat(arms, asm.collected(frame.id()));
+  }
+
+  private List<Pending> switchExpression(TreePath path, List<Pending> in, List<Frame> frames) {
+    SwitchExpressionTree t = (SwitchExpressionTree) path.getLeaf();
+    YieldFrame frame = new YieldFrame(asm.newFrameId());
+    List<Pending> arms =
+        cases(path, t.getExpression(), t.getCases(), in, push(frame, frames), true);
+    return concat(arms, asm.collected(frame.id()));
+  }
+
+  /**
+   * One edge per case from the selector. Colon-style bodies fall through into the next body; a
+   * false guard falls to the next case's test. Only a non-pattern switch statement without a
+   * default can complete without matching (switch expressions and pattern switches are exhaustive).
+   */
+  private List<Pending> cases(
+      TreePath path,
+      ExpressionTree selector,
+      List<? extends CaseTree> cases,
+      List<Pending> in,
+      List<Frame> frames,
+      boolean expression) {
+    int select = condition(child(path, selector), "switch ", in, frames);
+    CaseFlow flow =
+        children(path, cases).stream()
+            .reduce(
+                new CaseFlow(List.of(), List.of(), List.of()),
+                (acc, c) -> oneCase(c, select, acc, frames),
+                (a, b) -> b);
+    boolean unmatched =
+        !expression
+            && cases.stream().noneMatch(this::isDefault)
+            && cases.stream().noneMatch(this::hasPattern);
+    List<Pending> remaining = concat(flow.intoBody(), flow.intoTest());
+    return concat(
+        concat(flow.done(), remaining), unmatched ? out(select, FlowLabels.DEFAULT) : List.of());
+  }
+
+  private CaseFlow oneCase(TreePath casePath, int select, CaseFlow acc, List<Frame> frames) {
+    CaseTree c = (CaseTree) casePath.getLeaf();
+    List<Pending> tested = concat(acc.intoTest(), out(select, caseLabel(c)));
+    Optional<Integer> guard =
+        Optional.ofNullable(c.getGuard())
+            .map(g -> condition(child(casePath, g), "when ", tested, frames));
+    List<Pending> entering =
+        concat(acc.intoBody(), guard.map(g -> out(g, FlowLabels.TRUE)).orElse(tested));
+    List<Pending> guardFalse = guard.map(g -> out(g, FlowLabels.FALSE)).orElse(List.of());
+    if (c.getCaseKind() == CaseTree.CaseKind.RULE) {
+      return new CaseFlow(
+          List.of(),
+          guardFalse,
+          concat(acc.done(), ruleBody(casePath, c.getBody(), entering, frames)));
+    }
+    return new CaseFlow(
+        seq(children(casePath, c.getStatements()), entering, frames), guardFalse, acc.done());
+  }
+
+  /**
+   * javac gives a switch statement's rule body as a statement ({@code a();}), and a switch
+   * expression's as the bare value expression ({@code 10}).
+   */
+  private List<Pending> ruleBody(
+      TreePath casePath, Tree body, List<Pending> in, List<Frame> frames) {
+    TreePath bodyPath = child(casePath, body);
+    return body instanceof StatementTree
+        ? stmt(bodyPath, in, frames)
+        : out(expressionNode(NodeKind.STMT, bodyPath, List.of(), in, frames), FlowLabels.NONE);
+  }
+
+  private boolean isDefault(CaseTree c) {
+    return c.getLabels().stream().anyMatch(DefaultCaseLabelTree.class::isInstance);
+  }
+
+  private boolean hasPattern(CaseTree c) {
+    return c.getLabels().stream().anyMatch(PatternCaseLabelTree.class::isInstance);
+  }
+
+  private String caseLabel(CaseTree c) {
+    List<? extends CaseLabelTree> labels = c.getLabels();
+    return labels.stream().allMatch(DefaultCaseLabelTree.class::isInstance)
+        ? FlowLabels.DEFAULT
+        : FlowLabels.CASE_PREFIX
+            + labels.stream()
+                .map(l -> spans.collapse(spans.of(unit, l).source()))
+                .collect(Collectors.joining(", "));
+  }
+
+  private List<TreePath> switchExpressionsIn(TreePath path) {
+    List<TreePath> found = new ArrayList<>();
+    new TreePathScanner<Void, Void>() {
+      @Override
+      public Void visitSwitchExpression(SwitchExpressionTree tree, Void unused) {
+        found.add(getCurrentPath());
+        return null;
+      }
+
+      @Override
+      public Void visitLambdaExpression(LambdaExpressionTree tree, Void unused) {
+        return null;
+      }
+
+      @Override
+      public Void visitClass(ClassTree tree, Void unused) {
+        return null;
+      }
+    }.scan(path, null);
+    return List.copyOf(found);
+  }
+
+  private List<Pending> yieldStatement(TreePath path, List<Pending> in, List<Frame> frames) {
+    int id = expressionNode(NodeKind.YIELD, path, List.of(), in, frames);
+    YieldFrame target =
+        frames.stream()
+            .filter(YieldFrame.class::isInstance)
+            .map(YieldFrame.class::cast)
+            .findFirst()
+            .orElseThrow();
+    route(
+        out(id, FlowLabels.NONE),
+        frames,
+        new Jump(
+            Continuation.YIELD,
+            "yield:" + target.id(),
+            f -> f.id() == target.id(),
+            pending -> asm.collect(target.id(), pending)));
+    return List.of();
   }
 
   private List<Pending> labelled(
@@ -304,14 +453,24 @@ final class MethodBuild {
 
   // ── nodes ──────────────────────────────────────────────────────────────────
 
+  /**
+   * A statement-level expression. Any switch expressions inside it run first, as their own
+   * subgraph, and the statement's node then holds only the calls outside them.
+   */
   int expressionNode(
       NodeKind kind,
       TreePath path,
       List<TypeMirror> explicit,
       List<Pending> in,
       List<Frame> frames) {
-    int id = sourceNode(kind, path, resolver.callsIn(path, Set.of()), explicit, frames);
-    asm.link(in, id);
+    List<TreePath> switches = switchExpressionsIn(path);
+    List<Pending> ready =
+        switches.stream()
+            .reduce(in, (pending, sw) -> switchExpression(sw, pending, frames), (a, b) -> b);
+    Set<Tree> expanded =
+        switches.stream().map(TreePath::getLeaf).collect(Collectors.toUnmodifiableSet());
+    int id = sourceNode(kind, path, resolver.callsIn(path, expanded), explicit, frames);
+    asm.link(ready, id);
     return id;
   }
 

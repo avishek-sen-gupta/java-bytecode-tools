@@ -151,3 +151,5 @@ fileignoreconfig:
     checksum: 130cb8984b09256f995556c9a2185c6b002d9044ed29b567ea77b952cd436db6
   - filename: java/source-cfg/src/main/java/org/mojo/tools/sourcecfg/graph/ProgramGraphBuilder.java
     checksum: 6703a68a0925123955beb4c99fa7951f948dab299f61e390324b9384bc43eb60
+  - filename: test-fixtures/tests/test_src_xcfg.sh
+    checksum: c2501c7ef1a156cd10b10303df4b5b777d9833a459404aa5d676f58d5b2db739

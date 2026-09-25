@@ -168,13 +168,12 @@ table.dt th .src { display: block; font-family: var(--mono); font-weight: 400; f
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header style="display:grid;gap:8px">
-    <span class="eyebrow">Flow explainer · generated from source</span>
+<header class="hero-header">
+  <div class="hero-inner">
+    <div class="hero-eyebrow">Flow explainer · generated from source · narrative text is placeholder</div>
     <h1 id="title"></h1>
-    <span class="mono sig" id="root"></span>
-    <p class="banner" id="narration" hidden></p>
-    <div class="legend">
+    <span class="mono hero-sig" id="root"></span>
+    <div class="legend hero-legend">
       <span><i class="sw" style="background:var(--spine)"></i>Main path</span>
       <span><i class="sw" style="background:var(--ask)"></i>Decision</span>
       <span><i class="sw" style="background:var(--risk)"></i>Something goes wrong</span>
@@ -183,6 +182,7 @@ table.dt th .src { display: block; font-family: var(--mono); font-weight: 400; f
   </div>
   <button id="theme-toggle" type="button" title="Toggle light/dark" class="theme-btn">☀︎</button>
 </header>
+<p class="banner" id="narration" style="margin:12px 28px 0" hidden></p>
 <nav class="tabs" role="tablist">
   <button role="tab" id="tab-flow" aria-selected="true" aria-controls="panel-flow" type="button">Flow</button>
   <button role="tab" id="tab-lanes" aria-selected="false" aria-controls="panel-lanes" type="button">Who does what</button>

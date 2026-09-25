@@ -1,14 +1,16 @@
-"""flow-explain: a business-readable explainer page for one or more src-xcfg flows."""
+"""flow-explain: a business-readable explainer page for one src-xcfg flow."""
 
 import argparse
 import json
 import logging
-import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from org.mojo.tools.flow_explain.analysis import analyse
+from org.mojo.tools.flow_explain.graph import XcfgGraph
 from org.mojo.tools.flow_explain.jsonl_narrator import JsonlNarrator
+from org.mojo.tools.flow_explain.manifest import Manifest, page_tab
 from org.mojo.tools.flow_explain.narrator import LoremNarrator, Narrator
 from org.mojo.tools.flow_explain.requests import build_requests
 from org.mojo.tools.flow_explain.runner import load_records
@@ -17,9 +19,10 @@ from org.mojo.tools.flow_explain.render import (
     render_page,
     render_multi_page,
 )
-from org.mojo.tools.flow_explain.viewmodel import build_view_model
+from org.mojo.tools.flow_explain.viewmodel import ViewModel, build_view_model
 
 DEFAULT_HIDDEN = ["java.", "javax.", "jdk."]
+NO_NARRATION = Path("")
 # Region trees recurse once per nested construct; generated code nests else-if chains thousands deep.
 RECURSION_LIMIT = 200_000
 
@@ -36,6 +39,29 @@ def source_reader(base: Path):
         return resolved.read_text(encoding="utf-8", errors="replace").splitlines()
 
     return read_lines
+
+
+def narrator_for(graph: XcfgGraph, narration: Path, hidden: list[str]) -> Narrator:
+    if narration == NO_NARRATION:
+        return LoremNarrator()
+    return JsonlNarrator(
+        build_requests(analyse(graph, hidden)), load_records(narration)
+    )
+
+
+def view_model_or_exit(
+    graph: XcfgGraph,
+    narration: Path,
+    read_source: Callable[[str], list[str]],
+    hidden: list[str],
+) -> ViewModel:
+    try:
+        return build_view_model(
+            graph, narrator_for(graph, narration, hidden), read_source, hidden
+        )
+    except FileNotFoundError as e:
+        log.error("%s", e)
+        sys.exit(1)
 
 
 def main() -> None:
@@ -75,70 +101,39 @@ def main() -> None:
     template = TEMPLATE_PATH.read_text()
     args.output.parent.mkdir(parents=True, exist_ok=True)
 
+    hidden = args.hide_prefix or DEFAULT_HIDDEN
+    read_source = source_reader(args.source_base)
+
     if args.manifest:
-        manifest = json.loads(args.manifest.read_text())
-        hidden = args.hide_prefix or DEFAULT_HIDDEN
-        tabs = []
-        for tab_def in manifest["tabs"]:
-            graph = json.loads(Path(tab_def["input"]).read_text())
-            narration_path = tab_def.get("narration")
-            narrator: Narrator = (
-                JsonlNarrator(
-                    build_requests(analyse(graph, hidden)),
-                    load_records(Path(narration_path)),
-                )
-                if narration_path
-                else LoremNarrator()
-            )
-            try:
-                view_model = build_view_model(
-                    graph,
-                    narrator,
-                    source_reader(args.source_base),
+        import os
+
+        manifest: Manifest = json.loads(args.manifest.read_text())
+        tabs = [
+            page_tab(
+                tab,
+                view_model_or_exit(
+                    json.loads(Path(tab["input"]).read_text()),
+                    Path(tab.get("narration", "")),
+                    read_source,
                     hidden,
-                )
-            except FileNotFoundError as e:
-                log.error("%s", e)
-                sys.exit(1)
-            webgl_abs = tab_def.get("webgl_path", "")
-            webgl_rel = (
-                os.path.relpath(webgl_abs, args.output.parent)
-                if webgl_abs and Path(webgl_abs).exists()
-                else ""
+                ),
             )
-            tabs.append(
-                {
-                    "label": tab_def["label"],
-                    "trigger": tab_def.get("trigger"),
-                    "cics_programs": tab_def.get("cics_programs", []),
-                    "screen_html": tab_def.get("screen_html", ""),
-                    "webgl_path": webgl_rel,
-                    "vm": view_model,
-                }
-            )
+            for tab in manifest["tabs"]
+        ]
+        for tab in tabs:
+            wp = tab.get("webgl_path", "")
+            if wp and Path(wp).exists():
+                tab["webgl_path"] = os.path.relpath(wp, args.output.parent)
         args.output.write_text(render_multi_page(manifest["title"], tabs, template))
         log.info("%d tabs → %s", len(tabs), args.output)
         return
 
-    graph = json.loads(args.input.read_text())
-    hidden = args.hide_prefix or DEFAULT_HIDDEN
-    narrator: Narrator = (
-        JsonlNarrator(
-            build_requests(analyse(graph, hidden)), load_records(args.narration)
-        )
-        if args.narration
-        else LoremNarrator()
+    view_model = view_model_or_exit(
+        json.loads(args.input.read_text()),
+        args.narration or NO_NARRATION,
+        read_source,
+        hidden,
     )
-    try:
-        view_model = build_view_model(
-            graph,
-            narrator,
-            source_reader(args.source_base),
-            hidden,
-        )
-    except FileNotFoundError as e:
-        log.error("%s", e)
-        sys.exit(1)
     status = view_model["narration"]
     if status["source"] == "jsonl":
         log.info(

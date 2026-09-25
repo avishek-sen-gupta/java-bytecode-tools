@@ -39,6 +39,7 @@ flowchart LR
     subgraph javac["javac — source"]
         srcxcfg[src-xcfg]:::entry
         srcxcfgdot[src-xcfg-to-dot]:::view
+        srcxcfgwebgl[src-xcfg-webgl]:::view
         flowexplain[flow-explain]:::view
         flownarrate[flow-narrate]:::entry
     end
@@ -98,6 +99,7 @@ flowchart LR
     ddgslice --> ddgfmt
 
     srcxcfg --> srcxcfgdot
+    srcxcfg --> srcxcfgwebgl
     srcxcfg --> flowexplain
     srcxcfg --> flownarrate
     flownarrate --> flowexplain
@@ -158,6 +160,7 @@ flowchart LR
 | `xtrace-to-dot` | [tools/xtrace-to-dot.md](tools/xtrace-to-dot.md) |
 | `src-xcfg` | [tools/src-xcfg.md](tools/src-xcfg.md) |
 | `src-xcfg-to-dot` | [tools/src-xcfg-to-dot.md](tools/src-xcfg-to-dot.md) |
+| `src-xcfg-webgl` | [tools/src-xcfg-webgl.md](tools/src-xcfg-webgl.md) |
 | `flow-explain` | [tools/flow-explain.md](tools/flow-explain.md) |
 | `flow-narrate` | [tools/flow-narrate.md](tools/flow-narrate.md) |
 

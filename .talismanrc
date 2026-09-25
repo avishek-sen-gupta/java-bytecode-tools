@@ -168,7 +168,7 @@ fileignoreconfig:
   - filename: python/org/mojo/tools/flow_explain/render.py
     checksum: 2c42354a5a27523e419750bedd84c928c5065f34a218b319a0c1b3e044119f9d
   - filename: test-fixtures/tests/test_flow_explain.sh
-    checksum: 60f885b312bef771a5f5e2ff3dffe5fa875038df0d102ccb6f46d22d6d9622fe
+    checksum: 5090fb81b8f0c66486999cb1cea3b7003e3504121ec9eec1345075a46cb9b4d5
   - filename: python/org/mojo/tools/flow_explain/template.html
     checksum: e950ff639045739fb494afb1b4dab9fe27e6b41051065cefc41fc9f7eb3ec9e8
   - filename: docs/tools/flow-explain.md
@@ -194,7 +194,7 @@ fileignoreconfig:
   - filename: docs/tools/flow-narrate.md
     checksum: bc83e3d69ffdd2f5e9ac29ffc36f4c363e6e954f2393d6a997bd89dc119259eb
   - filename: python/org/mojo/tools/src_xcfg_webgl.py
-    checksum: 98309b792ffa5cacc6a46756ba21753943da87b37b51ce343298c04257e91683
+    checksum: 5fff52c35c7c53e1c29db9d246d39775813d014320655261f91b2549e9898df2
   - filename: python/org/mojo/tools/vendor/graphology.umd.min.js
     checksum: b8c258b6e443212207d0abbf279f9f998794f9caff0d0499c2cb0c8597c8611c
   - filename: python/org/mojo/tools/vendor/sigma.min.js

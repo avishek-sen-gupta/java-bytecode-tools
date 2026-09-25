@@ -16,7 +16,8 @@ structural is computed from the graph.
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--input <file>` | yes | `src-xcfg` JSON for one root |
+| `--input <file>` | one of | `src-xcfg` JSON for one root |
+| `--manifest <file>` | one of | Several flows as tabs of one page; see [Manifest](#manifest). Replaces `--input` and `--narration` |
 | `--output <file>` | yes | HTML page to write |
 | `--hide-prefix <pkg.>` | no | Package prefix of calls that are library plumbing rather than outside systems (repeatable; default `java.`, `javax.`, `jdk.`) |
 | `--narration <file>` | no | Narration JSONL written by [`flow-narrate`](flow-narrate.md). Without it the narrative text is lorem ipsum. Missing or out-of-date items show `⟨not narrated⟩` and are counted |
@@ -34,6 +35,37 @@ open /tmp/checkout.html
 `test-fixtures/checkout/` is a synthetic checkout app written to exercise every view: guard
 clauses, a stock loop, a delivery `switch` with a compound condition, a declined-payment `catch`, a
 `finally`, and two outside systems (interfaces with no implementation in the source).
+
+## Manifest
+
+`--manifest` renders several flows into one page, with a sidebar listing one entry per tab:
+
+```json
+{
+  "title": "Checkout entry points",
+  "tabs": [
+    {
+      "label": "Submit order",
+      "input": "graphs/submit.json",
+      "narration": "graphs/submit.jsonl",
+      "trigger": {"kind": "HTTP POST", "quote": "/checkout", "file": "web.xml", "line": 12},
+      "cics_programs": ["ORD001"]
+    },
+    {"label": "Cancel order", "input": "graphs/cancel.json"}
+  ]
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `title` | yes | Page title |
+| `tabs[].label` | yes | Sidebar entry |
+| `tabs[].input` | yes | `src-xcfg` JSON; a relative path resolves against the current directory |
+| `tabs[].narration` | no | That flow's `flow-narrate` JSONL; without it the tab uses lorem ipsum |
+| `tabs[].trigger` | no | What starts the flow: `kind` is shown in the sidebar, `quote` and `file:line` in the bar above the page. Without it the bar is hidden |
+| `tabs[].cics_programs` | no | CICS program names, shown in the sidebar and trigger bar as links to `../out-<PROGRAM>-microsite/index.html` |
+
+`--hide-prefix` and `--source-base` apply to every tab.
 
 ## The page
 

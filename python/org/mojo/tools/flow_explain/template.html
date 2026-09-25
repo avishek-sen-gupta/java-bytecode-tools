@@ -269,8 +269,8 @@ table.dt th .src { display: block; font-family: var(--mono); font-weight: 400; f
       const btn = el("button", "entry-item", tab.label);
       btn.setAttribute("aria-selected", i === 0 ? "true" : "false");
       btn.type = "button";
-      if (tab.trigger) btn.appendChild(el("span", "entry-kind", tab.trigger.kind || ""));
-      if (tab.cics_programs && tab.cics_programs.length) {
+      if (hasTrigger(tab)) btn.appendChild(el("span", "entry-kind", tab.trigger.kind || ""));
+      if (tab.cics_programs.length) {
         const wrap = el("span", "entry-cics");
         tab.cics_programs.forEach((p, j) => {
           if (j) wrap.appendChild(document.createTextNode(", "));
@@ -288,9 +288,36 @@ table.dt th .src { display: block; font-family: var(--mono); font-weight: 400; f
     });
   } else {
     document.getElementById("title").textContent = vm.rootTitle;
-    document.getElementById("root").textContent = vm.root;
   }
+  document.getElementById("root").textContent = vm.root;
   updateNarrationBanner();
+
+  function hasTrigger(tab) { return Object.keys(tab.trigger).length > 0; }
+
+  function showTrigger(tab) {
+    const triggerBar = document.getElementById("trigger-bar");
+    triggerBar.hidden = !hasTrigger(tab);
+    if (triggerBar.hidden) return;
+    triggerBar.replaceChildren();
+    triggerBar.appendChild(el("span", "trigger-chip", tab.trigger.quote || ""));
+    if (tab.trigger.file) triggerBar.appendChild(el("span", "trigger-loc", `${tab.trigger.file}${tab.trigger.line ? ":" + tab.trigger.line : ""}`));
+    tab.cics_programs.forEach(p => {
+      const a = document.createElement("a");
+      a.className = "cics-tag";
+      a.href = `../out-${p}-microsite/index.html`;
+      a.textContent = p;
+      a.target = "_blank";
+      triggerBar.appendChild(a);
+    });
+    if (tab.webgl_path) {
+      const a = document.createElement("a");
+      a.className = "cfg-link";
+      a.href = tab.webgl_path;
+      a.textContent = "View CFG ↗";
+      a.target = "_blank";
+      triggerBar.appendChild(a);
+    }
+  }
 
   function switchMethod(i) {
     vm = raw.tabs[i].vm;
@@ -302,34 +329,7 @@ table.dt th .src { display: block; font-family: var(--mono); font-weight: 400; f
     document.getElementById("margin").replaceChildren();
     // update sidebar selection
     document.querySelectorAll(".entry-item").forEach((b, j) => b.setAttribute("aria-selected", String(j === i)));
-    // update trigger bar
-    const tab = raw.tabs[i];
-    const triggerBar = document.getElementById("trigger-bar");
-    if (tab.trigger) {
-      triggerBar.replaceChildren();
-      triggerBar.appendChild(el("span", "trigger-chip", tab.trigger.quote || ""));
-      if (tab.trigger.file) triggerBar.appendChild(el("span", "trigger-loc", `${tab.trigger.file}${tab.trigger.line ? ":" + tab.trigger.line : ""}`));
-      if (tab.cics_programs && tab.cics_programs.length)
-        tab.cics_programs.forEach(p => {
-          const a = document.createElement("a");
-          a.className = "cics-tag";
-          a.href = `../out-${p}-microsite/index.html`;
-          a.textContent = p;
-          a.target = "_blank";
-          triggerBar.appendChild(a);
-        });
-      if (tab.webgl_path) {
-        const a = document.createElement("a");
-        a.className = "cfg-link";
-        a.href = tab.webgl_path;
-        a.textContent = "View CFG ↗";
-        a.target = "_blank";
-        triggerBar.appendChild(a);
-      }
-      triggerBar.hidden = false;
-    } else {
-      triggerBar.hidden = true;
-    }
+    showTrigger(raw.tabs[i]);
     // update root sig
     document.getElementById("root").textContent = vm.root;
     updateNarrationBanner();
@@ -645,14 +645,11 @@ table.dt th .src { display: block; font-family: var(--mono); font-weight: 400; f
     });
   }
 
-  if (raw.multi) {
-    switchMethod(0);
-  } else {
-    spine();
-    lanes();
-    rules();
-    render();
-  }
+  if (raw.multi) showTrigger(raw.tabs[0]);
+  spine();
+  lanes();
+  rules();
+  render();
   let pending = 0;
   window.addEventListener("resize", () => { cancelAnimationFrame(pending); pending = requestAnimationFrame(layout); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);

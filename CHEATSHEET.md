@@ -575,6 +575,7 @@ scripts/src-xcfg.sh --src-root /path/to/repo --cp "$(cat cp.txt)" \
   --root 'com.example.app.OrderController#handleGet' --output g.json
 
 $UV src-xcfg-to-dot --input g.json --output g.dot && dot -Tsvg g.dot -o g.svg
+$UV src-xcfg-webgl --input g.json --output g.html   # WebGL, for large graphs; needs sfdp
 ```
 
 - `--root` takes `pkg.Class#method` (`#<init>`, `#<clinit>` too) or a full `<C: R m(A)>` signature
@@ -586,6 +587,7 @@ $UV src-xcfg-to-dot --input g.json --output g.dot && dot -Tsvg g.dot -o g.svg
 ```bash
 $UV flow-narrate --input g.json --output narration.jsonl          # Bedrock via LiteLLM; --dry-run to count
 $UV flow-explain --input g.json --output explainer.html --narration narration.jsonl
+$UV flow-explain --manifest flows.json --output explainer.html   # several flows, one tab each
 ```
 
 - flow-narrate caches every text in JSONL and only calls the model for new or changed items; structure and decision tables are always computed

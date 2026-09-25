@@ -10,16 +10,17 @@ Requires graphviz's sfdp on PATH for layout. The page is self-contained; no
 server or network access needed to open it.
 """
 
-from __future__ import annotations
-
 import argparse
+import html
 import json
+import logging
 import math
-import re
 import subprocess
 import sys
-import tempfile
+from dataclasses import dataclass
 from pathlib import Path
+
+from org.mojo.tools.flow_explain.render import embed_json
 
 # ---------------------------------------------------------------------------
 # Vendor paths
@@ -72,7 +73,7 @@ _HTML = """\
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>{title}</title>
+<title>{title_html}</title>
 <style>
   body, html {{ margin: 0; overflow: hidden; background: #f8fafc; font-family: system-ui, sans-serif; }}
   #graph {{ position: absolute; inset: 0; }}
@@ -95,7 +96,7 @@ _HTML = """\
 <body>
 <div id="graph"></div>
 <div id="panel">
-  <h1>{title}</h1>
+  <h1>{title_html}</h1>
   <div id="counts">{node_count} nodes, {edge_count} edges</div>
   <input type="text" id="search" placeholder="find a label...">
   <details open><summary>Node kinds</summary><div id="node-kinds"></div></details>
@@ -238,161 +239,167 @@ renderer.on("clickStage", () => {{ document.getElementById("selected").textConte
 </html>
 """
 
-# ---------------------------------------------------------------------------
-# sfdp layout via subprocess
-# ---------------------------------------------------------------------------
-
 _BASE_SIZE = 4.0
 _SIZE_PER_DEGREE = 1.2
+_LABEL_CHARS = 60
+_UNPLACED = (0.0, 0.0)
+_DEFAULT_NODE_KIND = "stmt"
+_DEFAULT_EDGE_CATEGORY = "sequential"
+
+log = logging.getLogger("src-xcfg-webgl")
+
+
+@dataclass(frozen=True)
+class WebGLGraph:
+    title: str
+    node_kinds: list[str]
+    edge_kinds: list[str]
+    node_colors: dict[str, str]
+    edge_colors: dict[str, str]
+    nodes: list[list]  # [label, kindIndex, x, y, size]
+    edges: list[list[int]]  # [sourceIndex, targetIndex, kindIndex]
+
+
+def _quoted(node_id: str) -> str:
+    return '"' + node_id.replace('"', '\\"') + '"'
+
+
+def minimal_dot(graph: dict) -> str:
+    """Structure only: labels would slow the layout down."""
+    nodes = [f"  {_quoted(n['id'])};" for n in graph["nodes"]]
+    edges = [f"  {_quoted(e['from'])} -> {_quoted(e['to'])};" for e in graph["edges"]]
+    return "\n".join(["digraph xcfg {", *nodes, *edges, "}"])
+
+
+def parse_plain_layout(plain: str) -> dict[str, tuple[float, float]]:
+    """{node id: (x, y)} from sfdp -Tplain: `node <name> <x> <y> ...`, names quoted when needed."""
+    rows = [line.split() for line in plain.splitlines()]
+    return {
+        row[1].strip('"'): (float(row[2]), float(row[3]))
+        for row in rows
+        if row and row[0] == "node"
+    }
+
+
+def sfdp_layout(dot: str) -> dict[str, tuple[float, float]]:
+    result = subprocess.run(
+        ["sfdp", "-Tplain"], input=dot, capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        sys.exit(f"sfdp failed:\n{result.stderr}")
+    return parse_plain_layout(result.stdout)
+
+
+def _label(node: dict) -> str:
+    text = node.get("text", "")
+    line = node.get("startLine", "")
+    prefix = f"{line}: " if line else ""
+    short = text[:_LABEL_CHARS] + ("…" if len(text) > _LABEL_CHARS else "")
+    return (prefix + short) if short else node["id"]
 
 
 def _node_size(degree: int) -> float:
     return _BASE_SIZE + _SIZE_PER_DEGREE * math.sqrt(degree)
 
 
-def _sfdp_positions(dot_src: str) -> dict[str, tuple[float, float]]:
-    """Run sfdp on DOT source, return {node_id: (x, y)} from plain-text output."""
-    result = subprocess.run(
-        ["sfdp", "-Tplain"],
-        input=dot_src.encode(),
-        capture_output=True,
+def _index(values: list[str]) -> dict[str, int]:
+    return {v: i for i, v in enumerate(values)}
+
+
+def build_webgl_graph(
+    graph: dict, positions: dict[str, tuple[float, float]], title: str
+) -> WebGLGraph:
+    """Nodes and edges as index rows; edges with an endpoint outside the graph are dropped."""
+    node_index = _index([n["id"] for n in graph["nodes"]])
+    placed = [
+        e for e in graph["edges"] if e["from"] in node_index and e["to"] in node_index
+    ]
+    node_kinds = list(
+        dict.fromkeys(n.get("kind", _DEFAULT_NODE_KIND) for n in graph["nodes"])
     )
-    if result.returncode != 0:
-        sys.exit(f"sfdp failed:\n{result.stderr.decode()}")
-    positions: dict[str, tuple[float, float]] = {}
-    for line in result.stdout.decode().splitlines():
-        parts = line.split()
-        if parts and parts[0] == "node":
-            # node <name> <x> <y> <width> <height> <label> ...
-            name, x, y = parts[1], float(parts[2]), float(parts[3])
-            # sfdp quotes names with special chars; strip surrounding quotes
-            name = name.strip('"')
-            positions[name] = (x, y)
-    return positions
+    edge_kinds = list(
+        dict.fromkeys(e.get("category", _DEFAULT_EDGE_CATEGORY) for e in placed)
+    )
+    node_kind_index = _index(node_kinds)
+    edge_kind_index = _index(edge_kinds)
+    endpoints = [end for e in placed for end in (e["from"], e["to"])]
+    degree = {nid: endpoints.count(nid) for nid in dict.fromkeys(endpoints)}
+    return WebGLGraph(
+        title=title or graph["root"],
+        node_kinds=node_kinds,
+        edge_kinds=edge_kinds,
+        node_colors={k: NODE_COLORS.get(k, DEFAULT_COLOR) for k in node_kinds},
+        edge_colors={k: EDGE_COLORS.get(k, DEFAULT_COLOR) for k in edge_kinds},
+        nodes=[
+            [
+                _label(n),
+                node_kind_index[n.get("kind", _DEFAULT_NODE_KIND)],
+                *positions.get(n["id"], _UNPLACED),
+                _node_size(degree.get(n["id"], 0)),
+            ]
+            for n in graph["nodes"]
+        ],
+        edges=[
+            [
+                node_index[e["from"]],
+                node_index[e["to"]],
+                edge_kind_index[e.get("category", _DEFAULT_EDGE_CATEGORY)],
+            ]
+            for e in placed
+        ],
+    )
 
 
-# ---------------------------------------------------------------------------
-# Graph construction from src-xcfg JSON
-# ---------------------------------------------------------------------------
+def render_webgl(model: WebGLGraph, graphology_js: str, sigma_js: str) -> str:
+    return _HTML.format(
+        title_html=html.escape(model.title),
+        node_count=f"{len(model.nodes):,}",
+        edge_count=f"{len(model.edges):,}",
+        graphology_js=graphology_js,
+        sigma_js=sigma_js,
+        node_kinds_json=embed_json(model.node_kinds),
+        edge_kinds_json=embed_json(model.edge_kinds),
+        node_colors_json=embed_json(model.node_colors),
+        edge_colors_json=embed_json(model.edge_colors),
+        nodes_json=embed_json(model.nodes),
+        edges_json=embed_json(model.edges),
+    )
 
 
-def _minimal_dot(nodes: list[dict], edges: list[dict]) -> str:
-    """Minimal DOT for sfdp — just structure, no labels (labels slow layout)."""
-    lines = ["digraph xcfg {"]
-    for n in nodes:
-        nid = n["id"].replace('"', '\\"')
-        lines.append(f'  "{nid}";')
-    for e in edges:
-        src = e["from"].replace('"', '\\"')
-        tgt = e["to"].replace('"', '\\"')
-        lines.append(f'  "{src}" -> "{tgt}";')
-    lines.append("}")
-    return "\n".join(lines)
-
-
-def _label(node: dict) -> str:
-    """Short label: line number + first 60 chars of text, or node id."""
-    text = node.get("text", "")
-    line = node.get("startLine", "")
-    prefix = f"{line}: " if line else ""
-    short = text[:60] + ("…" if len(text) > 60 else "")
-    return (prefix + short) if short else node["id"]
-
-
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
-
-
-def main(argv: list[str] | None = None) -> None:
+def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--input", type=Path, required=True, help="src-xcfg JSON")
     ap.add_argument("--output", type=Path, required=True, help="WebGL HTML output")
     ap.add_argument("--title", default="", help="Page title (default: root method)")
-    args = ap.parse_args(argv)
-
-    for vendor in (_SIGMA_JS, _GRAPHOLOGY_JS):
-        if not vendor.is_file():
-            sys.exit(f"Missing vendored file: {vendor}")
-
-    xcfg = json.loads(args.input.read_text())
-    nodes: list[dict] = xcfg.get("nodes", [])
-    edges: list[dict] = xcfg.get("edges", [])
-
-    title = args.title or xcfg.get("root", args.input.stem)
-
-    # --- layout ---
-    print(
-        f"[src-xcfg-webgl] laying out {len(nodes)} nodes / {len(edges)} edges via sfdp…",
-        file=sys.stderr,
+    args = ap.parse_args()
+    logging.basicConfig(
+        level=logging.INFO, format="[src-xcfg-webgl] %(message)s", stream=sys.stderr
     )
-    positions = _sfdp_positions(_minimal_dot(nodes, edges))
 
-    # --- build index structures ---
-    node_ids = [n["id"] for n in nodes]
-    node_idx = {nid: i for i, nid in enumerate(node_ids)}
+    missing = [str(v) for v in (_SIGMA_JS, _GRAPHOLOGY_JS) if not v.is_file()]
+    if missing:
+        sys.exit(f"Missing vendored file: {', '.join(missing)}")
 
-    degree: dict[str, int] = {nid: 0 for nid in node_ids}
-    for e in edges:
-        degree[e["from"]] = degree.get(e["from"], 0) + 1
-        degree[e["to"]] = degree.get(e["to"], 0) + 1
+    graph = json.loads(args.input.read_text())
+    log.info(
+        "laying out %d nodes / %d edges via sfdp…",
+        len(graph["nodes"]),
+        len(graph["edges"]),
+    )
+    model = build_webgl_graph(graph, sfdp_layout(minimal_dot(graph)), args.title)
 
-    # distinct kinds in first-sighting order
-    seen_node_kinds: dict[str, None] = {}
-    for n in nodes:
-        seen_node_kinds[n.get("kind", "stmt")] = None
-    seen_edge_kinds: dict[str, None] = {}
-    for e in edges:
-        seen_edge_kinds[e.get("category", "sequential")] = None
-
-    node_kinds = list(seen_node_kinds)
-    edge_kinds = list(seen_edge_kinds)
-    nk_idx = {k: i for i, k in enumerate(node_kinds)}
-    ek_idx = {k: i for i, k in enumerate(edge_kinds)}
-
-    node_colors = {k: NODE_COLORS.get(k, DEFAULT_COLOR) for k in node_kinds}
-    edge_colors = {k: EDGE_COLORS.get(k, DEFAULT_COLOR) for k in edge_kinds}
-
-    # --- rows ---
-    node_rows = []
-    for n in nodes:
-        nid = n["id"]
-        pos = positions.get(nid, (0.0, 0.0))
-        kind = n.get("kind", "stmt")
-        node_rows.append(
-            [_label(n), nk_idx[kind], pos[0], pos[1], _node_size(degree.get(nid, 0))]
-        )
-
-    edge_rows = []
-    for e in edges:
-        src = e["from"]
-        tgt = e["to"]
-        cat = e.get("category", "sequential")
-        if src in node_idx and tgt in node_idx and cat in ek_idx:
-            edge_rows.append([node_idx[src], node_idx[tgt], ek_idx[cat]])
-
-    # --- render ---
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    html = _HTML.format(
-        title=title,
-        node_count=f"{len(node_rows):,}",
-        edge_count=f"{len(edge_rows):,}",
-        graphology_js=_GRAPHOLOGY_JS.read_text(),
-        sigma_js=_SIGMA_JS.read_text(),
-        node_kinds_json=json.dumps(node_kinds),
-        edge_kinds_json=json.dumps(edge_kinds),
-        node_colors_json=json.dumps(node_colors),
-        edge_colors_json=json.dumps(edge_colors),
-        nodes_json=json.dumps(node_rows),
-        edges_json=json.dumps(edge_rows),
+    args.output.write_text(
+        render_webgl(model, _GRAPHOLOGY_JS.read_text(), _SIGMA_JS.read_text())
     )
-    args.output.write_text(html)
-    print(
-        f"[src-xcfg-webgl] {len(node_rows):,} nodes, {len(edge_rows):,} edges "
-        f"→ {args.output} ({args.output.stat().st_size / 1e6:.1f} MB)",
-        file=sys.stderr,
+    log.info(
+        "%s nodes, %s edges → %s (%.1f MB)",
+        f"{len(model.nodes):,}",
+        f"{len(model.edges):,}",
+        args.output,
+        args.output.stat().st_size / 1e6,
     )
 
 

@@ -20,3 +20,10 @@ def render_page(view_model: Mapping[str, object], template: str) -> str:
     return template.replace(
         TITLE_SLOT, html.escape(str(view_model.get("title", "")))
     ).replace(MODEL_SLOT, embed_json(view_model))
+
+
+def render_multi_page(title: str, tabs: list[dict[str, object]], template: str) -> str:
+    payload = {"multi": True, "title": title, "tabs": tabs}
+    return template.replace(TITLE_SLOT, html.escape(title)).replace(
+        MODEL_SLOT, embed_json(payload)
+    )

@@ -63,6 +63,19 @@ button { font: inherit; color: inherit; }
 .theme-btn { background: rgba(255,255,255,.15); border: 1px solid rgba(255,255,255,.3); border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; color: #fff; flex-shrink: 0; }
 .theme-btn:hover { background: rgba(255,255,255,.25); }
 
+/* sidebar + main content layout */
+.site-body { display: grid; grid-template-columns: 220px 1fr; min-height: calc(100vh - 130px); }
+.site-body.single { grid-template-columns: 1fr; }
+.entry-nav { background: var(--panel); border-right: 1px solid var(--rule); padding: 16px 0; }
+.entry-nav-header { padding: 0 16px 10px; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); border-bottom: 1px solid var(--rule); margin-bottom: 8px; }
+.entry-item { display: block; width: 100%; text-align: left; background: none; border: none; padding: 8px 16px; cursor: pointer; font-size: 13px; color: var(--ink-2); border-left: 3px solid transparent; }
+.entry-item[aria-selected="true"] { color: var(--spine); border-left-color: var(--spine); background: var(--spine-soft); font-weight: 600; }
+.entry-kind { font-size: 10px; font-family: var(--mono); color: var(--ink-3); display: block; margin-top: 2px; }
+.main-content { min-width: 0; display: grid; grid-template-rows: auto auto auto 1fr; align-content: start; }
+.trigger-bar { padding: 8px 28px; background: var(--spine-soft); border-bottom: 1px solid var(--rule); display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.trigger-chip { font-family: var(--mono); font-size: 11px; color: var(--spine); background: var(--panel); border: 1px solid var(--rule); border-radius: 4px; padding: 2px 6px; word-break: break-all; }
+.trigger-loc { font-family: var(--mono); font-size: 11px; color: var(--ink-3); flex-shrink: 0; }
+
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); padding-inline: 28px; background: var(--panel); }
 .tabs button { border: 0; background: none; padding: 8px 14px; cursor: pointer; color: var(--ink-2); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 600; }
 .tabs button[aria-selected="true"] { color: var(--spine); border-bottom-color: var(--spine); }
@@ -183,57 +196,120 @@ table.dt th .src { display: block; font-family: var(--mono); font-weight: 400; f
   <button id="theme-toggle" type="button" title="Toggle light/dark" class="theme-btn">☀︎</button>
 </header>
 <p class="banner" id="narration" style="margin:12px 28px 0" hidden></p>
-<nav class="tabs" role="tablist">
-  <button role="tab" id="tab-flow" aria-selected="true" aria-controls="panel-flow" type="button">Flow</button>
-  <button role="tab" id="tab-lanes" aria-selected="false" aria-controls="panel-lanes" type="button">Who does what</button>
-  <button role="tab" id="tab-rules" aria-selected="false" aria-controls="panel-rules" type="button">Rules</button>
-</nav>
-<div class="wrap">
-  <section class="panel" id="panel-flow" role="tabpanel" aria-labelledby="tab-flow">
-    <div style="display:grid;gap:16px">
-      <div class="overview"><span class="eyebrow">Overview · click a station to jump to it</span><div class="scroll" id="spine"></div></div>
-      <div class="flow-wrap" id="flow-wrap">
-        <div class="canvas" id="canvas"></div>
-        <div class="margin" id="margin"></div>
-        <svg class="leaders" id="leaders" aria-hidden="true"></svg>
-      </div>
+<div id="site-body" class="site-body single">
+  <nav id="entry-nav" class="entry-nav" hidden>
+    <div class="entry-nav-header">Entry points</div>
+  </nav>
+  <div class="main-content">
+    <div id="trigger-bar" class="trigger-bar" hidden></div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" id="tab-flow" aria-selected="true" aria-controls="panel-flow" type="button">Flow</button>
+      <button role="tab" id="tab-lanes" aria-selected="false" aria-controls="panel-lanes" type="button">Who does what</button>
+      <button role="tab" id="tab-rules" aria-selected="false" aria-controls="panel-rules" type="button">Rules</button>
+    </nav>
+    <div class="wrap">
+      <section class="panel" id="panel-flow" role="tabpanel" aria-labelledby="tab-flow">
+        <div style="display:grid;gap:16px">
+          <div class="overview"><span class="eyebrow">Overview · click a station to jump to it</span><div class="scroll" id="spine"></div></div>
+          <div class="flow-wrap" id="flow-wrap">
+            <div class="canvas" id="canvas"></div>
+            <div class="margin" id="margin"></div>
+            <svg class="leaders" id="leaders" aria-hidden="true"></svg>
+          </div>
+        </div>
+      </section>
+      <section class="panel" id="panel-lanes" role="tabpanel" aria-labelledby="tab-lanes" hidden>
+        <div class="lanes-box"><p class="note" style="margin:0 0 8px">Each lane is a part of the codebase or an outside system. Time runs left to right; arrows crossing lanes are handoffs.</p><div class="scroll" id="lanes"></div></div>
+      </section>
+      <section class="panel" id="panel-rules" role="tabpanel" aria-labelledby="tab-rules" hidden>
+        <div class="rules" id="rules"></div>
+      </section>
     </div>
-  </section>
-  <section class="panel" id="panel-lanes" role="tabpanel" aria-labelledby="tab-lanes" hidden>
-    <div class="lanes-box"><p class="note" style="margin:0 0 8px">Each lane is a part of the codebase or an outside system. Time runs left to right; arrows crossing lanes are handoffs.</p><div class="scroll" id="lanes"></div></div>
-  </section>
-  <section class="panel" id="panel-rules" role="tabpanel" aria-labelledby="tab-rules" hidden>
-    <div class="rules" id="rules"></div>
-  </section>
+  </div>
 </div>
 <script id="vm" type="application/json">{{VIEW_MODEL}}</script>
 <script>
 (() => {
-  const vm = JSON.parse(document.getElementById("vm").textContent);
+  const raw = JSON.parse(document.getElementById("vm").textContent);
+  let vm = raw.multi ? raw.tabs[0].vm : raw;
   const NS = "http://www.w3.org/2000/svg";
   const NARROW = 900;
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const svg = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); Object.entries(attrs || {}).forEach(([k, v]) => e.setAttribute(k, v)); if (text !== undefined) e.textContent = text; return e; };
   const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-  document.getElementById("title").textContent = vm.rootTitle;
-  document.getElementById("root").textContent = vm.root;
-  const n = vm.narration, banner = document.getElementById("narration");
-  if (n.source === "lorem") {
-    banner.textContent = "Narrative text is placeholder lorem ipsum. Run flow-narrate and pass --narration to fill it in.";
-    banner.hidden = false;
-  } else if (n.missing + n.stale > 0) {
-    banner.textContent = `${n.missing + n.stale} of ${n.narrated + n.missing + n.stale} texts are not narrated (${n.stale} out of date). They show ⟨not narrated⟩ with the source text; run flow-narrate again to fill them in.`;
-    banner.hidden = false;
+  // ── multi-mode entry sidebar ─────────────────────────────────────────────
+  function updateNarrationBanner() {
+    const n = vm.narration, banner = document.getElementById("narration");
+    if (n.source === "lorem") {
+      banner.textContent = "Narrative text is placeholder lorem ipsum. Run flow-narrate and pass --narration to fill it in.";
+      banner.hidden = false;
+    } else if (n.missing + n.stale > 0) {
+      banner.textContent = `${n.missing + n.stale} of ${n.narrated + n.missing + n.stale} texts are not narrated (${n.stale} out of date). They show ⟨not narrated⟩ with the source text; run flow-narrate again to fill them in.`;
+      banner.hidden = false;
+    } else {
+      banner.hidden = true;
+    }
   }
 
-  // ── tabs ────────────────────────────────────────────────────────────────
-  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  if (raw.multi) {
+    document.getElementById("title").textContent = raw.title;
+    const siteBody = document.getElementById("site-body");
+    siteBody.classList.remove("single");
+    const entryNav = document.getElementById("entry-nav");
+    entryNav.hidden = false;
+    raw.tabs.forEach((tab, i) => {
+      const btn = el("button", "entry-item", tab.label);
+      btn.setAttribute("aria-selected", i === 0 ? "true" : "false");
+      btn.type = "button";
+      if (tab.trigger) {
+        const kind = el("span", "entry-kind", tab.trigger.kind || "");
+        btn.appendChild(kind);
+      }
+      btn.addEventListener("click", () => switchMethod(i));
+      entryNav.appendChild(btn);
+    });
+  } else {
+    document.getElementById("title").textContent = vm.rootTitle;
+  }
+  document.getElementById("root").textContent = vm.root;
+  updateNarrationBanner();
+
+  function switchMethod(i) {
+    vm = raw.tabs[i].vm;
+    expanded.clear();
+    document.getElementById("spine").replaceChildren();
+    document.getElementById("lanes").replaceChildren();
+    document.getElementById("rules").replaceChildren();
+    document.getElementById("canvas").replaceChildren();
+    document.getElementById("margin").replaceChildren();
+    // update sidebar selection
+    document.querySelectorAll(".entry-item").forEach((b, j) => b.setAttribute("aria-selected", String(j === i)));
+    // update trigger bar
+    const tab = raw.tabs[i];
+    const triggerBar = document.getElementById("trigger-bar");
+    if (tab.trigger) {
+      triggerBar.replaceChildren();
+      triggerBar.appendChild(el("span", "trigger-chip", tab.trigger.quote || ""));
+      if (tab.trigger.file) triggerBar.appendChild(el("span", "trigger-loc", `${tab.trigger.file}${tab.trigger.line ? ":" + tab.trigger.line : ""}`));
+      triggerBar.hidden = false;
+    } else {
+      triggerBar.hidden = true;
+    }
+    // update root sig
+    document.getElementById("root").textContent = vm.root;
+    updateNarrationBanner();
+    spine(); lanes(); rules(); render();
+    select("tab-flow");
+  }
+
+  // ── sub-tabs ─────────────────────────────────────────────────────────────
+  const subTabs = [...document.querySelectorAll('[role="tab"]')];
   function select(id) {
-    tabs.forEach(t => { const on = t.id === id; t.setAttribute("aria-selected", String(on)); document.getElementById(t.getAttribute("aria-controls")).hidden = !on; });
+    subTabs.forEach(t => { const on = t.id === id; t.setAttribute("aria-selected", String(on)); document.getElementById(t.getAttribute("aria-controls")).hidden = !on; });
     if (id === "tab-flow") layout();
   }
-  tabs.forEach(t => t.addEventListener("click", () => select(t.id)));
+  subTabs.forEach(t => t.addEventListener("click", () => select(t.id)));
 
   // ── cards ───────────────────────────────────────────────────────────────
   const margin = document.getElementById("margin");
@@ -535,6 +611,17 @@ table.dt th .src { display: block; font-family: var(--mono); font-weight: 400; f
     });
   }
 
+  if (raw.multi) {
+    // populate trigger bar for initial tab 0
+    const tab0 = raw.tabs[0];
+    const triggerBar = document.getElementById("trigger-bar");
+    if (tab0.trigger) {
+      triggerBar.replaceChildren();
+      triggerBar.appendChild(el("span", "trigger-chip", tab0.trigger.quote || ""));
+      if (tab0.trigger.file) triggerBar.appendChild(el("span", "trigger-loc", `${tab0.trigger.file}${tab0.trigger.line ? ":" + tab0.trigger.line : ""}`));
+      triggerBar.hidden = false;
+    }
+  }
   spine();
   lanes();
   rules();

@@ -11,7 +11,11 @@ from org.mojo.tools.flow_explain.jsonl_narrator import JsonlNarrator
 from org.mojo.tools.flow_explain.narrator import LoremNarrator, Narrator
 from org.mojo.tools.flow_explain.requests import build_requests
 from org.mojo.tools.flow_explain.runner import load_records
-from org.mojo.tools.flow_explain.render import TEMPLATE_PATH, render_page
+from org.mojo.tools.flow_explain.render import (
+    TEMPLATE_PATH,
+    render_page,
+    render_multi_page,
+)
 from org.mojo.tools.flow_explain.viewmodel import build_view_model
 
 DEFAULT_HIDDEN = ["java.", "javax.", "jdk."]
@@ -37,7 +41,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Render a src-xcfg flow as a business-readable HTML page"
     )
-    parser.add_argument("--input", type=Path, required=True, help="src-xcfg JSON")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--input", type=Path, help="src-xcfg JSON")
+    group.add_argument(
+        "--manifest", type=Path, help="manifest JSON for multi-tab rendering"
+    )
     parser.add_argument("--output", type=Path, required=True, help="HTML page to write")
     parser.add_argument(
         "--hide-prefix",
@@ -62,6 +70,45 @@ def main() -> None:
         level=logging.INFO, format="[flow-explain] %(message)s", stream=sys.stderr
     )
     sys.setrecursionlimit(RECURSION_LIMIT)
+
+    template = TEMPLATE_PATH.read_text()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+
+    if args.manifest:
+        manifest = json.loads(args.manifest.read_text())
+        hidden = args.hide_prefix or DEFAULT_HIDDEN
+        tabs = []
+        for tab_def in manifest["tabs"]:
+            graph = json.loads(Path(tab_def["input"]).read_text())
+            narration_path = tab_def.get("narration")
+            narrator: Narrator = (
+                JsonlNarrator(
+                    build_requests(analyse(graph, hidden)),
+                    load_records(Path(narration_path)),
+                )
+                if narration_path
+                else LoremNarrator()
+            )
+            try:
+                view_model = build_view_model(
+                    graph,
+                    narrator,
+                    source_reader(args.source_base),
+                    hidden,
+                )
+            except FileNotFoundError as e:
+                log.error("%s", e)
+                sys.exit(1)
+            tabs.append(
+                {
+                    "label": tab_def["label"],
+                    "trigger": tab_def.get("trigger"),
+                    "vm": view_model,
+                }
+            )
+        args.output.write_text(render_multi_page(manifest["title"], tabs, template))
+        log.info("%d tabs → %s", len(tabs), args.output)
+        return
 
     graph = json.loads(args.input.read_text())
     hidden = args.hide_prefix or DEFAULT_HIDDEN
@@ -90,8 +137,7 @@ def main() -> None:
             status["missing"],
             status["stale"],
         )
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(render_page(view_model, TEMPLATE_PATH.read_text()))
+    args.output.write_text(render_page(view_model, template))
     log.info(
         "%d chapters, %d cards, %d decisions, %d lanes → %s",
         len(view_model["chapters"]),

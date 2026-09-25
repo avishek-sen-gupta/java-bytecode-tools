@@ -193,3 +193,10 @@ fileignoreconfig:
     checksum: f47b0defbb68b72ab03e6741ecf05a20933fce2a94e298804893c629890001eb
   - filename: docs/tools/flow-narrate.md
     checksum: bc83e3d69ffdd2f5e9ac29ffc36f4c363e6e954f2393d6a997bd89dc119259eb
+  - filename: python/org/mojo/tools/src_xcfg_webgl.py
+    checksum: 98309b792ffa5cacc6a46756ba21753943da87b37b51ce343298c04257e91683
+  - filename: python/org/mojo/tools/vendor/graphology.umd.min.js
+    checksum: b8c258b6e443212207d0abbf279f9f998794f9caff0d0499c2cb0c8597c8611c
+  - filename: python/org/mojo/tools/vendor/sigma.min.js
+    checksum: 33385efcd06da0e2207791a6479e0c999d4c1146b5e6e587dad2c687c8d2a044
+vendor)

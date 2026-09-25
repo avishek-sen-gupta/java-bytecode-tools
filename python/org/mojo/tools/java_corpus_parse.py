@@ -97,20 +97,22 @@ def _parse_one(
     try:
         source = src_file.read_bytes()
         source.decode(encoding, errors="strict")
+        parser = Parser(language=_JAVA_LANGUAGE)
+        tree = parser.parse(source)
+        has_error = tree.root_node.has_error
+        payload = {
+            "path": str(rel),
+            "src_root": str(src_root),
+            "named_only": named_only,
+            "has_error": has_error,
+            "tree": _node_to_dict(tree.root_node, source, named_only),
+        }
+        return _FileResult(rel, has_error, "", payload)
     except (OSError, UnicodeDecodeError) as exc:
         return _FileResult(rel, True, str(exc), {})
-
-    parser = Parser(language=_JAVA_LANGUAGE)
-    tree = parser.parse(source)
-    has_error = tree.root_node.has_error
-    payload = {
-        "path": str(rel),
-        "src_root": str(src_root),
-        "named_only": named_only,
-        "has_error": has_error,
-        "tree": _node_to_dict(tree.root_node, source, named_only),
-    }
-    return _FileResult(rel, has_error, "", payload)
+    except Exception as exc:
+        _LOG.error("failed %s — %s: %s", rel, type(exc).__name__, exc)
+        return _FileResult(rel, True, f"{type(exc).__name__}: {exc}", {})
 
 
 # ---------------------------------------------------------------------------
@@ -177,7 +179,15 @@ def _run(
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(process, f): f for f in files}
         for future in as_completed(futures):
-            result = future.result()
+            try:
+                result = future.result()
+            except Exception as exc:
+                src_file = futures[future]
+                rel = src_file.relative_to(src_root)
+                _LOG.error(
+                    "unhandled error in %s — %s: %s", rel, type(exc).__name__, exc
+                )
+                result = _FileResult(rel, True, f"{type(exc).__name__}: {exc}", {})
             _write_result(result, out_root)
             done += 1
             if result.has_error:
@@ -212,6 +222,9 @@ def _run(
 
 
 def main() -> None:
+    # Generated and hand-written Java can nest else-if chains thousands of levels deep,
+    # producing ASTs that exceed Python's default 1000-frame limit.
+    sys.setrecursionlimit(200_000)
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s",

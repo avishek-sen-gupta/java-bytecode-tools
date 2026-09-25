@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -7,13 +7,13 @@
 <style>
 :root {
   color-scheme: light;
-  --ground: #f3f6f7; --panel: #ffffff; --panel-2: #e9eef0;
-  --ink: #17212b; --ink-2: #4a5864; --ink-3: #7a8893; --rule: #d3dce1;
-  --spine: #0f7b74; --spine-soft: #d5ece9;
-  --ask: #b8740f; --ask-soft: #f6e8d2;
-  --risk: #c0443b; --risk-soft: #f6dcd9;
-  --ext: #6a5aa6; --ext-soft: #e6e2f3;
-  --focus: #1d6fd6; --hl: #fff3c4;
+  --ground: #f7f8fa; --panel: #ffffff; --panel-2: #e9edf2;
+  --ink: #1a1f2e; --ink-2: #6b7280; --ink-3: #9ca3af; --rule: #e2e5eb;
+  --spine: #2563eb; --spine-soft: #dbeafe;
+  --ask: #d97706; --ask-soft: #fef3c7;
+  --risk: #dc2626; --risk-soft: #fee2e2;
+  --ext: #7c3aed; --ext-soft: #f5f3ff;
+  --focus: #2563eb; --hl: #fef9c3;
   --display: "Avenir Next", "Segoe UI", system-ui, sans-serif;
   --body: "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -37,8 +37,8 @@
   --focus: #6aa8ff; --hl: #3b3417;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--ground); color: var(--ink); font: 14px/1.5 var(--body); padding-inline: 20px; padding-block: 28px 80px; }
-.wrap { max-width: 1320px; margin: 0 auto; display: grid; gap: 20px; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 14px/1.5 var(--body); }
+.wrap { max-width: 1320px; margin: 0 auto; display: grid; gap: 20px; padding: 24px 28px 80px; }
 .wrap > *, .panel, .lanes-box, .overview { min-width: 0; }
 h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; }
 h1 { font-size: clamp(24px, 3.6vw, 34px); line-height: 1.15; }
@@ -53,9 +53,19 @@ button { font: inherit; color: inherit; }
 .note { font-size: 12.5px; color: var(--ink-3); }
 .banner { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--ask-soft); color: var(--ink); border: 1px solid var(--ask); font-size: 13px; max-width: 72ch; }
 
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); }
+/* hero */
+.hero-header { background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%); color: #fff; padding: 28px 28px 24px; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.hero-inner { display: grid; gap: 8px; }
+.hero-eyebrow { font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: rgba(255,255,255,.6); }
+.hero-header h1 { font-size: clamp(18px, 3vw, 28px); line-height: 1.2; color: #fff; }
+.hero-sig { color: rgba(255,255,255,.55); word-break: break-all; font-size: 11px; }
+.hero-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: rgba(255,255,255,.75); }
+.theme-btn { background: rgba(255,255,255,.15); border: 1px solid rgba(255,255,255,.3); border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; color: #fff; flex-shrink: 0; }
+.theme-btn:hover { background: rgba(255,255,255,.25); }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); padding-inline: 28px; background: var(--panel); }
 .tabs button { border: 0; background: none; padding: 8px 14px; cursor: pointer; color: var(--ink-2); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 600; }
-.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--spine); border-bottom-color: var(--spine); }
 .panel[hidden] { display: none; }
 
 /* overview strip */
@@ -117,14 +127,14 @@ button { font: inherit; color: inherit; }
 .risk > button { border: 0; background: none; color: var(--risk); padding: 4px 10px; cursor: pointer; font-size: 12.5px; font-weight: 600; width: 100%; text-align: left; }
 .risk .seq { padding: 4px 10px 10px; }
 
-.card { position: absolute; left: 0; right: 0; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; font-size: 13px; transition: box-shadow 120ms ease; }
+.card { position: absolute; left: 0; right: 0; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; font-size: 13px; transition: box-shadow 120ms ease; overflow: hidden; }
 .card.hl { box-shadow: 0 0 0 3px var(--hl); border-color: var(--ask); }
 .card .k { display: flex; justify-content: space-between; gap: 8px; }
 .card h3 { font-size: 14px; }
 .card p { margin: 0; color: var(--ink-2); }
 .card .where { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
 .card details summary { cursor: pointer; color: var(--focus); font-size: 12px; }
-.card pre { margin: 6px 0 0; white-space: pre; overflow-x: auto; color: var(--ink-2); line-height: 1.55; }
+.card pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); line-height: 1.55; max-width: 100%; }
 .card pre .ln { color: var(--ink-3); user-select: none; }
 .card pre .hit { color: var(--ink); background: var(--ask-soft); }
 .card.inline { position: static; margin: 6px 0 4px 18px; }
@@ -170,12 +180,15 @@ table.dt th .src { display: block; font-family: var(--mono); font-weight: 400; f
       <span><i class="sw" style="background:var(--risk)"></i>Something goes wrong</span>
       <span><i class="sw" style="background:var(--ext)"></i>Outside system</span>
     </div>
-  </header>
-  <nav class="tabs" role="tablist">
-    <button role="tab" id="tab-flow" aria-selected="true" aria-controls="panel-flow" type="button">Flow</button>
-    <button role="tab" id="tab-lanes" aria-selected="false" aria-controls="panel-lanes" type="button">Who does what</button>
-    <button role="tab" id="tab-rules" aria-selected="false" aria-controls="panel-rules" type="button">Rules</button>
-  </nav>
+  </div>
+  <button id="theme-toggle" type="button" title="Toggle light/dark" class="theme-btn">☀︎</button>
+</header>
+<nav class="tabs" role="tablist">
+  <button role="tab" id="tab-flow" aria-selected="true" aria-controls="panel-flow" type="button">Flow</button>
+  <button role="tab" id="tab-lanes" aria-selected="false" aria-controls="panel-lanes" type="button">Who does what</button>
+  <button role="tab" id="tab-rules" aria-selected="false" aria-controls="panel-rules" type="button">Rules</button>
+</nav>
+<div class="wrap">
   <section class="panel" id="panel-flow" role="tabpanel" aria-labelledby="tab-flow">
     <div style="display:grid;gap:16px">
       <div class="overview"><span class="eyebrow">Overview · click a station to jump to it</span><div class="scroll" id="spine"></div></div>
@@ -529,6 +542,23 @@ table.dt th .src { display: block; font-family: var(--mono); font-weight: 400; f
   let pending = 0;
   window.addEventListener("resize", () => { cancelAnimationFrame(pending); pending = requestAnimationFrame(layout); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
+})();
+(function() {
+  const btn = document.getElementById("theme-toggle");
+  const root = document.documentElement;
+  function sync() {
+    const dark = root.getAttribute("data-theme") === "dark" ||
+      (!root.getAttribute("data-theme") && matchMedia("(prefers-color-scheme: dark)").matches);
+    btn.textContent = dark ? "☀︎" : "☾";
+    btn.title = dark ? "Switch to light" : "Switch to dark";
+  }
+  btn.addEventListener("click", () => {
+    const dark = root.getAttribute("data-theme") === "dark" ||
+      (!root.getAttribute("data-theme") && matchMedia("(prefers-color-scheme: dark)").matches);
+    root.setAttribute("data-theme", dark ? "light" : "dark");
+    sync();
+  });
+  sync();
 })();
 </script>
 </body>

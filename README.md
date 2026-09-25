@@ -209,6 +209,7 @@ BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
 | `xtrace-to-dot` | [docs/tools/xtrace-to-dot.md](docs/tools/xtrace-to-dot.md) |
 | `src-xcfg` (Java) | [docs/tools/src-xcfg.md](docs/tools/src-xcfg.md) |
 | `src-xcfg-to-dot` | [docs/tools/src-xcfg-to-dot.md](docs/tools/src-xcfg-to-dot.md) |
+| `src-xcfg-webgl` | [docs/tools/src-xcfg-webgl.md](docs/tools/src-xcfg-webgl.md) |
 | `flow-explain` | [docs/tools/flow-explain.md](docs/tools/flow-explain.md) |
 | `flow-narrate` | [docs/tools/flow-narrate.md](docs/tools/flow-narrate.md) |
 

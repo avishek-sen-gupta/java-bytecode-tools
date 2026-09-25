@@ -6,6 +6,8 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
+from org.mojo.tools.flow_explain.manifest import PageTab
+
 TEMPLATE_PATH = Path(__file__).parent / "template.html"
 TITLE_SLOT = "{{TITLE}}"
 MODEL_SLOT = "{{VIEW_MODEL}}"
@@ -22,7 +24,7 @@ def render_page(view_model: Mapping[str, object], template: str) -> str:
     ).replace(MODEL_SLOT, embed_json(view_model))
 
 
-def render_multi_page(title: str, tabs: list[dict[str, object]], template: str) -> str:
+def render_multi_page(title: str, tabs: list[PageTab], template: str) -> str:
     payload = {"multi": True, "title": title, "tabs": tabs}
     return template.replace(TITLE_SLOT, html.escape(title)).replace(
         MODEL_SLOT, embed_json(payload)

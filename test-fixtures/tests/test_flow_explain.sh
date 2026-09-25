@@ -29,6 +29,43 @@ else
     fail "narrated page is incomplete" "$(tail -2 "$OUT/narrate-err.txt" "$OUT/narrated-err.txt")"
 fi
 
+cat > "$OUT/manifest.json" <<JSON
+{"title": "Checkout entry points", "tabs": [
+  {"label": "Submit", "input": "$OUT/checkout.json", "narration": "$OUT/checkout.jsonl",
+   "trigger": {"kind": "HTTP POST", "quote": "/checkout", "file": "web.xml", "line": 12},
+   "cics_programs": ["ORD001"]},
+  {"label": "Submit (lorem)", "input": "$OUT/checkout.json"}]}
+JSON
+if $UV flow-explain --manifest "$OUT/manifest.json" --output "$OUT/multi.html" 2>"$OUT/multi-err.txt" \
+        && grep -q "2 tabs" "$OUT/multi-err.txt"; then
+    pass "flow-explain --manifest writes a two-tab page"
+else
+    fail "flow-explain --manifest failed" "$(tail -3 "$OUT/multi-err.txt")"
+fi
+
+if $UV src-xcfg-webgl --input "$OUT/checkout.json" --output "$OUT/webgl.html" 2>"$OUT/webgl-err.txt" \
+        && grep -q "<h1>&lt;com.example.checkout.web.CheckoutController: " "$OUT/webgl.html"; then
+    pass "src-xcfg-webgl lays out the flow with an escaped title"
+else
+    fail "src-xcfg-webgl failed" "$(tail -3 "$OUT/webgl-err.txt")"
+fi
+
+python3 - "$OUT/multi.html" "$OUT/checkout.json" "$OUT/webgl.html" > "$OUT/extra-facts.txt" <<'PY'
+import json, re, sys
+multi = json.loads(re.search(r'<script id="vm" type="application/json">(.*?)</script>', open(sys.argv[1]).read(), re.S).group(1))
+graph = json.load(open(sys.argv[2]))
+webgl = open(sys.argv[3]).read()
+nodes = json.loads(re.search(r"const NODES = (.*?);\n", webgl).group(1))
+placed = sum(1 for n in nodes if n[2:4] != [0.0, 0.0])
+print(",".join(t["vm"]["narration"]["source"] for t in multi["tabs"]), len(multi["tabs"][1]["trigger"]),
+      f"{placed}/{len(graph['nodes'])}", len(nodes))
+PY
+read -r sources tab2_trigger placed webgl_nodes < "$OUT/extra-facts.txt"
+assert_eq() { if [ "$2" = "$3" ]; then pass "$1: $3"; else fail "$1" "expected '$3', got '$2'"; fi; }
+assert_eq "manifest narration per tab" "$sources" "jsonl,lorem"
+assert_eq "tab without trigger has an empty one" "$tab2_trigger" "0"
+assert_eq "webgl nodes placed by sfdp" "$placed" "$webgl_nodes/$webgl_nodes"
+
 python3 - "$OUT/checkout.html" > "$OUT/explain-facts.txt" <<'PY'
 import json, re, sys
 page = open(sys.argv[1]).read()
@@ -38,7 +75,6 @@ outside = [l["sub"] for l in vm["lanes"]["lanes"] if l["outside"]]
 print(vm["rootTitle"], len(vm["chapters"]), ",".join(tables), ",".join(outside), len(vm["spine"]))
 PY
 read -r title chapters tables outside stations < "$OUT/explain-facts.txt"
-assert_eq() { if [ "$2" = "$3" ]; then pass "$1: $3"; else fail "$1" "expected '$3', got '$2'"; fi; }
 assert_eq "root" "$title" "CheckoutController.submit"
 assert_eq "chapters" "$chapters" "8"
 assert_eq "decision tables" "$tables" "CheckoutController.submit,OrderService.find,ShippingPolicy.choose"

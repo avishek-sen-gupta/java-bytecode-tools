@@ -74,9 +74,59 @@ graph logic.
 4. **Stations, lanes, cards, rules** are derived from the region trees; cards read the source
    files for their evidence lines.
 
+## What needs a real model
+
+Everything structural on the page is computed and must stay computed. The stages below are the
+ones that need language, either **generation** (writing text) or **classification** (making a
+judgement the graph cannot). Today, generation goes through the `Narrator` interface
+(`python/org/mojo/tools/flow_explain/narrator.py`) and returns lorem ipsum; classification is done
+by fixed rules, listed here so each can be replaced deliberately.
+
+### Generation: wired through `Narrator`, currently lorem ipsum
+
+| Stage | `Narrator` method | Called from (`viewmodel.py`) | Unit | Input to give the model | Output |
+|---|---|---|---|---|---|
+| Region summary | `summary(region_id, 1–2)` | `card()` | One per carded region: action, call, external, decision, loop | The region's statement `text` and `source` lines; for a decision or loop, the summaries of its arms or body; the enclosing chapter's summary for context | 1–2 plain sentences, no code terms |
+| Chapter summary | `summary(signature, 2)` | `chapter()` | One per chapter method | The method's region tree, with the summaries of its regions and of the chapters it calls (bottom-up) | 2 sentences saying what the method does for the business |
+| Decision question | `question(region_id)` | `label()`, `rules()` | One per decision (`cond` node) | The condition `source`, the method's summary, and the first step of each arm | One question whose answers match the arms, e.g. "Is every item in stock?" |
+| Condition names | `operand_name(node#i)` | `table()` | One per operand of a compound condition | The operand's source text and the decision's question | A short noun phrase for the table column, e.g. "Gold customer" |
+| Outside system name | `system_name(signature)` | `label()`, lanes | One per outside-system signature | The signature, the interface or class name, and its Javadoc if any | The business name of the system, e.g. "Card processor" |
+
+Summaries must be produced **bottom-up**: innermost regions, then their parents, then methods,
+then the root, so every summary can reuse its children's. Each summary is keyed by region id,
+which is also the key of its card, so a cache or a human correction survives regeneration.
+
+### Generation: not yet wired, fixed text today
+
+| Stage | Where the fixed text lives | Today | What a model would add |
+|---|---|---|---|
+| Answer names | `ANSWERS` and `answer()` in `viewmodel.py` | `Yes`/`No`, the raw `case` label, `Otherwise`, `Each item` | Answers phrased for the question: `STANDARD` → "Standard delivery", `No` → "Out of stock" |
+| Outcome names for exits | `label()` for `exit` regions | The `return`/`throw` statement text, e.g. `return "NOT_FOUND";` | "Order not found" |
+| Failure explanations | `failure()` in `viewmodel.py` | "If it fails: PaymentDeclinedException" | "If the card is declined" |
+| Lane names | `lanes()` in `viewmodel.py` | The last package segment, e.g. `payments` | A business area name. This may be better supplied by a person as a package → team mapping |
+
+### Classification: decided by fixed rules today
+
+| Decision | Rule today (`significance.py`) | Why it may need a model or a person |
+|---|---|---|
+| Outside system or library plumbing? | A call with no source is an outside system unless its package starts with a hidden prefix (`java.`, `javax.`, `jdk.`; `--hide-prefix`) | Third-party libraries (logging, JSON, collections helpers) are not business systems but are not under those prefixes either. A model, or an allow-list, can tell "card processor" from "JSON serialiser" |
+| Is a method a chapter? | Root; or has a decision or loop; or more than one statement; or calls an outside system or another chapter | Two-line setters become chapters and meaningful one-liners fold. A model can judge "does this carry business meaning", with the structural rule as a floor |
+| Which arm is the main line? | For arms that never rejoin: the one with the most statements | Usually right for guard clauses; a model can recognise the "happy path" when sizes are close |
+
+### What must never come from a model
+
+- Which decisions, loops, arms, exits and failures exist, and how they connect.
+- Decision-table rows (evaluated from the parsed condition).
+- Which source lines a card covers, and the source text itself.
+- Call targets and which systems are called.
+
+A model's output only labels things the graph already contains. Because every label is keyed by a
+region id, node id or signature, wrong text is visible (the card still shows the real source) and
+can be corrected without touching the structure.
+
 ## Known limitations
 
-- The narrative text is placeholder lorem ipsum.
+- The narrative text is placeholder lorem ipsum (see "What needs a real model").
 - Cards are placed level with their regions but pushed down to avoid overlapping, so in dense
   stretches (many short regions, or side-by-side decision arms) they drift below their regions;
   the leader lines keep the link.

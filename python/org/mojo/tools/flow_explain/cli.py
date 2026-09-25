@@ -103,6 +103,7 @@ def main() -> None:
                 {
                     "label": tab_def["label"],
                     "trigger": tab_def.get("trigger"),
+                    "cics_programs": tab_def.get("cics_programs", []),
                     "vm": view_model,
                 }
             )

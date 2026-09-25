@@ -1,8 +1,9 @@
-"""flow-explain: a business-readable explainer page for one src-xcfg flow."""
+"""flow-explain: a business-readable explainer page for one or more src-xcfg flows."""
 
 import argparse
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -99,11 +100,19 @@ def main() -> None:
             except FileNotFoundError as e:
                 log.error("%s", e)
                 sys.exit(1)
+            webgl_abs = tab_def.get("webgl_path", "")
+            webgl_rel = (
+                os.path.relpath(webgl_abs, args.output.parent)
+                if webgl_abs and Path(webgl_abs).exists()
+                else ""
+            )
             tabs.append(
                 {
                     "label": tab_def["label"],
                     "trigger": tab_def.get("trigger"),
                     "cics_programs": tab_def.get("cics_programs", []),
+                    "screen_html": tab_def.get("screen_html", ""),
+                    "webgl_path": webgl_rel,
                     "vm": view_model,
                 }
             )

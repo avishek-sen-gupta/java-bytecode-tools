@@ -6,7 +6,11 @@ import logging
 import sys
 from pathlib import Path
 
-from org.mojo.tools.flow_explain.narrator import LoremNarrator
+from org.mojo.tools.flow_explain.analysis import analyse
+from org.mojo.tools.flow_explain.jsonl_narrator import JsonlNarrator
+from org.mojo.tools.flow_explain.narrator import LoremNarrator, Narrator
+from org.mojo.tools.flow_explain.requests import build_requests
+from org.mojo.tools.flow_explain.runner import load_records
 from org.mojo.tools.flow_explain.render import TEMPLATE_PATH, render_page
 from org.mojo.tools.flow_explain.viewmodel import build_view_model
 
@@ -43,6 +47,11 @@ def main() -> None:
         "default java., javax., jdk.)",
     )
     parser.add_argument(
+        "--narration",
+        type=Path,
+        help="JSONL written by flow-narrate; without it, narrative text is lorem ipsum",
+    )
+    parser.add_argument(
         "--source-base",
         type=Path,
         default=Path.cwd(),
@@ -55,16 +64,32 @@ def main() -> None:
     sys.setrecursionlimit(RECURSION_LIMIT)
 
     graph = json.loads(args.input.read_text())
+    hidden = args.hide_prefix or DEFAULT_HIDDEN
+    narrator: Narrator = (
+        JsonlNarrator(
+            build_requests(analyse(graph, hidden)), load_records(args.narration)
+        )
+        if args.narration
+        else LoremNarrator()
+    )
     try:
         view_model = build_view_model(
             graph,
-            LoremNarrator(),
+            narrator,
             source_reader(args.source_base),
-            args.hide_prefix or DEFAULT_HIDDEN,
+            hidden,
         )
     except FileNotFoundError as e:
         log.error("%s", e)
         sys.exit(1)
+    status = view_model["narration"]
+    if status["source"] == "jsonl":
+        log.info(
+            "narration: %d narrated · %d missing · %d stale",
+            status["narrated"],
+            status["missing"],
+            status["stale"],
+        )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(render_page(view_model, TEMPLATE_PATH.read_text()))
     log.info(

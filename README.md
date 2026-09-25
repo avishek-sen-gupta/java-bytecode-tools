@@ -210,6 +210,7 @@ BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
 | `src-xcfg` (Java) | [docs/tools/src-xcfg.md](docs/tools/src-xcfg.md) |
 | `src-xcfg-to-dot` | [docs/tools/src-xcfg-to-dot.md](docs/tools/src-xcfg-to-dot.md) |
 | `flow-explain` | [docs/tools/flow-explain.md](docs/tools/flow-explain.md) |
+| `flow-narrate` | [docs/tools/flow-narrate.md](docs/tools/flow-narrate.md) |
 
 #### Python — Call tree and DDG
 

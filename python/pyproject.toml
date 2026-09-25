@@ -5,8 +5,9 @@ description = "Visualization and post-processing for bytecode trace output"
 requires-python = ">=3.13"
 dependencies = [
     "beautifulsoup4>=4.12",
- "tree-sitter>=0.24",
- "tree-sitter-java>=0.23",
+    "litellm>=1.102.1",
+    "tree-sitter>=0.24",
+    "tree-sitter-java>=0.23",
 ]
 
 [dependency-groups]
@@ -48,6 +49,7 @@ xtrace-to-dot = "org.mojo.tools.xtrace_to_dot:main"
 xtrace-source-enrich = "org.mojo.tools.xtrace_source_enrich:main"
 src-xcfg-to-dot = "org.mojo.tools.src_xcfg_to_dot:main"
 flow-explain = "org.mojo.tools.flow_explain.cli:main"
+flow-narrate = "org.mojo.tools.flow_explain.narrate_cli:main"
 trace-walk = "org.mojo.tools.trace_walk:main"
 trace-project = "org.mojo.tools.trace_project:main"
 trace-fold = "org.mojo.tools.trace_fold:main"

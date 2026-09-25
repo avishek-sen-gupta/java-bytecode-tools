@@ -6,9 +6,11 @@ and 5 of the [flow explainer design packet](../design/flow-explainer/README.md).
 
 **Invocation:** `uv run --project python flow-explain --input graph.json --output explainer.html`
 
-The narrative text (summaries, questions, outside-system names, condition names) comes from a
-`Narrator`. The default `LoremNarrator` fills it with deterministic lorem ipsum until an LLM is
-wired in; everything structural is computed from the graph.
+The narrative text (summaries, questions, answer, outcome, failure, lane, system and condition
+names) comes from a `Narrator`. With `--narration`, it is read from the JSONL that
+[`flow-narrate`](flow-narrate.md) wrote, so building the page never calls a model; without it,
+deterministic lorem ipsum fills the summaries and fixed labels fill the names. Everything
+structural is computed from the graph.
 
 ## Options
 
@@ -17,6 +19,7 @@ wired in; everything structural is computed from the graph.
 | `--input <file>` | yes | `src-xcfg` JSON for one root |
 | `--output <file>` | yes | HTML page to write |
 | `--hide-prefix <pkg.>` | no | Package prefix of calls that are library plumbing rather than outside systems (repeatable; default `java.`, `javax.`, `jdk.`) |
+| `--narration <file>` | no | Narration JSONL written by [`flow-narrate`](flow-narrate.md). Without it the narrative text is lorem ipsum. Missing or out-of-date items show `⟨not narrated⟩` and are counted |
 | `--source-base <dir>` | no | Resolves relative `sourcePath` values (default: current directory). A missing source file is an error |
 
 ## Example
@@ -78,11 +81,12 @@ graph logic.
 
 Everything structural on the page is computed and must stay computed. The stages below are the
 ones that need language, either **generation** (writing text) or **classification** (making a
-judgement the graph cannot). Today, generation goes through the `Narrator` interface
-(`python/org/mojo/tools/flow_explain/narrator.py`) and returns lorem ipsum; classification is done
-by fixed rules, listed here so each can be replaced deliberately.
+judgement the graph cannot). All nine generation stages are produced by
+[`flow-narrate`](flow-narrate.md) and read at assembly through the `Narrator` interface
+(`python/org/mojo/tools/flow_explain/narrator.py`); classification is still done by fixed rules,
+listed here so each can be replaced deliberately.
 
-### Generation: wired through `Narrator`, currently lorem ipsum
+### Generation: produced by flow-narrate
 
 | Stage | `Narrator` method | Called from (`viewmodel.py`) | Unit | Input to give the model | Output |
 |---|---|---|---|---|---|
@@ -96,7 +100,7 @@ Summaries must be produced **bottom-up**: innermost regions, then their parents,
 then the root, so every summary can reuse its children's. Each summary is keyed by region id,
 which is also the key of its card, so a cache or a human correction survives regeneration.
 
-### Generation: not yet wired, fixed text today
+### Generation: fixed labels without a narration file
 
 | Stage | Where the fixed text lives | Today | What a model would add |
 |---|---|---|---|
@@ -126,7 +130,7 @@ can be corrected without touching the structure.
 
 ## Known limitations
 
-- The narrative text is placeholder lorem ipsum (see "What needs a real model").
+- Without `--narration`, the narrative text is placeholder lorem ipsum.
 - Cards are placed level with their regions but pushed down to avoid overlapping, so in dense
   stretches (many short regions, or side-by-side decision arms) they drift below their regions;
   the leader lines keep the link.

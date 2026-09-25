@@ -20,6 +20,15 @@ else
     fail "flow-explain failed" "$(tail -3 "$OUT/explain-err.txt")"
 fi
 
+if $UV flow-narrate --input "$OUT/checkout.json" --output "$OUT/checkout.jsonl" --backend lorem 2>"$OUT/narrate-err.txt" \
+        && $UV flow-explain --input "$OUT/checkout.json" --output "$OUT/narrated.html" \
+            --narration "$OUT/checkout.jsonl" 2>"$OUT/narrated-err.txt" \
+        && grep -q "narration: 81 narrated · 0 missing · 0 stale" "$OUT/narrated-err.txt"; then
+    pass "flow-narrate then flow-explain --narration fills every text"
+else
+    fail "narrated page is incomplete" "$(tail -2 "$OUT/narrate-err.txt" "$OUT/narrated-err.txt")"
+fi
+
 python3 - "$OUT/checkout.html" > "$OUT/explain-facts.txt" <<'PY'
 import json, re, sys
 page = open(sys.argv[1]).read()

@@ -51,6 +51,7 @@ button { font: inherit; color: inherit; }
 .legend span { display: inline-flex; gap: 6px; align-items: center; }
 .sw { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
 .note { font-size: 12.5px; color: var(--ink-3); }
+.banner { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--ask-soft); color: var(--ink); border: 1px solid var(--ask); font-size: 13px; max-width: 72ch; }
 
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); }
 .tabs button { border: 0; background: none; padding: 8px 14px; cursor: pointer; color: var(--ink-2); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 600; }
@@ -159,9 +160,10 @@ table.dt th .src { display: block; font-family: var(--mono); font-weight: 400; f
 <body>
 <div class="wrap">
   <header style="display:grid;gap:8px">
-    <span class="eyebrow">Flow explainer · generated from source · narrative text is placeholder</span>
+    <span class="eyebrow">Flow explainer · generated from source</span>
     <h1 id="title"></h1>
     <span class="mono sig" id="root"></span>
+    <p class="banner" id="narration" hidden></p>
     <div class="legend">
       <span><i class="sw" style="background:var(--spine)"></i>Main path</span>
       <span><i class="sw" style="background:var(--ask)"></i>Decision</span>
@@ -203,6 +205,14 @@ table.dt th .src { display: block; font-family: var(--mono); font-weight: 400; f
 
   document.getElementById("title").textContent = vm.rootTitle;
   document.getElementById("root").textContent = vm.root;
+  const n = vm.narration, banner = document.getElementById("narration");
+  if (n.source === "lorem") {
+    banner.textContent = "Narrative text is placeholder lorem ipsum. Run flow-narrate and pass --narration to fill it in.";
+    banner.hidden = false;
+  } else if (n.missing + n.stale > 0) {
+    banner.textContent = `${n.missing + n.stale} of ${n.narrated + n.missing + n.stale} texts are not narrated (${n.stale} out of date). They show ⟨not narrated⟩ with the source text; run flow-narrate again to fill them in.`;
+    banner.hidden = false;
+  }
 
   // ── tabs ────────────────────────────────────────────────────────────────
   const tabs = [...document.querySelectorAll('[role="tab"]')];

@@ -13,21 +13,21 @@ from org.mojo.tools.flow_explain.graph import (
     NodeKind,
     XcfgGraph,
     XcfgNode,
-    method_graphs,
 )
-from org.mojo.tools.flow_explain.narrator import Narrator
-from org.mojo.tools.flow_explain.significance import (
-    chapter_methods,
-    classifier,
-    external_to,
-    owner,
+from org.mojo.tools.flow_explain.analysis import (
+    UNCARDED,
+    all_regions,
+    analyse,
+    method_title,
+    package_of,
 )
+from org.mojo.tools.flow_explain.narrator import NarrationStatus, Narrator
+from org.mojo.tools.flow_explain.significance import owner
 from org.mojo.tools.flow_explain.structure import (
     Arm,
     Failure,
     Region,
     RegionKind,
-    build_region_tree,
 )
 
 MAX_EVIDENCE_LINES = 24
@@ -39,8 +39,6 @@ ANSWERS: dict[EdgeCategory, str] = {
     EdgeCategory.DEFAULT: "Otherwise",
     EdgeCategory.SEQUENTIAL: "",
 }
-# Exits and "always" markers say everything on the canvas; a card beside them would only repeat it.
-UNCARDED = frozenset({RegionKind.SEQUENCE, RegionKind.EXIT, RegionKind.ALWAYS})
 CARD_TITLES = {
     RegionKind.ACTION: "Step",
     RegionKind.CALL: "Hands over to",
@@ -186,6 +184,7 @@ class ViewModel(TypedDict):
     spine: list[VmStation]
     lanes: VmLanes
     rules: list[VmRule]
+    narration: NarrationStatus
 
 
 EMPTY_TABLE: VmTable = {
@@ -194,15 +193,6 @@ EMPTY_TABLE: VmTable = {
     "rows": [],
     "tooMany": False,
 }
-
-
-def method_title(signature: str) -> str:
-    """`<pkg.Class: R m(A)>` → `Class.m`."""
-    return f"{owner(signature).rsplit('.', 1)[-1].split('$')[-1]}.{signature.split(' ')[2].split('(')[0]}"
-
-
-def package_of(signature: str) -> str:
-    return owner(signature).rsplit(".", 1)[0]
 
 
 class _Builder:
@@ -215,22 +205,13 @@ class _Builder:
     ):
         self.narrator = narrator
         self.read_lines = read_lines
-        self.methods = method_graphs(graph)
-        self.root = graph["root"]
-        self.is_external = external_to(self.methods, hidden_prefixes)
-        self.chapter_sigs = [
-            s
-            for s in self.methods
-            if s in chapter_methods(self.methods, self.is_external)
-        ]
-        classify = classifier(frozenset(self.chapter_sigs), self.is_external)
-        self.trees = {
-            s: build_region_tree(self.methods[s], classify) for s in self.chapter_sigs
-        }
-        self.nodes: dict[str, XcfgNode] = {
-            i: n for m in self.methods.values() for i, n in m.nodes.items()
-        }
-        self.method_of = {i: s for s, m in self.methods.items() for i in m.nodes}
+        analysis = analyse(graph, hidden_prefixes)
+        self.methods = analysis.methods
+        self.root = analysis.root
+        self.is_external = analysis.is_external
+        self.chapter_sigs = analysis.chapter_sigs
+        self.trees = analysis.trees
+        self.nodes: dict[str, XcfgNode] = analysis.nodes
         self.files = {
             path: read_lines(path)
             for path in sorted(
@@ -243,12 +224,13 @@ class _Builder:
     def text(self, node_id: str) -> str:
         return self.nodes[node_id].get("text", "")
 
-    def answer(self, arm: Arm) -> str:
-        return (
+    def answer(self, region: Region, arm: Arm) -> str:
+        fixed = (
             arm.detail
             if arm.category == EdgeCategory.CASE
             else ANSWERS.get(arm.category, arm.category.value)
         )
+        return self.narrator.answer_name(region.id, region.arms.index(arm), fixed)
 
     def ends_in_throw(self, region: Region) -> bool:
         last = region.children[-1] if region.children else region
@@ -272,18 +254,21 @@ class _Builder:
             case RegionKind.CALL:
                 return method_title(region.target), self.text(region.node_ids[0])
             case RegionKind.EXTERNAL:
-                return (
-                    self.narrator.system_name(region.target),
-                    owner(region.target).rsplit(".", 1)[-1],
-                )
+                simple = owner(region.target).rsplit(".", 1)[-1]
+                return self.narrator.system_name(region.target, simple), simple
             case RegionKind.DECISION:
-                return self.narrator.question(region.id), self.text(region.node_ids[0])
+                condition = self.text(region.node_ids[0])
+                return self.narrator.question(region.id, condition), condition
             case RegionKind.LOOP:
                 return "Repeat for each", self.text(region.node_ids[0])
             case RegionKind.ALWAYS:
                 return "Always happens", ""
             case RegionKind.SEQUENCE:
                 return "", ""
+            case RegionKind.EXIT:
+                statement = self.text(region.node_ids[0])
+                name = self.narrator.outcome_name(region.id, statement)
+                return name, "" if name == statement else statement
             case _:
                 return self.text(region.node_ids[0]), ""
 
@@ -319,23 +304,25 @@ class _Builder:
             "target": region.target if region.kind == RegionKind.CALL else "",
             "card": "" if region.kind in UNCARDED else region.id,
             "children": [self.region(c) for c in region.children],
-            "arms": [self.arm(a) for a in region.arms],
-            "failures": [self.failure(f) for f in region.failures],
+            "arms": [self.arm(region, a) for a in region.arms],
+            "failures": [self.failure(region, f) for f in region.failures],
         }
 
-    def arm(self, arm: Arm) -> VmArm:
+    def arm(self, region: Region, arm: Arm) -> VmArm:
         outcome, tone = self.arm_outcome(arm)
         return {
-            "label": self.answer(arm),
+            "label": self.answer(region, arm),
             "tone": tone,
             "outcome": outcome,
             "body": self.region(arm.body),
         }
 
-    def failure(self, failure: Failure) -> VmFailure:
+    def failure(self, region: Region, failure: Failure) -> VmFailure:
         simple = [t.rsplit(".", 1)[-1] for t in failure.types]
         return {
-            "label": f"If it fails: {', '.join(simple)}",
+            "label": self.narrator.failure_label(
+                region.id, failure.catch_node, f"If it fails: {', '.join(simple)}"
+            ),
             "types": failure.types,
             "outcome": "ends" if failure.ends else "rejoins",
             "handler": self.region(failure.handler),
@@ -371,10 +358,11 @@ class _Builder:
     def table(self, node_id: str) -> VmTable:
         table = decision_table(parse_condition(self.nodes[node_id].get("source", "")))
         return {
-            "operands": [
-                self.narrator.operand_name(f"{node_id}#{i}")
-                for i in range(len(table.operands))
-            ],
+            "operands": (
+                self.narrator.operand_names(node_id, table.operands)
+                if table.rows
+                else []
+            ),
             "operandSources": table.operands,
             "rows": [
                 {
@@ -394,9 +382,7 @@ class _Builder:
             "kind": region.kind.value,
             "title": CARD_TITLES[region.kind],
             "heading": label,
-            "text": self.narrator.summary(
-                region.id, 2 if region.kind == RegionKind.DECISION else 1
-            ),
+            "text": self.narrator.region_summary(region.id, label),
             "span": span,
             "source": self.evidence(span, region.node_ids),
             "table": (
@@ -406,19 +392,11 @@ class _Builder:
             ),
         }
 
-    def all_regions(self, region: Region) -> list[Region]:
-        return (
-            [region]
-            + [r for c in region.children for r in self.all_regions(c)]
-            + [r for a in region.arms for r in self.all_regions(a.body)]
-            + [r for f in region.failures for r in self.all_regions(f.handler)]
-        )
-
     def cards(self) -> dict[str, VmCard]:
         return {
             r.id: self.card(r)
             for tree in self.trees.values()
-            for r in self.all_regions(tree)
+            for r in all_regions(tree)
             if r.kind not in UNCARDED
         }
 
@@ -428,7 +406,7 @@ class _Builder:
         return {
             "signature": signature,
             "title": method_title(signature),
-            "summary": self.narrator.summary(signature, 2),
+            "summary": self.narrator.chapter_summary(signature, ""),
             "lane": package_of(signature),
             "flow": self.region(self.trees[signature]),
         }
@@ -438,13 +416,13 @@ class _Builder:
             {
                 "regionId": r.id,
                 "method": method_title(sig),
-                "question": self.narrator.question(r.id),
+                "question": self.narrator.question(r.id, self.text(r.node_ids[0])),
                 "condition": self.text(r.node_ids[0]),
                 "where": f"{self.nodes[r.node_ids[0]].get('fileName', '')}:{self.nodes[r.node_ids[0]].get('startLine', 0)}",
                 "table": self.table(r.node_ids[0]),
             }
             for sig, tree in self.trees.items()
-            for r in self.all_regions(tree)
+            for r in all_regions(tree)
             if r.kind == RegionKind.DECISION
         ]
 
@@ -461,7 +439,7 @@ class _Builder:
         )
         return [
             {
-                "label": self.answer(a),
+                "label": self.answer(region, a),
                 "text": self.first_label(a.body),
                 "tone": self.arm_outcome(a)[1],
                 "rejoins": not a.ends,
@@ -559,7 +537,7 @@ class _Builder:
                     main = next((a for a in region.arms if a.continues), region.arms[0])
                     exits: list[VmExit] = [
                         {
-                            "label": self.answer(a),
+                            "label": self.answer(region, a),
                             "text": self.first_label(a.body),
                             "tone": self.arm_outcome(a)[1],
                         }
@@ -568,7 +546,7 @@ class _Builder:
                     ]
                     decided: VmLaneEvent = {
                         **event("decision", self.label(region)[0], region),
-                        "answer": self.answer(main),
+                        "answer": self.answer(region, main),
                         "exits": exits,
                     }
                     return [decided] + self.lane_events(main.body, signature, stack)
@@ -608,7 +586,7 @@ class _Builder:
                 }
             return {
                 "id": lane_id,
-                "label": lane_id.rsplit(".", 1)[-1],
+                "label": self.narrator.lane_name(lane_id, lane_id.rsplit(".", 1)[-1]),
                 "sub": lane_id,
                 "outside": False,
             }
@@ -627,6 +605,7 @@ class _Builder:
             "spine": self.stations(self.trees[self.root]),
             "lanes": self.lanes(),
             "rules": self.rules(),
+            "narration": self.narrator.status(),
         }
 
 

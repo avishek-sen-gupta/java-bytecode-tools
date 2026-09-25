@@ -584,10 +584,11 @@ $UV src-xcfg-to-dot --input g.json --output g.dot && dot -Tsvg g.dot -o g.svg
 ### `flow-explain` — Business-readable explainer page for one flow
 
 ```bash
-$UV flow-explain --input g.json --output explainer.html
+$UV flow-narrate --input g.json --output narration.jsonl          # Bedrock via LiteLLM; --dry-run to count
+$UV flow-explain --input g.json --output explainer.html --narration narration.jsonl
 ```
 
-- Narrative text is lorem ipsum until an LLM narrator is wired in; structure and decision tables are computed
+- flow-narrate caches every text in JSONL and only calls the model for new or changed items; structure and decision tables are always computed
 
 ### `bean-registry` — Unified bean registry in one command
 

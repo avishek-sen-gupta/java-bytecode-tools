@@ -1,6 +1,6 @@
 fileignoreconfig:
   - filename: python/uv.lock
-    checksum: f8f4d4fcbe093d870267dc1bfc967c0e5230711b28ecaa03150ae0906df92933
+    checksum: 2396d7be2ed1452e2d0c95fb4a610dfa59c3b5cdc23b004e109242c0be905b0d
   - filename: python/j2ee/index/schema.sql
     checksum: c977f290903996d48aa95829c3d26284bc9ebf32153e89edd1e0d5f8676314fe
   - filename: python/db_index/schema.sql
@@ -161,8 +161,6 @@ fileignoreconfig:
     checksum: 4307ce8c767db9091f0e44524048a9cefad42df087f4a3910c2ff299853d052e
   - filename: python/org/mojo/tools/flow_explain/structure.py
     checksum: e4a7b17176d6b41026037bbae1eb75db79c0c1ce43c6e93b7ae65f22215d33d5
-  - filename: python/org/mojo/tools/flow_explain/narrator.py
-    checksum: aba8403857b183eb4011d0e84a5e5c2d3a959a89951e6e0eb6f207db9efc0a1b
   - filename: python/tests/test_flow_explain_viewmodel.py
     checksum: 644d5cad466f9d6bac6b057792d55f9d43a7a33c0f79c03789075705e9e6dfba
   - filename: python/org/mojo/tools/flow_explain/conditions.py
@@ -175,3 +173,23 @@ fileignoreconfig:
     checksum: e950ff639045739fb494afb1b4dab9fe27e6b41051065cefc41fc9f7eb3ec9e8
   - filename: docs/tools/flow-explain.md
     checksum: 50d0110e8fedb3b02b76af20b61ab981cab21dfcffeb9a6b255b520e6107c19d
+  - filename: python/tests/test_flow_explain_narrate_cli.py
+    checksum: 7a3c92f61e09e6c024343c9744468293a7182a79fbb1e5fdae2ce09f5d09be3a
+  - filename: python/tests/test_flow_explain_narration.py
+    checksum: d84e3c4084ec2785c5ee7d7df2d2975a739aceb3a5939a860e44fa5b1f48b43e
+  - filename: python/tests/test_flow_explain_runner.py
+    checksum: 2b1b785cf0603b54126ac34a1ab4e0f01a88aad554df93e1d0c73b4abb243e6d
+  - filename: python/tests/test_flow_explain_requests.py
+    checksum: c67bd9bc6babcb45a280ad4ec458fd9a97f4ed5a403ba5b677f2d460f1857130
+  - filename: docs/superpowers/specs/2026-09-25-flow-narrate-design.md
+    checksum: e9e9bd1a876c026de78c9756f021eff5deb4722c89fcbd2ecdeda02c0edba1d6
+  - filename: python/org/mojo/tools/flow_explain/jsonl_narrator.py
+    checksum: e362e65d320d9cf0ef600b287e7d7fb79a819c3b06667a3c317198635628076f
+  - filename: docs/tools/flow-narrate.md
+    checksum: f10bf7d3171eb6663eff4051e2ae9edc30e01344c0b8317c2152dc2d6889b25a
+  - filename: python/org/mojo/tools/flow_explain/requests.py
+    checksum: 578f7e7bfd25ae2e52cf642fb75868e7eee154afc0415209c88815122f651b1c
+  - filename: python/org/mojo/tools/flow_explain/runner.py
+    checksum: 29511734b3e943cb6a2e97e5d061913d9724d4d2005b82f04d49b9131360bd96
+  - filename: python/org/mojo/tools/flow_explain/narrator.py
+    checksum: f47b0defbb68b72ab03e6741ecf05a20933fce2a94e298804893c629890001eb

@@ -7,6 +7,18 @@ are new or whose inputs changed.
 
 **Invocation:** `uv run --project python flow-narrate --input graph.json --output narration.jsonl`
 
+## Who does what
+
+| Step | Command | Reads | Writes | Calls the model |
+|---|---|---|---|---|
+| 1. Graph | `scripts/src-xcfg.sh` | Java source, classpath | `graph.json` | no |
+| 2. Narration | `flow-narrate` | `graph.json`, the existing JSONL | `narration.jsonl` | only for new or changed items |
+| 3. Assembly | `flow-explain --narration` | `graph.json`, source files, `narration.jsonl` | the HTML page | never |
+
+The only model call in the codebase is `LiteLLMCompleter.complete()` (`completers.py`), reached only
+from `flow-narrate`. Nothing runs any of the three steps automatically: no hook, test or build
+calls `flow-narrate`, so the model is called only when someone runs it.
+
 ## Options
 
 | Option | Required | Description |
@@ -86,6 +98,9 @@ One record per item after compaction, sorted by key:
 - Records are appended as they finish, so an interrupted run loses nothing; the file is rewritten
   once at the end with the latest record per key.
 - Items no longer in the graph are kept, so one file can serve several roots of the same codebase.
+- Keys use `src-xcfg` node ids (`m0:n3`), which follow the graph's discovery order. A change that
+  adds or removes statements can renumber nodes, so some items are narrated again even though their
+  text did not change. That costs calls but never shows wrong text.
 - You can edit an `output` by hand. The item stays current, but the parent that summarised it is
   shown as out of date on the page until `flow-narrate` refreshes it.
 

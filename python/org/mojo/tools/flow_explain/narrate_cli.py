@@ -28,6 +28,20 @@ LOREM_MODEL = "lorem"
 RECURSION_LIMIT = 200_000
 
 log = logging.getLogger("flow-narrate")
+# LiteLLM installs its own INFO handler at import and logs every call; left alone it buries progress.
+NOISY_LOGGERS = [
+    "LiteLLM",
+    "LiteLLM Router",
+    "LiteLLM Proxy",
+    "httpx",
+    "botocore",
+    "urllib3",
+]
+
+
+def quiet_library_logs() -> None:
+    for name in NOISY_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def main() -> None:
@@ -73,6 +87,7 @@ def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="[flow-narrate] %(message)s", stream=sys.stderr
     )
+    quiet_library_logs()
     sys.setrecursionlimit(RECURSION_LIMIT)
 
     model = LOREM_MODEL if args.backend == "lorem" else args.model

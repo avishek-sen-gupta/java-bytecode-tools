@@ -91,3 +91,20 @@ def test_the_page_reads_stored_narration_and_counts_what_is_missing(tmp_path):
         "stale": 0,
     }
     assert f"narration: {REQUESTS - 1} narrated · 1 missing · 0 stale" in run.stderr
+
+
+def test_library_loggers_are_quieted_so_progress_lines_stay_readable():
+    import logging
+
+    from org.mojo.tools.flow_explain.narrate_cli import (
+        NOISY_LOGGERS,
+        quiet_library_logs,
+    )
+
+    quiet_library_logs()
+
+    assert "LiteLLM" in NOISY_LOGGERS
+    assert all(
+        logging.getLogger(name).getEffectiveLevel() >= logging.WARNING
+        for name in NOISY_LOGGERS
+    )

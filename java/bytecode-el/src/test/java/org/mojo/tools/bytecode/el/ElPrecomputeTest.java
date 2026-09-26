@@ -73,4 +73,50 @@ class ElPrecomputeTest {
     assertTrue(occ.isArray());
     assertTrue(occ.size() >= 3);
   }
+
+  @Test
+  void conditional_has_null_terminal_and_not_counted_as_resolved(@TempDir Path tmp)
+      throws Exception {
+    String registry =
+        """
+        {"beans":{"orderBean":{"fqcn":"%s","scope":"session","framework":"jsf",
+        "wiring":{},"metadata":{"entry_points":[]}}}}
+        """
+            .formatted(ELMethodResolverChainTest.OrderBean.class.getName());
+    Path regFile = tmp.resolve("beans.json");
+    Files.writeString(regFile, registry);
+
+    Path views = tmp.resolve("views");
+    Files.createDirectories(views);
+    // Ternary → CONDITIONAL kind
+    Files.writeString(
+        views.resolve("Cond.xhtml"),
+        "<h:commandButton rendered=\"#{true ? orderBean.submit : orderBean.name}\" />");
+
+    Path out = tmp.resolve("el.json");
+    new CommandLine(new ElPrecompute())
+        .execute(
+            "--bean-registry",
+            regFile.toString(),
+            "--jsps",
+            views.toString(),
+            "--output",
+            out.toString());
+
+    JsonNode root = MAPPER.readTree(out.toFile());
+    JsonNode res = root.get("resolutions");
+
+    // Find the ternary expression key
+    String condExpr = "#{true ? orderBean.submit : orderBean.name}";
+    assertTrue(res.has(condExpr), "conditional expression must appear in resolutions");
+    assertEquals("conditional", res.get(condExpr).get("kind").asText());
+    assertTrue(
+        res.get(condExpr).get("terminal").isNull(),
+        "conditional terminal must be null — terminals live in branch chains");
+    // Must NOT be counted in resolved metadata
+    assertEquals(
+        0,
+        root.get("metadata").get("resolved").asInt(),
+        "conditional expression must not inflate resolved count");
+  }
 }

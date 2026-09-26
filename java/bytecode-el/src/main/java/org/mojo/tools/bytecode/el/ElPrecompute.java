@@ -111,7 +111,7 @@ public class ElPrecompute implements Runnable {
         }
         if (r.reason() != null) entry.put("reason", r.reason());
         resolutions.put(expr, entry);
-        if (r.kind() != ElKind.UNRESOLVED) resolvedCount++;
+        if (r.kind() != ElKind.UNRESOLVED && r.kind() != ElKind.CONDITIONAL) resolvedCount++;
       }
       System.err.printf("Resolved %d / %d expressions%n", resolvedCount, uniqueExprs.size());
 

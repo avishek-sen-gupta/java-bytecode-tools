@@ -46,6 +46,33 @@ public class JspElScanner {
     return expressions;
   }
 
+  /** Scan a directory tree and return all EL expression occurrences with file provenance. */
+  public List<ScannedExpression> scanWithProvenance(Path root) throws IOException {
+    List<ScannedExpression> results = new ArrayList<>();
+    Files.walkFileTree(
+        root,
+        new SimpleFileVisitor<>() {
+          @Override
+          public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+            String name = file.getFileName().toString().toLowerCase();
+            int dot = name.lastIndexOf('.');
+            if (dot >= 0 && extensions.contains(name.substring(dot + 1))) {
+              try {
+                String content = Files.readString(file, StandardCharsets.ISO_8859_1);
+                String rel = root.relativize(file).toString();
+                for (String expr : extractExpressions(content)) {
+                  results.add(new ScannedExpression(rel, expr));
+                }
+              } catch (IOException e) {
+                System.err.println("Warning: could not read " + file + ": " + e.getMessage());
+              }
+            }
+            return FileVisitResult.CONTINUE;
+          }
+        });
+    return results;
+  }
+
   /** Extract all EL expressions from file content. Handles brace nesting and quoted strings. */
   static List<String> extractExpressions(String content) {
     List<String> result = new ArrayList<>();

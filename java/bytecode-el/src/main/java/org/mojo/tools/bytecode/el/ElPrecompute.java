@@ -56,85 +56,95 @@ public class ElPrecompute implements Runnable {
   @Override
   public void run() {
     try {
-      // 1. Load bean registry JSON → name → FQCN
+      // 1. Load bean registry
       @SuppressWarnings("unchecked")
-      Map<String, Object> registryData;
-      if ("-".equals(beanRegistry)) {
-        registryData = mapper.readValue(System.in, Map.class);
-      } else {
-        registryData = mapper.readValue(Files.readString(Path.of(beanRegistry)), Map.class);
-      }
+      Map<String, Object> registryData =
+          "-".equals(beanRegistry)
+              ? mapper.readValue(System.in, Map.class)
+              : mapper.readValue(Files.readString(Path.of(beanRegistry)), Map.class);
       @SuppressWarnings("unchecked")
       Map<String, Map<String, String>> beans =
           (Map<String, Map<String, String>>) registryData.get("beans");
       Map<String, String> beanFqcns = new LinkedHashMap<>();
-      for (var entry : beans.entrySet()) {
-        beanFqcns.put(entry.getKey(), entry.getValue().get("fqcn"));
-      }
+      for (var e : beans.entrySet()) beanFqcns.put(e.getKey(), e.getValue().get("fqcn"));
       System.err.printf("Loaded %d beans from registry%n", beanFqcns.size());
 
-      // 2. Load classes into bean registry
+      // 2. Load bean classes
       Map<String, Class<?>> beanClasses = new LinkedHashMap<>();
       int loadFailures = 0;
-      for (var entry : beanFqcns.entrySet()) {
+      for (var e : beanFqcns.entrySet()) {
         try {
-          beanClasses.put(entry.getKey(), Class.forName(entry.getValue()));
-        } catch (ClassNotFoundException | NoClassDefFoundError | ExceptionInInitializerError e) {
+          beanClasses.put(e.getKey(), Class.forName(e.getValue()));
+        } catch (ClassNotFoundException | NoClassDefFoundError | ExceptionInInitializerError ex) {
           loadFailures++;
         }
       }
       System.err.printf("Loaded %d bean classes (%d failed)%n", beanClasses.size(), loadFailures);
 
-      // 3. Scan JSPs for EL expressions
+      // 3. Scan JSPs for occurrences
       Set<String> exts = new LinkedHashSet<>(Arrays.asList(extensions.split(",")));
       JspElScanner scanner = new JspElScanner(exts);
-      Set<String> expressions = scanner.scan(jspsRoot);
-      System.err.printf("Found %d unique EL expressions%n", expressions.size());
+      List<ScannedExpression> occurrenceList = scanner.scanWithProvenance(jspsRoot);
+      System.err.printf("Found %d EL occurrences%n", occurrenceList.size());
 
-      // 4. Resolve each expression
+      // 4. Resolve each unique expression
       ELMethodResolver resolver = new ELMethodResolver(beanClasses);
-      Map<String, Map<String, String>> resolved = new LinkedHashMap<>();
+      Set<String> uniqueExprs = new LinkedHashSet<>();
+      for (ScannedExpression occ : occurrenceList) uniqueExprs.add(occ.expression());
+      System.err.printf("Resolving %d unique expressions...%n", uniqueExprs.size());
+
+      Map<String, Object> resolutions = new LinkedHashMap<>();
       int resolvedCount = 0;
-
-      for (String expr : expressions) {
-        ELMethodResolver.ResolvedMethod result = resolver.resolveWithGenerics(expr);
-        if (result == null) {
-          result = resolver.resolve(expr);
-        }
-        if (result != null) {
-          resolved.put(
-              expr,
+      for (String expr : uniqueExprs) {
+        ElResolution r = resolver.resolveChain(expr);
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("kind", r.kind().name().toLowerCase());
+        entry.put("chain", r.chain().stream().map(this::stepToMap).toList());
+        if (r.terminal() != null) {
+          entry.put(
+              "terminal",
               Map.of(
-                  "declaring_class", result.getDeclaringClass().getName(),
-                  "method_name", result.getMethodName()));
-          resolvedCount++;
+                  "declaring_class", r.terminal().getDeclaringClass().getName(),
+                  "method_name", r.terminal().getMethodName()));
+        } else {
+          entry.put("terminal", null);
         }
+        if (r.reason() != null) entry.put("reason", r.reason());
+        resolutions.put(expr, entry);
+        if (r.kind() != ElKind.UNRESOLVED) resolvedCount++;
       }
-
-      System.err.printf("Resolved %d / %d expressions%n", resolvedCount, expressions.size());
+      System.err.printf("Resolved %d / %d expressions%n", resolvedCount, uniqueExprs.size());
 
       // 5. Build output
       Map<String, Object> out = new LinkedHashMap<>();
       out.put(
           "metadata",
           Map.of(
-              "bean_registry",
-              beanRegistry,
+              "tool",
+              "el-precompute",
               "jsps_root",
               jspsRoot.toString(),
-              "total_expressions",
-              expressions.size(),
-              "resolved_count",
+              "bean_registry",
+              beanRegistry,
+              "total_occurrences",
+              occurrenceList.size(),
+              "unique_expressions",
+              uniqueExprs.size(),
+              "resolved",
               resolvedCount,
-              "unresolved_count",
-              expressions.size() - resolvedCount,
+              "unresolved",
+              uniqueExprs.size() - resolvedCount,
               "bean_count",
               beanFqcns.size(),
               "bean_load_failures",
               loadFailures));
-      out.put("resolved", resolved);
+      out.put("resolutions", resolutions);
+      out.put(
+          "occurrences",
+          occurrenceList.stream()
+              .map(o -> Map.of("file", o.file(), "expression", o.expression()))
+              .toList());
 
-      // 6. Write output
       if (output != null) {
         Files.createDirectories(output.getParent());
         mapper.writeValue(output.toFile(), out);
@@ -148,6 +158,27 @@ public class ElPrecompute implements Runnable {
       e.printStackTrace(System.err);
       System.exit(1);
     }
+  }
+
+  private Map<String, Object> stepToMap(ChainStep step) {
+    return switch (step) {
+      case PropertyStep s -> {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("step", "property");
+        m.put("property", s.property());
+        m.put("declaring_class", s.declaringClass());
+        m.put("getter", s.getter());
+        m.put("return_type", s.returnType());
+        m.put("element_type", s.elementType());
+        yield m;
+      }
+      case IndexStep s -> Map.of("step", "index", "resolved_type", s.resolvedType());
+      case ConditionalStep s ->
+          Map.of(
+              "step", "conditional",
+              "true_branch", s.trueBranch().stream().map(this::stepToMap).toList(),
+              "false_branch", s.falseBranch().stream().map(this::stepToMap).toList());
+    };
   }
 
   public static void main(String[] args) {

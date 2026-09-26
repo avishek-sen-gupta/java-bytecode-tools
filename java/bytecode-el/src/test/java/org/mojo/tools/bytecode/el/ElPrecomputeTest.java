@@ -1,0 +1,76 @@
+package org.mojo.tools.bytecode.el;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import picocli.CommandLine;
+
+class ElPrecomputeTest {
+
+  private static final ObjectMapper MAPPER = new ObjectMapper();
+
+  @Test
+  void run_emitsFullSchema(@TempDir Path tmp) throws Exception {
+    // Bean registry JSON (UnifiedBeans format)
+    String registry =
+        """
+        {"beans":{"orderBean":{"fqcn":"%s","scope":"session","framework":"jsf",
+        "wiring":{},"metadata":{"entry_points":[]}}}}
+        """
+            .formatted(ELMethodResolverChainTest.OrderBean.class.getName());
+    Path regFile = tmp.resolve("beans.json");
+    Files.writeString(regFile, registry);
+
+    // JSP dir
+    Path views = tmp.resolve("views");
+    Files.createDirectories(views);
+    Files.writeString(
+        views.resolve("Order.xhtml"), "<h:commandButton action=\"#{orderBean.submit}\" />");
+    Files.writeString(
+        views.resolve("Display.xhtml"), "<h:outputText value=\"#{orderBean.name}\" />");
+    Files.writeString(
+        views.resolve("Broken.xhtml"), "<h:outputText value=\"#{unknownBean.action}\" />");
+
+    Path out = tmp.resolve("el.json");
+    new CommandLine(new ElPrecompute())
+        .execute(
+            "--bean-registry", regFile.toString(),
+            "--jsps", views.toString(),
+            "--output", out.toString());
+
+    JsonNode root = MAPPER.readTree(out.toFile());
+
+    // metadata
+    assertTrue(root.has("metadata"));
+    assertEquals("el-precompute", root.get("metadata").get("tool").asText());
+    assertTrue(root.get("metadata").get("total_occurrences").asInt() >= 3);
+
+    // resolutions contains all three expressions
+    JsonNode res = root.get("resolutions");
+    assertTrue(res.has("#{orderBean.submit}"));
+    assertTrue(res.has("#{orderBean.name}"));
+    assertTrue(res.has("#{unknownBean.action}"));
+
+    // submit is action
+    assertEquals("action", res.get("#{orderBean.submit}").get("kind").asText());
+    assertNotNull(res.get("#{orderBean.submit}").get("terminal"));
+    assertEquals(1, res.get("#{orderBean.submit}").get("chain").size());
+
+    // name is value
+    assertEquals("value", res.get("#{orderBean.name}").get("kind").asText());
+
+    // unknownBean is unresolved
+    assertEquals("unresolved", res.get("#{unknownBean.action}").get("kind").asText());
+    assertTrue(res.get("#{unknownBean.action}").get("terminal").isNull());
+
+    // occurrences flat list
+    JsonNode occ = root.get("occurrences");
+    assertTrue(occ.isArray());
+    assertTrue(occ.size() >= 3);
+  }
+}

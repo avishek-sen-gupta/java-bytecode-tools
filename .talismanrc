@@ -199,3 +199,5 @@ fileignoreconfig:
     checksum: b8c258b6e443212207d0abbf279f9f998794f9caff0d0499c2cb0c8597c8611c
   - filename: python/org/mojo/tools/vendor/sigma.min.js
     checksum: 33385efcd06da0e2207791a6479e0c999d4c1146b5e6e587dad2c687c8d2a044
+  - filename: docs/superpowers/plans/2026-09-27-el-resolution-real-engine.md
+    checksum: b48e24e53bfe03b0925824e03fced6882dfbf946f7a190cbb00cb978d381e346

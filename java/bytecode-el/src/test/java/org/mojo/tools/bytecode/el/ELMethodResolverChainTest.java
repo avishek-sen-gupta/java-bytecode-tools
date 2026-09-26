@@ -1,0 +1,157 @@
+package org.mojo.tools.bytecode.el;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class ELMethodResolverChainTest {
+
+  // --- Fixture bean classes ---
+
+  public static class OrderBean {
+    public void submit() {}
+
+    public String getName() {
+      return "";
+    }
+
+    public List<OrderItem> getItems() {
+      return List.of();
+    }
+
+    public OrderItem getItem() {
+      return null;
+    }
+  }
+
+  public static class OrderItem {
+    public String getDescription() {
+      return "";
+    }
+
+    public String status() {
+      return "";
+    } // non-getter, non-void → AMBIGUOUS
+  }
+
+  private ELMethodResolver resolver(Map<String, Class<?>> registry) {
+    return new ELMethodResolver(registry);
+  }
+
+  private Map<String, Class<?>> reg() {
+    return Map.of("orderBean", OrderBean.class);
+  }
+
+  // --- ACTION: void terminal ---
+
+  @Test
+  void action_void_terminal() {
+    ElResolution r = resolver(reg()).resolveChain("#{orderBean.submit}");
+    assertEquals(ElKind.ACTION, r.kind());
+    assertEquals(1, r.chain().size());
+    var step = assertInstanceOf(PropertyStep.class, r.chain().get(0));
+    assertEquals("submit", step.property());
+    assertEquals(OrderBean.class.getName(), step.declaringClass());
+    assertEquals("submit", step.getter());
+    assertEquals("void", step.returnType());
+    assertNull(step.elementType());
+    assertNotNull(r.terminal());
+    assertEquals("submit", r.terminal().getMethodName());
+  }
+
+  // --- VALUE: getter terminal ---
+
+  @Test
+  void value_getter_terminal() {
+    ElResolution r = resolver(reg()).resolveChain("#{orderBean.name}");
+    assertEquals(ElKind.VALUE, r.kind());
+    var step = assertInstanceOf(PropertyStep.class, r.chain().get(0));
+    assertEquals("getName", step.getter());
+    assertEquals("java.lang.String", step.returnType());
+  }
+
+  // --- VALUE: deep chain (two property steps) ---
+
+  @Test
+  void value_deep_chain() {
+    ElResolution r = resolver(reg()).resolveChain("#{orderBean.item.description}");
+    assertEquals(ElKind.VALUE, r.kind());
+    assertEquals(2, r.chain().size());
+    var first = assertInstanceOf(PropertyStep.class, r.chain().get(0));
+    assertEquals("getItem", first.getter());
+    assertEquals(OrderItem.class.getName(), first.returnType());
+    var second = assertInstanceOf(PropertyStep.class, r.chain().get(1));
+    assertEquals("getDescription", second.getter());
+    assertEquals(OrderItem.class.getName(), second.declaringClass());
+  }
+
+  // --- VALUE: bracket step (List<OrderItem>[0].description) ---
+
+  @Test
+  void value_bracket_chain() {
+    ElResolution r = resolver(reg()).resolveChain("#{orderBean.items[0].description}");
+    assertEquals(ElKind.VALUE, r.kind());
+    assertEquals(3, r.chain().size());
+    assertInstanceOf(PropertyStep.class, r.chain().get(0));
+    var idx = assertInstanceOf(IndexStep.class, r.chain().get(1));
+    assertEquals(OrderItem.class.getName(), idx.resolvedType());
+    var last = assertInstanceOf(PropertyStep.class, r.chain().get(2));
+    assertEquals("getDescription", last.getter());
+  }
+
+  // --- AMBIGUOUS: non-getter, non-void ---
+
+  @Test
+  void ambiguous_non_getter_non_void() {
+    ElResolution r = resolver(reg()).resolveChain("#{orderBean.item.status}");
+    assertEquals(ElKind.AMBIGUOUS, r.kind());
+    assertEquals(2, r.chain().size());
+  }
+
+  // --- CONDITIONAL: AstChoice branches ---
+
+  @Test
+  void conditional_both_branches_resolved() {
+    // #{flag ? orderBean.submit : orderBean.name}
+    // flag is a boolean literal for simplicity — EL parser accepts it
+    ElResolution r = resolver(reg()).resolveChain("#{true ? orderBean.submit : orderBean.name}");
+    assertEquals(ElKind.CONDITIONAL, r.kind());
+    assertEquals(1, r.chain().size());
+    var cond = assertInstanceOf(ConditionalStep.class, r.chain().get(0));
+    assertEquals(1, cond.trueBranch().size());
+    assertEquals(1, cond.falseBranch().size());
+    var trueStep = assertInstanceOf(PropertyStep.class, cond.trueBranch().get(0));
+    assertEquals("submit", trueStep.getter());
+    var falseStep = assertInstanceOf(PropertyStep.class, cond.falseBranch().get(0));
+    assertEquals("getName", falseStep.getter());
+  }
+
+  // --- UNRESOLVED: unknown bean ---
+
+  @Test
+  void unresolved_unknown_bean() {
+    ElResolution r = resolver(reg()).resolveChain("#{unknownBean.action}");
+    assertEquals(ElKind.UNRESOLVED, r.kind());
+    assertNull(r.terminal());
+    assertNotNull(r.reason());
+  }
+
+  // --- UNRESOLVED: known bean, missing property ---
+
+  @Test
+  void unresolved_missing_property() {
+    ElResolution r = resolver(reg()).resolveChain("#{orderBean.nonExistentProp}");
+    assertEquals(ElKind.UNRESOLVED, r.kind());
+    assertNull(r.terminal());
+  }
+
+  // --- UNRESOLVED: parse error ---
+
+  @Test
+  void unresolved_parse_error() {
+    ElResolution r = resolver(reg()).resolveChain("not an EL expression");
+    assertEquals(ElKind.UNRESOLVED, r.kind());
+  }
+}

@@ -204,7 +204,7 @@ public class ELMethodResolver {
     }
     if (last == null) return ElResolution.unresolved("chain ends in non-property step");
 
-    ResolvedMethod terminal = new ResolvedMethod(currentType, last.property());
+    ResolvedMethod terminal = new ResolvedMethod(lastPropertyOwner, last.getter());
     ElKind kind;
     if (hasBracket) {
       kind = ElKind.VALUE;

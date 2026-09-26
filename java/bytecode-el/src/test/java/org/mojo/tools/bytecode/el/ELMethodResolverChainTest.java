@@ -70,6 +70,9 @@ class ELMethodResolverChainTest {
     var step = assertInstanceOf(PropertyStep.class, r.chain().get(0));
     assertEquals("getName", step.getter());
     assertEquals("java.lang.String", step.returnType());
+    assertNotNull(r.terminal());
+    assertEquals("getName", r.terminal().getMethodName());
+    assertEquals(OrderBean.class, r.terminal().getDeclaringClass());
   }
 
   // --- VALUE: deep chain (two property steps) ---
@@ -85,6 +88,9 @@ class ELMethodResolverChainTest {
     var second = assertInstanceOf(PropertyStep.class, r.chain().get(1));
     assertEquals("getDescription", second.getter());
     assertEquals(OrderItem.class.getName(), second.declaringClass());
+    assertNotNull(r.terminal());
+    assertEquals("getDescription", r.terminal().getMethodName());
+    assertEquals(OrderItem.class, r.terminal().getDeclaringClass());
   }
 
   // --- VALUE: bracket step (List<OrderItem>[0].description) ---

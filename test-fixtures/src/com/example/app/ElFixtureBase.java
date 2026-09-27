@@ -20,6 +20,11 @@ public class ElFixtureBase<T> {
     return rows;
   }
 
+  /** An attribute bag: Map<String,Object> has no useful value type, but getAttrs() is still real. */
+  public java.util.Map<String, Object> getAttrs() {
+    return new java.util.HashMap<>();
+  }
+
   /** Bound as an EL 2.2 invocation with arguments: #{bean.remove(1)}. */
   public String remove(int id) {
     new ElSink().consume();

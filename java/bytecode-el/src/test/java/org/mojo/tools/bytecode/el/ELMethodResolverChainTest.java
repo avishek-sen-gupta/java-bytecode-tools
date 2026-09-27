@@ -306,10 +306,13 @@ class ELMethodResolverChainTest {
     assertEquals(UnresolvedReason.NONE, r.resolveChain("#{orderBean.name}").reason());
   }
 
+  // Was asserting UNRESOLVABLE_INDEX, which encoded the loss: subscripting a non-collection is
+  // meaningless, but the container still invokes getName() before it tries, so that edge is real.
   @Test
-  void rawCollectionIndex_isUnresolvableIndex() {
+  void trailingIndexOnANonCollection_stillResolvesTheGetter() {
     ElResolution r = resolver(reg()).resolveChain("#{orderBean.name[0]}");
-    assertEquals(UnresolvedReason.UNRESOLVABLE_INDEX, r.reason());
+    assertEquals(UnresolvedReason.NONE, r.reason());
+    assertEquals("getName", r.terminal().methodName());
   }
 
   @Test
@@ -359,5 +362,54 @@ class ELMethodResolverChainTest {
                 .get(0);
     assertEquals(ElKind.UNRESOLVED, cond.trueBranch().kind());
     assertEquals(UnresolvedReason.NOT_A_VALUE_EXPRESSION, cond.trueBranch().reason());
+  }
+
+  public static class OpaqueBean {
+    public java.util.Map<String, Object> getAttrs() {
+      return java.util.Map.of();
+    }
+
+    @SuppressWarnings("rawtypes")
+    public java.util.List getRaw() {
+      return List.of();
+    }
+  }
+
+  private Map<String, Class<?>> opaqueReg() {
+    return Map.of("opaque", OpaqueBean.class);
+  }
+
+  // A TRAILING index does not need the element type: the only method the container invokes is the
+  // collection getter, which the chain already holds.
+  @Test
+  void trailingIndexOnAnOpaqueMap_stillResolvesTheGetter() {
+    ElResolution r = resolver(opaqueReg()).resolveChain("#{opaque.attrs['k']}");
+    assertEquals(ElKind.VALUE, r.kind());
+    assertEquals(UnresolvedReason.NONE, r.reason());
+    assertEquals("getAttrs", r.terminal().methodName());
+    assertEquals(OpaqueBean.class.getName(), r.terminal().declaringClass());
+  }
+
+  @Test
+  void trailingIndexOnARawCollection_stillResolvesTheGetter() {
+    ElResolution r = resolver(opaqueReg()).resolveChain("#{opaque.raw[0]}");
+    assertEquals(ElKind.VALUE, r.kind());
+    assertEquals("getRaw", r.terminal().methodName());
+  }
+
+  // A continuation past the index genuinely needs the element type, and must NOT fall onto the one
+  // fatal code just because the type is unknown.
+  @Test
+  void continuationPastAnOpaqueIndex_isUnresolvableIndexNotAMissingMember() {
+    ElResolution r = resolver(opaqueReg()).resolveChain("#{opaque.attrs['k'].name}");
+    assertEquals(ElKind.UNRESOLVED, r.kind());
+    assertEquals(UnresolvedReason.UNRESOLVABLE_INDEX, r.reason());
+  }
+
+  @Test
+  void indexDirectlyOnTheBean_hasNoMemberToBind() {
+    ElResolution r = resolver(opaqueReg()).resolveChain("#{opaque['k']}");
+    assertEquals(ElKind.UNRESOLVED, r.kind());
+    assertEquals(UnresolvedReason.NO_MEMBER_REFERENCED, r.reason());
   }
 }

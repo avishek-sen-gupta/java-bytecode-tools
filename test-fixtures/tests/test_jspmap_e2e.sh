@@ -101,6 +101,12 @@ assert_json_contains "$OUT/jspmap-default.json" \
     '[.metadata.unresolved_expressions[] | select(.reason_code == "no_such_member")] | length == 0' \
     "and nothing in the fixture lands on the one fatal code"
 
+# A trailing index needs no element type: Map<String,Object> has no useful value type, but
+# getAttrs() is the method the container invokes, so that edge must exist rather than be discarded.
+assert_json_contains "$OUT/jspmap-default.json" \
+    '[.calls[] | select(.to | contains("getAttrs"))] | length > 0' \
+    "a trailing index on an opaque map still grafts the collection getter"
+
 assert_json_contains "$OUT/jspmap-default.json" \
     '.metadata.unresolved_counts.checked > 0' \
     "unresolved counts carry the population that was checked"

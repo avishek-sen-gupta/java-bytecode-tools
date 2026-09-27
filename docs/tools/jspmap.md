@@ -231,12 +231,12 @@ code cannot.
 |---|---|---|---|
 | `no_such_member` | The bean resolved; it has no readable property and no no-arg method of that name. A stale registry, or a typo in the JSP. | **aborts** | records |
 | `unknown_bean` | The name is not in the registry. Overwhelmingly `dataTable` `var` aliases, which are not beans and never will be. | records | records |
-| `no_member_referenced` | A bare `#{bean}` — a known bean with no member named, so there is no method to bind. | records | records |
+| `no_member_referenced` | No member is named: a bare `#{bean}`, or the bean subscripted directly as `#{bean['k']}`. Either way there is no Java method to bind. | records | records |
 | `implicit_property` | EL's implicit `class` property, whose read method is `java.lang.Object.getClass`. The member exists; it is just never an application method. | records | records |
 | `method_with_arguments` | An EL 2.2 invocation, `#{bean.save(item)}`. The member exists and the expression is valid; this resolver binds no-arg members only. | records | records |
 | `parse_error` | The EL parser rejected the text. | records | records |
 | `not_a_value_expression` | It parsed, but the root is not a property chain — `#{a.b and c.d}`, a comparison, arithmetic. | records | records |
-| `unresolvable_index` | `[i]` applied where the element type cannot be determined, such as a raw collection. | records | records |
+| `unresolvable_index` | A property is read *past* an `[i]` whose element type cannot be determined — `#{bean.attrs['k'].name}` on a `Map<String,Object>`. A **trailing** index is not an error: nothing follows it, so the collection getter is the method invoked and it resolves normally. | records | records |
 | `not_in_call_graph` | It resolved to a class and method the call graph has no signature for. | aborts only on a [root-seeded](buildcg.md#rooted-mode-root-seeded-cha) graph | records |
 | `not_seeded_for_traversal` | It resolved, but the signature is not among a root-seeded graph's seed roots, so walking forward from it would return truncated callees. The leaf edge is kept and the walk withheld. | aborts | records |
 

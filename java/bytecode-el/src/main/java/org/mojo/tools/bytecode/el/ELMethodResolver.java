@@ -142,7 +142,23 @@ public class ELMethodResolver {
                 ? null
                 : GenericTypeResolver.resolveElementType(
                     lastPropertyOwner, findMethod(lastPropertyOwner, lastPropertyName));
+        if (lastPropertyName == null) {
+          // Subscripting the bean itself, #{bean['k']}: no member is named, so there is no Java
+          // method to bind. Saying that is more use than blaming the element type.
+          return ChainWalk.failed(UnresolvedReason.NO_MEMBER_REFERENCED, beanName);
+        }
         if (elementClass == null) {
+          // A TRAILING index does not need the element type. Nothing follows it, so the only method
+          // the container invokes is the collection getter already in the chain -- discarding a
+          // resolvable getter because Map<String,Object> has no useful value type loses a real
+          // edge.
+          // A CONTINUATION past the index does need the type, and stays unresolved: letting Object
+          // stand in would send the next property onto NO_SUCH_MEMBER, the one fatal code, for an
+          // expression nobody can fix.
+          if (i == childCount - 1 && containsPropertyStep(steps)) {
+            steps.add(new IndexStep(UNKNOWN_ELEMENT_TYPE));
+            break;
+          }
           return ChainWalk.failed(UnresolvedReason.UNRESOLVABLE_INDEX, currentType.getName());
         }
         steps.add(new IndexStep(elementClass.getName()));
@@ -155,6 +171,13 @@ public class ELMethodResolver {
     return steps.isEmpty()
         ? ChainWalk.failed(UnresolvedReason.NO_MEMBER_REFERENCED, beanName)
         : ChainWalk.ok(steps);
+  }
+
+  /** Empty rather than null: the element type could not be determined, and nothing needed it. */
+  private static final String UNKNOWN_ELEMENT_TYPE = "";
+
+  private static boolean containsPropertyStep(List<ChainStep> steps) {
+    return steps.stream().anyMatch(PropertyStep.class::isInstance);
   }
 
   /**

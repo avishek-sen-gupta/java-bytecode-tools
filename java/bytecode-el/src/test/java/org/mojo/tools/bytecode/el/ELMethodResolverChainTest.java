@@ -160,4 +160,23 @@ class ELMethodResolverChainTest {
     ElResolution r = resolver(reg()).resolveChain("not an EL expression");
     assertEquals(ElKind.UNRESOLVED, r.kind());
   }
+
+  public static class MapBean {
+    public java.util.Map<String, OrderItem> getIndex() {
+      return java.util.Map.of();
+    }
+  }
+
+  // Review Focus #4: subscripting a Map with a string literal must resolve to its value type,
+  // rather than falling into unresolvable_index.
+  @Test
+  void bracket_withALiteralKey_resolvesTheMapValueType() {
+    ElResolution r =
+        new ELMethodResolver(Map.of("mapBean", MapBean.class))
+            .resolveChain("#{mapBean.index['k'].description}");
+    assertEquals(ElKind.VALUE, r.kind());
+    assertEquals(3, r.chain().size());
+    var idx = assertInstanceOf(IndexStep.class, r.chain().get(1));
+    assertEquals(OrderItem.class.getName(), idx.resolvedType());
+  }
 }

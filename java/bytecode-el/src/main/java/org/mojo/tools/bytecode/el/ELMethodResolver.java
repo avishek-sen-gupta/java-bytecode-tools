@@ -160,8 +160,8 @@ public class ELMethodResolver {
           return ElResolution.unresolved(
               "no getter or method for '" + prop + "' on " + currentType.getName());
         }
-        Class<?> returnType = readMethod.getReturnType();
-        String elementType = resolveElementTypeName(readMethod);
+        Class<?> returnType = GenericTypeResolver.resolveReturnType(owner, readMethod);
+        String elementType = resolveElementTypeName(owner, readMethod);
         steps.add(
             new PropertyStep(
                 prop,
@@ -178,7 +178,7 @@ public class ELMethodResolver {
         if (lastPropertyName != null && lastPropertyOwner != null) {
           Method m = findMethod(lastPropertyOwner, lastPropertyName);
           if (m != null) {
-            elementClass = GenericTypeResolver.resolveElementType(m);
+            elementClass = GenericTypeResolver.resolveElementType(lastPropertyOwner, m);
           }
         }
         if (elementClass == null) {
@@ -263,8 +263,8 @@ public class ELMethodResolver {
         String prop = suffix.getImage();
         Method m = findMethod(currentType, prop);
         if (m == null) return steps;
-        Class<?> ret = m.getReturnType();
-        String elType = resolveElementTypeName(m);
+        Class<?> ret = GenericTypeResolver.resolveReturnType(currentType, m);
+        String elType = resolveElementTypeName(currentType, m);
         steps.add(
             new PropertyStep(
                 prop,
@@ -279,7 +279,7 @@ public class ELMethodResolver {
         if (lastProp != null && lastOwner != null) {
           Method mth = findMethod(lastOwner, lastProp);
           if (mth != null) {
-            Class<?> el = GenericTypeResolver.resolveElementType(mth);
+            Class<?> el = GenericTypeResolver.resolveElementType(lastOwner, mth);
             if (el != null) {
               steps.add(new IndexStep(el.getName()));
               currentType = el;
@@ -322,8 +322,8 @@ public class ELMethodResolver {
     return null;
   }
 
-  private String resolveElementTypeName(Method m) {
-    Class<?> el = GenericTypeResolver.resolveElementType(m);
+  private String resolveElementTypeName(Class<?> receiver, Method m) {
+    Class<?> el = GenericTypeResolver.resolveElementType(receiver, m);
     return el != null ? el.getName() : null;
   }
 

@@ -46,7 +46,6 @@ public class InterProcEdgeBuilder {
    * for every call edge, and again for every repeat of the same pair.
    */
   private record Index(
-      Map<String, DdgNode> nodeIndex,
       Map<String, Map<String, List<DdgNode>>> callSitesByCaller,
       Map<String, List<ParamTarget>> paramTargetsByMethod,
       Map<String, List<DdgNode>> returnNodesByMethod) {
@@ -75,11 +74,12 @@ public class InterProcEdgeBuilder {
         case ASSIGN_INVOKE, INVOKE -> {
           // A call site with no recorded target could never match a callee, so it is not indexed.
           String target = node.call().getOrDefault(TARGET_METHOD_SIGNATURE, "");
-          if (target.isEmpty()) break;
-          callSitesByCaller
-              .computeIfAbsent(node.method(), method -> new HashMap<>())
-              .computeIfAbsent(extractSubSignature(target), sub -> new ArrayList<>())
-              .add(node);
+          if (!target.isEmpty()) {
+            callSitesByCaller
+                .computeIfAbsent(node.method(), method -> new HashMap<>())
+                .computeIfAbsent(extractSubSignature(target), sub -> new ArrayList<>())
+                .add(node);
+          }
         }
         case IDENTITY -> {
           Matcher parameter = PARAM_IDENTITY.matcher(node.stmt());
@@ -96,11 +96,15 @@ public class InterProcEdgeBuilder {
         default -> {}
       }
     }
-    return new Index(
-        nodes.stream().collect(Collectors.toMap(DdgNode::id, node -> node)),
-        callSitesByCaller,
-        paramTargetsByMethod,
-        returnNodesByMethod);
+    return new Index(callSitesByCaller, paramTargetsByMethod, returnNodesByMethod);
+  }
+
+  /**
+   * Only the PARAM pass resolves a node by id, so only it builds this. Duplicate ids are corrupt
+   * input and still throw, but the RETURN pass no longer inherits that from a map it never reads.
+   */
+  private static Map<String, DdgNode> byId(List<DdgNode> nodes) {
+    return nodes.stream().collect(Collectors.toMap(DdgNode::id, node -> node));
   }
 
   /**
@@ -110,7 +114,8 @@ public class InterProcEdgeBuilder {
       List<DdgNode> nodes, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
     Index index = index(nodes);
     Collection<CallPair> pairs = pairs(calls);
-    Set<DdgEdge> distinct = new LinkedHashSet<>(paramEdges(index, byTarget(localEdges), pairs));
+    Set<DdgEdge> distinct =
+        new LinkedHashSet<>(paramEdges(index, byId(nodes), byTarget(localEdges), pairs));
     distinct.addAll(returnEdges(index, pairs));
     return List.copyOf(distinct);
   }
@@ -225,11 +230,15 @@ public class InterProcEdgeBuilder {
   public List<DdgEdge> buildParamEdges(
       List<DdgNode> nodes, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
     return List.copyOf(
-        new LinkedHashSet<>(paramEdges(index(nodes), byTarget(localEdges), pairs(calls))));
+        new LinkedHashSet<>(
+            paramEdges(index(nodes), byId(nodes), byTarget(localEdges), pairs(calls))));
   }
 
   private List<DdgEdge> paramEdges(
-      Index index, Map<String, List<DdgEdge>> localEdgesByTarget, Collection<CallPair> pairs) {
+      Index index,
+      Map<String, DdgNode> nodeIndex,
+      Map<String, List<DdgEdge>> localEdgesByTarget,
+      Collection<CallPair> pairs) {
     List<DdgEdge> edges = new ArrayList<>();
     for (CallPair pair : pairs) {
       List<ParamTarget> paramTargets = index.paramTargets(pair.callee());
@@ -246,7 +255,7 @@ public class InterProcEdgeBuilder {
             continue;
           }
           String reachingDefId =
-              findReachingDefId(callSiteNode.id(), argLocal, localEdgesByTarget, index.nodeIndex());
+              findReachingDefId(callSiteNode.id(), argLocal, localEdgesByTarget, nodeIndex);
           if (reachingDefId.isEmpty()) continue;
           edges.add(new DdgEdge(reachingDefId, target.node().id(), new ParamEdge()));
         }

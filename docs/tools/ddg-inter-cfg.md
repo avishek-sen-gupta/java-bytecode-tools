@@ -169,6 +169,10 @@ The statement identity `callSiteStmtId` that `calltree` puts on each call edge i
 here, and cannot be: `buildcg` and the DDG builder number statements independently, so the same
 `#sN` names different statements in the two tools.
 
+`callSiteLine` and `cycle` are likewise not read by these passes. The line of a call site is
+already on the DDG node for that statement, and cyclicity is a property of the call tree rather
+than of a data dependency, so neither reaches an inter-procedural edge.
+
 Existing artifacts on disk must be regenerated after upgrading.
 
 ## Examples

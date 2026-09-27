@@ -890,4 +890,21 @@ class InterProcEdgeBuilderTest {
         edges,
         "one PARAM and one RETURN edge, although the pair appears twice in calls");
   }
+
+  // Corrupt input, but only the PARAM pass resolves a node by id.
+  @Test
+  void theReturnPassDoesNotDependOnResolvingNodesById() {
+    String callee = "<com.example.Foo: int compute()>";
+    DdgNode assignInvoke =
+        callNode(
+            CALLER, "s0", "r0 = staticinvoke " + callee + "()", StmtKind.ASSIGN_INVOKE, callee);
+    DdgNode ret = node(callee, "r0", "return 1", StmtKind.RETURN);
+    DdgNode collidingId = node(CALLER, "s0", "a = 1", StmtKind.ASSIGN);
+
+    assertEquals(
+        List.of(new DdgEdge(ret.id(), assignInvoke.id(), new ReturnEdge())),
+        builder.buildReturnEdges(
+            List.of(assignInvoke, ret, collidingId), List.of(call(CALLER, callee))),
+        "no node index is read here");
+  }
 }

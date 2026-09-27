@@ -304,6 +304,48 @@ class InterProcEdgeBuilderTest {
     assertEquals("", result);
   }
 
+  /** Answers a lookup and fails if anything tries to walk it. */
+  private static final class LookupOnlyMap extends java.util.AbstractMap<String, List<DdgEdge>> {
+    private final Map<String, List<DdgEdge>> backing;
+
+    LookupOnlyMap(Map<String, List<DdgEdge>> backing) {
+      this.backing = backing;
+    }
+
+    @Override
+    public List<DdgEdge> getOrDefault(Object callSiteId, List<DdgEdge> fallback) {
+      return backing.getOrDefault(callSiteId, fallback);
+    }
+
+    @Override
+    public java.util.Set<Entry<String, List<DdgEdge>>> entrySet() {
+      throw new AssertionError(
+          "findReachingDefId must look the call site up, never walk every edge");
+    }
+  }
+
+  @Test
+  void findReachingDefLooksTheCallSiteUpRatherThanScanningEveryEdge() {
+    DdgNode defNode = node(CALLER, "s0", "a = 1", StmtKind.ASSIGN);
+    DdgNode callSite =
+        callNode(
+            CALLER,
+            "s1",
+            "r2 = staticinvoke <com.example.Foo: int compute()>(a)",
+            StmtKind.ASSIGN_INVOKE,
+            CALLEE);
+    Map<String, List<DdgEdge>> lookupOnly =
+        new LookupOnlyMap(
+            Map.of(
+                callSite.id(), List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge()))));
+
+    assertEquals(
+        defNode.id(),
+        builder.findReachingDefId(
+            callSite.id(), "a", lookupOnly, Map.of(defNode.id(), defNode, callSite.id(), callSite)),
+        "the grouped map is an index; a pass that scans it has lost the point of grouping");
+  }
+
   // Review Focus #5: a LOCAL edge whose source node is absent from nodes must be skipped.
   @Test
   void aLocalEdgeWithADanglingSourceIsSkipped() {
@@ -658,6 +700,31 @@ class InterProcEdgeBuilderTest {
     return counting.subSignatureCalls;
   }
 
+  private static int subSignatureCallsForRepeatedPair(int repeats) {
+    CountingBuilder counting = new CountingBuilder();
+    List<CallTreeEdge> calls = new ArrayList<>();
+    for (int i = 0; i < repeats; i++) {
+      calls.add(call(CALLER, target(0)));
+    }
+    counting.build(oneCallerManySites(10), List.of(), calls);
+    return counting.subSignatureCalls;
+  }
+
+  /**
+   * The other axis, and the one the pair dedup is for. calltree emits one call edge per invoke
+   * statement, so the same pair arrives k times; if the passes iterate arrivals instead of pairs
+   * they do k-squared work. The output set hides that -- the edges come back distinct either way --
+   * so counting the work is the only way to see it.
+   */
+  @Test
+  void repeatingOneCallEdgeForOnePairCostsNothingExtra() {
+    assertEquals(
+        subSignatureCallsForRepeatedPair(1),
+        subSignatureCallsForRepeatedPair(10),
+        "ten call edges naming one pair must cost what one costs; if they do not, the passes are"
+            + " iterating call-tree arrivals rather than distinct pairs");
+  }
+
   /**
    * The invariant: what a call edge costs must not depend on how many statements its caller has.
    * Scanning the caller's nodes per call edge makes the cost proportional to both, so the two
@@ -772,11 +839,15 @@ class InterProcEdgeBuilderTest {
 
     List<DdgEdge> edges = builder.build(nodes, List.of(), calls);
 
+    // Asserting the exact list, not "no duplicates": build() returns a set, so a duplicate check
+    // here is true by construction and would pass however many times an edge was emitted.
     assertEquals(
-        edges.size(),
-        new java.util.LinkedHashSet<>(edges).size(),
-        "0 duplicates required out of " + edges.size() + " edges emitted");
-    assertEquals(3, edges.size(), "three call sites, one CONST_PARAM edge each");
+        List.of(
+            new DdgEdge(CALLER + "#s0", callee + "#p0", new ConstParamEdge("\"m\"")),
+            new DdgEdge(CALLER + "#s1", callee + "#p0", new ConstParamEdge("\"m\"")),
+            new DdgEdge(CALLER + "#s2", callee + "#p0", new ConstParamEdge("\"m\""))),
+        edges,
+        "three call sites, one CONST_PARAM edge each, in call-site order");
   }
 
   // Review Focus #1: calltree says A -> B but no statement in A invokes B's sub-signature.

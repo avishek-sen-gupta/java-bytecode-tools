@@ -36,9 +36,9 @@ public class InterProcEdgeBuilder {
   private record CallPair(String caller, String callee) {}
 
   private static Collection<CallPair> pairs(List<CallTreeEdge> calls) {
-    Set<CallPair> distinct = new LinkedHashSet<>();
-    for (CallTreeEdge call : calls) distinct.add(new CallPair(call.fromSig(), call.to()));
-    return distinct;
+    return calls.stream()
+        .map(call -> new CallPair(call.fromSig(), call.to()))
+        .collect(Collectors.toCollection(LinkedHashSet::new));
   }
 
   /**
@@ -197,13 +197,9 @@ public class InterProcEdgeBuilder {
   }
 
   private static Map<String, List<DdgEdge>> byTarget(List<DdgEdge> edges) {
-    Map<String, List<DdgEdge>> grouped = new HashMap<>();
-    for (DdgEdge edge : edges) {
-      if (edge.edgeInfo() instanceof LocalEdge) {
-        grouped.computeIfAbsent(edge.to(), target -> new ArrayList<>()).add(edge);
-      }
-    }
-    return grouped;
+    return edges.stream()
+        .filter(edge -> edge.edgeInfo() instanceof LocalEdge)
+        .collect(Collectors.groupingBy(DdgEdge::to));
   }
 
   /**

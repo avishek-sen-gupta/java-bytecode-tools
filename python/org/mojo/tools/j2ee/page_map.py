@@ -13,22 +13,25 @@ Combines two XML sources:
 
 The join:
   portletinstance/@portletref
-    → portlet/@objectid
-    → portlet/@name
-    → portlet.xml init-param view path
+    -> portlet/@objectid
+    -> portlet/@name
+    -> portlet.xml init-param view path
 
 Output (JSON):
 
-  { "pages": [
-      { "unique_name": "...",
-        "title":       "...",
-        "portlets": [
-          { "portlet_name": "...", "view": "..." }
-        ] }
-    ] }
+  { "pages":       [ {"unique_name", "title", "portlets": [{"portlet_name", "view"}]} ],
+    "collisions":  [ {"portlet_name", "views"} ],
+    "unreadable":  [ "<path>" ] }
 
-Pages with no portlet instances are omitted.  Portlets whose view cannot
-be resolved from portlet.xml appear with a null view.
+Pages with no portlet instances are omitted.  A view that portlet.xml does
+not declare is the empty string.
+
+A portlet-name is only unique within its WAR, so two WARs can claim the same
+name.  The flat join keeps the first in sorted path order, and every
+disagreement is reported under "collisions" rather than silently resolved.
+An XML file that will not parse is tolerated -- a WEB-INF routinely holds
+odd XML -- but is named under "unreadable", so a run in which every view is
+empty can be explained instead of guessed at.
 
 Usage:
     page-map --app-dir <dir> --portal-xml-dir <dir> [--output <file>]
@@ -41,122 +44,193 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import NamedTuple, TypedDict
 from xml.etree import ElementTree as ET
 
 _DEFAULT_VIEW_PARAM = "com.ibm.faces.portlet.page.view"
+_PORTLET_DESCRIPTOR = "portlet.xml"
+_STATIC_PAGE = "staticpage"
+
+# A root that would not parse. Identity-compared, so it never collides with a real element.
+_UNREADABLE = ET.Element("unreadable")
 
 
-# ---------------------------------------------------------------------------
-# Namespace-agnostic XML helpers
-# ---------------------------------------------------------------------------
+class PortletRef(TypedDict):
+    portlet_name: str
+    view: str
+
+
+class Page(TypedDict):
+    unique_name: str
+    title: str
+    portlets: list[PortletRef]
+
+
+class Collision(TypedDict):
+    portlet_name: str
+    views: list[str]
+
+
+class PageMap(TypedDict):
+    pages: list[Page]
+    collisions: list[Collision]
+    unreadable: list[str]
+
+
+class ViewClaim(NamedTuple):
+    """One WAR's claim about what view a portlet-name resolves to."""
+
+    portlet_name: str
+    view: str
+
+
+class ParsedFile(NamedTuple):
+    path: str
+    root: ET.Element
+
 
 def _local(tag: str) -> str:
-    """Strip XML namespace: '{ns}local' → 'local'."""
-    return tag.split("}", 1)[-1] if "}" in tag else tag
+    """Strip XML namespace: '{ns}local' -> 'local'."""
+    return tag.split("}", 1)[-1]
 
 
-def _iter(el: ET.Element, local_tag: str):
-    """Iterate over all descendants whose local tag name equals local_tag."""
-    return (c for c in el.iter() if _local(c.tag) == local_tag)
+def _iter(element: ET.Element, local_tag: str):
+    return (child for child in element.iter() if _local(child.tag) == local_tag)
 
 
-def _find(el: ET.Element, local_tag: str) -> ET.Element | None:
-    """First direct or indirect child with the given local tag."""
-    return next(_iter(el, local_tag), None)
+def _text(element: ET.Element, local_tag: str) -> str:
+    """The first descendant with this local tag name, stripped; empty when there is none."""
+    return next((child.text or "" for child in _iter(element, local_tag)), "").strip()
 
 
-# ---------------------------------------------------------------------------
-# portlet.xml parsing  →  portlet_name → view
-# ---------------------------------------------------------------------------
-
-def _portlet_view_map(app_dir: Path, view_param: str) -> dict[str, str | None]:
-    """Walk app_dir for portlet.xml files; return portlet_name → view (or None)."""
-    result: dict[str, str | None] = {}
-    for descriptor in app_dir.rglob("portlet.xml"):
-        try:
-            root = ET.parse(descriptor).getroot()
-        except ET.ParseError:
-            continue
-        for portlet in _iter(root, "portlet"):
-            name_el = _find(portlet, "portlet-name")
-            if name_el is None or not name_el.text:
-                continue
-            view: str | None = None
-            for ip in _iter(portlet, "init-param"):
-                n = _find(ip, "name")
-                v = _find(ip, "value")
-                if n is not None and n.text and n.text.strip() == view_param:
-                    view = v.text.strip() if v is not None and v.text else None
-                    break
-            result[name_el.text.strip()] = view
-    return result
+def _parsed(directory: Path, pattern: str) -> list[ParsedFile]:
+    """Every match under directory, in sorted path order so the result never varies by run."""
+    return [_parse(path) for path in sorted(directory.rglob(pattern))]
 
 
-# ---------------------------------------------------------------------------
-# XMLAccess parsing  →  pages with portlet names
-# ---------------------------------------------------------------------------
-
-def _parse_portal_xml(
-    xml_file: Path,
-    portlet_view: dict[str, str | None],
-) -> list[dict]:
-    """Parse one XMLAccess export file; return page entries."""
+def _parse(path: Path) -> ParsedFile:
     try:
-        root = ET.parse(xml_file).getroot()
+        return ParsedFile(str(path), ET.parse(path).getroot())
     except ET.ParseError:
-        return []
-
-    # objectid → portlet_name from <portlet action="locate" name="..." objectid="..."/>
-    objectid_to_name: dict[str, str] = {}
-    for el in _iter(root, "portlet"):
-        oid = el.get("objectid", "")
-        name = el.get("name", "")
-        if oid and name:
-            objectid_to_name[oid] = name
-
-    pages = []
-    for cn in _iter(root, "content-node"):
-        if cn.get("type") != "staticpage":
-            continue
-        unique_name = cn.get("uniquename") or None
-        title_el = _find(cn, "title")
-        title = title_el.text.strip() if title_el is not None and title_el.text else None
-
-        portlets = []
-        for pi in _iter(cn, "portletinstance"):
-            ref = pi.get("portletref", "")
-            portlet_name = objectid_to_name.get(ref)
-            if portlet_name is None:
-                continue
-            portlets.append({
-                "portlet_name": portlet_name,
-                "view": portlet_view.get(portlet_name),
-            })
-
-        if portlets:
-            pages.append({
-                "unique_name": unique_name,
-                "title": title,
-                "portlets": portlets,
-            })
-
-    return pages
+        return ParsedFile(str(path), _UNREADABLE)
 
 
-# ---------------------------------------------------------------------------
-# Public entry point
-# ---------------------------------------------------------------------------
+def _readable(files: list[ParsedFile]) -> list[ParsedFile]:
+    return [file for file in files if file.root is not _UNREADABLE]
+
+
+def _unreadable_paths(files: list[ParsedFile]) -> list[str]:
+    return [file.path for file in files if file.root is _UNREADABLE]
+
+
+def _view_of(portlet: ET.Element, view_param: str) -> str:
+    return next(
+        (
+            _text(param, "value")
+            for param in _iter(portlet, "init-param")
+            if _text(param, "name") == view_param
+        ),
+        "",
+    )
+
+
+def _view_claims(descriptors: list[ParsedFile], view_param: str) -> list[ViewClaim]:
+    return [
+        ViewClaim(_text(portlet, "portlet-name"), _view_of(portlet, view_param))
+        for descriptor in descriptors
+        for portlet in _iter(descriptor.root, "portlet")
+        if _text(portlet, "portlet-name")
+    ]
+
+
+def _portlet_views(claims: list[ViewClaim]) -> dict[str, str]:
+    """First claim in sorted path order wins; see _collisions for the ones it overrode."""
+    resolved: dict[str, str] = {}
+    for claim in claims:
+        resolved.setdefault(claim.portlet_name, claim.view)
+    return resolved
+
+
+def _collisions(claims: list[ViewClaim]) -> list[Collision]:
+    """Names two WARs describe differently. Agreeing WARs are not a conflict."""
+    claimed: dict[str, list[str]] = {}
+    for claim in claims:
+        claimed.setdefault(claim.portlet_name, [])
+        if claim.view and claim.view not in claimed[claim.portlet_name]:
+            claimed[claim.portlet_name].append(claim.view)
+    return [
+        Collision(portlet_name=name, views=sorted(views))
+        for name, views in claimed.items()
+        if len(views) > 1
+    ]
+
+
+def _portlet_view_map(app_dir: Path, view_param: str) -> dict[str, str]:
+    """Walk app_dir for portlet.xml files; return portlet_name -> view (empty when undeclared)."""
+    return _portlet_views(
+        _view_claims(_readable(_parsed(app_dir, _PORTLET_DESCRIPTOR)), view_param)
+    )
+
+
+def _portlets_on(
+    page: ET.Element, names_by_objectid: dict[str, str], portlet_view: dict[str, str]
+) -> list[PortletRef]:
+    return [
+        PortletRef(portlet_name=name, view=portlet_view.get(name, ""))
+        for name in (
+            names_by_objectid.get(instance.get("portletref", ""), "")
+            for instance in _iter(page, "portletinstance")
+        )
+        if name
+    ]
+
+
+def _names_by_objectid(root: ET.Element) -> dict[str, str]:
+    return {
+        element.get("objectid", ""): element.get("name", "")
+        for element in _iter(root, "portlet")
+        if element.get("objectid", "") and element.get("name", "")
+    }
+
+
+def _pages_in(root: ET.Element, portlet_view: dict[str, str]) -> list[Page]:
+    names_by_objectid = _names_by_objectid(root)
+    candidates = (
+        Page(
+            unique_name=node.get("uniquename", ""),
+            title=_text(node, "title"),
+            portlets=_portlets_on(node, names_by_objectid, portlet_view),
+        )
+        for node in _iter(root, "content-node")
+        if node.get("type", "") == _STATIC_PAGE
+    )
+    return [page for page in candidates if page["portlets"]]
+
+
+def _parse_portal_xml(xml_file: Path, portlet_view: dict[str, str]) -> list[Page]:
+    """Parse one XMLAccess export file; return its page entries."""
+    parsed = _parse(xml_file)
+    return [] if parsed.root is _UNREADABLE else _pages_in(parsed.root, portlet_view)
+
 
 def page_map(
     app_dir: Path,
     portal_xml_dir: Path,
     view_param: str = _DEFAULT_VIEW_PARAM,
-) -> dict:
-    portlet_view = _portlet_view_map(app_dir, view_param)
-    pages: list[dict] = []
-    for xml_file in sorted(portal_xml_dir.rglob("*.xml")):
-        pages.extend(_parse_portal_xml(xml_file, portlet_view))
-    return {"pages": pages}
+) -> PageMap:
+    descriptors = _parsed(app_dir, _PORTLET_DESCRIPTOR)
+    exports = _parsed(portal_xml_dir, "*.xml")
+    claims = _view_claims(_readable(descriptors), view_param)
+    portlet_view = _portlet_views(claims)
+    return PageMap(
+        pages=[
+            page
+            for export in _readable(exports)
+            for page in _pages_in(export.root, portlet_view)
+        ],
+        collisions=_collisions(claims),
+        unreadable=_unreadable_paths(descriptors) + _unreadable_paths(exports),
+    )
 
 
 def main() -> None:
@@ -165,19 +239,26 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--app-dir", required=True, metavar="DIR",
+        "--app-dir",
+        required=True,
+        metavar="DIR",
         help="Root directory scanned recursively for portlet.xml files.",
     )
     parser.add_argument(
-        "--portal-xml-dir", required=True, metavar="DIR",
+        "--portal-xml-dir",
+        required=True,
+        metavar="DIR",
         help="Directory containing WebSphere Portal XMLAccess export XML files.",
     )
     parser.add_argument(
-        "--view-param", default=_DEFAULT_VIEW_PARAM, metavar="NAME",
+        "--view-param",
+        default=_DEFAULT_VIEW_PARAM,
+        metavar="NAME",
         help=f"init-param name holding the JSF view path (default: {_DEFAULT_VIEW_PARAM}).",
     )
     parser.add_argument(
-        "--output", metavar="FILE",
+        "--output",
+        metavar="FILE",
         help="Write JSON to this file instead of stdout.",
     )
     args = parser.parse_args()

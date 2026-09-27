@@ -372,11 +372,15 @@ def _graft_occurrence(
     calls.append({"from": jsp_key, "to": el_key, "edge_info": {"edge_type": "el_call"}})
 
     if kind == "unresolved":
+        reason = resolution.get("reason", "")
+        msg = f"could not resolve expression '{expr}' in {file_path}: {reason}"
+        if on_unresolved == "error":
+            raise ValueError(msg)
         unresolved_exprs.append(
             {
                 "file": file_path,
                 "expression": expr,
-                "reason": resolution.get("reason", ""),
+                "reason": reason,
             }
         )
         return

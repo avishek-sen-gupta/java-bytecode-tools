@@ -114,6 +114,7 @@ def _run_with_mock_elprecompute(ws, el_output=None):
             bean_registry=ws["registry"],
             call_graph_path=ws["cg"],
             classpath="app.jar",
+            on_unresolved="skip",
         )
 
 
@@ -177,6 +178,41 @@ class TestElEngineGrafting:
         result = _run_with_mock_elprecompute(ws, el_output)
         unresolved = result["metadata"].get("unresolved_expressions", [])
         assert any("unknownBean" in str(u) for u in unresolved)
+
+    def test_unresolved_expression_raises_on_error_mode(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        el_output = {
+            **EL_PRECOMPUTE_OUTPUT,
+            "resolutions": {
+                **EL_PRECOMPUTE_OUTPUT["resolutions"],
+                "#{unknownBean.action}": {
+                    "kind": "unresolved",
+                    "chain": [],
+                    "terminal": None,
+                    "reason": "unknown bean: unknownBean",
+                },
+            },
+            "occurrences": [
+                *EL_PRECOMPUTE_OUTPUT["occurrences"],
+                {"file": "broken.xhtml", "expression": "#{unknownBean.action}"},
+            ],
+        }
+
+        def mock_run_elprecompute(classpath, jsps_root, beans_path):
+            return el_output
+
+        with patch(
+            "org.mojo.tools.j2ee.jspmap.jspmap._run_elprecompute",
+            side_effect=mock_run_elprecompute,
+        ):
+            with pytest.raises(ValueError, match="could not resolve expression"):
+                run(
+                    jsps=ws["jsp_dir"],
+                    bean_registry=ws["registry"],
+                    call_graph_path=ws["cg"],
+                    classpath="app.jar",
+                    on_unresolved="error",
+                )
 
     def test_classpath_required(self, tmp_path):
         ws = _make_workspace(tmp_path)

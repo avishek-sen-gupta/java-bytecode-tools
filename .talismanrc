@@ -209,3 +209,5 @@ fileignoreconfig:
     checksum: 70c40b39636f40108df84c0ab94a06a3d8116213650414e499a59576a3003331
   - filename: docs/tools/jspmap.md
     checksum: 6d8c9dbd0753c52d74bb18461a64c54c886f484aea3549cca635772acf878fb2
+  - filename: docs/superpowers/plans/2026-09-27-classfile-fallback.md
+    checksum: 0733023fcfb60227896116ab742c36a9f14e7b8bb74ab9be58c8edd085989dfc

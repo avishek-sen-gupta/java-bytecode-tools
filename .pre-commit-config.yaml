@@ -8,6 +8,7 @@ repos:
         language: system
         files: ^python/.*\.py$
         types: [python]
+        stages: [pre-commit]
 
   # Terminology guard — blocks forbidden terms in staged diffs and commit messages
   - repo: https://github.com/macisamuele/language-formatters-pre-commit-hooks
@@ -17,6 +18,7 @@ repos:
         args: [--autofix, --google-java-formatter-version=1.27.0]
         files: ^java/
         exclude: ^java/source-cfg/src/test/resources/
+        stages: [pre-commit]
 
   # Secret detection
   - repo: local
@@ -43,6 +45,7 @@ repos:
         exclude: ^python/tests/
         pass_filenames: false
         types: [python]
+        stages: [pre-commit]
 
   # Python dependency vulnerability scanning
   - repo: local
@@ -53,6 +56,7 @@ repos:
         language: system
         files: ^python/(pyproject\.toml|uv\.lock)$
         pass_filenames: false
+        stages: [pre-commit]
 
   # Tests
   - repo: local
@@ -71,6 +75,7 @@ repos:
         language: script
         pass_filenames: false
         always_run: true
+        stages: [pre-commit]
       - id: terminology-commit-msg
         name: Terminology Guard (commit message)
         entry: precommit-scripts/check-commit-msg

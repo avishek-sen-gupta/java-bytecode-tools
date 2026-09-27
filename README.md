@@ -37,7 +37,9 @@ It uses `mvn package` throughout, so nothing is installed to `~/.m2`. Consuming 
 from another project needs a separate install — see [docs/per-test-jacoco.md](docs/per-test-jacoco.md).
 
 ```bash
-pre-commit install   # optional: run Black, google-java-format, Talisman, Pyright on commit
+# Optional, but install both — commit-msg is a separate hook type and does nothing without this
+pre-commit install                          # Black, google-java-format, Talisman, Pyright, tests
+pre-commit install --hook-type commit-msg   # terminology guard on the commit message
 ```
 
 For CBMC/JBMC integration: [docs/cprover-setup.md](docs/cprover-setup.md)

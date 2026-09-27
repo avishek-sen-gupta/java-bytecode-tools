@@ -5,7 +5,18 @@
       "scope": "request",
       "framework": "jsf",
       "wiring": {},
-      "metadata": {"entry_points": []}
+      "metadata": {
+        "entry_points": []
+      }
+    },
+    "elFixture": {
+      "fqcn": "com.example.app.ElFixture",
+      "scope": "request",
+      "framework": "jsf",
+      "wiring": {},
+      "metadata": {
+        "entry_points": []
+      }
     }
   }
 }

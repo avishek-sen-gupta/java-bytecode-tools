@@ -64,4 +64,57 @@ else
         "expected >= 2 distinct callSiteStmtId, got $DISTINCT"
 fi
 
+# --- The reason-code split, on real bytecode -------------------------------------------------
+# The DEFAULT mode must survive a dataTable var alias (#{row.label}): 'row' is not a registered
+# bean and never can be. Before the reason-code split this exited 1 on exactly this input.
+JBT_HOME="$REPO_ROOT" uv run jspmap \
+    --jsp-dir "$JSP_DIR" \
+    --beans "$JSP_DIR/beans.json" \
+    --call-graph "$OUT/callgraph.json" \
+    --classpath "$CP" \
+    --output "$OUT/jspmap-default.json" 2>/dev/null
+
+if [ -s "$OUT/jspmap-default.json" ]; then
+    pass "the DEFAULT --on-unresolved mode survives a dataTable var alias"
+else
+    fail "default mode aborted on an unregisterable var alias" "no output produced"
+    report
+fi
+
+assert_json_contains "$OUT/jspmap-default.json" \
+    '[.metadata.unresolved_expressions[] | select(.reason_code == "unknown_bean")] | length > 0' \
+    "the var alias is recorded as unknown_bean, not treated as fatal"
+
+assert_json_contains "$OUT/jspmap-default.json" \
+    '.metadata.unresolved_counts.checked > 0' \
+    "unresolved counts carry the population that was checked"
+
+assert_json_contains "$OUT/jspmap-default.json" \
+    '.metadata.bean_load_failures == 0' \
+    "bean_load_failures is reported, so a wrong --classpath cannot look like clean output"
+
+# Declarer identity: inheritedAction is declared on ElFixtureBase, so its Soot signature is
+# ElFixtureBase's. Looked up under ElFixture it matched nothing and the traversal was lost.
+assert_json_contains "$OUT/jspmap-default.json" \
+    '[.calls[] | select(.to | contains("ElFixtureBase: void inheritedAction"))] | length > 0' \
+    "an action declared on a BASE class resolves through the real call graph"
+
+assert_json_contains "$OUT/jspmap-default.json" \
+    '[.calls[] | select(.to | contains("ElSink: void consume"))] | length > 0' \
+    "and its forward traversal reaches the sink it calls"
+
+# A void terminal behind an index: classified 'value' it got a leaf edge and no traversal at all.
+assert_json_contains "$OUT/jspmap-default.json" \
+    '[.nodes[] | select(.node_type == "el_expression")
+      | select(.method == "#{elFixture.rows[0].delete}")
+      | select(.kind == "action")] | length == 1' \
+    "a void terminal behind an index is an action, not a value"
+
+# Generic base: rows is List<T>, with T bound to ElRow by 'ElFixture extends ElFixtureBase<ElRow>'.
+assert_json_contains "$OUT/jspmap-default.json" \
+    '[.nodes[] | select(.method == "#{elFixture.rows[0].label}")
+      | .chain[] | select(.step == "index")
+      | select(.resolved_type == "com.example.app.ElRow")] | length > 0' \
+    "a type variable bound by the concrete superclass resolves"
+
 report

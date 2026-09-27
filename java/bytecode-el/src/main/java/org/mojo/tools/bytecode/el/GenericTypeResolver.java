@@ -56,9 +56,9 @@ public class GenericTypeResolver {
 
   /**
    * Type-variable bindings visible at {@code receiver}. Walks the generic superclass and interface
-   * chain, binding each parameterised ancestor's type parameters to its actual arguments, and
-   * substituting bindings already collected nearer the receiver so a variable forwarded through
-   * several levels still lands on a concrete type.
+   * chain, binding each parameterised ancestor's type parameters to its actual arguments. A binding
+   * may name another variable rather than a class -- {@code Middle<X> extends Base<X>} binds Base's
+   * T to X -- and {@link #substitute} follows that chain, so nothing is resolved twice here.
    */
   private static Map<TypeVariable<?>, Type> bindings(Class<?> receiver) {
     Map<TypeVariable<?>, Type> env = new HashMap<>();
@@ -79,10 +79,7 @@ public class GenericTypeResolver {
           TypeVariable<?>[] params = raw.getTypeParameters();
           Type[] args = pt.getActualTypeArguments();
           for (int i = 0; i < Math.min(params.length, args.length); i++) {
-            Type bound = args[i];
-            env.put(
-                params[i],
-                bound instanceof TypeVariable<?> tv ? env.getOrDefault(tv, bound) : bound);
+            env.put(params[i], args[i]);
           }
           queue.add(raw);
         } else if (ancestor instanceof Class<?> raw) {

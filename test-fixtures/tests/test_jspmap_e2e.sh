@@ -85,6 +85,22 @@ assert_json_contains "$OUT/jspmap-default.json" \
     '[.metadata.unresolved_expressions[] | select(.reason_code == "unknown_bean")] | length > 0' \
     "the var alias is recorded as unknown_bean, not treated as fatal"
 
+# Neither of these may be fatal. #{bean.class} names Object.getClass and #{bean.remove(1)} names a
+# method that plainly exists -- routing either onto no_such_member re-creates the very defect the
+# reason-code split exists to remove, and the default-mode run above is the gate for it.
+assert_json_contains "$OUT/jspmap-default.json" \
+    '[.metadata.unresolved_expressions[] | select(.reason_code == "implicit_property")] | length > 0' \
+    "the implicit class property is implicit_property, not a fatal missing member"
+
+assert_json_contains "$OUT/jspmap-default.json" \
+    '[.metadata.unresolved_expressions[]
+      | select(.reason_code == "method_with_arguments")] | length > 0' \
+    "an EL 2.2 invocation with arguments is method_with_arguments, not a fatal missing member"
+
+assert_json_contains "$OUT/jspmap-default.json" \
+    '[.metadata.unresolved_expressions[] | select(.reason_code == "no_such_member")] | length == 0' \
+    "and nothing in the fixture lands on the one fatal code"
+
 assert_json_contains "$OUT/jspmap-default.json" \
     '.metadata.unresolved_counts.checked > 0' \
     "unresolved counts carry the population that was checked"
@@ -116,5 +132,26 @@ assert_json_contains "$OUT/jspmap-default.json" \
       | .chain[] | select(.step == "index")
       | select(.resolved_type == "com.example.app.ElRow")] | length > 0' \
     "a type variable bound by the concrete superclass resolves"
+
+# A gate that can actually fail: point --classpath at a directory with no application classes and
+# assert the failure count is NON-ZERO. Asserting '== 0' on a good run passes even if ElPrecompute
+# stops emitting the field at all, since jspmap defaults it to 0.
+WRONGCP="$OUT/empty-classpath"
+mkdir -p "$WRONGCP"
+JBT_HOME="$REPO_ROOT" uv run jspmap \
+    --jsp-dir "$JSP_DIR" \
+    --beans "$JSP_DIR/beans.json" \
+    --call-graph "$OUT/callgraph.json" \
+    --classpath "$WRONGCP" \
+    --on-unresolved skip \
+    --output "$OUT/jspmap-wrongcp.json" 2>/dev/null
+
+assert_json_contains "$OUT/jspmap-wrongcp.json" \
+    '.metadata.bean_load_failures > 0' \
+    "a --classpath without the application reports bean_load_failures > 0"
+
+assert_json_contains "$OUT/jspmap-wrongcp.json" \
+    '.metadata.bean_load_failures == .metadata.bean_count' \
+    "and it reports that EVERY bean class failed, not just some"
 
 report

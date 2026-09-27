@@ -390,44 +390,6 @@ class TestExtensionsForwarding:
         assert argv[argv.index("--extensions") + 1] == "jspx,tag"
 
 
-CONDITIONAL_OUTPUT = {
-    "resolutions": {
-        "#{true ? orderBean.submit : orderBean.name}": {
-            "kind": "conditional",
-            "unresolved_reason": "none",
-            "terminal": None,
-            "chain": [
-                {
-                    "step": "conditional",
-                    "true_branch": {
-                        "kind": "action",
-                        "unresolved_reason": "none",
-                        "terminal": {
-                            "declaring_class": "com.example.web.OrderBean",
-                            "method_name": "submit",
-                        },
-                        "chain": [],
-                    },
-                    "false_branch": {
-                        "kind": "value",
-                        "unresolved_reason": "none",
-                        "terminal": {
-                            "declaring_class": "com.example.web.OrderBean",
-                            "method_name": "getName",
-                        },
-                        "chain": [],
-                    },
-                }
-            ],
-        }
-    },
-    "occurrences": [
-        {"file": "c.xhtml", "expression": "#{true ? orderBean.submit : orderBean.name}"}
-    ],
-    "metadata": {},
-}
-
-
 class TestAmbiguityIsLogged:
     def test_ambiguous_kind_is_logged(self, tmp_path, caplog):
         ws = _make_workspace(tmp_path)
@@ -459,3 +421,181 @@ class TestAmbiguityIsLogged:
         with caplog.at_level(logging.WARNING):
             _run_with_mock_elprecompute(ws, el)
         assert any("ambiguous" in r.message.lower() for r in caplog.records)
+
+
+_COND_WITH_BAD_BRANCH = {
+    "resolutions": {
+        "#{orderBean.flag ? orderBean.tpyo : orderBean.name}": {
+            "kind": "conditional",
+            "unresolved_reason": "none",
+            "terminal": None,
+            "chain": [
+                {
+                    "step": "conditional",
+                    "true_branch": {
+                        "kind": "unresolved",
+                        "unresolved_reason": "no_such_member",
+                        "reason": "no such member: tpyo on com.example.web.OrderBean",
+                        "terminal": None,
+                        "chain": [],
+                    },
+                    "false_branch": {
+                        "kind": "value",
+                        "unresolved_reason": "none",
+                        "terminal": {
+                            "declaring_class": "com.example.web.OrderBean",
+                            "method_name": "getName",
+                        },
+                        "chain": [],
+                    },
+                }
+            ],
+        }
+    },
+    "occurrences": [
+        {
+            "file": "t.xhtml",
+            "expression": "#{orderBean.flag ? orderBean.tpyo : orderBean.name}",
+        }
+    ],
+    "metadata": {},
+}
+
+
+class TestConditionalBranchReasons:
+    def _run(self, ws, on_unresolved):
+        def mock(classpath, jsps_root, beans_path, extensions):
+            return _COND_WITH_BAD_BRANCH
+
+        with patch(
+            "org.mojo.tools.j2ee.jspmap.jspmap._run_elprecompute", side_effect=mock
+        ):
+            return run(
+                jsps=ws["jsp_dir"],
+                bean_registry=ws["registry"],
+                call_graph_path=ws["cg"],
+                classpath="app.jar",
+                on_unresolved=on_unresolved,
+            )
+
+    def test_a_fatal_branch_aborts_like_the_same_expression_standalone(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        with pytest.raises(ValueError, match="no_such_member"):
+            self._run(ws, "error")
+
+    def test_an_unresolved_branch_is_recorded_and_counted(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        result = self._run(ws, "skip")
+        recorded = result["metadata"]["unresolved_expressions"]
+        assert [u["reason_code"] for u in recorded] == ["no_such_member"]
+        assert result["metadata"]["unresolved_counts"]["no_such_member"] == 1
+        # the resolved branch still grafts
+        assert any("getName" in c["to"] for c in result["calls"])
+
+
+_AMBIGUOUS_EL = {
+    "resolutions": {
+        "#{orderBean.submitNow}": {
+            "kind": "ambiguous",
+            "unresolved_reason": "none",
+            "chain": [],
+            "terminal": {
+                "declaring_class": "com.example.web.OrderBean",
+                "method_name": "submitNow",
+            },
+        }
+    },
+    "occurrences": [{"file": "a.xhtml", "expression": "#{orderBean.submitNow}"}],
+    "metadata": {},
+}
+
+# A ROOT-SEEDED graph whose seed root is something else. The bound signature is present as a key,
+# so it resolves -- but traversing from it would return silently truncated callees.
+_ROOTED_CG = {
+    "callees": {
+        "<com.example.web.OrderBean: java.lang.String submitNow()>": [],
+        "<com.example.other.Seed: void main()>": [],
+    },
+    "callsites": {},
+    "methodLines": {},
+    "seededFrom": ["<com.example.other.Seed: void main()>"],
+}
+
+
+class TestAmbiguousOnASeededGraph:
+    def _run(self, ws, on_unresolved):
+        ws["cg"].write_text(json.dumps(_ROOTED_CG))
+
+        def mock(classpath, jsps_root, beans_path, extensions):
+            return _AMBIGUOUS_EL
+
+        with patch(
+            "org.mojo.tools.j2ee.jspmap.jspmap._run_elprecompute", side_effect=mock
+        ):
+            return run(
+                jsps=ws["jsp_dir"],
+                bean_registry=ws["registry"],
+                call_graph_path=ws["cg"],
+                classpath="app.jar",
+                on_unresolved=on_unresolved,
+            )
+
+    def test_skip_mode_does_not_abort_and_says_why_it_did_not_traverse(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        result = self._run(ws, "skip")
+        codes = {u["reason_code"] for u in result["metadata"]["unresolved_expressions"]}
+        assert codes == {"not_seeded_for_traversal"}
+        # the leaf edge is still there; only the forward walk was withheld
+        assert any("submitNow" in c["to"] for c in result["calls"])
+
+    def test_error_mode_still_refuses(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        with pytest.raises(ValueError, match="root-seeded"):
+            self._run(ws, "error")
+
+
+class TestEveryBeanFailedToLoad:
+    """A --classpath that does not contain the application loads no bean classes at all.
+
+    Every expression then comes back unknown_bean, which is non-fatal, so the run exits 0 having
+    emitted JSP and EL nodes and no java-method edges -- output a renderer draws as a plausible
+    diagram. The only number that distinguishes it is bean_load_failures.
+    """
+
+    def _el(self, bean_count, failures):
+        return {
+            "resolutions": {},
+            "occurrences": [],
+            "metadata": {"bean_count": bean_count, "bean_load_failures": failures},
+        }
+
+    def _run(self, ws, el, on_unresolved):
+        def mock(classpath, jsps_root, beans_path, extensions):
+            return el
+
+        with patch(
+            "org.mojo.tools.j2ee.jspmap.jspmap._run_elprecompute", side_effect=mock
+        ):
+            return run(
+                jsps=ws["jsp_dir"],
+                bean_registry=ws["registry"],
+                call_graph_path=ws["cg"],
+                classpath="wrong.jar",
+                on_unresolved=on_unresolved,
+            )
+
+    def test_error_mode_refuses_when_no_bean_class_loaded(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        with pytest.raises(ValueError, match="bean class"):
+            self._run(ws, self._el(40, 40), "error")
+
+    def test_skip_mode_warns_instead(self, tmp_path, caplog):
+        ws = _make_workspace(tmp_path)
+        with caplog.at_level(logging.WARNING):
+            self._run(ws, self._el(40, 40), "skip")
+        assert any("bean class" in r.message for r in caplog.records)
+
+    def test_a_partial_failure_is_not_treated_as_a_broken_classpath(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        result = self._run(ws, self._el(40, 3), "error")
+        assert result["metadata"]["bean_load_failures"] == 3

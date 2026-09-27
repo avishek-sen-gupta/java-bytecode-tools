@@ -8,5 +8,7 @@
   </h:dataTable>
   <h:outputText value="#{elFixture.rows[0].label}" />
   <h:commandButton action="#{elFixture.rows[0].delete}" value="Delete" />
+  <h:outputText value="#{elFixture.class}" />
+  <h:commandButton action="#{elFixture.remove(1)}" value="Remove" />
 </body>
 </html>

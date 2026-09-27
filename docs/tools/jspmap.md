@@ -182,8 +182,8 @@ Maps JSP EL actions through the call graph using a UnifiedBeans registry. Emits 
 | `--jsp-filter <path>` | no | Analyze only this JSP (relative to `--jsp-dir`) |
 | `--recurse` | no | Follow transitive `<jsp:include>` from `--jsp-filter` |
 | `--extensions <list>` | no | Comma-separated file extensions (default: `jsp,jspf,xhtml`). Bare extensions, matched case-insensitively; a leading dot is ignored, so `.JSP` and `jsp` both work. |
-| `--on-unresolved <error\|skip>` | no | What to do with an EL binding the call graph cannot account for. Default `error`. See [Unresolved EL](#unresolved-el). |
-| `--unresolved-output <file>` | no | Write EL bindings whose *bean* is absent from the registry here. See [Unresolved EL](#unresolved-el). |
+| `--on-unresolved <error\|skip>` | no | Default `error`, which aborts **only** on the causes a person can act on — see the table in [Unresolved EL](#unresolved-el). `skip` records everything and never aborts. |
+| `--unresolved-output <file>` | no | Write every unresolved EL binding, with its `reason_code`, to this file as well as to `metadata`. See [Unresolved EL](#unresolved-el). |
 | `--output <file>` | no | Write flat graph JSON to file (writes stdout if omitted) |
 
 ### Examples
@@ -232,14 +232,26 @@ code cannot.
 | `no_such_member` | The bean resolved; it has no readable property and no no-arg method of that name. A stale registry, or a typo in the JSP. | **aborts** | records |
 | `unknown_bean` | The name is not in the registry. Overwhelmingly `dataTable` `var` aliases, which are not beans and never will be. | records | records |
 | `no_member_referenced` | A bare `#{bean}` — a known bean with no member named, so there is no method to bind. | records | records |
+| `implicit_property` | EL's implicit `class` property, whose read method is `java.lang.Object.getClass`. The member exists; it is just never an application method. | records | records |
+| `method_with_arguments` | An EL 2.2 invocation, `#{bean.save(item)}`. The member exists and the expression is valid; this resolver binds no-arg members only. | records | records |
 | `parse_error` | The EL parser rejected the text. | records | records |
 | `not_a_value_expression` | It parsed, but the root is not a property chain — `#{a.b and c.d}`, a comparison, arithmetic. | records | records |
 | `unresolvable_index` | `[i]` applied where the element type cannot be determined, such as a raw collection. | records | records |
 | `not_in_call_graph` | It resolved to a class and method the call graph has no signature for. | aborts only on a [root-seeded](buildcg.md#rooted-mode-root-seeded-cha) graph | records |
+| `not_seeded_for_traversal` | It resolved, but the signature is not among a root-seeded graph's seed roots, so walking forward from it would return truncated callees. The leaf edge is kept and the walk withheld. | aborts | records |
 
-Only `no_such_member` aborts, because only it means something a person can act on. The
-others are all things real JSPs contain and no registry can fix — making any of them fatal
-would abort essentially every real run on its first `dataTable`.
+Only `no_such_member` aborts, because only it means something a person can act on. The others
+are all things real JSPs contain and no registry can fix — making any of them fatal would abort
+essentially every real run on its first `dataTable`.
+
+Two of them exist precisely because they are *not* missing members: `#{bean.class}` and
+`#{bean.save(item)}` both name something that exists, so routing either onto `no_such_member`
+would abort a whole run over an expression nobody can fix. If you are adding a cause, the test is
+whether a person reading the message could do anything about it.
+
+One more number aborts regardless of code: if **every** registered bean class fails to load,
+`--on-unresolved error` refuses outright. That is a `--classpath` which does not contain the
+application, and the output is otherwise indistinguishable from an application binding nothing.
 
 Everything is recorded under `metadata`, in one list with a counts breakdown:
 

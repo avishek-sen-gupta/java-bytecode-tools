@@ -19,4 +19,10 @@ public class ElFixtureBase<T> {
   public List<T> getRows() {
     return rows;
   }
+
+  /** Bound as an EL 2.2 invocation with arguments: #{bean.remove(1)}. */
+  public String remove(int id) {
+    new ElSink().consume();
+    return "removed";
+  }
 }

@@ -241,10 +241,36 @@ class ELMethodResolverChainTest {
         "java.lang.String", step.returnType(), "the bridge method would report Object here");
   }
 
+  // Asserting only UNRESOLVED here was blind to the thing that broke: the reason code decides
+  // whether jspmap aborts the whole run, so the code is what must be pinned.
   @Test
-  void implicitClassProperty_isNotABinding() {
+  void implicitClassProperty_isNotABinding_andIsNotFatal() {
     ElResolution r = resolver(subReg()).resolveChain("#{sub.class}");
     assertEquals(ElKind.UNRESOLVED, r.kind());
+    assertEquals(UnresolvedReason.IMPLICIT_PROPERTY, r.reason());
+  }
+
+  @Test
+  void nestedImplicitClassProperty_isNotFatal() {
+    ElResolution r = resolver(subReg()).resolveChain("#{sub.class.name}");
+    assertEquals(UnresolvedReason.IMPLICIT_PROPERTY, r.reason());
+  }
+
+  @Test
+  void methodInvocationWithArguments_isNotFatal() {
+    ElResolution r = resolver(reg()).resolveChain("#{orderBean.submit(1)}");
+    assertEquals(ElKind.UNRESOLVED, r.kind());
+    assertEquals(
+        UnresolvedReason.METHOD_WITH_ARGUMENTS,
+        r.reason(),
+        "an EL 2.2 invocation names a member that exists; it is not a stale registry");
+  }
+
+  @Test
+  void aPlainPropertyIsNotMistakenForAnInvocation() {
+    ElResolution r = resolver(reg()).resolveChain("#{orderBean.name}");
+    assertEquals(ElKind.VALUE, r.kind());
+    assertEquals(UnresolvedReason.NONE, r.reason());
   }
 
   @Test

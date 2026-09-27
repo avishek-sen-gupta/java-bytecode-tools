@@ -7,7 +7,6 @@ import java.beans.PropertyDescriptor;
 import java.io.StringReader;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -109,6 +108,19 @@ public class ELMethodResolver {
       if (suffix instanceof AstDotSuffix) {
         String prop = suffix.getImage();
         Class<?> owner = currentType;
+        // An EL 2.2 invocation hangs its AstMethodArguments beneath the dot suffix, so the suffix
+        // alone looks like a plain property -- and if a no-arg method of the same name happens to
+        // exist, the chain silently binds to THAT instead of what the expression names. Both this
+        // and the implicit `class` property name a member that exists, which is why neither may
+        // land on NO_SUCH_MEMBER: that is the one code jspmap aborts the whole run for, and it has
+        // to mean a stale registry or a typo.
+        if (suffix.jjtGetNumChildren() > 0) {
+          return ChainWalk.failed(
+              UnresolvedReason.METHOD_WITH_ARGUMENTS, prop + " on " + owner.getName());
+        }
+        if (IMPLICIT_CLASS_PROPERTY.equals(prop)) {
+          return ChainWalk.failed(UnresolvedReason.IMPLICIT_PROPERTY, owner.getName());
+        }
         Method readMethod = findMethod(owner, prop);
         if (readMethod == null) {
           return ChainWalk.failed(UnresolvedReason.NO_SUCH_MEMBER, prop + " on " + owner.getName());
@@ -217,9 +229,6 @@ public class ELMethodResolver {
   private static final String IMPLICIT_CLASS_PROPERTY = "class";
 
   private Method findMethod(Class<?> clazz, String name) {
-    // EL exposes an implicit 'class' property whose read method is java.lang.Object.getClass --
-    // never an application method, so binding it would only ever produce an unresolvable target.
-    if (IMPLICIT_CLASS_PROPERTY.equals(name)) return null;
     Method property = readMethodOf(clazz, name);
     return property != null ? property : noArgMethod(clazz, name);
   }
@@ -244,15 +253,10 @@ public class ELMethodResolver {
    */
   private static Method noArgMethod(Class<?> clazz, String name) {
     try {
-      Method exact = clazz.getMethod(name);
-      if (!exact.isBridge() && !exact.isSynthetic()) return exact;
-    } catch (NoSuchMethodException ignored) {
+      return clazz.getMethod(name);
+    } catch (NoSuchMethodException e) {
+      return null;
     }
-    return Arrays.stream(clazz.getMethods())
-        .filter(m -> m.getName().equals(name) && m.getParameterCount() == 0)
-        .filter(m -> !m.isBridge() && !m.isSynthetic())
-        .findFirst()
-        .orElse(null);
   }
 
   private String resolveElementTypeName(Class<?> receiver, Method m) {

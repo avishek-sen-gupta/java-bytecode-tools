@@ -74,6 +74,10 @@ class ElPrecomputeTest {
     assertEquals("none", res.get("#{orderBean.name}").get("unresolved_reason").asText());
     assertEquals(1, root.get("metadata").get("unresolved_by_reason").get("unknown_bean").asInt());
 
+    // the bean numbers are the only signal that a --classpath did not contain the application
+    assertEquals(1, root.get("metadata").get("bean_count").asInt());
+    assertEquals(0, root.get("metadata").get("bean_load_failures").asInt());
+
     // occurrences flat list
     JsonNode occ = root.get("occurrences");
     assertTrue(occ.isArray());

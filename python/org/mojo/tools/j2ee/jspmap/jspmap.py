@@ -151,6 +151,28 @@ def _assert_resolvable_on_seeded(
     )
 
 
+def _assert_any_bean_class_loaded(
+    bean_count: int, bean_load_failures: int, classpath: str, on_unresolved: str
+) -> None:
+    """Every bean class failing to load is a broken --classpath, not a finding about the application.
+
+    Nothing downstream can tell the difference: every expression becomes `unknown_bean`, which is
+    non-fatal, so the run exits 0 with JSP and EL nodes, no method edges, and output a renderer
+    draws as a plausible diagram. This is the only place that number is read.
+    """
+    if bean_count == 0 or bean_load_failures < bean_count:
+        return
+    message = (
+        f"not one of the {bean_count} registered bean classes could be loaded from\n  {classpath}\n"
+        "Every EL expression will resolve to nothing, which is indistinguishable from an "
+        "application whose EL genuinely binds nothing. This is almost always a --classpath that "
+        "does not contain the application."
+    )
+    if on_unresolved == _ON_UNRESOLVED_ERROR:
+        raise ValueError(message)
+    log.warning("%s", message)
+
+
 def _jsp_node_key(jsp: str) -> str:
     return f"jsp:/{jsp}"
 
@@ -235,11 +257,22 @@ class UnresolvedReason(Enum):
     NOT_A_VALUE_EXPRESSION = "not_a_value_expression"
     UNRESOLVABLE_INDEX = "unresolvable_index"
     NO_MEMBER_REFERENCED = "no_member_referenced"
+    IMPLICIT_PROPERTY = "implicit_property"
+    METHOD_WITH_ARGUMENTS = "method_with_arguments"
     NOT_IN_CALL_GRAPH = "not_in_call_graph"
+    NOT_SEEDED_FOR_TRAVERSAL = "not_seeded_for_traversal"
 
     @classmethod
     def of(cls, code: str) -> "UnresolvedReason":
-        return _BY_CODE.get(code, cls.NOT_A_VALUE_EXPRESSION)
+        known = _BY_CODE.get(code, cls.NOT_A_VALUE_EXPRESSION)
+        if code not in _BY_CODE:
+            log.warning(
+                "unrecognised unresolved_reason %r from ElPrecompute; treating it as %s. "
+                "The two sides' reason vocabularies have drifted.",
+                code,
+                known.value,
+            )
+        return known
 
 
 _BY_CODE = {r.value: r for r in UnresolvedReason}
@@ -270,6 +303,22 @@ def _branch_terminals(chain: list[dict]) -> tuple[tuple[str, str, str], ...]:
         if step.get("step", "") == _STEP_CONDITIONAL
         for branch in (step["true_branch"], step["false_branch"])
         if branch.get("terminal", {})
+    )
+
+
+def _branch_failures(chain: list[dict]) -> tuple[tuple[str, str], ...]:
+    """(reason_code, detail) for each ternary branch that could not be walked.
+
+    Java classifies every branch and says why one failed. Dropping that made a fatal cause inside a
+    ternary silently non-fatal, and left `checked` counting occurrences the breakdown never
+    accounted for.
+    """
+    return tuple(
+        (branch.get("unresolved_reason", ""), branch.get("reason", ""))
+        for step in chain
+        if step.get("step", "") == _STEP_CONDITIONAL
+        for branch in (step["true_branch"], step["false_branch"])
+        if not branch.get("terminal", {})
     )
 
 
@@ -366,6 +415,24 @@ def _graft_terminal(
                 method_name,
             )
         if kind in (_KIND_ACTION, _KIND_AMBIGUOUS) and sig not in visited:
+            # Traversing from a signature a root-seeded graph was not seeded from returns silently
+            # truncated callees, which is what assert_can_answer exists to refuse. Under `skip` the
+            # caller asked not to abort -- so withhold the walk and say so, rather than suppressing
+            # the guard and emitting a partial tree that reads as complete.
+            roots = seeded_from(ctx.cg_data)
+            if roots and sig not in roots:
+                if ctx.on_unresolved == _ON_UNRESOLVED_ERROR:
+                    assert_can_answer(ctx.cg_data, sig)
+                _record_unresolved(
+                    UnresolvedReason.NOT_SEEDED_FOR_TRAVERSAL,
+                    f"{sig} is not among this graph's seed roots, so its callees would be "
+                    "truncated; the leaf edge is kept and the forward walk withheld",
+                    file_path,
+                    expr,
+                    ctx,
+                    unresolved_exprs,
+                )
+                continue
             assert_can_answer(ctx.cg_data, sig)
             _calltree_build_graph(
                 sig,
@@ -381,6 +448,29 @@ def _graft_terminal(
                 0,
                 {"visited": 0, "max_depth": 0},
             )
+
+
+def _record_unresolved(
+    reason_code: UnresolvedReason,
+    detail: str,
+    file_path: str,
+    expr: str,
+    ctx: GraftContext,
+    unresolved_exprs: list,
+) -> None:
+    """Abort or record, per the fatality table. The single place that decision is made."""
+    if ctx.on_unresolved == _ON_UNRESOLVED_ERROR and reason_code in _FATAL_REASONS:
+        raise ValueError(
+            f"could not resolve '{expr}' in {file_path} [{reason_code.value}]: {detail}"
+        )
+    unresolved_exprs.append(
+        {
+            "file": file_path,
+            "expression": expr,
+            "reason_code": reason_code.value,
+            "reason": detail,
+        }
+    )
 
 
 def _graft_occurrence(
@@ -412,22 +502,28 @@ def _graft_occurrence(
     calls.append({"from": jsp_key, "to": el_key, "edge_info": {"edge_type": "el_call"}})
 
     if kind == _KIND_UNRESOLVED:
-        reason_code = UnresolvedReason.of(resolution.get("unresolved_reason", ""))
-        reason = resolution.get("reason", "")
-        if ctx.on_unresolved == _ON_UNRESOLVED_ERROR and reason_code in _FATAL_REASONS:
-            raise ValueError(
-                f"could not resolve '{expr}' in {file_path} "
-                f"[{reason_code.value}]: {reason}"
-            )
-        unresolved_exprs.append(
-            {
-                "file": file_path,
-                "expression": expr,
-                "reason_code": reason_code.value,
-                "reason": reason,
-            }
+        _record_unresolved(
+            UnresolvedReason.of(resolution.get("unresolved_reason", "")),
+            resolution.get("reason", ""),
+            file_path,
+            expr,
+            ctx,
+            unresolved_exprs,
         )
         return
+
+    # A branch that failed to walk goes through the same rule as a whole expression would, so a
+    # fatal cause is not quietly survivable just because it sits inside a ternary.
+    if kind == _KIND_CONDITIONAL:
+        for code, detail in _branch_failures(chain):
+            _record_unresolved(
+                UnresolvedReason.of(code),
+                detail,
+                file_path,
+                expr,
+                ctx,
+                unresolved_exprs,
+            )
 
     terminals = _terminals(resolution)
     for terminal_kind, declaring_class, method_name in terminals:
@@ -462,9 +558,10 @@ def run(
 
     `classpath` is required — colon-separated JARs passed to ElPrecompute.
 
-    `on_unresolved` decides what an EL expression ElPrecompute could not resolve does: "error"
-    aborts the whole run (the default), "skip" drops that expression and lists it under
-    `metadata["unresolved_expressions"]`.
+    `on_unresolved` decides what an unresolvable EL expression does. "error" (the default) aborts
+    only on the causes a person can act on -- see `_FATAL_REASONS` -- and records the rest; "skip"
+    records everything. Either way every unresolved expression is listed under
+    `metadata["unresolved_expressions"]` with its `reason_code`.
 
     `unresolved_output`, when given, is a path to write the EL expressions that were unresolved.
     """
@@ -522,8 +619,13 @@ def run(
         "call_graph": str(call_graph_path),
     }
     el_metadata = el_data.get("metadata", {})
-    metadata["bean_count"] = el_metadata.get("bean_count", 0)
-    metadata["bean_load_failures"] = el_metadata.get("bean_load_failures", 0)
+    bean_count = el_metadata.get("bean_count", 0)
+    bean_load_failures = el_metadata.get("bean_load_failures", 0)
+    metadata["bean_count"] = bean_count
+    metadata["bean_load_failures"] = bean_load_failures
+    _assert_any_bean_class_loaded(
+        bean_count, bean_load_failures, classpath, on_unresolved
+    )
     if jsp_filter:
         metadata["jsp_filter"] = jsp_filter
     if recurse and jsp_set:
@@ -657,9 +759,10 @@ def main() -> None:
         dest="on_unresolved",
         choices=["error", "skip"],
         default="error",
-        help="What to do with an EL expression ElPrecompute could not resolve: 'error' aborts "
-        "the run (default), 'skip' drops that expression and lists it under "
-        "metadata.unresolved_expressions. Use 'skip' when sweeping many applications.",
+        help="What to do with an EL expression that cannot be resolved: 'error' (default) aborts "
+        "only on the causes a person can act on -- a missing member, or a --classpath that loaded "
+        "no bean classes at all -- and records the rest; 'skip' records everything and never "
+        "aborts. Use 'skip' when sweeping many applications.",
     )
     parser.add_argument(
         "--unresolved-output",

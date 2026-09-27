@@ -143,7 +143,7 @@ public class ELMethodResolver {
 
     PropertyStep last = lastPropertyStep(walk.steps());
     Terminal terminal = new Terminal(last.declaringClass(), last.getter());
-    return new ElResolution(kindOf(last, hasIndexStep(walk.steps())), walk.steps(), terminal, "");
+    return new ElResolution(classify(last), walk.steps(), terminal, "");
   }
 
   /** Walks one AstValue chain. The single walker: conditional branches use it too. */
@@ -218,17 +218,21 @@ public class ELMethodResolver {
             () -> new IllegalStateException("a non-empty chain always has a property step"));
   }
 
-  private static boolean hasIndexStep(List<ChainStep> steps) {
-    return steps.stream().anyMatch(IndexStep.class::isInstance);
+  private static final String VOID_RETURN = "void";
+
+  /**
+   * The kind is a property of the terminal method alone. How the chain reached it says nothing
+   * about whether it is an action -- #{list[0].doSomething} is an ordinary action binding on a row
+   * object -- so an index in the chain does not enter into this.
+   */
+  static ElKind classify(PropertyStep terminal) {
+    if (VOID_RETURN.equals(terminal.returnType())) return ElKind.ACTION;
+    if (isGetterName(terminal.getter())) return ElKind.VALUE;
+    return ElKind.AMBIGUOUS;
   }
 
-  private static ElKind kindOf(PropertyStep terminal, boolean hasIndex) {
-    if (hasIndex) return ElKind.VALUE;
-    if ("void".equals(terminal.returnType())) return ElKind.ACTION;
-    if (terminal.getter().startsWith("get") || terminal.getter().startsWith("is")) {
-      return ElKind.VALUE;
-    }
-    return ElKind.AMBIGUOUS;
+  private static boolean isGetterName(String name) {
+    return name.startsWith("get") || name.startsWith("is");
   }
 
   private ElResolution resolveConditional(Node choiceNode) {

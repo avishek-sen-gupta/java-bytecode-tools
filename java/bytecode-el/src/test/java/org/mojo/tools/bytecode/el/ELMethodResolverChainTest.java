@@ -34,6 +34,8 @@ class ELMethodResolverChainTest {
     public String status() {
       return "";
     } // non-getter, non-void → AMBIGUOUS
+
+    public void delete() {}
   }
 
   private ELMethodResolver resolver(Map<String, Class<?>> registry) {
@@ -98,7 +100,6 @@ class ELMethodResolverChainTest {
   @Test
   void value_bracket_chain() {
     ElResolution r = resolver(reg()).resolveChain("#{orderBean.items[0].description}");
-    assertEquals(ElKind.VALUE, r.kind());
     assertEquals(3, r.chain().size());
     assertInstanceOf(PropertyStep.class, r.chain().get(0));
     var idx = assertInstanceOf(IndexStep.class, r.chain().get(1));
@@ -244,5 +245,25 @@ class ELMethodResolverChainTest {
   void implicitClassProperty_isNotABinding() {
     ElResolution r = resolver(subReg()).resolveChain("#{sub.class}");
     assertEquals(ElKind.UNRESOLVED, r.kind());
+  }
+
+  @Test
+  void voidTerminalBehindAnIndex_isAnAction() {
+    ElResolution r = resolver(reg()).resolveChain("#{orderBean.items[0].delete}");
+    assertEquals(
+        ElKind.ACTION, r.kind(), "a void method cannot be a value, however the chain reached it");
+    assertEquals("delete", r.terminal().methodName());
+  }
+
+  @Test
+  void nonGetterBehindAnIndex_isAmbiguous() {
+    ElResolution r = resolver(reg()).resolveChain("#{orderBean.items[0].status}");
+    assertEquals(ElKind.AMBIGUOUS, r.kind());
+  }
+
+  @Test
+  void getterBehindAnIndex_isStillAValue() {
+    ElResolution r = resolver(reg()).resolveChain("#{orderBean.items[0].description}");
+    assertEquals(ElKind.VALUE, r.kind());
   }
 }

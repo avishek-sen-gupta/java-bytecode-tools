@@ -64,4 +64,25 @@ fi
 
 assert_file_contains "$OUT/invalid.log" "nodes" "invalid input mentions missing nodes"
 
+echo "ddg-inter-cfg emits each edge once, over a caller with two call sites"
+
+$UV calltree \
+  --callgraph "$OUT/callgraph.json" \
+  --from com.example.app.BwTwoSites#twice \
+  --pattern 'com\.example' \
+  | $B ddg-inter-cfg 2>/dev/null > "$OUT/two-sites-ddg.json"
+
+# Both call sites must survive as distinct edges -- a dedup that collapsed them would pass a bare
+# "no duplicates" check while losing a call site.
+assert_json_contains "$OUT/two-sites-ddg.json" \
+  '[.ddg.edges[] | select(.edge_info.kind == "CONST_PARAM")] | length == 2' \
+  "one CONST_PARAM edge per call site, not per call-tree edge"
+
+# The population goes in the label, not the expression: assert_json_contains echoes the jq source
+# on failure, so an interpolation inside it would never render. "0 duplicate" alone is a claim.
+DDG_DUPES=$(jq -r '(.ddg.edges | length) as $n | (.ddg.edges | unique | length) as $d
+  | "\($n - $d) duplicate / \($n) checked"' "$OUT/two-sites-ddg.json")
+assert_json_contains "$OUT/two-sites-ddg.json" \
+  '(.ddg.edges | length) == (.ddg.edges | unique | length)' \
+  "no duplicate edges in the artifact: $DDG_DUPES"
 report

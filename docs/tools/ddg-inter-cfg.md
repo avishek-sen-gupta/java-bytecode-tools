@@ -153,6 +153,22 @@ backward slice can recover both a name and a length passed to the same call.
 
 Node IDs are compound keys `"<methodSig>#<stmtId>"` (globally unique across methods).
 
+### Edge identity
+
+An inter-procedural edge — `PARAM`, `CONST_PARAM` or `RETURN` — is a fact about a
+`(caller, callee)` pair, and appears exactly once. `calltree` emits one call edge per invoke
+statement, so the same pair arrives several times; a caller that invokes one callee from three
+statements still yields three call-site edges, not nine.
+
+Call sites are matched by **sub-signature** — method name and parameter types, without the
+declaring class — because `calltree` may name a declared interface method where the DDG records
+the resolved implementation. Two callees that share a sub-signature therefore match each other's
+call sites; that looseness is what makes interface dispatch resolve.
+
+The statement identity `callSiteStmtId` that `calltree` puts on each call edge is **not** used
+here, and cannot be: `buildcg` and the DDG builder number statements independently, so the same
+`#sN` names different statements in the two tools.
+
 Existing artifacts on disk must be regenerated after upgrading.
 
 ## Examples

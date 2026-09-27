@@ -54,10 +54,6 @@ public class GenericTypeResolver {
     return erased.isArray() ? erased.getComponentType() : null;
   }
 
-  public static Class<?> resolveElementType(Method getter) {
-    return resolveElementType(getter.getDeclaringClass(), getter);
-  }
-
   /**
    * Type-variable bindings visible at {@code receiver}. Walks the generic superclass and interface
    * chain, binding each parameterised ancestor's type parameters to its actual arguments, and

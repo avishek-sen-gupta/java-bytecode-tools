@@ -35,30 +35,6 @@ public class JspElScanner {
     this(DEFAULT_EXTENSIONS);
   }
 
-  /** Scan a directory tree and return all unique EL expressions found. */
-  public Set<String> scan(Path root) throws IOException {
-    Set<String> expressions = new LinkedHashSet<>();
-    Files.walkFileTree(
-        root,
-        new SimpleFileVisitor<>() {
-          @Override
-          public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-            String name = file.getFileName().toString().toLowerCase();
-            int dot = name.lastIndexOf('.');
-            if (dot >= 0 && extensions.contains(name.substring(dot + 1))) {
-              try {
-                String content = Files.readString(file, StandardCharsets.ISO_8859_1);
-                expressions.addAll(extractExpressions(content));
-              } catch (IOException e) {
-                System.err.println("Warning: could not read " + file + ": " + e.getMessage());
-              }
-            }
-            return FileVisitResult.CONTINUE;
-          }
-        });
-    return expressions;
-  }
-
   /** Scan a directory tree and return all EL expression occurrences with file provenance. */
   public List<ScannedExpression> scanWithProvenance(Path root) throws IOException {
     List<ScannedExpression> results = new ArrayList<>();

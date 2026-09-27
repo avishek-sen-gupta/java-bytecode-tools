@@ -19,7 +19,7 @@ import picocli.CommandLine.*;
       "  classpath Colon-separated compiled .class directories or jars.",
       "",
       "Subcommands: buildcg  buildcg-to  dump  cfg-root  ddg-inter-cfg  ddg-slice  symbol-types",
-      "             call-target-repetition  el-precompute",
+      "             call-target-repetition  el-precompute  portlet-map",
       "",
       "JSON-producing commands write to stdout by default; use --output <file> to write a file.",
       "cfg-root output feeds into the Python post-processing tools:",
@@ -35,7 +35,8 @@ import picocli.CommandLine.*;
       DdgSliceCommand.class,
       SymbolTypesCommand.class,
       CallTargetRepetitionCommand.class,
-      ElPrecompute.class
+      ElPrecompute.class,
+      PortletMapCommand.class
     })
 public class CLI implements Runnable {
 

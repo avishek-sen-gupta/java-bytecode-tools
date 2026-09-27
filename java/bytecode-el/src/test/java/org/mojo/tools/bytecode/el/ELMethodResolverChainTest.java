@@ -266,4 +266,23 @@ class ELMethodResolverChainTest {
     ElResolution r = resolver(reg()).resolveChain("#{orderBean.items[0].description}");
     assertEquals(ElKind.VALUE, r.kind());
   }
+
+  @Test
+  void unresolvedReasons_areReportedAsCodes() {
+    var r = resolver(reg());
+    assertEquals(UnresolvedReason.UNKNOWN_BEAN, r.resolveChain("#{nope.x}").reason());
+    assertEquals(UnresolvedReason.NO_SUCH_MEMBER, r.resolveChain("#{orderBean.nosuch}").reason());
+    assertEquals(UnresolvedReason.PARSE_ERROR, r.resolveChain("#{").reason());
+    assertEquals(
+        UnresolvedReason.NOT_A_VALUE_EXPRESSION,
+        r.resolveChain("#{orderBean.name and orderBean.name}").reason());
+    assertEquals(UnresolvedReason.NO_MEMBER_REFERENCED, r.resolveChain("#{orderBean}").reason());
+    assertEquals(UnresolvedReason.NONE, r.resolveChain("#{orderBean.name}").reason());
+  }
+
+  @Test
+  void rawCollectionIndex_isUnresolvableIndex() {
+    ElResolution r = resolver(reg()).resolveChain("#{orderBean.name[0]}");
+    assertEquals(UnresolvedReason.UNRESOLVABLE_INDEX, r.reason());
+  }
 }

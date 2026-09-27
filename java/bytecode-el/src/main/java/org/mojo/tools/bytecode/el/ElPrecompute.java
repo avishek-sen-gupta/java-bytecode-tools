@@ -105,6 +105,7 @@ public class ElPrecompute implements Runnable {
       System.err.printf("Resolving %d unique expressions...%n", uniqueExprs.size());
 
       Map<String, Object> resolutions = new LinkedHashMap<>();
+      Map<String, Integer> byReason = new LinkedHashMap<>();
       int resolvedCount = 0;
       int conditionalCount = 0;
       for (String expr : uniqueExprs) {
@@ -121,7 +122,9 @@ public class ElPrecompute implements Runnable {
         } else {
           entry.put("terminal", null);
         }
-        if (!r.reason().isEmpty()) entry.put("reason", r.reason());
+        entry.put("unresolved_reason", r.reason().json());
+        if (!r.detail().isEmpty()) entry.put("reason", r.detail());
+        byReason.merge(r.reason().json(), 1, Integer::sum);
         resolutions.put(expr, entry);
         if (r.kind() == ElKind.CONDITIONAL) conditionalCount++;
         else if (r.kind() != ElKind.UNRESOLVED) resolvedCount++;
@@ -130,29 +133,21 @@ public class ElPrecompute implements Runnable {
 
       // 5. Build output
       Map<String, Object> out = new LinkedHashMap<>();
-      out.put(
-          "metadata",
-          Map.of(
-              "tool",
-              "el-precompute",
-              "jsps_root",
-              jspsRoot.toString(),
-              "bean_registry",
-              beanRegistry,
-              "total_occurrences",
-              occurrenceList.size(),
-              "unique_expressions",
-              uniqueExprs.size(),
-              "resolved",
-              resolvedCount,
-              "conditional",
-              conditionalCount,
-              "unresolved",
-              uniqueExprs.size() - resolvedCount - conditionalCount,
-              "bean_count",
-              beanFqcns.size(),
-              "bean_load_failures",
-              loadFailures));
+      // A LinkedHashMap, not Map.of: the entries exceed that factory's ten-pair ceiling once the
+      // per-reason breakdown is added, and the insertion order makes the emitted JSON stable.
+      Map<String, Object> metadata = new LinkedHashMap<>();
+      metadata.put("tool", "el-precompute");
+      metadata.put("jsps_root", jspsRoot.toString());
+      metadata.put("bean_registry", beanRegistry);
+      metadata.put("total_occurrences", occurrenceList.size());
+      metadata.put("unique_expressions", uniqueExprs.size());
+      metadata.put("resolved", resolvedCount);
+      metadata.put("conditional", conditionalCount);
+      metadata.put("unresolved", uniqueExprs.size() - resolvedCount - conditionalCount);
+      metadata.put("unresolved_by_reason", byReason);
+      metadata.put("bean_count", beanFqcns.size());
+      metadata.put("bean_load_failures", loadFailures);
+      out.put("metadata", metadata);
       out.put("resolutions", resolutions);
       out.put(
           "occurrences",

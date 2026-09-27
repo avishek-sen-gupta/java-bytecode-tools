@@ -8,16 +8,18 @@ import org.junit.jupiter.api.Test;
 class ElResolutionTest {
   @Test
   void elResolution_unresolved_hasNullTerminal() {
-    ElResolution r = new ElResolution(ElKind.UNRESOLVED, List.of(), null, "bean not found");
+    ElResolution r =
+        new ElResolution(
+            ElKind.UNRESOLVED, List.of(), null, UnresolvedReason.UNKNOWN_BEAN, "bean not found");
     assertNull(r.terminal());
     assertEquals(ElKind.UNRESOLVED, r.kind());
-    assertEquals("bean not found", r.reason());
+    assertEquals("bean not found", r.detail());
   }
 
   @Test
   void elResolution_action_hasTerminal() {
     var step = new PropertyStep("submit", "com.example.Bean", "submit", "void", null);
-    var r = new ElResolution(ElKind.ACTION, List.of(step), null, null);
+    var r = new ElResolution(ElKind.ACTION, List.of(step), null, UnresolvedReason.NONE, "");
     assertEquals(ElKind.ACTION, r.kind());
     assertEquals(1, r.chain().size());
     assertInstanceOf(PropertyStep.class, r.chain().get(0));

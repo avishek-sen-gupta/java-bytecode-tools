@@ -118,7 +118,7 @@ public class ELMethodResolver {
       ELParser parser = new ELParser(new StringReader(expression));
       ast = parser.CompositeExpression();
     } catch (ParseException e) {
-      return ElResolution.unresolved("parse error: " + e.getMessage());
+      return ElResolution.unresolved(UnresolvedReason.PARSE_ERROR, e.getMessage());
     }
 
     // A ternary is classified as a whole and its branches carry their own chains, so this must be
@@ -132,33 +132,58 @@ public class ELMethodResolver {
       }
     }
 
+    // #{bean} with no member: the parser yields a lone AstIdentifier, not a one-child AstValue,
+    // so this never reaches the walker. Worth its own code because a bare alias is the commonest
+    // EL in a dataTable and a consumer triages it differently from a malformed expression.
+    Node bare = bareIdentifier(ast);
+    if (bare != null) {
+      String bareName = bare.getImage();
+      return ElResolution.unresolved(
+          beanRegistry.containsKey(bareName)
+              ? UnresolvedReason.NO_MEMBER_REFERENCED
+              : UnresolvedReason.UNKNOWN_BEAN,
+          bareName);
+    }
+
     Node valueNode = extractAstValue(ast);
-    if (valueNode == null) return ElResolution.unresolved("not a value expression");
+    if (valueNode == null) {
+      return ElResolution.unresolved(UnresolvedReason.NOT_A_VALUE_EXPRESSION, "");
+    }
 
     ChainWalk walk = walkChain(valueNode);
     if (!walk.succeeded()) {
-      return ElResolution.unresolved(
-          walk.detail().isEmpty() ? walk.reason() : walk.reason() + ": " + walk.detail());
+      return ElResolution.unresolved(walk.reason(), walk.detail());
     }
 
     PropertyStep last = lastPropertyStep(walk.steps());
     Terminal terminal = new Terminal(last.declaringClass(), last.getter());
-    return new ElResolution(classify(last), walk.steps(), terminal, "");
+    return new ElResolution(classify(last), walk.steps(), terminal, UnresolvedReason.NONE, "");
+  }
+
+  private static Node bareIdentifier(Node ast) {
+    if (ast.jjtGetNumChildren() == 0) return null;
+    Node wrapped = ast.jjtGetChild(0);
+    if (!(wrapped instanceof AstDeferredExpression || wrapped instanceof AstDynamicExpression)) {
+      return null;
+    }
+    if (wrapped.jjtGetNumChildren() == 0) return null;
+    Node inner = wrapped.jjtGetChild(0);
+    return inner instanceof AstIdentifier ? inner : null;
   }
 
   /** Walks one AstValue chain. The single walker: conditional branches use it too. */
   private ChainWalk walkChain(Node valueNode) {
     int childCount = valueNode.jjtGetNumChildren();
-    if (childCount < 1) return ChainWalk.failed("empty expression", "");
+    if (childCount < 1) return ChainWalk.failed(UnresolvedReason.NOT_A_VALUE_EXPRESSION, "");
 
     Node first = valueNode.jjtGetChild(0);
     if (!(first instanceof AstIdentifier)) {
-      return ChainWalk.failed("does not start with identifier", "");
+      return ChainWalk.failed(UnresolvedReason.NOT_A_VALUE_EXPRESSION, "");
     }
 
     String beanName = first.getImage();
     Class<?> currentType = beanRegistry.get(beanName);
-    if (currentType == null) return ChainWalk.failed("unknown bean", beanName);
+    if (currentType == null) return ChainWalk.failed(UnresolvedReason.UNKNOWN_BEAN, beanName);
 
     List<ChainStep> steps = new ArrayList<>();
     String lastPropertyName = null;
@@ -171,7 +196,7 @@ public class ELMethodResolver {
         Class<?> owner = currentType;
         Method readMethod = findMethod(owner, prop);
         if (readMethod == null) {
-          return ChainWalk.failed("no such member", prop + " on " + owner.getName());
+          return ChainWalk.failed(UnresolvedReason.NO_SUCH_MEMBER, prop + " on " + owner.getName());
         }
         Class<?> returnType = GenericTypeResolver.resolveReturnType(owner, readMethod);
         steps.add(
@@ -191,7 +216,7 @@ public class ELMethodResolver {
                 : GenericTypeResolver.resolveElementType(
                     lastPropertyOwner, findMethod(lastPropertyOwner, lastPropertyName));
         if (elementClass == null) {
-          return ChainWalk.failed("unresolvable index", currentType.getName());
+          return ChainWalk.failed(UnresolvedReason.UNRESOLVABLE_INDEX, currentType.getName());
         }
         steps.add(new IndexStep(elementClass.getName()));
         currentType = elementClass;
@@ -201,7 +226,7 @@ public class ELMethodResolver {
     }
 
     return steps.isEmpty()
-        ? ChainWalk.failed("no member referenced", beanName)
+        ? ChainWalk.failed(UnresolvedReason.NO_MEMBER_REFERENCED, beanName)
         : ChainWalk.ok(steps);
   }
 
@@ -238,12 +263,12 @@ public class ELMethodResolver {
   private ElResolution resolveConditional(Node choiceNode) {
     // AstChoice has 3 children: condition, true-expr, false-expr
     if (choiceNode.jjtGetNumChildren() < 3) {
-      return ElResolution.unresolved("malformed ternary");
+      return ElResolution.unresolved(UnresolvedReason.NOT_A_VALUE_EXPRESSION, "malformed ternary");
     }
     List<ChainStep> trueSteps = resolveBranch(choiceNode.jjtGetChild(1));
     List<ChainStep> falseSteps = resolveBranch(choiceNode.jjtGetChild(2));
     List<ChainStep> chain = List.of(new ConditionalStep(trueSteps, falseSteps));
-    return new ElResolution(ElKind.CONDITIONAL, chain, null, "");
+    return new ElResolution(ElKind.CONDITIONAL, chain, null, UnresolvedReason.NONE, "");
   }
 
   private List<ChainStep> resolveBranch(Node node) {

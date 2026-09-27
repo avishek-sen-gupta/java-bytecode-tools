@@ -68,6 +68,12 @@ class ElPrecomputeTest {
     assertEquals("unresolved", res.get("#{unknownBean.action}").get("kind").asText());
     assertTrue(res.get("#{unknownBean.action}").get("terminal").isNull());
 
+    // every resolution carries a machine-readable code, and the counts break down by it
+    assertEquals(
+        "unknown_bean", res.get("#{unknownBean.action}").get("unresolved_reason").asText());
+    assertEquals("none", res.get("#{orderBean.name}").get("unresolved_reason").asText());
+    assertEquals(1, root.get("metadata").get("unresolved_by_reason").get("unknown_bean").asInt());
+
     // occurrences flat list
     JsonNode occ = root.get("occurrences");
     assertTrue(occ.isArray());

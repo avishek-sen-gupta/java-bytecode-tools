@@ -6,9 +6,10 @@ public record ElResolution(
     ElKind kind,
     List<ChainStep> chain,
     Terminal terminal, // null only for CONDITIONAL and UNRESOLVED
-    String reason // empty unless kind == UNRESOLVED
+    UnresolvedReason reason, // NONE unless kind == UNRESOLVED
+    String detail // human-readable; names the class and member a code cannot
     ) {
-  public static ElResolution unresolved(String reason) {
-    return new ElResolution(ElKind.UNRESOLVED, List.of(), null, reason);
+  public static ElResolution unresolved(UnresolvedReason reason, String detail) {
+    return new ElResolution(ElKind.UNRESOLVED, List.of(), null, reason, detail);
   }
 }

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Default-namespaced, as every real portlet.xml is. -->
+<portlet-app xmlns="http://java.sun.com/xml/ns/portlet/portlet-app_2_0.xsd" version="2.0">
+  <portlet>
+    <portlet-name>SearchPortlet</portlet-name>
+    <portlet-class>com.example.portlet.SearchPortlet</portlet-class>
+    <init-param>
+      <name>com.ibm.faces.portlet.page.view</name>
+      <value>/search/SearchView.xhtml</value>
+    </init-param>
+  </portlet>
+  <!-- No view init-param: an unresolved view is the empty string, never null. -->
+  <portlet>
+    <portlet-name>LegacyPortlet</portlet-name>
+    <portlet-class>com.example.portlet.LegacyPortlet</portlet-class>
+  </portlet>
+</portlet-app>

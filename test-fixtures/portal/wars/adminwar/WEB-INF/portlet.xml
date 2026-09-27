@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Declares SearchPortlet too, with a different view. A portlet-name is only unique inside its
+     WAR, so this is the collision case: adminwar sorts first, so its view is the one kept. -->
+<portlet-app xmlns="http://java.sun.com/xml/ns/portlet/portlet-app_2_0.xsd" version="2.0">
+  <portlet>
+    <portlet-name>SearchPortlet</portlet-name>
+    <portlet-class>com.example.admin.SearchPortlet</portlet-class>
+    <init-param>
+      <name>com.ibm.faces.portlet.page.view</name>
+      <value>/admin/AdminSearchView.xhtml</value>
+    </init-param>
+  </portlet>
+</portlet-app>

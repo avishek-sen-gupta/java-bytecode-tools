@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- XMLAccess page export. The join runs portletref -> objectid -> name, so the page never
+     names a portlet directly. -->
+<request xmlns="http://www.ibm.com/xmlns/prod/websphere/portal/v6.0/xmlaccess"
+         type="export" version="8.5.0">
+  <portal action="locate">
+    <web-app action="locate" uid="com.example.searchwar.webmod">
+      <portlet-app action="locate" name="searchwar">
+        <portlet action="locate" name="SearchPortlet" objectid="Z3_SEARCH_01"/>
+        <portlet action="locate" name="LegacyPortlet" objectid="Z3_LEGACY_01"/>
+      </portlet-app>
+    </web-app>
+
+    <content-node action="update" type="staticpage" uniquename="example.page.search">
+      <localedata locale="en"><title>Search</title></localedata>
+      <component type="container" ordinal="100">
+        <component type="control" ordinal="100">
+          <portletinstance portletref="Z3_SEARCH_01"/>
+        </component>
+        <component type="control" ordinal="200">
+          <portletinstance portletref="Z3_LEGACY_01"/>
+        </component>
+      </component>
+    </content-node>
+
+    <!-- Not a staticpage: skipped. -->
+    <content-node action="update" type="urlpage" uniquename="example.page.external">
+      <localedata locale="en"><title>External</title></localedata>
+      <component type="container">
+        <component type="control"><portletinstance portletref="Z3_SEARCH_01"/></component>
+      </component>
+    </content-node>
+
+    <!-- A staticpage holding no portletinstance: omitted from the output. -->
+    <content-node action="update" type="staticpage" uniquename="example.page.empty">
+      <localedata locale="en"><title>Empty</title></localedata>
+    </content-node>
+  </portal>
+</request>

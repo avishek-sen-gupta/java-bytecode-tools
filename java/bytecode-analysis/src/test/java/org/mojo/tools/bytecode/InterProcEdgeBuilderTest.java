@@ -695,4 +695,102 @@ class InterProcEdgeBuilderTest {
         edges,
         "A.find and B.find share the sub-signature find(int), so both sites are destinations");
   }
+
+  // --- One edge per fact: k call sites of one pair must not emit k copies ---
+
+  @Test
+  void twoCallSitesOfOnePairEmitOneEdgePerFactNotFour() {
+    String callee = "<com.example.Foo: int compute(int)>";
+    DdgNode firstSite =
+        callNode(
+            CALLER, "s1", "r1 = staticinvoke " + callee + "(a)", StmtKind.ASSIGN_INVOKE, callee);
+    DdgNode secondSite =
+        callNode(
+            CALLER, "s3", "r3 = staticinvoke " + callee + "(b)", StmtKind.ASSIGN_INVOKE, callee);
+    DdgNode defA = node(CALLER, "s0", "a = 1", StmtKind.ASSIGN);
+    DdgNode defB = node(CALLER, "s2", "b = 2", StmtKind.ASSIGN);
+    DdgNode param = node(callee, "p0", "v := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode ret = node(callee, "r0", "return v", StmtKind.RETURN);
+
+    List<DdgEdge> localEdges =
+        List.of(
+            new DdgEdge(defA.id(), firstSite.id(), new LocalEdge()),
+            new DdgEdge(defB.id(), secondSite.id(), new LocalEdge()));
+    // calltree emits one edge per invoke statement, so this pair arrives twice.
+    List<CallTreeEdge> calls = List.of(call(CALLER, callee), call(CALLER, callee));
+
+    List<DdgEdge> edges =
+        builder.build(List.of(firstSite, secondSite, defA, defB, param, ret), localEdges, calls);
+
+    assertEquals(
+        List.of(
+            new DdgEdge(defA.id(), param.id(), new ParamEdge()),
+            new DdgEdge(defB.id(), param.id(), new ParamEdge()),
+            new DdgEdge(ret.id(), firstSite.id(), new ReturnEdge()),
+            new DdgEdge(ret.id(), secondSite.id(), new ReturnEdge())),
+        edges,
+        "two call sites give two PARAM and two RETURN edges, each stated once");
+  }
+
+  @Test
+  void noEdgeIsEmittedTwiceForAPairWithThreeCallSites() {
+    String callee = "<com.example.Foo: void log(java.lang.String)>";
+    List<DdgNode> nodes = new ArrayList<>();
+    for (int i = 0; i < 3; i++) {
+      nodes.add(
+          callNode(CALLER, "s" + i, "staticinvoke " + callee + "(\"m\")", StmtKind.INVOKE, callee));
+    }
+    nodes.add(node(callee, "p0", "m := @parameter0: java.lang.String", StmtKind.IDENTITY));
+    List<CallTreeEdge> calls =
+        List.of(call(CALLER, callee), call(CALLER, callee), call(CALLER, callee));
+
+    List<DdgEdge> edges = builder.build(nodes, List.of(), calls);
+
+    assertEquals(
+        edges.size(),
+        new java.util.LinkedHashSet<>(edges).size(),
+        "0 duplicates required out of " + edges.size() + " edges emitted");
+    assertEquals(3, edges.size(), "three call sites, one CONST_PARAM edge each");
+  }
+
+  // Review Focus #1: calltree says A -> B but no statement in A invokes B's sub-signature.
+  @Test
+  void aCallEdgeWithNoMatchingInvokeNodeEmitsNothing() {
+    String callee = "<com.example.Gone: int vanished(int)>";
+    String other = "<com.example.Other: int elsewhere()>";
+    DdgNode unrelated =
+        callNode(CALLER, "s0", "r0 = staticinvoke " + other + "()", StmtKind.ASSIGN_INVOKE, other);
+    DdgNode param = node(callee, "p0", "v := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode ret = node(callee, "r0", "return v", StmtKind.RETURN);
+
+    assertEquals(
+        List.of(),
+        builder.build(List.of(unrelated, param, ret), List.of(), List.of(call(CALLER, callee))),
+        "the caller holds no call site for this callee, so there is nothing to connect");
+  }
+
+  // Review Focus #4: direct recursion -- the pair (m, m) resolves against m's own nodes.
+  @Test
+  void directRecursionEmitsItsEdgesExactlyOnce() {
+    String method = "<com.example.Rec: int recurse(int)>";
+    DdgNode site =
+        callNode(
+            method, "s1", "r1 = staticinvoke " + method + "(n)", StmtKind.ASSIGN_INVOKE, method);
+    DdgNode def = node(method, "s0", "n = 1", StmtKind.ASSIGN);
+    DdgNode param = node(method, "p0", "k := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode ret = node(method, "r0", "return k", StmtKind.RETURN);
+
+    List<DdgEdge> edges =
+        builder.build(
+            List.of(site, def, param, ret),
+            List.of(new DdgEdge(def.id(), site.id(), new LocalEdge())),
+            List.of(call(method, method), call(method, method)));
+
+    assertEquals(
+        List.of(
+            new DdgEdge(def.id(), param.id(), new ParamEdge()),
+            new DdgEdge(ret.id(), site.id(), new ReturnEdge())),
+        edges,
+        "one PARAM and one RETURN edge, although the pair appears twice in calls");
+  }
 }

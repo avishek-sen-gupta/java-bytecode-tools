@@ -1,9 +1,12 @@
 package org.mojo.tools.bytecode;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -24,6 +27,19 @@ public class InterProcEdgeBuilder {
       Pattern.compile("^\\w[\\w$#]* := @parameter(\\d+):");
 
   private record ParamTarget(DdgNode node, int index) {}
+
+  /**
+   * The identity of an inter-procedural edge. calltree emits one call edge per invoke statement,
+   * but these passes resolve a call site from the caller's own nodes, so k statements of one pair
+   * would otherwise do k-squared work and state every edge k times.
+   */
+  private record CallPair(String caller, String callee) {}
+
+  private static Collection<CallPair> pairs(List<CallTreeEdge> calls) {
+    Set<CallPair> distinct = new LinkedHashSet<>();
+    for (CallTreeEdge call : calls) distinct.add(new CallPair(call.fromSig(), call.to()));
+    return distinct;
+  }
 
   /**
    * What both passes look up. Built once per build(): each map replaces work that used to be redone
@@ -93,10 +109,10 @@ public class InterProcEdgeBuilder {
   public List<DdgEdge> build(
       List<DdgNode> nodes, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
     Index index = index(nodes);
-    List<DdgEdge> result = new ArrayList<>();
-    result.addAll(paramEdges(index, localEdges, calls));
-    result.addAll(returnEdges(index, calls));
-    return result;
+    Collection<CallPair> pairs = pairs(calls);
+    Set<DdgEdge> distinct = new LinkedHashSet<>(paramEdges(index, localEdges, pairs));
+    distinct.addAll(returnEdges(index, pairs));
+    return List.copyOf(distinct);
   }
 
   /**
@@ -109,17 +125,17 @@ public class InterProcEdgeBuilder {
    * @return List of DdgEdge objects representing RETURN edges
    */
   public List<DdgEdge> buildReturnEdges(List<DdgNode> nodes, List<CallTreeEdge> calls) {
-    return returnEdges(index(nodes), calls);
+    return List.copyOf(new LinkedHashSet<>(returnEdges(index(nodes), pairs(calls))));
   }
 
-  private List<DdgEdge> returnEdges(Index index, List<CallTreeEdge> calls) {
+  private List<DdgEdge> returnEdges(Index index, Collection<CallPair> pairs) {
     List<DdgEdge> edges = new ArrayList<>();
-    for (CallTreeEdge call : calls) {
+    for (CallPair pair : pairs) {
       List<DdgNode> assignInvokeNodes =
-          index.callSites(call.fromSig(), extractSubSignature(call.to())).stream()
+          index.callSites(pair.caller(), extractSubSignature(pair.callee())).stream()
               .filter(node -> node.kind() == StmtKind.ASSIGN_INVOKE)
               .toList();
-      for (DdgNode returnNode : index.returnNodes(call.to())) {
+      for (DdgNode returnNode : index.returnNodes(pair.callee())) {
         for (DdgNode assignInvokeNode : assignInvokeNodes) {
           edges.add(new DdgEdge(returnNode.id(), assignInvokeNode.id(), new ReturnEdge()));
         }
@@ -200,15 +216,16 @@ public class InterProcEdgeBuilder {
    */
   public List<DdgEdge> buildParamEdges(
       List<DdgNode> nodes, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
-    return paramEdges(index(nodes), localEdges, calls);
+    return List.copyOf(new LinkedHashSet<>(paramEdges(index(nodes), localEdges, pairs(calls))));
   }
 
   private List<DdgEdge> paramEdges(
-      Index index, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
+      Index index, List<DdgEdge> localEdges, Collection<CallPair> pairs) {
     List<DdgEdge> edges = new ArrayList<>();
-    for (CallTreeEdge call : calls) {
-      List<ParamTarget> paramTargets = index.paramTargets(call.to());
-      for (DdgNode callSiteNode : index.callSites(call.fromSig(), extractSubSignature(call.to()))) {
+    for (CallPair pair : pairs) {
+      List<ParamTarget> paramTargets = index.paramTargets(pair.callee());
+      for (DdgNode callSiteNode :
+          index.callSites(pair.caller(), extractSubSignature(pair.callee()))) {
         for (ParamTarget target : paramTargets) {
           String argLocal = extractArgLocal(callSiteNode.stmt(), target.index());
           if (argLocal.isEmpty()) continue;

@@ -112,7 +112,7 @@ CANCEL_AND_SUBMIT_EL_OUTPUT = {
 
 
 def _mock_run(el_output):
-    def _fake(classpath, jsps_root, beans_path):
+    def _fake(classpath, jsps_root, beans_path, extensions):
         return el_output
 
     return patch(

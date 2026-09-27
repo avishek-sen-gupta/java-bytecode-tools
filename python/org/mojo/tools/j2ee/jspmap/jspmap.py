@@ -185,7 +185,9 @@ def _jbt_home() -> str:
     return home
 
 
-def _run_elprecompute(classpath: str, jsps_root: Path, beans_path: Path) -> dict:
+def _run_elprecompute(
+    classpath: str, jsps_root: Path, beans_path: Path, extensions: list[str]
+) -> dict:
     """Invoke ElPrecompute as a subprocess. Returns the parsed JSON output."""
     jbt_home = _jbt_home()
     bytecode_sh = str(Path(jbt_home) / "scripts" / "bytecode.sh")
@@ -203,6 +205,8 @@ def _run_elprecompute(classpath: str, jsps_root: Path, beans_path: Path) -> dict
                 str(beans_path),
                 "--jsps",
                 str(jsps_root),
+                "--extensions",
+                ",".join(extensions),
                 "--output",
                 out_path,
             ],
@@ -458,7 +462,7 @@ def run(
     )
 
     log.info("Running ElPrecompute via Java...")
-    el_data = _run_elprecompute(classpath, jsps, bean_registry)
+    el_data = _run_elprecompute(classpath, jsps, bean_registry, extensions)
     resolutions = el_data.get("resolutions", {})
     occurrences = el_data.get("occurrences", [])
     log.info(

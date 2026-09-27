@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * Scans JSP/JSPF/XHTML files for EL expressions (#{...} and ${...}). Uses character-level
@@ -12,14 +13,26 @@ import java.util.*;
  */
 public class JspElScanner {
 
+  private static final Set<String> DEFAULT_EXTENSIONS = Set.of("jsp", "jspf", "xhtml");
+
   private final Set<String> extensions;
 
+  /**
+   * Extensions are normalised here because this is the one place they are compared: callers pass
+   * whatever a user typed on a command line, where a leading dot and upper case both read as
+   * correct and would otherwise match nothing at all.
+   */
   public JspElScanner(Set<String> extensions) {
-    this.extensions = extensions;
+    this.extensions =
+        extensions.stream()
+            .map(e -> e.trim().toLowerCase())
+            .map(e -> e.startsWith(".") ? e.substring(1) : e)
+            .filter(e -> !e.isEmpty())
+            .collect(Collectors.toUnmodifiableSet());
   }
 
   public JspElScanner() {
-    this(Set.of("jsp", "jspf", "xhtml"));
+    this(DEFAULT_EXTENSIONS);
   }
 
   /** Scan a directory tree and return all unique EL expressions found. */

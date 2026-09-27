@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -50,5 +52,21 @@ class JspElScannerTest {
     List<ScannedExpression> results = new JspElScanner().scanWithProvenance(views);
     // The outer expression is one token; inner is a separate scan hit
     assertFalse(results.isEmpty());
+  }
+
+  @Test
+  void extensions_areNormalised_forDotAndCase(@TempDir Path tmp) throws IOException {
+    Path views = tmp.resolve("views");
+    Files.createDirectories(views);
+    Files.writeString(views.resolve("a.jsp"), "#{bean.one}");
+    Files.writeString(views.resolve("b.jspf"), "#{bean.two}");
+
+    // A leading dot, upper case, and surrounding space must all still match.
+    List<ScannedExpression> found =
+        new JspElScanner(Set.of(".JSP", " jspf ")).scanWithProvenance(views);
+
+    assertEquals(
+        Set.of("#{bean.one}", "#{bean.two}"),
+        found.stream().map(ScannedExpression::expression).collect(Collectors.toSet()));
   }
 }

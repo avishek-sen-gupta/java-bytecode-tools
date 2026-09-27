@@ -102,7 +102,7 @@ def _run_with_mock_elprecompute(ws, el_output=None):
     """Run jspmap with ElPrecompute mocked to return el_output."""
     output = el_output or EL_PRECOMPUTE_OUTPUT
 
-    def mock_run_elprecompute(classpath, jsps_root, beans_path):
+    def mock_run_elprecompute(classpath, jsps_root, beans_path, extensions):
         return output
 
     with patch(
@@ -198,7 +198,7 @@ class TestElEngineGrafting:
             ],
         }
 
-        def mock_run_elprecompute(classpath, jsps_root, beans_path):
+        def mock_run_elprecompute(classpath, jsps_root, beans_path, extensions):
             return el_output
 
         with patch(
@@ -223,3 +223,31 @@ class TestElEngineGrafting:
                 call_graph_path=ws["cg"],
                 # no classpath
             )
+
+
+class TestExtensionsForwarding:
+    def test_extensions_reach_the_subprocess(self, tmp_path, monkeypatch):
+        captured: dict = {}
+
+        class _Done:
+            returncode = 0
+            stderr = b""
+
+        def fake_run(argv, **kwargs):
+            captured["argv"] = argv
+            pathlib.Path(argv[argv.index("--output") + 1]).write_text("{}")
+            return _Done()
+
+        monkeypatch.setattr(
+            "org.mojo.tools.j2ee.jspmap.jspmap._jbt_home", lambda: str(tmp_path)
+        )
+        monkeypatch.setattr(
+            "org.mojo.tools.j2ee.jspmap.jspmap.subprocess.run", fake_run
+        )
+        from org.mojo.tools.j2ee.jspmap.jspmap import _run_elprecompute
+
+        _run_elprecompute("app.jar", tmp_path, tmp_path / "beans.json", ["jspx", "tag"])
+
+        argv = captured["argv"]
+        assert "--extensions" in argv
+        assert argv[argv.index("--extensions") + 1] == "jspx,tag"

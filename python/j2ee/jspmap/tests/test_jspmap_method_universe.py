@@ -58,7 +58,7 @@ EL_OUTPUT = {
 
 
 def _mock_run(el_output=EL_OUTPUT):
-    def _fake(classpath, jsps_root, beans_path):
+    def _fake(classpath, jsps_root, beans_path, extensions):
         return el_output
 
     return patch(

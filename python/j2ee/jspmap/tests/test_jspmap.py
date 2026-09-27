@@ -74,7 +74,7 @@ def _mock_run(el_output=None):
     """Context manager: patch _run_elprecompute to return el_output."""
     output = el_output if el_output is not None else _DEFAULT_EL_OUTPUT
 
-    def _fake(classpath, jsps_root, beans_path):
+    def _fake(classpath, jsps_root, beans_path, extensions):
         return output
 
     return patch(

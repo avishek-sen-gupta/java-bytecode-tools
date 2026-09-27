@@ -28,7 +28,7 @@ def _view(jsp_dir, name, body):
 
 
 def _mock_run(el_output):
-    def _fake(classpath, jsps_root, beans_path):
+    def _fake(classpath, jsps_root, beans_path, extensions):
         return el_output
 
     return patch(

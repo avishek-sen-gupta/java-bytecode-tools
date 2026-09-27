@@ -41,13 +41,8 @@ public class GenericTypeResolver {
 
     if (returnType instanceof ParameterizedType pt && pt.getRawType() instanceof Class<?> raw) {
       Type[] args = pt.getActualTypeArguments();
-      if (Map.class.isAssignableFrom(raw) && args.length >= 2) return substitute(args[1], env);
-      if ((List.class.isAssignableFrom(raw)
-              || Set.class.isAssignableFrom(raw)
-              || Iterable.class.isAssignableFrom(raw))
-          && args.length >= 1) {
-        return substitute(args[0], env);
-      }
+      int index = elementArgumentIndex(raw);
+      if (index >= 0 && args.length > index) return substitute(args[index], env);
     }
 
     Class<?> erased = resolveReturnType(receiver, getter);
@@ -60,6 +55,21 @@ public class GenericTypeResolver {
    * may name another variable rather than a class -- {@code Middle<X> extends Base<X>} binds Base's
    * T to X -- and {@link #substitute} follows that chain, so nothing is resolved twice here.
    */
+  /**
+   * Which type argument carries the element: a Map's value, a collection's element, nothing
+   * otherwise. Shared with the class-file path, which reads the same rule off a Signature attribute
+   * -- one copy, because two copies of one rule is how a resolver starts contradicting itself.
+   */
+  static int elementArgumentIndex(Class<?> raw) {
+    if (Map.class.isAssignableFrom(raw)) return 1;
+    if (List.class.isAssignableFrom(raw)
+        || Set.class.isAssignableFrom(raw)
+        || Iterable.class.isAssignableFrom(raw)) {
+      return 0;
+    }
+    return -1;
+  }
+
   private static Map<TypeVariable<?>, Type> bindings(Class<?> receiver) {
     Map<TypeVariable<?>, Type> env = new HashMap<>();
     Deque<Class<?>> queue = new ArrayDeque<>();

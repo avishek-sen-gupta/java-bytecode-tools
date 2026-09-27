@@ -4,8 +4,11 @@ package org.mojo.tools.bytecode.el;
  * Reflection first, the class file when reflection cannot answer.
  *
  * <p>The whole fallback decision lives here, so nothing else has to know that two ways of asking
- * exist. A LinkageError means the JVM refused the member list: an Error rather than an Exception,
- * so it passes through any catch that was written for exceptions.
+ * exist. Two throwables mean the same thing. A LinkageError is the JVM refusing the member list,
+ * and it is an Error rather than an Exception, so it passes through any catch written for
+ * exceptions. A TypeNotPresentException is the same refusal reached through a generic signature:
+ * erasure lets the method itself link, so {@code List<SomeDto> getRows()} with the DTO jar absent
+ * throws only when the signature is read -- the commonest incomplete-classpath shape of all.
  */
 public final class RescuingType implements TypeModel {
 
@@ -31,7 +34,7 @@ public final class RescuingType implements TypeModel {
   public ResolvedMember member(String property) {
     try {
       return primary.member(property);
-    } catch (LinkageError e) {
+    } catch (LinkageError | TypeNotPresentException e) {
       rescued = true;
       return fallback.member(property);
     }

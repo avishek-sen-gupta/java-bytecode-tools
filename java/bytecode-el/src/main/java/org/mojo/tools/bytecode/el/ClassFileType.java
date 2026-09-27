@@ -44,6 +44,15 @@ public final class ClassFileType implements TypeModel {
     return new ClassFileType(binaryName, index);
   }
 
+  /**
+   * Whether the class file was found AND parsed. Byte-presence is not enough: a truncated file, or
+   * a major version ASM does not know, has bytes and answers nothing, and counting it as read would
+   * leave the one number meant to expose a broken classpath sitting at zero.
+   */
+  public static boolean isReadable(String binaryName, ClassFileIndex index) {
+    return new ClassFileType(binaryName, index).readable;
+  }
+
   private boolean read() {
     byte[] bytes = index.bytesFor(binaryName);
     if (bytes.length == 0) return false;
@@ -102,13 +111,18 @@ public final class ClassFileType implements TypeModel {
 
   private ResolvedMember memberIn(String property, Set<String> seen) {
     if (!readable || !seen.add(binaryName)) return ResolvedMember.NONE;
-    for (String candidate : candidateNames(property)) {
-      MethodEntry entry = noArgMethods.get(candidate);
-      if (entry != null) return resolve(candidate, entry);
-    }
+    String preferred = preferredCandidate(property);
+    if (!preferred.isEmpty()) return resolve(preferred, noArgMethods.get(preferred));
     for (String supertype : supertypes) {
-      if (providedByThePlatform(supertype)) continue;
-      ResolvedMember found = new ClassFileType(supertype, index).memberIn(property, seen);
+      // A platform supertype is not missing, but nor is it invisible: skipping it outright hid
+      // every member a bean inherits from the JDK, while still reporting a fully searched
+      // hierarchy -- which let NO_SUCH_MEMBER, the one fatal code, be claimed about a member that
+      // plainly exists. The platform can load it, so reflection answers for it.
+      Class<?> platform = platformClass(supertype);
+      ResolvedMember found =
+          platform != null
+              ? ReflectedType.of(platform).member(property)
+              : new ClassFileType(supertype, index).memberIn(property, seen);
       if (found.present()) return found;
     }
     return ResolvedMember.NONE;
@@ -117,7 +131,7 @@ public final class ClassFileType implements TypeModel {
   private boolean everySupertypeReadable(Set<String> seen) {
     if (!seen.add(binaryName)) return true;
     for (String supertype : supertypes) {
-      if (providedByThePlatform(supertype)) continue;
+      if (platformClass(supertype) != null) continue;
       ClassFileType parent = new ClassFileType(supertype, index);
       if (!parent.readable || !parent.everySupertypeReadable(seen)) return false;
     }
@@ -129,27 +143,49 @@ public final class ClassFileType implements TypeModel {
    * platform can load is not a missing one: treating it as missing would make every type
    * incomplete, and NO_SUCH_MEMBER could then never be claimed about anything.
    */
-  private static boolean providedByThePlatform(String binaryName) {
+  private static Class<?> platformClass(String binaryName) {
     try {
-      Class.forName(binaryName, false, ClassLoader.getPlatformClassLoader());
-      return true;
+      return Class.forName(binaryName, false, ClassLoader.getPlatformClassLoader());
     } catch (ClassNotFoundException | LinkageError e) {
-      return false;
+      return null;
     }
   }
 
-  /** The same get/is/bare-name rule the reflective path applies, so the two agree. */
-  private static List<String> candidateNames(String property) {
-    if (property.isEmpty()) return List.of();
+  private static final String BOOLEAN_DESCRIPTOR_RETURN = "()Z";
+
+  /**
+   * The same rule Introspector applies: a boolean's {@code isX} wins over {@code getX}, otherwise
+   * {@code getX} does, and a bare method name is the last resort. Getting this order wrong names a
+   * method the container never calls.
+   */
+  private String preferredCandidate(String property) {
+    if (property.isEmpty()) return "";
     String capitalised = Character.toUpperCase(property.charAt(0)) + property.substring(1);
-    return List.of("get" + capitalised, "is" + capitalised, property);
+    String getter = "get" + capitalised;
+    String booleanGetter = "is" + capitalised;
+    MethodEntry asBoolean = noArgMethods.get(booleanGetter);
+    if (asBoolean != null && asBoolean.descriptor().equals(BOOLEAN_DESCRIPTOR_RETURN)) {
+      return booleanGetter;
+    }
+    if (noArgMethods.containsKey(getter)) return getter;
+    if (asBoolean != null) return booleanGetter;
+    return noArgMethods.containsKey(property) ? property : "";
   }
 
   private ResolvedMember resolve(String methodName, MethodEntry entry) {
     Type returnType = Type.getReturnType(entry.descriptor());
     boolean isVoid = returnType.getSort() == Type.VOID;
-    String returnTypeName = isVoid ? VOID_RETURN : returnType.getClassName();
-    String elementTypeName = elementTypeOf(entry.signature());
+    boolean isArray = returnType.getSort() == Type.ARRAY;
+    // An array's name must read as Class.getName() does -- [Lcom.example.Foo; -- or the two paths
+    // emit two spellings of one type into a documented output field.
+    String returnTypeName =
+        isVoid
+            ? VOID_RETURN
+            : isArray ? returnType.getDescriptor().replace('/', '.') : returnType.getClassName();
+    String elementTypeName =
+        isArray
+            ? returnType.getElementType().getClassName()
+            : elementTypeOf(returnType, entry.signature());
     return new ResolvedMember(
         binaryName,
         methodName,
@@ -159,10 +195,20 @@ public final class ClassFileType implements TypeModel {
         elementTypeName.isEmpty() ? OpaqueType.UNKNOWN : ClassFileType.of(elementTypeName, index));
   }
 
-  /** The last type argument of a generic return type: List&lt;T&gt;'s T, Map&lt;K,V&gt;'s V. */
-  private static String elementTypeOf(String signature) {
+  /**
+   * The element type of a generic return type, chosen by the RAW type exactly as the reflective
+   * path chooses it. Only TOP-LEVEL arguments count: taking the last one at any depth made
+   * List&lt;Map&lt;String,Foo&gt;&gt; report Foo, and the walk then emitted an edge to a method no
+   * execution path reaches.
+   */
+  private static String elementTypeOf(Type rawReturnType, String signature) {
     if (signature == null) return "";
-    List<String> arguments = new ArrayList<>();
+    Class<?> raw = platformClass(rawReturnType.getClassName());
+    if (raw == null) return "";
+    int wanted = GenericTypeResolver.elementArgumentIndex(raw);
+    if (wanted < 0) return "";
+
+    List<String> topLevel = new ArrayList<>();
     new SignatureReader(signature)
         .accept(
             new SignatureVisitor(ASM_API) {
@@ -171,16 +217,22 @@ public final class ClassFileType implements TypeModel {
                 return new SignatureVisitor(ASM_API) {
                   @Override
                   public SignatureVisitor visitTypeArgument(char wildcard) {
+                    // One collector per argument, and it does not descend: ASM's default visitor
+                    // returns `this`, which is what flattened nested arguments into one list.
                     return new SignatureVisitor(ASM_API) {
+                      private boolean taken = false;
+
                       @Override
                       public void visitClassType(String name) {
-                        arguments.add(name.replace('/', '.'));
+                        if (taken) return;
+                        taken = true;
+                        topLevel.add(name.replace('/', '.'));
                       }
                     };
                   }
                 };
               }
             });
-    return arguments.isEmpty() ? "" : arguments.get(arguments.size() - 1);
+    return topLevel.size() > wanted ? topLevel.get(wanted) : "";
   }
 }

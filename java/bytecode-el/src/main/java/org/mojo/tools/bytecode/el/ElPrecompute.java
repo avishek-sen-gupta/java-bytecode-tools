@@ -100,7 +100,7 @@ public class ElPrecompute implements Runnable {
           // the classpath is the common case, and the bean's own method table is intact. Every
           // registered bean gets an entry either way, so one that cannot be read is never
           // mistaken for a name nobody registered.
-          if (index.contains(fqcn)) {
+          if (ClassFileType.isReadable(fqcn, index)) {
             beanClasses.put(beanName, fromFile);
             fromClassFile++;
           } else {

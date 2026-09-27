@@ -92,12 +92,12 @@ public class ELMethodResolver {
   private ChainWalk walkChain(Node valueNode) {
     try {
       return walkResolvedChain(valueNode);
-    } catch (LinkageError e) {
+    } catch (LinkageError | TypeNotPresentException e) {
       return ChainWalk.failed(UnresolvedReason.UNRESOLVABLE_CLASS, linkageDetail(e));
     }
   }
 
-  private static String linkageDetail(LinkageError e) {
+  private static String linkageDetail(Throwable e) {
     String absent = e.getMessage() == null ? "a dependency" : e.getMessage().replace('/', '.');
     return absent + " is not on the classpath";
   }

@@ -53,6 +53,34 @@ class RescuingTypeTest {
     assertEquals("getName", rescuing.member("name").name());
   }
 
+  /**
+   * A generic signature naming an absent type throws this rather than a LinkageError, because
+   * erasure means the method itself links fine. List&lt;SomeDto&gt; with the DTO jar missing is the
+   * commonest incomplete-classpath shape there is.
+   */
+  private static final class TypeNotPresent implements TypeModel {
+    @Override
+    public String name() {
+      return "com.example.Broken";
+    }
+
+    @Override
+    public ResolvedMember member(String property) {
+      throw new TypeNotPresentException("com.example.Absent", null);
+    }
+
+    @Override
+    public boolean complete() {
+      return true;
+    }
+  }
+
+  @Test
+  void aTypeNotPresentExceptionIsAnsweredByTheFallbackToo() {
+    TypeModel rescuing = RescuingType.of(new TypeNotPresent(), new Answering());
+    assertEquals("getName", rescuing.member("name").name());
+  }
+
   @Test
   void theFallbackIsNotConsultedWhenThePrimaryAnswers() {
     TypeModel neverCalled =

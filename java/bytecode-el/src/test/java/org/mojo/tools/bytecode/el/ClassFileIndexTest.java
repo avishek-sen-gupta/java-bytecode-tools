@@ -81,13 +81,27 @@ class ClassFileIndexTest {
     }
   }
 
-  // Review Focus #1
+  // Review Focus #1. Asking for "META-INF" proved nothing, because bytesFor appends .class and so
+  // looked up a name the jar never had. A directory entry that WOULD collide is the real case.
   @Test
   void aJarsDirectoriesAndResourcesAreIgnored(@TempDir Path tmp) throws IOException {
-    Path jar = jarContaining(tmp, "lib.jar", "com.example.Bar", FROM_JAR);
+    Path jar = tmp.resolve("lib.jar");
+    try (OutputStream out = Files.newOutputStream(jar);
+        JarOutputStream jos = new JarOutputStream(out)) {
+      jos.putNextEntry(new JarEntry("com/example/Collides.class/"));
+      jos.closeEntry();
+      jos.putNextEntry(new JarEntry("config.properties"));
+      jos.write("k=v".getBytes());
+      jos.closeEntry();
+      jos.putNextEntry(new JarEntry("com/example/Bar.class"));
+      jos.write(FROM_JAR);
+      jos.closeEntry();
+    }
     try (ClassFileIndex index = ClassFileIndex.over(jar.toString())) {
-      assertEquals(0, index.bytesFor("META-INF").length);
-      assertEquals(0, index.bytesFor("config").length);
+      assertEquals(
+          0,
+          index.bytesFor("com.example.Collides").length,
+          "a directory entry whose name matches the resource must not answer as a class");
       assertArrayEquals(FROM_JAR, index.bytesFor("com.example.Bar"));
     }
   }
@@ -96,6 +110,19 @@ class ClassFileIndexTest {
   void aClasspathEntryThatDoesNotExistIsSkipped(@TempDir Path tmp) throws IOException {
     Path dir = classInDirectory(tmp.resolve("classes"), "com.example.Foo", FROM_DIRECTORY);
     try (ClassFileIndex index = ClassFileIndex.over("/no/such/place:" + dir + ":")) {
+      assertArrayEquals(FROM_DIRECTORY, index.bytesFor("com.example.Foo"));
+    }
+  }
+
+  @Test
+  void aClasspathEntryThatIsNotAJarIsSkipped(@TempDir Path tmp) throws IOException {
+    // A WEB-INF classpath routinely carries a README or a truncated jar. buildBeanLoader always
+    // tolerated those because URLClassLoader resolves lazily; refusing them here would turn a run
+    // that used to work into no output at all.
+    Path notes = tmp.resolve("notes.txt");
+    Files.writeString(notes, "not a jar");
+    Path dir = classInDirectory(tmp.resolve("classes"), "com.example.Foo", FROM_DIRECTORY);
+    try (ClassFileIndex index = ClassFileIndex.over(notes + ":" + dir)) {
       assertArrayEquals(FROM_DIRECTORY, index.bytesFor("com.example.Foo"));
     }
   }

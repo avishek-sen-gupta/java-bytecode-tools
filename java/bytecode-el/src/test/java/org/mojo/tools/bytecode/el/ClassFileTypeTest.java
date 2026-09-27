@@ -29,6 +29,36 @@ class ClassFileTypeTest {
     public void act() {}
   }
 
+  /** Extends a JDK type: its members are reachable only through the platform loader. */
+  public static class PlatformHeir extends java.util.Date {
+    public String getOwn() {
+      return "";
+    }
+  }
+
+  public static class Shapes {
+    public List<java.util.Map<String, Row>> getListOfMaps() {
+      return List.of();
+    }
+
+    public java.util.Map<String, List<Row>> getMapOfLists() {
+      return java.util.Map.of();
+    }
+
+    public Row[] getArray() {
+      return null;
+    }
+
+    /** Introspector prefers isFlag for a boolean even though getFlag exists. */
+    public boolean isFlag() {
+      return true;
+    }
+
+    public boolean getFlag() {
+      return true;
+    }
+  }
+
   public static class CfBean extends CfBase implements Titled {
     public List<Row> getRows() {
       return List.of();
@@ -186,6 +216,77 @@ class ClassFileTypeTest {
       assertEquals(a.declaringClass(), b.declaringClass(), property);
       assertEquals(a.returnTypeName(), b.returnTypeName(), property);
       assertEquals(a.elementTypeName(), b.elementTypeName(), property);
+    }
+  }
+
+  // C1: a member inherited from a JDK supertype is reachable, and a hierarchy that was not fully
+  // searched must never let NO_SUCH_MEMBER -- the one fatal code -- be claimed.
+  @Test
+  void aMemberInheritedFromAPlatformSupertypeIsFound() throws IOException {
+    TypeModel heir = ClassFileType.of(PlatformHeir.class.getName(), testClasses());
+    assertTrue(heir.member("own").present());
+    assertEquals(
+        "getTime",
+        heir.member("time").name(),
+        "getTime is declared on java.util.Date, which only the platform loader has");
+  }
+
+  @Test
+  void aTypeWithAPlatformSupertypeIsStillComplete() throws IOException {
+    assertTrue(ClassFileType.of(PlatformHeir.class.getName(), testClasses()).complete());
+  }
+
+  // C2: only TOP-LEVEL type arguments count, and which one depends on the raw type.
+  @Test
+  void aNestedGenericReportsTheOuterElementType() throws IOException {
+    TypeModel shapes = ClassFileType.of(Shapes.class.getName(), testClasses());
+    assertEquals("java.util.Map", shapes.member("listOfMaps").elementTypeName());
+    assertEquals("java.util.List", shapes.member("mapOfLists").elementTypeName());
+  }
+
+  // I6: an array's element type is its component, and the type name matches what reflection emits.
+  @Test
+  void anArrayReportsItsComponentAndTheSameTypeNameAsReflection() throws IOException {
+    ResolvedMember fromFile =
+        ClassFileType.of(Shapes.class.getName(), testClasses()).member("array");
+    ResolvedMember reflected = ReflectedType.of(Shapes.class).member("array");
+    assertEquals(Row.class.getName(), fromFile.elementTypeName());
+    assertEquals(reflected.returnTypeName(), fromFile.returnTypeName());
+  }
+
+  // I5: Introspector prefers isX for a boolean; the two paths must bind the same method.
+  @Test
+  void aBooleanPrefersItsIsGetter() throws IOException {
+    assertEquals(
+        "isFlag", ClassFileType.of(Shapes.class.getName(), testClasses()).member("flag").name());
+  }
+
+  // The one fatal code was only ever asserted against a reflective registry. A class-file-backed
+  // bean must still be able to reach it, or nothing can ever be called a typo again.
+  @Test
+  void aClassFileBackedBeanStillReachesTheOneFatalCode() throws IOException {
+    ElResolution r =
+        new ELMethodResolver(
+                java.util.Map.of("bean", ClassFileType.of(CfBean.class.getName(), testClasses())))
+            .resolveChain("#{bean.definitelyNotThere}");
+    assertEquals(ElKind.UNRESOLVED, r.kind());
+    assertEquals(
+        UnresolvedReason.NO_SUCH_MEMBER,
+        r.reason(),
+        "the whole hierarchy was readable, so absence is a real absence");
+  }
+
+  @Test
+  void theTwoPathsAgreeOnTheShapesThatDiffer() throws IOException {
+    TypeModel reflected = ReflectedType.of(Shapes.class);
+    TypeModel fromFile = ClassFileType.of(Shapes.class.getName(), testClasses());
+    for (String property : List.of("listOfMaps", "mapOfLists", "array", "flag")) {
+      ResolvedMember a = reflected.member(property);
+      ResolvedMember b = fromFile.member(property);
+      assertEquals(a.name(), b.name(), property);
+      assertEquals(a.returnTypeName(), b.returnTypeName(), property);
+      assertEquals(a.elementTypeName(), b.elementTypeName(), property);
+      assertEquals(a.declaringClass(), b.declaringClass(), property);
     }
   }
 }

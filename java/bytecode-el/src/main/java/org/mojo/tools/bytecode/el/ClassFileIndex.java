@@ -52,7 +52,10 @@ public final class ClassFileIndex implements Closeable {
     @Override
     public byte[] bytesFor(String resource) {
       JarEntry entry = jar.getJarEntry(resource);
-      if (entry == null || entry.isDirectory()) return ABSENT;
+      // No isDirectory() check: getJarEntry resolves a colliding directory entry, and a directory
+      // has no content, so it already yields no bytes. A guard that cannot change an answer is one
+      // nothing can test.
+      if (entry == null) return ABSENT;
       try (InputStream in = jar.getInputStream(entry)) {
         return in.readAllBytes();
       } catch (IOException e) {
@@ -81,7 +84,14 @@ public final class ClassFileIndex implements Closeable {
       if (Files.isDirectory(path)) {
         sources.add(new Directory(path));
       } else if (Files.isRegularFile(path)) {
-        sources.add(new Archive(new JarFile(path.toFile())));
+        // A WEB-INF classpath routinely carries a README or a truncated jar, and the classloader
+        // this replaces tolerated both because it resolves lazily. Refusing them here would turn a
+        // run that used to work into no output at all.
+        try {
+          sources.add(new Archive(new JarFile(path.toFile())));
+        } catch (IOException notAJar) {
+          continue;
+        }
       }
     }
     return new ClassFileIndex(sources);

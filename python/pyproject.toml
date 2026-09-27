@@ -57,6 +57,7 @@ trace-fold = "org.mojo.tools.trace_fold:main"
 trace-narrate = "org.mojo.tools.trace_narrate:main"
 trace-md = "org.mojo.tools.trace_md:main"
 java-corpus-parse            = "org.mojo.tools.java_corpus_parse:main"
+page-map = "org.mojo.tools.j2ee.page_map:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

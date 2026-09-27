@@ -161,7 +161,7 @@ public class ElPrecompute implements Runnable {
               .toList());
 
       if (output != null) {
-        Files.createDirectories(output.getParent());
+        Files.createDirectories(outputParent(output));
         mapper.writeValue(output.toFile(), out);
         System.err.println("Output: " + output);
       } else {
@@ -194,6 +194,10 @@ public class ElPrecompute implements Runnable {
               "true_branch", s.trueBranch().stream().map(this::stepToMap).toList(),
               "false_branch", s.falseBranch().stream().map(this::stepToMap).toList());
     };
+  }
+
+  static Path outputParent(Path output) {
+    return output.toAbsolutePath().getParent();
   }
 
   private ClassLoader buildBeanLoader() {

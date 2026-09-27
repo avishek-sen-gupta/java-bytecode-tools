@@ -122,4 +122,18 @@ class ElPrecomputeTest {
         root.get("metadata").get("unresolved").asInt(),
         "conditional must not inflate unresolved");
   }
+
+  @Test
+  void outputParent_ofBareFilename_isTheWorkingDirectory() {
+    assertEquals(
+        Path.of("").toAbsolutePath(),
+        ElPrecompute.outputParent(Path.of("el.json")),
+        "a bare filename's parent is the working directory, not null");
+  }
+
+  @Test
+  void outputParent_ofNestedPath_isThatDirectory(@TempDir Path tmp) {
+    Path nested = tmp.resolve("a/b/el.json");
+    assertEquals(tmp.resolve("a/b"), ElPrecompute.outputParent(nested));
+  }
 }

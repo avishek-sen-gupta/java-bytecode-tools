@@ -58,7 +58,7 @@ class ELMethodResolverChainTest {
     assertEquals("void", step.returnType());
     assertNull(step.elementType());
     assertNotNull(r.terminal());
-    assertEquals("submit", r.terminal().getMethodName());
+    assertEquals("submit", r.terminal().methodName());
   }
 
   // --- VALUE: getter terminal ---
@@ -71,8 +71,8 @@ class ELMethodResolverChainTest {
     assertEquals("getName", step.getter());
     assertEquals("java.lang.String", step.returnType());
     assertNotNull(r.terminal());
-    assertEquals("getName", r.terminal().getMethodName());
-    assertEquals(OrderBean.class, r.terminal().getDeclaringClass());
+    assertEquals("getName", r.terminal().methodName());
+    assertEquals(OrderBean.class.getName(), r.terminal().declaringClass());
   }
 
   // --- VALUE: deep chain (two property steps) ---
@@ -89,8 +89,8 @@ class ELMethodResolverChainTest {
     assertEquals("getDescription", second.getter());
     assertEquals(OrderItem.class.getName(), second.declaringClass());
     assertNotNull(r.terminal());
-    assertEquals("getDescription", r.terminal().getMethodName());
-    assertEquals(OrderItem.class, r.terminal().getDeclaringClass());
+    assertEquals("getDescription", r.terminal().methodName());
+    assertEquals(OrderItem.class.getName(), r.terminal().declaringClass());
   }
 
   // --- VALUE: bracket step (List<OrderItem>[0].description) ---
@@ -178,5 +178,17 @@ class ELMethodResolverChainTest {
     assertEquals(3, r.chain().size());
     var idx = assertInstanceOf(IndexStep.class, r.chain().get(1));
     assertEquals(OrderItem.class.getName(), idx.resolvedType());
+  }
+
+  @Test
+  void bracketTerminal_resolvesToTheCollectionGetter() {
+    ElResolution r = resolver(reg()).resolveChain("#{orderBean.items[0]}");
+    assertEquals(ElKind.VALUE, r.kind());
+    assertEquals(2, r.chain().size());
+    assertEquals(
+        OrderBean.class.getName(),
+        r.terminal().declaringClass(),
+        "a chain ending in [i] terminates on the collection getter, not on null");
+    assertEquals("getItems", r.terminal().methodName());
   }
 }

@@ -5,8 +5,8 @@ import java.util.List;
 public record ElResolution(
     ElKind kind,
     List<ChainStep> chain,
-    ELMethodResolver.ResolvedMethod terminal,
-    String reason // non-null only when kind == UNRESOLVED
+    Terminal terminal, // null only for CONDITIONAL and UNRESOLVED
+    String reason // empty unless kind == UNRESOLVED
     ) {
   public static ElResolution unresolved(String reason) {
     return new ElResolution(ElKind.UNRESOLVED, List.of(), null, reason);

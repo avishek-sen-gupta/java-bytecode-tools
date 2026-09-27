@@ -116,12 +116,12 @@ public class ElPrecompute implements Runnable {
           entry.put(
               "terminal",
               Map.of(
-                  "declaring_class", r.terminal().getDeclaringClass().getName(),
-                  "method_name", r.terminal().getMethodName()));
+                  "declaring_class", r.terminal().declaringClass(),
+                  "method_name", r.terminal().methodName()));
         } else {
           entry.put("terminal", null);
         }
-        if (r.reason() != null) entry.put("reason", r.reason());
+        if (!r.reason().isEmpty()) entry.put("reason", r.reason());
         resolutions.put(expr, entry);
         if (r.kind() == ElKind.CONDITIONAL) conditionalCount++;
         else if (r.kind() != ElKind.UNRESOLVED) resolvedCount++;

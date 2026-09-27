@@ -120,7 +120,8 @@ public class ELMethodResolver {
       return ElResolution.unresolved("parse error: " + e.getMessage());
     }
 
-    // Handle AstChoice (ternary) at the top level
+    // A ternary is classified as a whole and its branches carry their own chains, so this must be
+    // tested before the terminal derivation below, which assumes a plain property chain.
     if (ast.jjtGetNumChildren() > 0) {
       Node wrapped = ast.jjtGetChild(0);
       if (wrapped instanceof AstDeferredExpression || wrapped instanceof AstDynamicExpression) {
@@ -130,23 +131,35 @@ public class ELMethodResolver {
       }
     }
 
-    // Walk the AstValue chain
     Node valueNode = extractAstValue(ast);
     if (valueNode == null) return ElResolution.unresolved("not a value expression");
 
+    ChainWalk walk = walkChain(valueNode);
+    if (!walk.succeeded()) {
+      return ElResolution.unresolved(
+          walk.detail().isEmpty() ? walk.reason() : walk.reason() + ": " + walk.detail());
+    }
+
+    PropertyStep last = lastPropertyStep(walk.steps());
+    Terminal terminal = new Terminal(last.declaringClass(), last.getter());
+    return new ElResolution(kindOf(last, hasIndexStep(walk.steps())), walk.steps(), terminal, "");
+  }
+
+  /** Walks one AstValue chain. The single walker: conditional branches use it too. */
+  private ChainWalk walkChain(Node valueNode) {
     int childCount = valueNode.jjtGetNumChildren();
-    if (childCount < 1) return ElResolution.unresolved("empty expression");
+    if (childCount < 1) return ChainWalk.failed("empty expression", "");
 
     Node first = valueNode.jjtGetChild(0);
-    if (!(first instanceof AstIdentifier))
-      return ElResolution.unresolved("does not start with identifier");
+    if (!(first instanceof AstIdentifier)) {
+      return ChainWalk.failed("does not start with identifier", "");
+    }
 
     String beanName = first.getImage();
     Class<?> currentType = beanRegistry.get(beanName);
-    if (currentType == null) return ElResolution.unresolved("unknown bean: " + beanName);
+    if (currentType == null) return ChainWalk.failed("unknown bean", beanName);
 
     List<ChainStep> steps = new ArrayList<>();
-    boolean hasBracket = false;
     String lastPropertyName = null;
     Class<?> lastPropertyOwner = null;
 
@@ -155,35 +168,29 @@ public class ELMethodResolver {
       if (suffix instanceof AstDotSuffix) {
         String prop = suffix.getImage();
         Class<?> owner = currentType;
-        Method readMethod = findMethod(currentType, prop);
+        Method readMethod = findMethod(owner, prop);
         if (readMethod == null) {
-          return ElResolution.unresolved(
-              "no getter or method for '" + prop + "' on " + currentType.getName());
+          return ChainWalk.failed("no such member", prop + " on " + owner.getName());
         }
         Class<?> returnType = GenericTypeResolver.resolveReturnType(owner, readMethod);
-        String elementType = resolveElementTypeName(owner, readMethod);
         steps.add(
             new PropertyStep(
                 prop,
                 owner.getName(),
                 readMethod.getName(),
-                returnType == void.class ? "void" : returnType.getName(),
-                elementType));
+                readMethod.getReturnType() == void.class ? "void" : returnType.getName(),
+                resolveElementTypeName(owner, readMethod)));
         lastPropertyName = prop;
         lastPropertyOwner = owner;
         currentType = returnType;
       } else if (suffix instanceof AstBracketSuffix) {
-        hasBracket = true;
-        Class<?> elementClass = null;
-        if (lastPropertyName != null && lastPropertyOwner != null) {
-          Method m = findMethod(lastPropertyOwner, lastPropertyName);
-          if (m != null) {
-            elementClass = GenericTypeResolver.resolveElementType(lastPropertyOwner, m);
-          }
-        }
+        Class<?> elementClass =
+            lastPropertyName == null
+                ? null
+                : GenericTypeResolver.resolveElementType(
+                    lastPropertyOwner, findMethod(lastPropertyOwner, lastPropertyName));
         if (elementClass == null) {
-          return ElResolution.unresolved(
-              "cannot resolve element type after [i] on " + currentType.getName());
+          return ChainWalk.failed("unresolvable index", currentType.getName());
         }
         steps.add(new IndexStep(elementClass.getName()));
         currentType = elementClass;
@@ -192,31 +199,35 @@ public class ELMethodResolver {
       }
     }
 
-    if (steps.isEmpty()) return ElResolution.unresolved("no chain steps resolved");
+    return steps.isEmpty()
+        ? ChainWalk.failed("no member referenced", beanName)
+        : ChainWalk.ok(steps);
+  }
 
-    // Determine terminal and kind
-    PropertyStep last = null;
-    for (int i = steps.size() - 1; i >= 0; i--) {
-      if (steps.get(i) instanceof PropertyStep ps) {
-        last = ps;
-        break;
-      }
+  /**
+   * An IndexStep is only ever appended after a PropertyStep, so a non-empty chain always contains
+   * one and the terminal is never absent.
+   */
+  private static PropertyStep lastPropertyStep(List<ChainStep> steps) {
+    return steps.stream()
+        .filter(PropertyStep.class::isInstance)
+        .map(PropertyStep.class::cast)
+        .reduce((first, second) -> second)
+        .orElseThrow(
+            () -> new IllegalStateException("a non-empty chain always has a property step"));
+  }
+
+  private static boolean hasIndexStep(List<ChainStep> steps) {
+    return steps.stream().anyMatch(IndexStep.class::isInstance);
+  }
+
+  private static ElKind kindOf(PropertyStep terminal, boolean hasIndex) {
+    if (hasIndex) return ElKind.VALUE;
+    if ("void".equals(terminal.returnType())) return ElKind.ACTION;
+    if (terminal.getter().startsWith("get") || terminal.getter().startsWith("is")) {
+      return ElKind.VALUE;
     }
-    if (last == null) return ElResolution.unresolved("chain ends in non-property step");
-
-    ResolvedMethod terminal = new ResolvedMethod(lastPropertyOwner, last.getter());
-    ElKind kind;
-    if (hasBracket) {
-      kind = ElKind.VALUE;
-    } else if ("void".equals(last.returnType())) {
-      kind = ElKind.ACTION;
-    } else if (last.getter().startsWith("get") || last.getter().startsWith("is")) {
-      kind = ElKind.VALUE;
-    } else {
-      kind = ElKind.AMBIGUOUS;
-    }
-
-    return new ElResolution(kind, steps, terminal, null);
+    return ElKind.AMBIGUOUS;
   }
 
   private ElResolution resolveConditional(Node choiceNode) {
@@ -227,13 +238,13 @@ public class ELMethodResolver {
     List<ChainStep> trueSteps = resolveBranch(choiceNode.jjtGetChild(1));
     List<ChainStep> falseSteps = resolveBranch(choiceNode.jjtGetChild(2));
     List<ChainStep> chain = List.of(new ConditionalStep(trueSteps, falseSteps));
-    return new ElResolution(ElKind.CONDITIONAL, chain, null, null);
+    return new ElResolution(ElKind.CONDITIONAL, chain, null, "");
   }
 
   private List<ChainStep> resolveBranch(Node node) {
     Node value = node instanceof AstValue ? node : extractValueFromNode(node);
     if (value == null) return List.of();
-    return walkValue(value);
+    return walkChain(value).steps();
   }
 
   private Node extractValueFromNode(Node node) {
@@ -244,53 +255,6 @@ public class ELMethodResolver {
       if (found != null) return found;
     }
     return null;
-  }
-
-  private List<ChainStep> walkValue(Node valueNode) {
-    int childCount = valueNode.jjtGetNumChildren();
-    if (childCount < 1) return List.of();
-    Node first = valueNode.jjtGetChild(0);
-    if (!(first instanceof AstIdentifier)) return List.of();
-    String beanName = first.getImage();
-    Class<?> currentType = beanRegistry.get(beanName);
-    if (currentType == null) return List.of();
-    List<ChainStep> steps = new ArrayList<>();
-    Class<?> lastOwner = null;
-    String lastProp = null;
-    for (int i = 1; i < childCount; i++) {
-      Node suffix = valueNode.jjtGetChild(i);
-      if (suffix instanceof AstDotSuffix) {
-        String prop = suffix.getImage();
-        Method m = findMethod(currentType, prop);
-        if (m == null) return steps;
-        Class<?> ret = GenericTypeResolver.resolveReturnType(currentType, m);
-        String elType = resolveElementTypeName(currentType, m);
-        steps.add(
-            new PropertyStep(
-                prop,
-                currentType.getName(),
-                m.getName(),
-                ret == void.class ? "void" : ret.getName(),
-                elType));
-        lastOwner = currentType;
-        lastProp = prop;
-        currentType = ret;
-      } else if (suffix instanceof AstBracketSuffix) {
-        if (lastProp != null && lastOwner != null) {
-          Method mth = findMethod(lastOwner, lastProp);
-          if (mth != null) {
-            Class<?> el = GenericTypeResolver.resolveElementType(lastOwner, mth);
-            if (el != null) {
-              steps.add(new IndexStep(el.getName()));
-              currentType = el;
-            }
-          }
-        }
-        lastOwner = null;
-        lastProp = null;
-      }
-    }
-    return steps;
   }
 
   private PropertyDescriptor findProperty(Class<?> clazz, String name) {

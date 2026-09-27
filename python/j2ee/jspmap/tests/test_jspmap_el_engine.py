@@ -1,6 +1,7 @@
 """Tests for jspmap driven by ElPrecompute JSON instead of classify_el."""
 
 import json
+import logging
 import pathlib
 from unittest.mock import patch
 
@@ -181,8 +182,10 @@ class TestElEngineGrafting:
 
     def test_classpath_required(self, tmp_path):
         ws = _make_workspace(tmp_path)
+        # Omitting classpath is the point: pyright now catches it at author time, and this
+        # asserts it still fails loudly for an untyped caller.
         with pytest.raises((ValueError, TypeError)):
-            run(
+            run(  # pyright: ignore[reportCallIssue]
                 jsps=ws["jsp_dir"],
                 bean_registry=ws["registry"],
                 call_graph_path=ws["cg"],
@@ -423,3 +426,36 @@ CONDITIONAL_OUTPUT = {
     ],
     "metadata": {},
 }
+
+
+class TestAmbiguityIsLogged:
+    def test_ambiguous_kind_is_logged(self, tmp_path, caplog):
+        ws = _make_workspace(tmp_path)
+        el = {
+            "resolutions": {
+                "#{orderBean.submitNow}": {
+                    "kind": "ambiguous",
+                    "unresolved_reason": "none",
+                    "chain": [],
+                    "terminal": {
+                        "declaring_class": "com.example.web.OrderBean",
+                        "method_name": "submitNow",
+                    },
+                }
+            },
+            "occurrences": [
+                {"file": "a.xhtml", "expression": "#{orderBean.submitNow}"}
+            ],
+            "metadata": {},
+        }
+        cg = {
+            "callees": {
+                "<com.example.web.OrderBean: java.lang.String submitNow()>": []
+            },
+            "callsites": {},
+            "methodLines": {},
+        }
+        ws["cg"].write_text(json.dumps(cg))
+        with caplog.at_level(logging.WARNING):
+            _run_with_mock_elprecompute(ws, el)
+        assert any("ambiguous" in r.message.lower() for r in caplog.records)

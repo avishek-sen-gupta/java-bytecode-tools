@@ -436,8 +436,10 @@ class TestGetterResolution:
 
 class TestNoRegistry:
     def test_no_bean_registry_raises(self, workspace):
+        # Omitting bean_registry is the point: pyright now catches it at author time, and this
+        # asserts it still fails loudly for an untyped caller.
         with pytest.raises((ValueError, TypeError)):
-            run(
+            run(  # pyright: ignore[reportCallIssue]
                 jsps=workspace["jsp_dir"],
                 call_graph_path=workspace["cg"],
                 classpath="app.jar",

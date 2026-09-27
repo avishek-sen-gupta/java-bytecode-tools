@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from enum import Enum
 from collections.abc import Mapping
 from pathlib import Path
@@ -248,6 +249,11 @@ _BY_CODE = {r.value: r for r in UnresolvedReason}
 # fix -- dataTable var aliases above all -- so making them fatal would abort every real run.
 _FATAL_REASONS = frozenset({UnresolvedReason.NO_SUCH_MEMBER})
 
+_ON_UNRESOLVED_ERROR = "error"
+_ON_UNRESOLVED_SKIP = "skip"
+_KIND_ACTION = "action"
+_KIND_AMBIGUOUS = "ambiguous"
+
 _STEP_CONDITIONAL = "conditional"
 _KIND_CONDITIONAL = "conditional"
 _KIND_UNRESOLVED = "unresolved"
@@ -283,22 +289,33 @@ def _terminals(resolution: dict) -> tuple[tuple[str, str, str], ...]:
     return ((kind, terminal["declaring_class"], terminal["method_name"]),)
 
 
+@dataclass(frozen=True)
+class GraftContext:
+    """Everything the grafting pass reads and never writes.
+
+    The accumulators -- nodes, calls, visited, unresolved -- stay separate arguments, because they
+    are the imperative shell and bundling them here would hide that they get mutated.
+    """
+
+    call_graph: dict
+    methods: frozenset
+    callsites: CallSites
+    method_lines: dict
+    cg_data: Mapping
+    pattern: re.Pattern
+    on_unresolved: str
+
+
 def _graft_terminal(
     el_key: str,
     kind: str,
     declaring_class: str,
     method_name: str,
-    call_graph: dict,
-    methods: frozenset,
-    callsites: CallSites,
-    method_lines: dict,
-    cg_data: Mapping,
-    pat: re.Pattern,
+    ctx: GraftContext,
     nodes: dict,
     calls: list,
     visited: set,
     unresolved_exprs: list,
-    on_unresolved: str,
     file_path: str,
     expr: str,
 ) -> None:
@@ -308,14 +325,14 @@ def _graft_terminal(
     # expression never reaches.
     suffix = f" {method_name}()>"
     matching = sorted(
-        sig for sig in methods if sig.startswith(prefix) and sig.endswith(suffix)
+        sig for sig in ctx.methods if sig.startswith(prefix) and sig.endswith(suffix)
     )
 
     if not matching:
         msg = f"could not resolve '{declaring_class}.{method_name}' against this call graph"
-        if on_unresolved == "error":
+        if ctx.on_unresolved == _ON_UNRESOLVED_ERROR:
             _assert_resolvable_on_seeded(
-                cg_data, file_path, expr, declaring_class, method_name
+                ctx.cg_data, file_path, expr, declaring_class, method_name
             )
         unresolved_exprs.append(
             {
@@ -339,18 +356,27 @@ def _graft_terminal(
             {"from": el_key, "to": sig, "edge_info": {"edge_type": "method_call"}}
         )
 
-        if kind in ("action", "ambiguous") and sig not in visited:
-            assert_can_answer(cg_data, sig)
+        if kind == _KIND_AMBIGUOUS:
+            log.warning(
+                "ambiguous EL binding %s in %s: %s.%s is neither void nor a getter, "
+                "grafting it as both an action and a value",
+                expr,
+                file_path,
+                declaring_class,
+                method_name,
+            )
+        if kind in (_KIND_ACTION, _KIND_AMBIGUOUS) and sig not in visited:
+            assert_can_answer(ctx.cg_data, sig)
             _calltree_build_graph(
                 sig,
-                call_graph,
-                pat,
+                ctx.call_graph,
+                ctx.pattern,
                 set(),
                 visited,
                 nodes,
                 calls,
-                callsites,
-                method_lines,
+                ctx.callsites,
+                ctx.method_lines,
                 "",
                 0,
                 {"visited": 0, "max_depth": 0},
@@ -360,17 +386,11 @@ def _graft_terminal(
 def _graft_occurrence(
     occ: dict,
     resolutions: dict,
-    call_graph: dict,
-    methods: frozenset,
-    callsites: CallSites,
-    method_lines: dict,
-    cg_data: Mapping,
-    pat: re.Pattern,
+    ctx: GraftContext,
     nodes: dict,
     calls: list,
     visited: set,
     unresolved_exprs: list,
-    on_unresolved: str,
 ) -> None:
     file_path = occ["file"]
     expr = occ["expression"]
@@ -394,7 +414,7 @@ def _graft_occurrence(
     if kind == _KIND_UNRESOLVED:
         reason_code = UnresolvedReason.of(resolution.get("unresolved_reason", ""))
         reason = resolution.get("reason", "")
-        if on_unresolved == "error" and reason_code in _FATAL_REASONS:
+        if ctx.on_unresolved == _ON_UNRESOLVED_ERROR and reason_code in _FATAL_REASONS:
             raise ValueError(
                 f"could not resolve '{expr}' in {file_path} "
                 f"[{reason_code.value}]: {reason}"
@@ -416,17 +436,11 @@ def _graft_occurrence(
             terminal_kind,
             declaring_class,
             method_name,
-            call_graph,
-            methods,
-            callsites,
-            method_lines,
-            cg_data,
-            pat,
+            ctx,
             nodes,
             calls,
             visited,
             unresolved_exprs,
-            on_unresolved,
             file_path,
             expr,
         )
@@ -435,13 +449,13 @@ def _graft_occurrence(
 def run(
     jsps: Path,
     call_graph_path: Path,
-    bean_registry: Path | None = None,
-    classpath: str | None = None,
+    bean_registry: Path,
+    classpath: str,
     pattern: str = ".",
-    extensions: list[str] = _DEFAULT_EXTENSIONS,
+    extensions: tuple[str, ...] = (),
     jsp_filter: str = "",
     recurse: bool = False,
-    on_unresolved: str = "error",
+    on_unresolved: str = _ON_UNRESOLVED_ERROR,
     unresolved_output: Path | None = None,
 ) -> dict:
     """Core pipeline. Returns flat {nodes, calls, metadata} graph.
@@ -454,11 +468,7 @@ def run(
 
     `unresolved_output`, when given, is a path to write the EL expressions that were unresolved.
     """
-    if bean_registry is None:
-        raise ValueError("--bean-registry is required")
-    if classpath is None:
-        raise ValueError("--classpath is required")
-    if on_unresolved not in ("error", "skip"):
+    if on_unresolved not in (_ON_UNRESOLVED_ERROR, _ON_UNRESOLVED_SKIP):
         raise ValueError(
             f"on_unresolved must be 'error' or 'skip', got {on_unresolved!r}"
         )
@@ -480,7 +490,9 @@ def run(
     )
 
     log.info("Running ElPrecompute via Java...")
-    el_data = _run_elprecompute(classpath, jsps, bean_registry, extensions)
+    el_data = _run_elprecompute(
+        classpath, jsps, bean_registry, list(extensions) or _DEFAULT_EXTENSIONS
+    )
     resolutions = el_data.get("resolutions", {})
     occurrences = el_data.get("occurrences", [])
     log.info(
@@ -525,22 +537,20 @@ def run(
     visited: set[str] = set()
     unresolved_exprs: list[dict] = []
 
+    ctx = GraftContext(
+        call_graph=call_graph,
+        methods=methods,
+        callsites=callsites,
+        method_lines=method_lines,
+        cg_data=cg_data,
+        pattern=pat,
+        on_unresolved=on_unresolved,
+    )
+
     log.info("Grafting %d occurrences...", len(occurrences))
     for occ in occurrences:
         _graft_occurrence(
-            occ,
-            resolutions,
-            call_graph,
-            methods,
-            callsites,
-            method_lines,
-            cg_data,
-            pat,
-            nodes,
-            calls,
-            visited,
-            unresolved_exprs,
-            on_unresolved,
+            occ, resolutions, ctx, nodes, calls, visited, unresolved_exprs
         )
 
     # The population sits beside the counts: "0 unresolved" means nothing without it.
@@ -660,7 +670,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
     args = parser.parse_args()
 
-    exts = [e.strip() for e in args.extensions.split(",")]
+    exts = tuple(e.strip() for e in args.extensions.split(","))
     try:
         result = run(
             jsps=args.jsp_dir,

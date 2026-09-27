@@ -181,7 +181,7 @@ Maps JSP EL actions through the call graph using a UnifiedBeans registry. Emits 
 | `--pattern <regex>` | no | Restrict Java call graph traversal to this pattern (default: `.` = all) |
 | `--jsp-filter <path>` | no | Analyze only this JSP (relative to `--jsp-dir`) |
 | `--recurse` | no | Follow transitive `<jsp:include>` from `--jsp-filter` |
-| `--extensions <list>` | no | Comma-separated file extensions (default: `jsp,jspf,xhtml`). Bare extensions, matched case-insensitively; a leading dot is ignored, so `.JSP` and `jsp` both work. |
+| `--extensions <list>` | no | Comma-separated extension patterns (default: `jsp,jspf,xhtml`). Each is a **regex** matched against the whole text after a filename's last dot, case-insensitively — `jspx?` covers `.jsp` and `.jspx`. A leading dot is stripped, so `.JSP` works; a pattern meant to begin with the any-character `.` is therefore rejected as invalid rather than quietly matching nothing. A pattern cannot contain a comma, which is the separator. An empty or all-blank value is **refused**, since scanning for no extensions is indistinguishable from an empty directory. |
 | `--on-unresolved <error\|skip>` | no | Default `error`, which aborts **only** on the causes a person can act on — see the table in [Unresolved EL](#unresolved-el). `skip` records everything and never aborts. |
 | `--unresolved-output <file>` | no | Write every unresolved EL binding, with its `reason_code`, to this file as well as to `metadata`. See [Unresolved EL](#unresolved-el). |
 | `--output <file>` | no | Write flat graph JSON to file (writes stdout if omitted) |

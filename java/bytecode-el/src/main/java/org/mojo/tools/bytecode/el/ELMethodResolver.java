@@ -100,8 +100,10 @@ public class ELMethodResolver {
     if (currentType == null) return ChainWalk.failed(UnresolvedReason.UNKNOWN_BEAN, beanName);
 
     List<ChainStep> steps = new ArrayList<>();
-    String lastPropertyName = null;
-    Class<?> lastPropertyOwner = null;
+    // The getter the previous dot step resolved, carried so the bracket step does not look the same
+    // method up again, with the receiver its type bindings come from.
+    Method lastGetter = null;
+    Class<?> lastReceiver = null;
 
     for (int i = 1; i < childCount; i++) {
       Node suffix = valueNode.jjtGetChild(i);
@@ -133,20 +135,16 @@ public class ELMethodResolver {
                 readMethod.getName(),
                 readMethod.getReturnType() == void.class ? "void" : returnType.getName(),
                 resolveElementTypeName(owner, readMethod)));
-        lastPropertyName = prop;
-        lastPropertyOwner = owner;
+        lastGetter = readMethod;
+        lastReceiver = owner;
         currentType = returnType;
       } else if (suffix instanceof AstBracketSuffix) {
-        Class<?> elementClass =
-            lastPropertyName == null
-                ? null
-                : GenericTypeResolver.resolveElementType(
-                    lastPropertyOwner, findMethod(lastPropertyOwner, lastPropertyName));
-        if (lastPropertyName == null) {
+        if (lastGetter == null) {
           // Subscripting the bean itself, #{bean['k']}: no member is named, so there is no Java
           // method to bind. Saying that is more use than blaming the element type.
           return ChainWalk.failed(UnresolvedReason.NO_MEMBER_REFERENCED, beanName);
         }
+        Class<?> elementClass = GenericTypeResolver.resolveElementType(lastReceiver, lastGetter);
         if (elementClass == null) {
           // A TRAILING index does not need the element type. Nothing follows it, so the only method
           // the container invokes is the collection getter already in the chain -- discarding a
@@ -163,8 +161,8 @@ public class ELMethodResolver {
         }
         steps.add(new IndexStep(elementClass.getName()));
         currentType = elementClass;
-        lastPropertyName = null;
-        lastPropertyOwner = null;
+        lastGetter = null;
+        lastReceiver = null;
       }
     }
 

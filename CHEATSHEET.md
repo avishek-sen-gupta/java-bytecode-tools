@@ -684,7 +684,7 @@ $UV jspmap \
   --output admin-orders.json
 ```
 
-Allow `.jspx` too:
+Allow `.jspx` too — each value is a regex over the extension, so one pattern covers both:
 
 ```bash
 $UV jspmap \
@@ -692,7 +692,7 @@ $UV jspmap \
   --call-graph callgraph.json \
   --classpath "$CP" \
   --jsp-dir /path/to/jsps \
-  --extensions jsp,jspf,xhtml,jspx \
+  --extensions 'jspx?,jspf,xhtml' \
   --output jspmap.json
 ```
 

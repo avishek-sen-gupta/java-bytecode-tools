@@ -740,7 +740,10 @@ def main() -> None:
     parser.add_argument(
         "--extensions",
         default="jsp,jspf,xhtml",
-        help="Comma-separated file extensions (default: jsp,jspf,xhtml)",
+        help="Comma-separated file extensions to scan (default: jsp,jspf,xhtml). Each value is a "
+        "regex matched against the whole extension, case-insensitively, so 'jspx?' covers .jsp and "
+        ".jspx; a leading dot is ignored. An empty value is refused rather than silently scanning "
+        "nothing. A pattern cannot contain a comma, which is the separator.",
     )
     parser.add_argument(
         "--jsp-filter",

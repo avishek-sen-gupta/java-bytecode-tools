@@ -69,4 +69,57 @@ class JspElScannerTest {
         Set.of("#{bean.one}", "#{bean.two}"),
         found.stream().map(ScannedExpression::expression).collect(Collectors.toSet()));
   }
+
+  private Set<String> expressionsIn(Path views, Set<String> extensions) throws IOException {
+    return new JspElScanner(extensions)
+        .scanWithProvenance(views).stream()
+            .map(ScannedExpression::expression)
+            .collect(Collectors.toSet());
+  }
+
+  private Path threeViews(Path tmp) throws IOException {
+    Path views = tmp.resolve("views");
+    Files.createDirectories(views);
+    Files.writeString(views.resolve("a.jsp"), "#{bean.one}");
+    Files.writeString(views.resolve("b.jspx"), "#{bean.two}");
+    Files.writeString(views.resolve("c.xhtml"), "#{bean.three}");
+    Files.writeString(views.resolve("d.myjsp"), "#{bean.four}");
+    return views;
+  }
+
+  @Test
+  void anEmptyExtensionSetIsRejected() {
+    assertThrows(IllegalArgumentException.class, () -> new JspElScanner(Set.of()));
+  }
+
+  @Test
+  void aBlankExtensionIsRejected() {
+    assertThrows(IllegalArgumentException.class, () -> new JspElScanner(Set.of("")));
+    assertThrows(IllegalArgumentException.class, () -> new JspElScanner(Set.of("   ")));
+    assertThrows(IllegalArgumentException.class, () -> new JspElScanner(Set.of(".")));
+  }
+
+  @Test
+  void anExtensionMayBeARegex(@TempDir Path tmp) throws IOException {
+    Path views = threeViews(tmp);
+    assertEquals(
+        Set.of("#{bean.one}", "#{bean.two}"),
+        expressionsIn(views, Set.of("jspx?")),
+        "jspx? covers both .jsp and .jspx");
+    assertEquals(Set.of("#{bean.one}", "#{bean.three}"), expressionsIn(views, Set.of("jsp|xhtml")));
+  }
+
+  @Test
+  void anExtensionIsMatchedWholeNotAsASubstring(@TempDir Path tmp) throws IOException {
+    Path views = threeViews(tmp);
+    assertEquals(
+        Set.of("#{bean.one}"),
+        expressionsIn(views, Set.of("jsp")),
+        "d.myjsp must not match: the pattern is anchored to the whole extension");
+  }
+
+  @Test
+  void anInvalidRegexIsRejectedLoudly() {
+    assertThrows(IllegalArgumentException.class, () -> new JspElScanner(Set.of("*tag")));
+  }
 }

@@ -81,12 +81,14 @@ public class ElPrecompute implements Runnable {
 
       // 2. Load bean classes via URLClassLoader so application JARs are visible
       ClassLoader beanLoader = buildBeanLoader();
-      Map<String, Class<?>> beanClasses = new LinkedHashMap<>();
+      Map<String, TypeModel> beanClasses = new LinkedHashMap<>();
       int loadFailures = 0;
-      for (var e : beanFqcns.entrySet()) {
+      for (var registration : beanFqcns.entrySet()) {
+        String beanName = registration.getKey();
+        String fqcn = registration.getValue();
         try {
-          beanClasses.put(e.getKey(), Class.forName(e.getValue(), true, beanLoader));
-        } catch (ClassNotFoundException | NoClassDefFoundError | ExceptionInInitializerError ex) {
+          beanClasses.put(beanName, ReflectedType.of(Class.forName(fqcn, true, beanLoader)));
+        } catch (ClassNotFoundException | LinkageError ex) {
           loadFailures++;
         }
       }

@@ -38,12 +38,12 @@ class ELMethodResolverChainTest {
     public void delete() {}
   }
 
-  private ELMethodResolver resolver(Map<String, Class<?>> registry) {
+  private ELMethodResolver resolver(Map<String, TypeModel> registry) {
     return new ELMethodResolver(registry);
   }
 
-  private Map<String, Class<?>> reg() {
-    return Map.of("orderBean", OrderBean.class);
+  private Map<String, TypeModel> reg() {
+    return Map.of("orderBean", ReflectedType.of(OrderBean.class));
   }
 
   // --- ACTION: void terminal ---
@@ -173,7 +173,7 @@ class ELMethodResolverChainTest {
   @Test
   void bracket_withALiteralKey_resolvesTheMapValueType() {
     ElResolution r =
-        new ELMethodResolver(Map.of("mapBean", MapBean.class))
+        new ELMethodResolver(Map.of("mapBean", ReflectedType.of(MapBean.class)))
             .resolveChain("#{mapBean.index['k'].description}");
     assertEquals(ElKind.VALUE, r.kind());
     assertEquals(3, r.chain().size());
@@ -215,8 +215,8 @@ class ELMethodResolverChainTest {
     }
   }
 
-  private Map<String, Class<?>> subReg() {
-    return Map.of("sub", SubBean.class);
+  private Map<String, TypeModel> subReg() {
+    return Map.of("sub", ReflectedType.of(SubBean.class));
   }
 
   @Test
@@ -375,8 +375,8 @@ class ELMethodResolverChainTest {
     }
   }
 
-  private Map<String, Class<?>> opaqueReg() {
-    return Map.of("opaque", OpaqueBean.class);
+  private Map<String, TypeModel> opaqueReg() {
+    return Map.of("opaque", ReflectedType.of(OpaqueBean.class));
   }
 
   // A TRAILING index does not need the element type: the only method the container invokes is the

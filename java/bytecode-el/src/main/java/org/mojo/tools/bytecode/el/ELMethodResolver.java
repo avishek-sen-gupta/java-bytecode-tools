@@ -1,11 +1,7 @@
 package org.mojo.tools.bytecode.el;
 
 import com.sun.el.parser.*;
-import java.beans.IntrospectionException;
-import java.beans.Introspector;
-import java.beans.PropertyDescriptor;
 import java.io.StringReader;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -20,9 +16,9 @@ import java.util.Map;
  */
 public class ELMethodResolver {
 
-  private final Map<String, Class<?>> beanRegistry;
+  private final Map<String, TypeModel> beanRegistry;
 
-  public ELMethodResolver(Map<String, Class<?>> beanRegistry) {
+  public ELMethodResolver(Map<String, TypeModel> beanRegistry) {
     this.beanRegistry = beanRegistry;
   }
 
@@ -116,20 +112,16 @@ public class ELMethodResolver {
     }
 
     String beanName = first.getImage();
-    Class<?> currentType = beanRegistry.get(beanName);
+    TypeModel currentType = beanRegistry.get(beanName);
     if (currentType == null) return ChainWalk.failed(UnresolvedReason.UNKNOWN_BEAN, beanName);
 
     List<ChainStep> steps = new ArrayList<>();
-    // The getter the previous dot step resolved, carried so the bracket step does not look the same
-    // method up again, with the receiver its type bindings come from.
-    Method lastGetter = null;
-    Class<?> lastReceiver = null;
+    ResolvedMember lastMember = ResolvedMember.NONE;
 
     for (int i = 1; i < childCount; i++) {
       Node suffix = valueNode.jjtGetChild(i);
       if (suffix instanceof AstDotSuffix) {
         String prop = suffix.getImage();
-        Class<?> owner = currentType;
         // An EL 2.2 invocation hangs its AstMethodArguments beneath the dot suffix, so the suffix
         // alone looks like a plain property -- and if a no-arg method of the same name happens to
         // exist, the chain silently binds to THAT instead of what the expression names. Both this
@@ -138,64 +130,55 @@ public class ELMethodResolver {
         // to mean a stale registry or a typo.
         if (suffix.jjtGetNumChildren() > 0) {
           return ChainWalk.failed(
-              UnresolvedReason.METHOD_WITH_ARGUMENTS, prop + " on " + owner.getName());
+              UnresolvedReason.METHOD_WITH_ARGUMENTS, prop + " on " + currentType.name());
         }
         if (IMPLICIT_CLASS_PROPERTY.equals(prop)) {
-          return ChainWalk.failed(UnresolvedReason.IMPLICIT_PROPERTY, owner.getName());
+          return ChainWalk.failed(UnresolvedReason.IMPLICIT_PROPERTY, currentType.name());
         }
-        Method readMethod = findMethod(owner, prop);
-        if (readMethod == null) {
-          return ChainWalk.failed(UnresolvedReason.NO_SUCH_MEMBER, prop + " on " + owner.getName());
+        ResolvedMember member = currentType.member(prop);
+        if (!member.present()) {
+          // An absent member on a type whose hierarchy was only partly readable is unknown, not
+          // missing: NO_SUCH_MEMBER is the one fatal code and must mean the tool actually looked.
+          return currentType.complete()
+              ? ChainWalk.failed(
+                  UnresolvedReason.NO_SUCH_MEMBER, prop + " on " + currentType.name())
+              : ChainWalk.failed(UnresolvedReason.UNRESOLVABLE_CLASS, currentType.name());
         }
-        Class<?> returnType = GenericTypeResolver.resolveReturnType(owner, readMethod);
         steps.add(
             new PropertyStep(
                 prop,
-                readMethod.getDeclaringClass().getName(),
-                readMethod.getName(),
-                readMethod.getReturnType() == void.class ? "void" : returnType.getName(),
-                resolveElementTypeName(owner, readMethod)));
-        lastGetter = readMethod;
-        lastReceiver = owner;
-        currentType = returnType;
+                member.declaringClass(),
+                member.name(),
+                member.returnTypeName(),
+                member.elementTypeName().isEmpty() ? null : member.elementTypeName()));
+        lastMember = member;
+        currentType = member.returnType();
       } else if (suffix instanceof AstBracketSuffix) {
-        if (lastGetter == null) {
+        if (!lastMember.present()) {
           // Subscripting the bean itself, #{bean['k']}: no member is named, so there is no Java
           // method to bind. Saying that is more use than blaming the element type.
           return ChainWalk.failed(UnresolvedReason.NO_MEMBER_REFERENCED, beanName);
         }
-        Class<?> elementClass = GenericTypeResolver.resolveElementType(lastReceiver, lastGetter);
-        if (elementClass == null) {
+        if (lastMember.elementTypeName().isEmpty()) {
           // A TRAILING index does not need the element type. Nothing follows it, so the only method
-          // the container invokes is the collection getter already in the chain -- discarding a
-          // resolvable getter because Map<String,Object> has no useful value type loses a real
-          // edge.
-          // A CONTINUATION past the index does need the type, and stays unresolved: letting Object
-          // stand in would send the next property onto NO_SUCH_MEMBER, the one fatal code, for an
-          // expression nobody can fix.
+          // the container invokes is the collection getter already in the chain. A CONTINUATION
+          // past the index does need the type, and stays unresolved: letting a nameless type stand
+          // in would send the next property onto NO_SUCH_MEMBER for an expression nobody can fix.
           if (i == childCount - 1 && containsPropertyStep(steps)) {
             steps.add(new IndexStep(UNKNOWN_ELEMENT_TYPE));
             break;
           }
-          return ChainWalk.failed(UnresolvedReason.UNRESOLVABLE_INDEX, currentType.getName());
+          return ChainWalk.failed(UnresolvedReason.UNRESOLVABLE_INDEX, currentType.name());
         }
-        steps.add(new IndexStep(elementClass.getName()));
-        currentType = elementClass;
-        lastGetter = null;
-        lastReceiver = null;
+        steps.add(new IndexStep(lastMember.elementTypeName()));
+        currentType = lastMember.elementType();
+        lastMember = ResolvedMember.NONE;
       }
     }
 
     return steps.isEmpty()
         ? ChainWalk.failed(UnresolvedReason.NO_MEMBER_REFERENCED, beanName)
         : ChainWalk.ok(steps);
-  }
-
-  /** Empty rather than null: the element type could not be determined, and nothing needed it. */
-  private static final String UNKNOWN_ELEMENT_TYPE = "";
-
-  private static boolean containsPropertyStep(List<ChainStep> steps) {
-    return steps.stream().anyMatch(PropertyStep.class::isInstance);
   }
 
   /**
@@ -269,40 +252,11 @@ public class ELMethodResolver {
 
   private static final String IMPLICIT_CLASS_PROPERTY = "class";
 
-  private Method findMethod(Class<?> clazz, String name) {
-    Method property = readMethodOf(clazz, name);
-    return property != null ? property : noArgMethod(clazz, name);
-  }
+  /** Empty rather than null: the element type could not be determined, and nothing needed it. */
+  private static final String UNKNOWN_ELEMENT_TYPE = "";
 
-  private static Method readMethodOf(Class<?> clazz, String name) {
-    try {
-      for (PropertyDescriptor pd : Introspector.getBeanInfo(clazz).getPropertyDescriptors()) {
-        if (pd.getName().equals(name) && pd.getReadMethod() != null) {
-          return pd.getReadMethod();
-        }
-      }
-    } catch (IntrospectionException ignored) {
-    }
-    return null;
-  }
-
-  /**
-   * getMethod resolves an override to its most derived declaration; getMethods() does not order its
-   * result, so scanning it can name a superclass as the declarer of a method the subclass
-   * overrides. A covariant override also leaves a bridge behind, and the bridge reports Object as
-   * its return type -- both fields this lookup exists to get right.
-   */
-  private static Method noArgMethod(Class<?> clazz, String name) {
-    try {
-      return clazz.getMethod(name);
-    } catch (NoSuchMethodException e) {
-      return null;
-    }
-  }
-
-  private String resolveElementTypeName(Class<?> receiver, Method m) {
-    Class<?> el = GenericTypeResolver.resolveElementType(receiver, m);
-    return el != null ? el.getName() : null;
+  private static boolean containsPropertyStep(List<ChainStep> steps) {
+    return steps.stream().anyMatch(PropertyStep.class::isInstance);
   }
 
   private Node extractAstValue(Node root) {

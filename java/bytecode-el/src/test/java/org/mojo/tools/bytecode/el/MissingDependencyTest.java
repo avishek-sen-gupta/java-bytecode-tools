@@ -78,14 +78,14 @@ class MissingDependencyTest {
     }
   }
 
-  private Map<String, Class<?>> registryMissingADependency() throws Exception {
+  private Map<String, TypeModel> registryMissingADependency() throws Exception {
     BlockingLoader loader =
         new BlockingLoader(
             AbsentType.class.getName(),
             Set.of(NeedsAbsentType.class.getName(), Unaffected.class.getName()));
     return Map.of(
-        "broken", Class.forName(NeedsAbsentType.class.getName(), false, loader),
-        "fine", Class.forName(Unaffected.class.getName(), false, loader));
+        "broken", ReflectedType.of(Class.forName(NeedsAbsentType.class.getName(), false, loader)),
+        "fine", ReflectedType.of(Class.forName(Unaffected.class.getName(), false, loader)));
   }
 
   @Test

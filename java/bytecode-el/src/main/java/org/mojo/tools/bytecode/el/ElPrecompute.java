@@ -3,8 +3,11 @@ package org.mojo.tools.bytecode.el;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.*;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
@@ -48,6 +51,13 @@ public class ElPrecompute implements Runnable {
   @Option(names = "--output", description = "Write JSON to file instead of stdout")
   Path output;
 
+  @Option(
+      names = "--app-classpath",
+      description =
+          "Colon-separated application JARs/directories for bean class loading."
+              + " Typically the same classpath passed as the first positional arg to bytecode.sh.")
+  String appClasspath;
+
   private final ObjectMapper mapper =
       new ObjectMapper()
           .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
@@ -69,12 +79,13 @@ public class ElPrecompute implements Runnable {
       for (var e : beans.entrySet()) beanFqcns.put(e.getKey(), e.getValue().get("fqcn"));
       System.err.printf("Loaded %d beans from registry%n", beanFqcns.size());
 
-      // 2. Load bean classes
+      // 2. Load bean classes via URLClassLoader so application JARs are visible
+      ClassLoader beanLoader = buildBeanLoader();
       Map<String, Class<?>> beanClasses = new LinkedHashMap<>();
       int loadFailures = 0;
       for (var e : beanFqcns.entrySet()) {
         try {
-          beanClasses.put(e.getKey(), Class.forName(e.getValue()));
+          beanClasses.put(e.getKey(), Class.forName(e.getValue(), true, beanLoader));
         } catch (ClassNotFoundException | NoClassDefFoundError | ExceptionInInitializerError ex) {
           loadFailures++;
         }
@@ -183,6 +194,25 @@ public class ElPrecompute implements Runnable {
               "true_branch", s.trueBranch().stream().map(this::stepToMap).toList(),
               "false_branch", s.falseBranch().stream().map(this::stepToMap).toList());
     };
+  }
+
+  private ClassLoader buildBeanLoader() {
+    if (appClasspath == null || appClasspath.isBlank()) {
+      return getClass().getClassLoader();
+    }
+    URL[] urls =
+        Arrays.stream(appClasspath.split(":"))
+            .filter(p -> !p.isBlank())
+            .map(
+                p -> {
+                  try {
+                    return Paths.get(p).toUri().toURL();
+                  } catch (Exception e) {
+                    throw new RuntimeException("Invalid classpath entry: " + p, e);
+                  }
+                })
+            .toArray(URL[]::new);
+    return new URLClassLoader(urls, getClass().getClassLoader());
   }
 
   public static void main(String[] args) {

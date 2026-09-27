@@ -197,6 +197,8 @@ def _run_elprecompute(classpath: str, jsps_root: Path, beans_path: Path) -> dict
                 bytecode_sh,
                 classpath,
                 "el-precompute",
+                "--app-classpath",
+                classpath,
                 "--bean-registry",
                 str(beans_path),
                 "--jsps",

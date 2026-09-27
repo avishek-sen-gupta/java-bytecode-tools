@@ -236,10 +236,11 @@ class InterProcEdgeBuilderTest {
             "r2 = staticinvoke <com.example.Foo: int compute()>(a)",
             StmtKind.ASSIGN_INVOKE,
             CALLEE);
-    List<DdgEdge> localEdges = List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge()));
+    Map<String, List<DdgEdge>> edgesByTarget =
+        Map.of(callSite.id(), List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge())));
     Map<String, DdgNode> nodeIndex = Map.of(defNode.id(), defNode, callSite.id(), callSite);
 
-    String result = builder.findReachingDefId(callSite.id(), "a", localEdges, nodeIndex);
+    String result = builder.findReachingDefId(callSite.id(), "a", edgesByTarget, nodeIndex);
 
     assertEquals(defNode.id(), result);
   }
@@ -254,10 +255,11 @@ class InterProcEdgeBuilderTest {
             "r2 = staticinvoke <com.example.Foo: int compute()>(a)",
             StmtKind.ASSIGN_INVOKE,
             CALLEE);
-    List<DdgEdge> localEdges = List.of(new DdgEdge(identity.id(), callSite.id(), new LocalEdge()));
+    Map<String, List<DdgEdge>> edgesByTarget =
+        Map.of(callSite.id(), List.of(new DdgEdge(identity.id(), callSite.id(), new LocalEdge())));
     Map<String, DdgNode> nodeIndex = Map.of(identity.id(), identity, callSite.id(), callSite);
 
-    String result = builder.findReachingDefId(callSite.id(), "a", localEdges, nodeIndex);
+    String result = builder.findReachingDefId(callSite.id(), "a", edgesByTarget, nodeIndex);
 
     assertEquals(identity.id(), result);
   }
@@ -272,10 +274,11 @@ class InterProcEdgeBuilderTest {
             "r2 = staticinvoke <com.example.Foo: int compute()>(a)",
             StmtKind.ASSIGN_INVOKE,
             CALLEE);
-    List<DdgEdge> localEdges = List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge()));
+    Map<String, List<DdgEdge>> edgesByTarget =
+        Map.of(callSite.id(), List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge())));
     Map<String, DdgNode> nodeIndex = Map.of(defNode.id(), defNode, callSite.id(), callSite);
 
-    String result = builder.findReachingDefId(callSite.id(), "a", localEdges, nodeIndex);
+    String result = builder.findReachingDefId(callSite.id(), "a", edgesByTarget, nodeIndex);
 
     assertEquals("", result);
   }
@@ -290,13 +293,36 @@ class InterProcEdgeBuilderTest {
             "r2 = staticinvoke <com.example.Foo: int compute()>(a)",
             StmtKind.ASSIGN_INVOKE,
             CALLEE);
-    List<DdgEdge> localEdges =
-        List.of(new DdgEdge(defNode.id(), callSite.id(), new HeapEdge("<F: int x>")));
+    Map<String, List<DdgEdge>> edgesByTarget =
+        Map.of(
+            callSite.id(),
+            List.of(new DdgEdge(defNode.id(), callSite.id(), new HeapEdge("<F: int x>"))));
     Map<String, DdgNode> nodeIndex = Map.of(defNode.id(), defNode, callSite.id(), callSite);
 
-    String result = builder.findReachingDefId(callSite.id(), "a", localEdges, nodeIndex);
+    String result = builder.findReachingDefId(callSite.id(), "a", edgesByTarget, nodeIndex);
 
     assertEquals("", result);
+  }
+
+  // Review Focus #5: a LOCAL edge whose source node is absent from nodes must be skipped.
+  @Test
+  void aLocalEdgeWithADanglingSourceIsSkipped() {
+    DdgNode callSite =
+        callNode(
+            CALLER,
+            "s1",
+            "r2 = staticinvoke <com.example.Foo: int compute()>(a)",
+            StmtKind.ASSIGN_INVOKE,
+            CALLEE);
+    String absent = CALLER + "#s99";
+    Map<String, List<DdgEdge>> edgesByTarget =
+        Map.of(callSite.id(), List.of(new DdgEdge(absent, callSite.id(), new LocalEdge())));
+
+    assertEquals(
+        "",
+        builder.findReachingDefId(
+            callSite.id(), "a", edgesByTarget, Map.of(callSite.id(), callSite)),
+        "the edge names a node that does not exist, so there is no reaching definition");
   }
 
   // --- Constant detection ---

@@ -110,7 +110,7 @@ public class InterProcEdgeBuilder {
       List<DdgNode> nodes, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
     Index index = index(nodes);
     Collection<CallPair> pairs = pairs(calls);
-    Set<DdgEdge> distinct = new LinkedHashSet<>(paramEdges(index, localEdges, pairs));
+    Set<DdgEdge> distinct = new LinkedHashSet<>(paramEdges(index, byTarget(localEdges), pairs));
     distinct.addAll(returnEdges(index, pairs));
     return List.copyOf(distinct);
   }
@@ -173,25 +173,37 @@ public class InterProcEdgeBuilder {
   }
 
   /**
-   * Find the reaching-def node ID for a given local at a call site. Scans LOCAL edges pointing to
-   * {@code callSiteNodeId}, checks if the source node defines {@code argLocal} (via {@code x = ...}
-   * or {@code x := ...}). Returns empty string if no reaching-def found.
+   * Find the reaching-def node ID for a given local at a call site, among the LOCAL edges pointing
+   * at it. Returns empty string if there is none.
+   *
+   * <p>The edges arrive grouped by target, but the LocalEdge test stays here: grouping is a lookup,
+   * not a semantic filter, and a caller handing this a heap edge must still get nothing back.
    */
   public String findReachingDefId(
-      String callSiteNodeId, String argLocal, List<DdgEdge> edges, Map<String, DdgNode> nodeIndex) {
-    return edges.stream()
-        .filter(e -> callSiteNodeId.equals(e.to()))
-        .filter(e -> e.edgeInfo() instanceof LocalEdge)
-        .filter(
-            e -> {
-              DdgNode fromNode = nodeIndex.get(e.from());
-              if (fromNode == null) return false;
-              String stmt = fromNode.stmt();
-              return stmt.startsWith(argLocal + " = ") || stmt.startsWith(argLocal + " := ");
-            })
-        .map(DdgEdge::from)
-        .findFirst()
-        .orElse("");
+      String callSiteNodeId,
+      String argLocal,
+      Map<String, List<DdgEdge>> edgesByTarget,
+      Map<String, DdgNode> nodeIndex) {
+    for (DdgEdge edge : edgesByTarget.getOrDefault(callSiteNodeId, List.of())) {
+      if (!(edge.edgeInfo() instanceof LocalEdge)) continue;
+      DdgNode fromNode = nodeIndex.get(edge.from());
+      if (fromNode == null) continue;
+      String stmt = fromNode.stmt();
+      if (stmt.startsWith(argLocal + " = ") || stmt.startsWith(argLocal + " := ")) {
+        return edge.from();
+      }
+    }
+    return "";
+  }
+
+  private static Map<String, List<DdgEdge>> byTarget(List<DdgEdge> edges) {
+    Map<String, List<DdgEdge>> grouped = new HashMap<>();
+    for (DdgEdge edge : edges) {
+      if (edge.edgeInfo() instanceof LocalEdge) {
+        grouped.computeIfAbsent(edge.to(), target -> new ArrayList<>()).add(edge);
+      }
+    }
+    return grouped;
   }
 
   /**
@@ -216,11 +228,12 @@ public class InterProcEdgeBuilder {
    */
   public List<DdgEdge> buildParamEdges(
       List<DdgNode> nodes, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
-    return List.copyOf(new LinkedHashSet<>(paramEdges(index(nodes), localEdges, pairs(calls))));
+    return List.copyOf(
+        new LinkedHashSet<>(paramEdges(index(nodes), byTarget(localEdges), pairs(calls))));
   }
 
   private List<DdgEdge> paramEdges(
-      Index index, List<DdgEdge> localEdges, Collection<CallPair> pairs) {
+      Index index, Map<String, List<DdgEdge>> localEdgesByTarget, Collection<CallPair> pairs) {
     List<DdgEdge> edges = new ArrayList<>();
     for (CallPair pair : pairs) {
       List<ParamTarget> paramTargets = index.paramTargets(pair.callee());
@@ -237,7 +250,7 @@ public class InterProcEdgeBuilder {
             continue;
           }
           String reachingDefId =
-              findReachingDefId(callSiteNode.id(), argLocal, localEdges, index.nodeIndex());
+              findReachingDefId(callSiteNode.id(), argLocal, localEdgesByTarget, index.nodeIndex());
           if (reachingDefId.isEmpty()) continue;
           edges.add(new DdgEdge(reachingDefId, target.node().id(), new ParamEdge()));
         }

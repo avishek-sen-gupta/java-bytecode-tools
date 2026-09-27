@@ -207,3 +207,5 @@ fileignoreconfig:
     checksum: 939438e1afde6ca066a4e8b9948b51b560127fe38bd3c6ba16b1a391201dd813
   - filename: docs/superpowers/plans/2026-09-27-el-resolution-fixes.md
     checksum: 70c40b39636f40108df84c0ab94a06a3d8116213650414e499a59576a3003331
+  - filename: docs/tools/jspmap.md
+    checksum: 6d8c9dbd0753c52d74bb18461a64c54c886f484aea3549cca635772acf878fb2

@@ -266,6 +266,7 @@ $UV merge-beans \
 $UV jspmap \
   --beans unified-beans-web.json \
   --call-graph callgraph.json \
+  --classpath app.jar:WEB-INF/lib/some.jar \
   --jsp-dir ClientWar/WEB-INF/views
 ```
 

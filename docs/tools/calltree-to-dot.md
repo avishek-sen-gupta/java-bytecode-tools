@@ -49,6 +49,7 @@ uv run --project python calltree \
 uv run --project python jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
+  --classpath app.jar:WEB-INF/lib/some.jar \
   --jsp-dir /path/to/jsps \
   | uv run --project python calltree-to-dot --svg --output jspmap.svg
 ```

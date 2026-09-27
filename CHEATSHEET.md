@@ -439,6 +439,7 @@ Use the same renderer for `jspmap` output:
 $UV jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
+  --classpath "$CP" \
   --jsp-dir /path/to/jsps \
   | $UV calltree-to-dot --svg --output jspmap.svg
 ```
@@ -643,6 +644,7 @@ $UV merge-beans --jsf jsf-beans.json --spring spring-beans.json \
       --jsp-dir /path/to/jsps \
       --beans - \
       --call-graph callgraph.json \
+      --classpath "$CP" \
       --output jspmap.json
 ```
 
@@ -653,6 +655,7 @@ $UV jspmap \
   --jsp-dir /path/to/jsps \
   --beans unified-beans.json \
   --call-graph callgraph.json \
+  --classpath "$CP" \
   --output jspmap.json
 ```
 
@@ -662,6 +665,7 @@ Restrict the Java side of the graph:
 $UV jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
+  --classpath "$CP" \
   --jsp-dir /path/to/jsps \
   --pattern '^com\.example\.' \
   --output jspmap.json
@@ -673,6 +677,7 @@ Analyze one JSP only, optionally following includes:
 $UV jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
+  --classpath "$CP" \
   --jsp-dir /path/to/jsps \
   --jsp-filter admin/orders.jsp \
   --recurse \
@@ -685,27 +690,34 @@ Allow `.jspx` too:
 $UV jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
+  --classpath "$CP" \
   --jsp-dir /path/to/jsps \
   --extensions jsp,jspf,xhtml,jspx \
   --output jspmap.json
 ```
 
 Sweep many applications — do not abort on an EL binding the graph cannot account for, and
-inventory both failure buckets:
+inventory the causes by `reason_code`:
 
 ```bash
 $UV jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
+  --classpath "$CP" \
   --jsp-dir /path/to/jsps \
   --on-unresolved skip \
   --unresolved-output unknown-beans.json \
   --output jspmap.json
 
-# EL whose bean is missing from the registry
-jq '.metadata' unknown-beans.json
-# EL whose bean resolved but the call graph has no method for
-jq '.metadata.unresolved_actions' jspmap.json
+# The breakdown by cause, with the population it was drawn from
+jq '.metadata.unresolved_counts' jspmap.json
+# A wrong --classpath shows up here and nowhere else
+jq '{bean_count, bean_load_failures}' jspmap.json
+# The bindings worth acting on: a stale registry or a typo in the JSP
+jq '.metadata.unresolved_expressions[] | select(.reason_code == "no_such_member")' jspmap.json
+# dataTable var aliases, which are not beans and never will be
+jq '[.metadata.unresolved_expressions[] | select(.reason_code == "unknown_bean")] | length' \
+  jspmap.json
 ```
 
 Render the result:

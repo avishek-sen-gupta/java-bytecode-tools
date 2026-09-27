@@ -177,10 +177,11 @@ Maps JSP EL actions through the call graph using a UnifiedBeans registry. Emits 
 | `--beans <file>` | yes | UnifiedBeans JSON from `bean-registry` or `merge-beans` (or `-` for stdin) |
 | `--call-graph <file>` | yes | Call graph JSON from [`buildcg`](buildcg.md) |
 | `--jsp-dir <dir>` | yes | Directory containing JSP files |
+| `--classpath <paths>` | yes | Colon-separated JARs and class directories — the same classpath passed to [`buildcg`](buildcg.md). It serves two purposes at once: SootUp's view of the application, and the classloader reflection resolves bean classes against. No glob expansion, so `WEB-INF/lib/*` must be expanded into colon-separated entries. |
 | `--pattern <regex>` | no | Restrict Java call graph traversal to this pattern (default: `.` = all) |
 | `--jsp-filter <path>` | no | Analyze only this JSP (relative to `--jsp-dir`) |
 | `--recurse` | no | Follow transitive `<jsp:include>` from `--jsp-filter` |
-| `--extensions <list>` | no | Comma-separated file extensions (default: `jsp,jspf,xhtml`) |
+| `--extensions <list>` | no | Comma-separated file extensions (default: `jsp,jspf,xhtml`). Bare extensions, matched case-insensitively; a leading dot is ignored, so `.JSP` and `jsp` both work. |
 | `--on-unresolved <error\|skip>` | no | What to do with an EL binding the call graph cannot account for. Default `error`. See [Unresolved EL](#unresolved-el). |
 | `--unresolved-output <file>` | no | Write EL bindings whose *bean* is absent from the registry here. See [Unresolved EL](#unresolved-el). |
 | `--output <file>` | no | Write flat graph JSON to file (writes stdout if omitted) |
@@ -196,12 +197,14 @@ uv run --project python merge-beans \
       --jsp-dir /path/to/jsps \
       --beans - \
       --call-graph callgraph.json \
+      --classpath app.jar:WEB-INF/lib/some.jar \
       | uv run --project python calltree-print
 
 # With pattern and rendering
 uv run --project python jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
+  --classpath app.jar:WEB-INF/lib/some.jar \
   --jsp-dir /path/to/jsps \
   --pattern '^com\.example\.' \
   | uv run --project python calltree-to-dot --svg --output jspmap.svg
@@ -210,6 +213,7 @@ uv run --project python jspmap \
 uv run --project python jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
+  --classpath app.jar:WEB-INF/lib/some.jar \
   --jsp-dir /path/to/jsps \
   --jsp-filter admin/orders.jsp \
   --recurse \
@@ -218,40 +222,83 @@ uv run --project python jspmap \
 
 ### Unresolved EL
 
-Two different things can go wrong with an EL expression, and they are separate buckets because
-they mean different things.
+An EL expression that produces no edge is reported with a **machine-readable
+`reason_code`**, because the causes differ in what a person can do about them. Consumers
+branch on the code; the free-text `reason` beside it names the class and member that a
+code cannot.
 
-**The bean is not in the registry** (`#{fooBean.bar}` with no `fooBean`). Nothing can be grafted —
-no node, no edge, no diagnostic — so these vanish silently unless you ask for them.
-`--unresolved-output <file>` writes them:
+| `reason_code` | Meaning | `--on-unresolved error` | `skip` |
+|---|---|---|---|
+| `no_such_member` | The bean resolved; it has no readable property and no no-arg method of that name. A stale registry, or a typo in the JSP. | **aborts** | records |
+| `unknown_bean` | The name is not in the registry. Overwhelmingly `dataTable` `var` aliases, which are not beans and never will be. | records | records |
+| `no_member_referenced` | A bare `#{bean}` — a known bean with no member named, so there is no method to bind. | records | records |
+| `parse_error` | The EL parser rejected the text. | records | records |
+| `not_a_value_expression` | It parsed, but the root is not a property chain — `#{a.b and c.d}`, a comparison, arithmetic. | records | records |
+| `unresolvable_index` | `[i]` applied where the element type cannot be determined, such as a raw collection. | records | records |
+| `not_in_call_graph` | It resolved to a class and method the call graph has no signature for. | aborts only on a [root-seeded](buildcg.md#rooted-mode-root-seeded-cha) graph | records |
+
+Only `no_such_member` aborts, because only it means something a person can act on. The
+others are all things real JSPs contain and no registry can fix — making any of them fatal
+would abort essentially every real run on its first `dataTable`.
+
+Everything is recorded under `metadata`, in one list with a counts breakdown:
+
+```json
+"unresolved_expressions": [
+  {"file": "list.jsp", "expression": "#{row.name}",
+   "reason_code": "unknown_bean", "reason": "unknown bean: row"}
+],
+"unresolved_counts": {"unknown_bean": 412, "no_such_member": 3, "checked": 1842},
+"bean_count": 40,
+"bean_load_failures": 0
+```
+
+`checked` is the population the counts were drawn from: a zero next to it is a result,
+where a bare zero is only a claim. **`bean_load_failures` is the one to read first.** A
+`--classpath` that does not actually contain the application loads no bean classes at all,
+and every expression then comes back `unknown_bean` — output indistinguishable from an
+application whose EL genuinely resolves to nothing, except by that number.
+
+`--unresolved-output <file>` writes the same list to its own file, for sweeping many
+applications:
 
 ```json
 {
-  "unresolved": [{"jsp": "admin/orders.jsp", "el": "fooBean.bar", "bean_name": "fooBean"}],
-  "metadata": {"total_el_actions": 34676, "unresolved_count": 22562}
+  "unresolved": [
+    {"file": "admin/orders.jsp", "expression": "#{fooBean.bar}",
+     "reason_code": "unknown_bean", "reason": "unknown bean: fooBean"}
+  ],
+  "metadata": {"total_occurrences": 34676, "unresolved_count": 22562}
 }
 ```
 
-A great many of these are `dataTable` `var` aliases, which are not beans and never will be; the
-rest are beans the registry genuinely lacks. Telling the two apart is the consumer's job. The
-graph is byte-identical whether or not the flag is given.
+The graph is byte-identical whether or not the flag is given.
 
-**The bean resolves but the call graph has no method for it.** `--on-unresolved error` (the
-default) aborts the run, which is right for a single application: it usually means the wrong graph
-was passed, and a graph silently missing a view's entry points is worse than no graph.
-`--on-unresolved skip` drops that one binding and records it under `metadata.unresolved_actions`
-as `{jsp, el, bean, member, reason}`. Use `skip` when sweeping many applications, where stopping
-on the first miss means never seeing any of the other views.
-
-Under `skip`, the JSP and EL nodes the action already added stay: an EL node with no outgoing
-method edge is the truthful record that the view binds something the graph cannot explain.
-Everything that did resolve is unaffected, and a whole-program graph normally reports nothing here.
+Under either mode the JSP and EL nodes stay: an EL node with no outgoing method edge is the
+truthful record that the view binds something the graph cannot explain.
 
 **EL bindings resolve against the whole method universe**, not just the callers. `callees` is
-keyed by caller, so a method that calls nothing is absent from its keys — and property getters are
-overwhelmingly leaves, since `return this.field` has no invoke in it. jspmap unions `callees` keys,
-the callee lists, `methodLines` and `seededFrom`, so `#{bean.name}` resolves to a getter like any
-other method.
+keyed by caller, so a method that calls nothing is absent from its keys — and property getters
+are overwhelmingly leaves, since `return this.field` has no invoke in it. jspmap unions
+`callees` keys, the callee lists, `methodLines` and `seededFrom`, so `#{bean.name}` resolves
+to a getter like any other method. The signature is matched on the **declaring** class and the
+**no-arg** member, so an inherited getter resolves under the class that declares it, and an
+overload taking arguments is never grafted.
+
+### How an expression is classified
+
+`kind` is a property of the terminal method alone:
+
+| Terminal | `kind` | What jspmap does |
+|---|---|---|
+| returns `void` | `action` | walks the call graph forward from it |
+| named `get*` or `is*` | `value` | leaf edge only |
+| anything else | `ambiguous` | both, and logs the ambiguity |
+
+How the chain reached the method does not enter into it: `#{bean.rows[0].delete}` is an
+action if `delete()` returns void, index or no index. A ternary is `conditional`, and each
+branch carries its own `kind`, `terminal` and `reason_code` under
+`chain[].true_branch` / `chain[].false_branch`.
 
 ### Root-seeded call graphs
 
@@ -293,6 +340,7 @@ uv run --project python bridge-cross-war --proxies proxies.json --endpoints endp
 uv run --project python jspmap \
   --beans unified-beans.json \
   --call-graph callgraph.json \
+  --classpath app.jar:WEB-INF/lib/some.jar \
   --jsp-dir ClientWar/WebContent \
   | uv run --project python calltree-to-dot --svg --output jspmap.svg
 ```

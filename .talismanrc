@@ -215,3 +215,5 @@ fileignoreconfig:
     checksum: 67390efe96409b52844e167a3297c5443963bf205c1857f42fe8bbbd1ebaa1dd
   - filename: docs/superpowers/plans/2026-09-27-interproc-pair-keyed-edges.md
     checksum: dd52adbabf83d4390df7c169c00b9909814d06db3efa56b8d9e8ec8d8e4c02e7
+  - filename: java/bytecode-analysis/src/main/java/org/mojo/tools/bytecode/InterProcEdgeBuilder.java
+    checksum: 54916c36deffab0f701707fc217372ee225b13fad9946eba0f8aae3d8a05506e

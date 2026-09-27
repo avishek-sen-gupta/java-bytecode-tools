@@ -2,6 +2,7 @@ package org.mojo.tools.bytecode;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -586,5 +587,112 @@ class InterProcEdgeBuilderTest {
     List<DdgNode> nodes = List.of(node(CALLER, "s0", "a = 1", StmtKind.ASSIGN));
     List<DdgEdge> result = builder.build(nodes, List.of(), List.of());
     assertTrue(result.isEmpty());
+  }
+
+  // --- Work-count gate: per-method work must not be redone per call edge ---
+
+  /** Counts sub-signature computations. extractSubSignature must stay public and non-final. */
+  private static class CountingBuilder extends InterProcEdgeBuilder {
+    int subSignatureCalls = 0;
+
+    @Override
+    public String extractSubSignature(String methodSignature) {
+      subSignatureCalls++;
+      return super.extractSubSignature(methodSignature);
+    }
+  }
+
+  private static String target(int i) {
+    return "<com.example.Target" + i + ": int compute" + i + "()>";
+  }
+
+  /** One caller with {@code sites} invoke statements, and one RETURN-bearing callee per site. */
+  private static List<DdgNode> oneCallerManySites(int sites) {
+    List<DdgNode> out = new ArrayList<>();
+    for (int i = 0; i < sites; i++) {
+      out.add(
+          callNode(
+              CALLER,
+              "s" + i,
+              "r" + i + " = staticinvoke " + target(i) + "()",
+              StmtKind.ASSIGN_INVOKE,
+              target(i)));
+      out.add(node(target(i), "r0", "return " + i, StmtKind.RETURN));
+    }
+    return out;
+  }
+
+  private static int subSignatureCalls(int callerSites, int callEdges) {
+    CountingBuilder counting = new CountingBuilder();
+    List<CallTreeEdge> calls = new ArrayList<>();
+    for (int i = 0; i < callEdges; i++) {
+      calls.add(call(CALLER, target(i)));
+    }
+    counting.build(oneCallerManySites(callerSites), List.of(), calls);
+    return counting.subSignatureCalls;
+  }
+
+  /**
+   * The invariant: what a call edge costs must not depend on how many statements its caller has.
+   * Scanning the caller's nodes per call edge makes the cost proportional to both, so the two
+   * deltas diverge; a lookup makes them identical. Stated as an equality rather than a budget,
+   * because a budget is a number someone can raise until it passes.
+   */
+  @Test
+  void whatACallEdgeCostsDoesNotDependOnHowManyNodesItsCallerHas() {
+    int deltaTenSites = subSignatureCalls(10, 10) - subSignatureCalls(10, 1);
+    int deltaFortySites = subSignatureCalls(40, 10) - subSignatureCalls(40, 1);
+    assertEquals(
+        deltaTenSites,
+        deltaFortySites,
+        "9 extra call edges cost "
+            + deltaTenSites
+            + " sub-signature computations in a 10-site caller and "
+            + deltaFortySites
+            + " in a 40-site caller; a per-call-edge scan of the caller's nodes makes these"
+            + " diverge, an index makes them equal");
+  }
+
+  // Review Focus #2: INVOKE discards the result, so it is not a RETURN destination.
+  @Test
+  void aDiscardedReturnValueGetsParamEdgesButNoReturnEdge() {
+    String callee = "<com.example.Sink: void accept(int)>";
+    DdgNode invoke =
+        callNode(CALLER, "s0", "staticinvoke " + callee + "(x)", StmtKind.INVOKE, callee);
+    DdgNode def = node(CALLER, "s1", "x = 1", StmtKind.ASSIGN);
+    DdgNode param = node(callee, "p0", "v := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode ret = node(callee, "r0", "return", StmtKind.RETURN);
+
+    List<DdgEdge> edges =
+        builder.build(
+            List.of(invoke, def, param, ret),
+            List.of(new DdgEdge(def.id(), invoke.id(), new LocalEdge())),
+            List.of(call(CALLER, callee)));
+
+    assertEquals(
+        List.of(new DdgEdge(def.id(), param.id(), new ParamEdge())),
+        edges,
+        "an INVOKE site takes a PARAM edge and no RETURN edge");
+  }
+
+  // Review Focus #3: sub-signature matching is deliberately loose so interface dispatch resolves.
+  // Two callees with the same sub-signature therefore cross-match, and that must not change here.
+  @Test
+  void twoCalleesSharingASubSignatureBothMatchBothCallSites() {
+    String first = "<com.example.A: int find(int)>";
+    String second = "<com.example.B: int find(int)>";
+    DdgNode toA = callNode(CALLER, "s0", "r0 = a.find(k)", StmtKind.ASSIGN_INVOKE, first);
+    DdgNode toB = callNode(CALLER, "s1", "r1 = b.find(k)", StmtKind.ASSIGN_INVOKE, second);
+    DdgNode returnA = node(first, "r0", "return 1", StmtKind.RETURN);
+
+    List<DdgEdge> edges =
+        builder.build(List.of(toA, toB, returnA), List.of(), List.of(call(CALLER, first)));
+
+    assertEquals(
+        List.of(
+            new DdgEdge(returnA.id(), toA.id(), new ReturnEdge()),
+            new DdgEdge(returnA.id(), toB.id(), new ReturnEdge())),
+        edges,
+        "A.find and B.find share the sub-signature find(int), so both sites are destinations");
   }
 }

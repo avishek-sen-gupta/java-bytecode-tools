@@ -234,7 +234,7 @@ code cannot.
 | `no_member_referenced` | No member is named: a bare `#{bean}`, or the bean subscripted directly as `#{bean['k']}`. Either way there is no Java method to bind. | records | records |
 | `implicit_property` | EL's implicit `class` property, whose read method is `java.lang.Object.getClass`. The member exists; it is just never an application method. | records | records |
 | `method_with_arguments` | An EL 2.2 invocation, `#{bean.save(item)}`. The member exists and the expression is valid; this resolver binds no-arg members only. | records | records |
-| `unresolvable_class` | The bean class loaded, but a type its signatures name is not on the classpath, so the JVM refuses its whole member list. Nobody can fix this by editing the JSP. | records | records |
+| `unresolvable_class` | Neither reflection nor the class file could answer: the bean's own class file is absent or unreadable, or the member lives on a supertype whose file is absent. A bean whose *supertype* is absent is **not** this — its own declared members resolve from its class file. | records | records |
 | `parse_error` | The EL parser rejected the text. | records | records |
 | `not_a_value_expression` | It parsed, but the root is not a property chain — `#{a.b and c.d}`, a comparison, arithmetic. | records | records |
 | `unresolvable_index` | A property is read *past* an `[i]` whose element type cannot be determined — `#{bean.attrs['k'].name}` on a `Map<String,Object>`. A **trailing** index is not an error: nothing follows it, so the collection getter is the method invoked and it resolves normally. | records | records |
@@ -263,14 +263,24 @@ Everything is recorded under `metadata`, in one list with a counts breakdown:
 ],
 "unresolved_counts": {"unknown_bean": 412, "no_such_member": 3, "checked": 1842},
 "bean_count": 40,
-"bean_load_failures": 0
+"beans_reflected": 36,
+"beans_read_from_class_file": 3,
+"beans_unreadable": 1
 ```
 
 `checked` is the population the counts were drawn from: a zero next to it is a result,
-where a bare zero is only a claim. **`bean_load_failures` is the one to read first.** A
-`--classpath` that does not actually contain the application loads no bean classes at all,
-and every expression then comes back `unknown_bean` — output indistinguishable from an
-application whose EL genuinely resolves to nothing, except by that number.
+where a bare zero is only a claim. **`beans_unreadable` is the one to read first.** A
+`--classpath` that does not actually contain the application yields no readable bean at all,
+and the output is then indistinguishable from an application whose EL genuinely resolves to
+nothing, except by that number — `--on-unresolved error` refuses outright when every bean is
+unreadable.
+
+`beans_read_from_class_file` counts beans that did **not** load but whose own class file was
+read: overwhelmingly a supertype missing from the classpath. Those beans still contribute every
+member they declare themselves, so the number is informational rather than a problem. A member
+inherited from the absent supertype reports `unresolvable_class`, because the tool genuinely
+could not see whether it exists — which is what keeps `no_such_member` claimable only when the
+whole hierarchy was visible.
 
 `--unresolved-output <file>` writes the same list to its own file, for sweeping many
 applications:

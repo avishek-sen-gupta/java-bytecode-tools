@@ -160,4 +160,74 @@ assert_json_contains "$OUT/jspmap-wrongcp.json" \
     '.metadata.beans_unreadable == .metadata.bean_count' \
     "and it reports that EVERY bean was unreadable, not just some"
 
+# --- A bean whose SUPERCLASS lives in a jar this run does not get -----------------------------
+# The base class is compiled into a jar, the subclass is compiled AGAINST that jar, and the jar
+# is then withheld from --classpath. Class.forName on the subclass fails during linking, but its
+# own class file is on disk and its own method table is intact.
+DSRC="$OUT/detached-src/com/example/app"
+mkdir -p "$DSRC" "$OUT/detached-base" "$OUT/detached-classes" "$OUT/detached-jsp"
+
+cat > "$DSRC/ElDetachedBase.java" <<'JAVA'
+package com.example.app;
+
+/** Compiled into a side jar that this test deliberately does not pass to --classpath. */
+public class ElDetachedBase {
+  public String getFromTheAbsentJar() {
+    return "unreachable";
+  }
+}
+JAVA
+
+cat > "$DSRC/ElDetachedBean.java" <<'JAVA'
+package com.example.app;
+
+/** Its own members are readable; its SUPERCLASS is not. */
+public class ElDetachedBean extends ElDetachedBase {
+  public String getStillReadable() {
+    return "readable";
+  }
+}
+JAVA
+
+javac --release 21 -d "$OUT/detached-base" "$DSRC/ElDetachedBase.java" 2>/dev/null
+(cd "$OUT/detached-base" && jar cf "$OUT/detached.jar" com) 2>/dev/null
+javac --release 21 -cp "$OUT/detached.jar" -d "$OUT/detached-classes" \
+    "$DSRC/ElDetachedBean.java" 2>/dev/null
+
+printf '{"beans":{"detachedBean":{"fqcn":"com.example.app.ElDetachedBean","scope":"request","framework":"jsf","wiring":{},"metadata":{"entry_points":[]}}}}' \
+    > "$OUT/detached-jsp/beans.json"
+printf '<p>#{detachedBean.stillReadable}</p>\n<p>#{detachedBean.fromTheAbsentJar}</p>\n' \
+    > "$OUT/detached-jsp/detached.jsp"
+
+JBT_HOME="$REPO_ROOT" uv run jspmap \
+    --jsp-dir "$OUT/detached-jsp" \
+    --beans "$OUT/detached-jsp/beans.json" \
+    --call-graph "$OUT/callgraph.json" \
+    --classpath "$OUT/detached-classes" \
+    --on-unresolved skip \
+    --output "$OUT/jspmap-detached.json" 2>/dev/null
+
+assert_json_contains "$OUT/jspmap-detached.json" \
+    '.metadata.beans_read_from_class_file == 1' \
+    "a bean whose superclass is absent is read from its class file, not counted a failure"
+
+assert_json_contains "$OUT/jspmap-detached.json" \
+    '.metadata.beans_unreadable == 0' \
+    "and it is not counted unreadable, because its own class file is right there"
+
+assert_json_contains "$OUT/jspmap-detached.json" \
+    '[.nodes[] | select(.method == "#{detachedBean.stillReadable}")
+      | select(.kind == "value")] | length == 1' \
+    "the member it declares ITSELF still resolves"
+
+assert_json_contains "$OUT/jspmap-detached.json" \
+    '[.metadata.unresolved_expressions[]
+      | select(.expression == "#{detachedBean.fromTheAbsentJar}")
+      | select(.reason_code == "unresolvable_class")] | length == 1' \
+    "the member on the absent superclass says so, rather than claiming no such member"
+
+assert_json_contains "$OUT/jspmap-detached.json" \
+    '[.metadata.unresolved_expressions[] | select(.reason_code == "unknown_bean")] | length == 0' \
+    "a registered bean is never reported as an unregistered alias"
+
 report

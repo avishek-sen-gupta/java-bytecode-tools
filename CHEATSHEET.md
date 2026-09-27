@@ -712,7 +712,7 @@ $UV jspmap \
 # The breakdown by cause, with the population it was drawn from
 jq '.metadata.unresolved_counts' jspmap.json
 # A wrong --classpath shows up here and nowhere else
-jq '{bean_count, bean_load_failures}' jspmap.json
+jq '{bean_count, beans_reflected, beans_read_from_class_file, beans_unreadable}' jspmap.json
 # The bindings worth acting on: a stale registry or a typo in the JSP
 jq '.metadata.unresolved_expressions[] | select(.reason_code == "no_such_member")' jspmap.json
 # dataTable var aliases, which are not beans and never will be

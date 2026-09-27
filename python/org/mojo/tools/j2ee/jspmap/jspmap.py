@@ -257,6 +257,7 @@ class UnresolvedReason(Enum):
     NOT_A_VALUE_EXPRESSION = "not_a_value_expression"
     UNRESOLVABLE_INDEX = "unresolvable_index"
     NO_MEMBER_REFERENCED = "no_member_referenced"
+    UNRESOLVABLE_CLASS = "unresolvable_class"
     IMPLICIT_PROPERTY = "implicit_property"
     METHOD_WITH_ARGUMENTS = "method_with_arguments"
     NOT_IN_CALL_GRAPH = "not_in_call_graph"

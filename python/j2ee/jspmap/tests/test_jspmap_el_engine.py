@@ -599,3 +599,60 @@ class TestEveryBeanFailedToLoad:
         ws = _make_workspace(tmp_path)
         result = self._run(ws, self._el(40, 3), "error")
         assert result["metadata"]["bean_load_failures"] == 3
+
+
+_UNLINKABLE = {
+    "kind": "unresolved",
+    "unresolved_reason": "unresolvable_class",
+    "reason": "com.demo.MissingDep is not on the classpath",
+    "chain": [],
+    "terminal": None,
+}
+
+
+class TestUnresolvableClass:
+    """A bean whose signatures name an absent type must not abort the run.
+
+    An application classpath is routinely incomplete; this is not a stale registry and nobody
+    reading the message can fix it by editing the JSP.
+    """
+
+    def _run(self, ws, on_unresolved):
+        el = {
+            "resolutions": {
+                **EL_PRECOMPUTE_OUTPUT["resolutions"],
+                "#{demoBean.name}": _UNLINKABLE,
+            },
+            "occurrences": [
+                *EL_PRECOMPUTE_OUTPUT["occurrences"],
+                {"file": "d.jsp", "expression": "#{demoBean.name}"},
+            ],
+            "metadata": {},
+        }
+
+        def mock(classpath, jsps_root, beans_path, extensions):
+            return el
+
+        with patch(
+            "org.mojo.tools.j2ee.jspmap.jspmap._run_elprecompute", side_effect=mock
+        ):
+            return run(
+                jsps=ws["jsp_dir"],
+                bean_registry=ws["registry"],
+                call_graph_path=ws["cg"],
+                classpath="app.jar",
+                on_unresolved=on_unresolved,
+            )
+
+    def test_it_does_not_abort_the_default_mode(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        result = self._run(ws, "error")
+        assert result["metadata"]["unresolved_counts"]["unresolvable_class"] == 1
+
+    def test_the_code_is_recognised_rather_than_defaulted(self, tmp_path, caplog):
+        ws = _make_workspace(tmp_path)
+        with caplog.at_level(logging.WARNING):
+            self._run(ws, "skip")
+        assert not any(
+            "unrecognised unresolved_reason" in r.message for r in caplog.records
+        )

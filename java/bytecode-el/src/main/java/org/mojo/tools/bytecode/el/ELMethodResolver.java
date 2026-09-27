@@ -85,8 +85,28 @@ public class ELMethodResolver {
     return inner instanceof AstIdentifier ? inner : null;
   }
 
-  /** Walks one AstValue chain. The single walker: conditional branches use it too. */
+  /**
+   * Walks one AstValue chain. The single walker: conditional branches use it too.
+   *
+   * <p>Every reflective call in the walk happens under one guard. An application classpath is
+   * routinely incomplete, and reflection on a class whose signatures name an absent type throws
+   * LinkageError -- an Error, so it passes through every `catch (Exception)` between here and main
+   * and would otherwise end the run over one bean.
+   */
   private ChainWalk walkChain(Node valueNode) {
+    try {
+      return walkResolvedChain(valueNode);
+    } catch (LinkageError e) {
+      return ChainWalk.failed(UnresolvedReason.UNRESOLVABLE_CLASS, linkageDetail(e));
+    }
+  }
+
+  private static String linkageDetail(LinkageError e) {
+    String absent = e.getMessage() == null ? "a dependency" : e.getMessage().replace('/', '.');
+    return absent + " is not on the classpath";
+  }
+
+  private ChainWalk walkResolvedChain(Node valueNode) {
     int childCount = valueNode.jjtGetNumChildren();
     if (childCount < 1) return ChainWalk.failed(UnresolvedReason.NOT_A_VALUE_EXPRESSION, "");
 

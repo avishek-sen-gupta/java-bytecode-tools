@@ -26,7 +26,14 @@ public enum UnresolvedReason {
    * An EL 2.2 invocation with arguments, {@code #{bean.save(item)}}. The member exists and the
    * expression is valid; this resolver binds no-arg members only.
    */
-  METHOD_WITH_ARGUMENTS;
+  METHOD_WITH_ARGUMENTS,
+
+  /**
+   * The bean class loaded, but the JVM will not hand over its members: something its signatures
+   * reference is not on the classpath. Reflection refuses the whole member list, not just the
+   * member that needs the absent type, so no member of this bean can be resolved.
+   */
+  UNRESOLVABLE_CLASS;
 
   public String json() {
     return name().toLowerCase();

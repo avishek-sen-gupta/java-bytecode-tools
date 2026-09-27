@@ -3,8 +3,11 @@
 import argparse
 import json
 import logging
+import os
 import re
+import subprocess
 import sys
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -15,8 +18,6 @@ from org.mojo.tools.calltree import method_universe
 from org.mojo.tools.calltree import seeded_from
 from org.mojo.tools.calltree import seeded_to
 from org.mojo.tools.node_types import NodeType
-from org.mojo.tools.j2ee.jspmap.jsp_parser import ELAction, parse_jsps
-from org.mojo.tools.j2ee.jspmap.protocols import BeanInfo
 
 log = logging.getLogger(__name__)
 
@@ -101,42 +102,6 @@ def _collect_jsp_set(jsps_root: Path, start: str) -> frozenset[str]:
 _DEFAULT_EXTENSIONS: list[str] = ["jsp", "jspf", "xhtml"]
 
 
-def _candidate_names(member: str) -> list[str]:
-    capitalised = member[0].upper() + member[1:]
-    return [member, f"get{capitalised}", f"is{capitalised}"]
-
-
-def _entry_sigs_for(
-    action: ELAction, methods: frozenset[str], fqcn: str
-) -> tuple[list[str], list[str]]:
-    """Return (direct_sigs, getter_sigs).
-
-    direct_sigs match the member name exactly — these are action methods and
-    warrant full calltree traversal.
-
-    getter_sigs match getX / isX conventions — these are property bindings and
-    should be recorded as method_call edges without recursive traversal.
-
-    `methods` is the graph's whole method universe, not its caller set. A getter that just
-    returns a field calls nothing, so it is not a key in `callees` and matching against those
-    keys can never find it — see `calltree.method_universe`. Sorted so the output is stable
-    across runs regardless of set iteration order.
-    """
-    prefix = f"<{fqcn}:"
-    names = _candidate_names(action.member)
-    direct_pat = f" {names[0]}("
-    getter_pats = {f" {names[1]}(", f" {names[2]}("}
-    direct_sigs = sorted(
-        sig for sig in methods if sig.startswith(prefix) and direct_pat in sig
-    )
-    getter_sigs = sorted(
-        sig
-        for sig in methods
-        if sig.startswith(prefix) and any(p in sig for p in getter_pats)
-    )
-    return direct_sigs, getter_sigs
-
-
 def _assert_not_seeded_to(cg_data: Mapping[str, object]) -> None:
     """jspmap walks forward only, from EL-derived entry points it discovers on its own -- it has
     no way to know whether any of them are among a `seededTo` graph's targets. A `seededTo`
@@ -156,13 +121,17 @@ def _assert_not_seeded_to(cg_data: Mapping[str, object]) -> None:
 
 
 def _assert_resolvable_on_seeded(
-    cg_data: Mapping[str, object], action: ELAction, bean: BeanInfo
+    cg_data: Mapping[str, object],
+    file_path: str,
+    expr: str,
+    declaring_class: str,
+    method_name: str,
 ) -> None:
-    """`_entry_sigs_for` found NEITHER a direct action method NOR a getter for this EL binding.
+    """`_graft_terminal` found no Soot signature for `declaring_class.method_name`.
 
     On a whole-program graph that is a real absence -- a typo, or the bean genuinely has no such
     member -- and jspmap has always silently omitted the edge for it. On a ROOT-SEEDED graph the
-    absence is ambiguous: `_entry_sigs_for` only ever finds signatures that are KEYS in
+    absence is ambiguous: `method_universe` only ever finds signatures that are KEYS in
     `call_graph`, and a rooted graph's keys are exactly its seed root's reachable set -- so
     "genuinely absent" and "never reached by the seed" produce the identical empty result. Refuse
     rather than silently guess, the same rule assert_can_answer applies when a candidate sig IS
@@ -172,8 +141,8 @@ def _assert_resolvable_on_seeded(
     if not roots:
         return
     raise ValueError(
-        f"jspmap could not resolve '{bean.fqcn}.{action.member}' (bound from {action.jsp}) "
-        "against this call graph.\nThis call graph is root-seeded from\n  "
+        f"jspmap could not resolve '{declaring_class}.{method_name}' (bound from {file_path}, "
+        f"expression {expr}) against this call graph.\nThis call graph is root-seeded from\n  "
         + "\n  ".join(roots)
         + "\nIt may not include this entry point. Re-run buildcg with --from for that root, "
         "or without --from for a whole-program graph."
@@ -209,103 +178,237 @@ def _make_el_node(jsp: str, el: str) -> dict:
     }
 
 
-def _graft_action(
-    action: ELAction,
-    bean_map: dict[str, BeanInfo],
-    call_graph: dict[str, list[str]],
-    methods: frozenset[str],
+def _jbt_home() -> str:
+    home = os.environ.get("JBT_HOME")
+    if not home:
+        raise RuntimeError("JBT_HOME not set")
+    return home
+
+
+def _run_elprecompute(classpath: str, jsps_root: Path, beans_path: Path) -> dict:
+    """Invoke ElPrecompute as a subprocess. Returns the parsed JSON output."""
+    jbt_home = _jbt_home()
+    bytecode_sh = str(Path(jbt_home) / "scripts" / "bytecode.sh")
+    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as f:
+        out_path = f.name
+    try:
+        subprocess.run(
+            [
+                bytecode_sh,
+                classpath,
+                "el-precompute",
+                "--bean-registry",
+                str(beans_path),
+                "--jsps",
+                str(jsps_root),
+                "--output",
+                out_path,
+            ],
+            check=True,
+            capture_output=True,
+            env={**os.environ, "BYTECODE_JAVA_OPTS": "-Xss4m -Xmx4g"},
+        )
+        return json.loads(Path(out_path).read_text())
+    except subprocess.CalledProcessError as e:
+        sys.stderr.write(e.stderr.decode(errors="replace"))
+        raise
+    finally:
+        Path(out_path).unlink(missing_ok=True)
+
+
+def _last_property_step(steps: list[dict]) -> dict | None:
+    for step in reversed(steps):
+        if step.get("step") == "property":
+            return step
+    return None
+
+
+def _infer_kind_from_step(step: dict) -> str:
+    if step.get("return_type") == "void":
+        return "action"
+    getter = step.get("getter", "")
+    if getter.startswith("get") or getter.startswith("is"):
+        return "value"
+    return "ambiguous"
+
+
+def _collect_terminals(resolution: dict) -> list[tuple[str, str, str]]:
+    """Return list of (kind, declaring_class, method_name) tuples.
+    A conditional resolution returns two terminals, one per branch.
+    For value kind, uses the getter name from the last chain step (e.g. getName, isEnabled)
+    rather than the property name (e.g. name, enabled).
+    """
+    kind = resolution["kind"]
+    if kind == "conditional":
+        results = []
+        for step in resolution.get("chain", []):
+            if step.get("step") == "conditional":
+                for branch_steps in (
+                    step.get("true_branch", []),
+                    step.get("false_branch", []),
+                ):
+                    last_prop = _last_property_step(branch_steps)
+                    if last_prop:
+                        branch_kind = _infer_kind_from_step(last_prop)
+                        # Use getter name for value/ambiguous, property name for action
+                        if branch_kind in ("value", "ambiguous") and last_prop.get(
+                            "getter"
+                        ):
+                            method_name = last_prop["getter"]
+                        else:
+                            method_name = last_prop["property"]
+                        results.append(
+                            (branch_kind, last_prop["declaring_class"], method_name)
+                        )
+        return results
+    terminal = resolution.get("terminal")
+    if terminal:
+        if kind == "value":
+            # For value kind, look up the getter from the last chain step
+            chain = resolution.get("chain", [])
+            last_prop = _last_property_step(chain)
+            if last_prop and last_prop.get("getter"):
+                return [(kind, terminal["declaring_class"], last_prop["getter"])]
+        return [(kind, terminal["declaring_class"], terminal["method_name"])]
+    return []
+
+
+def _graft_terminal(
+    el_key: str,
+    kind: str,
+    declaring_class: str,
+    method_name: str,
+    call_graph: dict,
+    methods: frozenset,
     callsites: CallSites,
-    method_lines: dict[str, dict],
-    cg_data: Mapping[str, object],
+    method_lines: dict,
+    cg_data: Mapping,
     pat: re.Pattern,
-    nodes: dict[str, dict],
-    calls: list[dict],
-    visited: set[str],
-    unresolved_beans: list[dict],
+    nodes: dict,
+    calls: list,
+    visited: set,
+    unresolved_exprs: list,
+    on_unresolved: str,
+    file_path: str,
+    expr: str,
 ) -> None:
-    bean = bean_map.get(action.bean_name)
+    prefix = f"<{declaring_class}:"
+    name_pat = f" {method_name}("
+    matching = sorted(
+        sig for sig in methods if sig.startswith(prefix) and name_pat in sig
+    )
 
-    jsp_key = _jsp_node_key(action.jsp)
-    nodes[jsp_key] = _make_jsp_node(action.jsp)
-
-    if bean is None:
-        # No node, no edge -- and until this list existed, no record either. A great many of
-        # these are dataTable `var` aliases, which are not beans and never will be; the rest
-        # are beans the registry does not have. Telling those apart is a consumer's job.
-        unresolved_beans.append(
-            {"jsp": action.jsp, "el": action.el, "bean_name": action.bean_name}
-        )
+    if not matching:
+        msg = f"could not resolve '{declaring_class}.{method_name}' against this call graph"
+        if on_unresolved == "error":
+            _assert_resolvable_on_seeded(
+                cg_data, file_path, expr, declaring_class, method_name
+            )
+        unresolved_exprs.append({"file": file_path, "expression": expr, "reason": msg})
         return
-    if not action.member:
-        return
 
-    if action.el:
-        el_key = _el_node_key(action.jsp, action.el)
-        nodes[el_key] = _make_el_node(action.jsp, action.el)
-        calls.append(
-            {"from": jsp_key, "to": el_key, "edge_info": {"edge_type": "el_call"}}
-        )
-        source_key = el_key
-    else:
-        source_key = jsp_key
-
-    direct_sigs, getter_sigs = _entry_sigs_for(action, methods, bean.fqcn)
-
-    if not direct_sigs and not getter_sigs:
-        _assert_resolvable_on_seeded(cg_data, action, bean)
-
-    # Getter sigs are property bindings — record the edge but don't traverse the calltree.
-    for sig in getter_sigs:
+    for sig in matching:
         if sig not in nodes:
             nodes[sig] = {
                 "node_type": NodeType.JAVA_METHOD.value,
+                "class": declaring_class,
+                "method": method_name,
                 "methodSignature": sig,
             }
         calls.append(
-            {"from": source_key, "to": sig, "edge_info": {"edge_type": "method_call"}}
+            {"from": el_key, "to": sig, "edge_info": {"edge_type": "method_call"}}
         )
 
-    for sig in direct_sigs:
-        # jspmap's entry points come from JSP EL expressions, not from --from on the graph
-        # itself. A root-seeded graph only holds what its seed root reached: refuse loudly,
-        # naming the offending entry point, rather than walking a graph that cannot answer it
-        # and returning a well-formed, silently truncated result.
-        assert_can_answer(cg_data, sig)
-        calls.append(
-            {"from": source_key, "to": sig, "edge_info": {"edge_type": "method_call"}}
+        if kind in ("action", "ambiguous") and sig not in visited:
+            assert_can_answer(cg_data, sig)
+            _calltree_build_graph(
+                sig,
+                call_graph,
+                pat,
+                set(),
+                visited,
+                nodes,
+                calls,
+                callsites,
+                method_lines,
+                "",
+                0,
+                {"visited": 0, "max_depth": 0},
+            )
+
+
+def _graft_occurrence(
+    occ: dict,
+    resolutions: dict,
+    call_graph: dict,
+    methods: frozenset,
+    callsites: CallSites,
+    method_lines: dict,
+    cg_data: Mapping,
+    pat: re.Pattern,
+    nodes: dict,
+    calls: list,
+    visited: set,
+    unresolved_exprs: list,
+    on_unresolved: str,
+) -> None:
+    file_path = occ["file"]
+    expr = occ["expression"]
+    resolution = resolutions.get(
+        expr, {"kind": "unresolved", "reason": "not in resolutions"}
+    )
+    kind = resolution.get("kind", "unresolved")
+    chain = resolution.get("chain", [])
+
+    jsp_key = _jsp_node_key(file_path)
+    nodes[jsp_key] = _make_jsp_node(file_path)
+
+    el_key = _el_node_key(file_path, expr)
+    nodes[el_key] = {
+        **_make_el_node(file_path, expr),
+        "kind": kind,
+        "chain": chain,
+    }
+    calls.append({"from": jsp_key, "to": el_key, "edge_info": {"edge_type": "el_call"}})
+
+    if kind == "unresolved":
+        unresolved_exprs.append(
+            {
+                "file": file_path,
+                "expression": expr,
+                "reason": resolution.get("reason", ""),
+            }
         )
-        _calltree_build_graph(
-            sig,
+        return
+
+    terminals = _collect_terminals(resolution)
+    for terminal_kind, declaring_class, method_name in terminals:
+        _graft_terminal(
+            el_key,
+            terminal_kind,
+            declaring_class,
+            method_name,
             call_graph,
-            pat,
-            set(),
-            visited,
-            nodes,
-            calls,
+            methods,
             callsites,
             method_lines,
-            "",
-            0,
-            {"visited": 0, "max_depth": 0},
+            cg_data,
+            pat,
+            nodes,
+            calls,
+            visited,
+            unresolved_exprs,
+            on_unresolved,
+            file_path,
+            expr,
         )
-
-
-def _load_bean_registry(registry_path: Path) -> dict[str, BeanInfo]:
-    """Load bean registry JSON (from bean-registry CLI or stdin)."""
-    if str(registry_path) == "-":
-        data = json.load(sys.stdin)
-    else:
-        data = json.loads(registry_path.read_text())
-    return {
-        name: BeanInfo(name=name, fqcn=entry["fqcn"], scope=entry["scope"])
-        for name, entry in data["beans"].items()
-    }
 
 
 def run(
     jsps: Path,
     call_graph_path: Path,
     bean_registry: Path | None = None,
+    classpath: str | None = None,
     pattern: str = ".",
     extensions: list[str] = _DEFAULT_EXTENSIONS,
     jsp_filter: str = "",
@@ -315,52 +418,28 @@ def run(
 ) -> dict:
     """Core pipeline. Returns flat {nodes, calls, metadata} graph.
 
-    `on_unresolved` decides what an EL binding the call graph cannot account for does: "error"
-    aborts the whole run (the default — one unexplained binding usually means the wrong graph
-    was passed), "skip" drops that binding alone and lists it under
-    `metadata["unresolved_actions"]`. Use "skip" for a sweep over many applications, where
-    stopping on the first miss means never seeing the other views at all, and where a per-view
-    inventory of what failed is the useful output.
+    `classpath` is required — colon-separated JARs passed to ElPrecompute.
 
-    `unresolved_output`, when given, is a path to write the EL bindings whose *bean* the
-    registry does not have. Those never reached `unresolved_actions` -- that inventory is for
-    a bean the registry has whose member the call graph cannot account for -- so without this
-    file they leave no trace at all.
+    `on_unresolved` decides what an EL expression ElPrecompute could not resolve does: "error"
+    aborts the whole run (the default), "skip" drops that expression and lists it under
+    `metadata["unresolved_expressions"]`.
+
+    `unresolved_output`, when given, is a path to write the EL expressions that were unresolved.
     """
     if bean_registry is None:
         raise ValueError("--bean-registry is required")
+    if classpath is None:
+        raise ValueError("--classpath is required")
     if on_unresolved not in ("error", "skip"):
         raise ValueError(
             f"on_unresolved must be 'error' or 'skip', got {on_unresolved!r}"
         )
 
-    exts = list(extensions)
     pat = re.compile(pattern)
-
-    log.info("jspmap starting: jsps=%s extensions=%s", jsps, exts)
-    el_actions = parse_jsps(jsps, exts)
-    log.info("parse_jsps: %d EL actions", len(el_actions))
-
-    jsp_set: frozenset[str] = frozenset()
-    if jsp_filter:
-        if recurse:
-            jsp_set = _collect_jsp_set(jsps, jsp_filter)
-            log.info(
-                "jsp_filter=%s recurse=True: JSP set has %d files",
-                jsp_filter,
-                len(jsp_set),
-            )
-            el_actions = [a for a in el_actions if a.jsp in jsp_set]
-        else:
-            el_actions = [a for a in el_actions if a.jsp == jsp_filter]
-        log.info("After filter: %d EL actions", len(el_actions))
-
-    log.info("Loading bean registry from %s...", bean_registry)
-    bean_map = _load_bean_registry(bean_registry)
-    log.info("Bean map: %d beans resolved", len(bean_map))
+    log.info("jspmap starting: jsps=%s", jsps)
 
     log.info("Loading call graph from %s...", call_graph_path)
-    cg_data: dict = json.loads(call_graph_path.read_text())
+    cg_data: dict = json.loads(Path(call_graph_path).read_text())
     _assert_not_seeded_to(cg_data)
     call_graph: dict[str, list[str]] = cg_data.get("callees", cg_data)
     callsites: CallSites = cg_data.get("callsites", {})
@@ -371,6 +450,30 @@ def run(
         len(call_graph),
         len(methods),
     )
+
+    log.info("Running ElPrecompute via Java...")
+    el_data = _run_elprecompute(classpath, jsps, bean_registry)
+    resolutions = el_data.get("resolutions", {})
+    occurrences = el_data.get("occurrences", [])
+    log.info(
+        "ElPrecompute: %d occurrences, %d unique expressions",
+        len(occurrences),
+        len(resolutions),
+    )
+
+    jsp_set: frozenset[str] = frozenset()
+    if jsp_filter:
+        if recurse:
+            jsp_set = _collect_jsp_set(jsps, jsp_filter)
+            log.info(
+                "jsp_filter=%s recurse=True: JSP set has %d files",
+                jsp_filter,
+                len(jsp_set),
+            )
+            occurrences = [o for o in occurrences if o["file"] in jsp_set]
+        else:
+            occurrences = [o for o in occurrences if o["file"] == jsp_filter]
+        log.info("After filter: %d occurrences", len(occurrences))
 
     metadata: dict = {
         "tool": "jspmap",
@@ -389,71 +492,55 @@ def run(
     nodes: dict[str, dict] = {}
     calls: list[dict] = []
     visited: set[str] = set()
+    unresolved_exprs: list[dict] = []
 
-    log.info("Grafting %d EL actions...", len(el_actions))
-    unresolved: list[dict] = []
-    unresolved_beans: list[dict] = []
-    for action in el_actions:
-        try:
-            _graft_action(
-                action,
-                bean_map,
-                call_graph,
-                methods,
-                callsites,
-                method_lines,
-                cg_data,
-                pat,
-                nodes,
-                calls,
-                visited,
-                unresolved_beans,
-            )
-        except ValueError as e:
-            if on_unresolved == "error":
-                raise
-            # The JSP and EL nodes this action already added stay: an EL node with no outgoing
-            # method edge is the truthful record that the view binds something the graph cannot
-            # account for, which is what the inventory below is for.
-            unresolved.append(
-                {
-                    "jsp": action.jsp,
-                    "el": action.el,
-                    "bean": action.bean_name,
-                    "member": action.member,
-                    "reason": str(e),
-                }
-            )
-    if unresolved:
-        metadata["unresolved_actions"] = unresolved
-        log.warning(
-            "%d of %d EL action(s) did not resolve against this call graph; listed under "
-            "metadata.unresolved_actions",
-            len(unresolved),
-            len(el_actions),
+    log.info("Grafting %d occurrences...", len(occurrences))
+    for occ in occurrences:
+        _graft_occurrence(
+            occ,
+            resolutions,
+            call_graph,
+            methods,
+            callsites,
+            method_lines,
+            cg_data,
+            pat,
+            nodes,
+            calls,
+            visited,
+            unresolved_exprs,
+            on_unresolved,
         )
+
+    if unresolved_exprs:
+        metadata["unresolved_expressions"] = unresolved_exprs
+        log.warning(
+            "%d EL expression(s) were unresolved; listed under metadata.unresolved_expressions",
+            len(unresolved_exprs),
+        )
+
     if unresolved_output is not None:
         unresolved_output.parent.mkdir(parents=True, exist_ok=True)
         unresolved_output.write_text(
             json.dumps(
                 {
-                    "unresolved": unresolved_beans,
+                    "unresolved": unresolved_exprs,
                     "metadata": {
-                        "total_el_actions": len(el_actions),
-                        "unresolved_count": len(unresolved_beans),
+                        "total_occurrences": len(occurrences),
+                        "unresolved_count": len(unresolved_exprs),
                     },
                 },
                 indent=2,
             )
         )
         log.info(
-            "%d of %d EL action(s) rooted at a bean the registry does not have; written to %s",
-            len(unresolved_beans),
-            len(el_actions),
+            "%d of %d occurrence(s) unresolved; written to %s",
+            len(unresolved_exprs),
+            len(occurrences),
             unresolved_output,
         )
-    log.info("Done: %d nodes, %d edges", len(nodes), len(calls))
 
+    log.info("Done: %d nodes, %d edges", len(nodes), len(calls))
     return {"nodes": nodes, "calls": calls, "metadata": metadata}
 
 
@@ -489,6 +576,12 @@ def main() -> None:
         help="Call graph JSON from buildcg",
     )
     parser.add_argument(
+        "--classpath",
+        required=True,
+        metavar="PATH",
+        help="Colon-separated JARs for ElPrecompute (same classpath used for buildcg)",
+    )
+    parser.add_argument(
         "--pattern",
         default=".",
         help="Regex matched against FQCN to scope the Java call graph (default: . = all)",
@@ -515,17 +608,15 @@ def main() -> None:
         dest="on_unresolved",
         choices=["error", "skip"],
         default="error",
-        help="What to do with an EL binding the call graph cannot account for: 'error' aborts "
-        "the run (default), 'skip' drops that binding and lists it under "
-        "metadata.unresolved_actions. Use 'skip' when sweeping many applications.",
+        help="What to do with an EL expression ElPrecompute could not resolve: 'error' aborts "
+        "the run (default), 'skip' drops that expression and lists it under "
+        "metadata.unresolved_expressions. Use 'skip' when sweeping many applications.",
     )
     parser.add_argument(
         "--unresolved-output",
         dest="unresolved_output",
         type=Path,
-        help="Write the EL bindings whose bean is absent from the registry to this file. "
-        "Those are dropped silently otherwise, and are a different bucket from "
-        "metadata.unresolved_actions.",
+        help="Write unresolved EL expressions to this file.",
     )
     parser.add_argument("--output", type=Path, help="Output file (default: stdout)")
     args = parser.parse_args()
@@ -536,6 +627,7 @@ def main() -> None:
             jsps=args.jsp_dir,
             call_graph_path=args.call_graph,
             bean_registry=args.bean_registry,
+            classpath=args.classpath,
             pattern=args.pattern,
             extensions=exts,
             jsp_filter=args.jsp_filter,

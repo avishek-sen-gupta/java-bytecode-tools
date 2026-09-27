@@ -1,6 +1,7 @@
 package org.mojo.tools.bytecode.cli;
 
 import java.util.List;
+import org.mojo.tools.bytecode.el.ElPrecompute;
 import picocli.CommandLine;
 import picocli.CommandLine.*;
 
@@ -18,7 +19,7 @@ import picocli.CommandLine.*;
       "  classpath Colon-separated compiled .class directories or jars.",
       "",
       "Subcommands: buildcg  buildcg-to  dump  cfg-root  ddg-inter-cfg  ddg-slice  symbol-types",
-      "             call-target-repetition",
+      "             call-target-repetition  el-precompute",
       "",
       "JSON-producing commands write to stdout by default; use --output <file> to write a file.",
       "cfg-root output feeds into the Python post-processing tools:",
@@ -33,7 +34,8 @@ import picocli.CommandLine.*;
       DdgInterCfgCommand.class,
       DdgSliceCommand.class,
       SymbolTypesCommand.class,
-      CallTargetRepetitionCommand.class
+      CallTargetRepetitionCommand.class,
+      ElPrecompute.class
     })
 public class CLI implements Runnable {
 

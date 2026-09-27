@@ -2,10 +2,11 @@
 
 import json
 import re
+from unittest.mock import patch
 
 import pytest
 
-from org.mojo.tools.j2ee.jspmap.jspmap import _candidate_names, run
+from org.mojo.tools.j2ee.jspmap.jspmap import run
 
 # UnifiedBeans JSON — the format produced by merge-beans / parse-faces-config
 BEAN_REGISTRY = {
@@ -37,6 +38,49 @@ ENTRY_SIG = "<com.example.web.OrderAction: void submit()>"
 SVC_SIG = "<com.example.svc.OrderService: void place()>"
 DAO_SIG = "<com.example.dao.JdbcDao: void save()>"
 
+# Default ElPrecompute output for the standard fixture (order.jsp with #{orderAction.submit})
+_DEFAULT_EL_OUTPUT = {
+    "metadata": {
+        "tool": "el-precompute",
+        "total_occurrences": 1,
+        "unique_expressions": 1,
+        "resolved": 1,
+        "unresolved": 0,
+    },
+    "resolutions": {
+        "#{orderAction.submit}": {
+            "kind": "action",
+            "chain": [
+                {
+                    "step": "property",
+                    "property": "submit",
+                    "declaring_class": "com.example.web.OrderAction",
+                    "getter": "submit",
+                    "return_type": "void",
+                    "element_type": None,
+                }
+            ],
+            "terminal": {
+                "declaring_class": "com.example.web.OrderAction",
+                "method_name": "submit",
+            },
+        }
+    },
+    "occurrences": [{"file": "order.jsp", "expression": "#{orderAction.submit}"}],
+}
+
+
+def _mock_run(el_output=None):
+    """Context manager: patch _run_elprecompute to return el_output."""
+    output = el_output if el_output is not None else _DEFAULT_EL_OUTPUT
+
+    def _fake(classpath, jsps_root, beans_path):
+        return output
+
+    return patch(
+        "org.mojo.tools.j2ee.jspmap.jspmap._run_elprecompute", side_effect=_fake
+    )
+
 
 @pytest.fixture()
 def workspace(tmp_path):
@@ -54,11 +98,13 @@ def workspace(tmp_path):
 
 @pytest.fixture()
 def result(workspace):
-    return run(
-        jsps=workspace["jsp_dir"],
-        bean_registry=workspace["registry"],
-        call_graph_path=workspace["cg"],
-    )
+    with _mock_run():
+        return run(
+            jsps=workspace["jsp_dir"],
+            bean_registry=workspace["registry"],
+            call_graph_path=workspace["cg"],
+            classpath="app.jar",
+        )
 
 
 class TestFlatSchemaStructure:
@@ -176,11 +222,13 @@ class TestNewCallgraphFormat:
         cg.write_text(
             json.dumps({"callees": CALL_GRAPH, "callsites": {}, "methodLines": {}})
         )
-        result = run(
-            jsps=workspace["jsp_dir"],
-            bean_registry=workspace["registry"],
-            call_graph_path=cg,
-        )
+        with _mock_run():
+            result = run(
+                jsps=workspace["jsp_dir"],
+                bean_registry=workspace["registry"],
+                call_graph_path=cg,
+                classpath="app.jar",
+            )
         assert ENTRY_SIG in result["nodes"]
         assert DAO_SIG in result["nodes"]
 
@@ -190,11 +238,13 @@ class TestBeanRegistryWithStdin:
 
     def test_stdin_mode(self, workspace):
         """Verify run() accepts bean_registry as a path (stdin tested via CLI)."""
-        result = run(
-            jsps=workspace["jsp_dir"],
-            bean_registry=workspace["registry"],
-            call_graph_path=workspace["cg"],
-        )
+        with _mock_run():
+            result = run(
+                jsps=workspace["jsp_dir"],
+                bean_registry=workspace["registry"],
+                call_graph_path=workspace["cg"],
+                classpath="app.jar",
+            )
         assert ENTRY_SIG in result["nodes"]
 
 
@@ -205,46 +255,49 @@ class TestUnresolvedBean:
         (jsp_dir / "page.jsp").write_text(
             '<h:commandButton action="#{unknownBean.go}" />'
         )
-        result = run(
-            jsps=jsp_dir,
-            bean_registry=workspace["registry"],
-            call_graph_path=workspace["cg"],
-        )
+        el_output = {
+            "metadata": {
+                "tool": "el-precompute",
+                "total_occurrences": 1,
+                "unique_expressions": 1,
+                "resolved": 0,
+                "unresolved": 1,
+            },
+            "resolutions": {
+                "#{unknownBean.go}": {
+                    "kind": "unresolved",
+                    "chain": [],
+                    "terminal": None,
+                    "reason": "unknown bean: unknownBean",
+                }
+            },
+            "occurrences": [{"file": "page.jsp", "expression": "#{unknownBean.go}"}],
+        }
+        with _mock_run(el_output):
+            result = run(
+                jsps=jsp_dir,
+                bean_registry=workspace["registry"],
+                call_graph_path=workspace["cg"],
+                classpath="app.jar",
+                on_unresolved="skip",
+            )
         assert "jsp:/page.jsp" in result["nodes"]
-        assert not any(k.startswith("el:") for k in result["nodes"])
         assert not any(k.startswith("<") for k in result["nodes"])
 
 
 class TestPatternFiltering:
     def test_pattern_filters_out_of_scope_nodes(self, workspace):
-        result = run(
-            jsps=workspace["jsp_dir"],
-            bean_registry=workspace["registry"],
-            call_graph_path=workspace["cg"],
-            pattern=r"com\.example\.web",
-        )
+        with _mock_run():
+            result = run(
+                jsps=workspace["jsp_dir"],
+                bean_registry=workspace["registry"],
+                call_graph_path=workspace["cg"],
+                classpath="app.jar",
+                pattern=r"com\.example\.web",
+            )
         assert ENTRY_SIG in result["nodes"]
         assert SVC_SIG not in result["nodes"]
         assert DAO_SIG not in result["nodes"]
-
-
-class TestCandidateNames:
-    def test_includes_exact_name(self):
-        assert "submit" in _candidate_names("submit")
-
-    def test_includes_get_getter(self):
-        assert "getStatus" in _candidate_names("status")
-
-    def test_includes_is_getter(self):
-        assert "isEnabled" in _candidate_names("enabled")
-
-    def test_capitalises_first_letter(self):
-        names = _candidate_names("myProp")
-        assert "getMyProp" in names
-        assert "isMyProp" in names
-
-    def test_exact_name_unchanged(self):
-        assert "searchAsset" in _candidate_names("searchAsset")
 
 
 class TestGetterResolution:
@@ -262,14 +315,49 @@ class TestGetterResolution:
             }
         }
         cg = {"<com.example.web.OrderAction: java.lang.String getStatus()>": []}
-        jsp = tmp_path / "page.jsp"
-        jsp.write_text('<h:outputText value="#{orderAction.status}"/>')
         reg_file = tmp_path / "registry.json"
         reg_file.write_text(json.dumps(registry))
         cg_file = tmp_path / "cg.json"
         cg_file.write_text(json.dumps(cg))
-        result = run(jsps=tmp_path, bean_registry=reg_file, call_graph_path=cg_file)
+        el_output = {
+            "metadata": {
+                "tool": "el-precompute",
+                "total_occurrences": 1,
+                "unique_expressions": 1,
+                "resolved": 1,
+                "unresolved": 0,
+            },
+            "resolutions": {
+                "#{orderAction.status}": {
+                    "kind": "value",
+                    "chain": [
+                        {
+                            "step": "property",
+                            "property": "status",
+                            "declaring_class": "com.example.web.OrderAction",
+                            "getter": "getStatus",
+                            "return_type": "java.lang.String",
+                            "element_type": None,
+                        }
+                    ],
+                    "terminal": {
+                        "declaring_class": "com.example.web.OrderAction",
+                        "method_name": "status",
+                    },
+                }
+            },
+            "occurrences": [
+                {"file": "page.jsp", "expression": "#{orderAction.status}"}
+            ],
+        }
         getter_sig = "<com.example.web.OrderAction: java.lang.String getStatus()>"
+        with _mock_run(el_output):
+            result = run(
+                jsps=tmp_path,
+                bean_registry=reg_file,
+                call_graph_path=cg_file,
+                classpath="app.jar",
+            )
         assert getter_sig in result["nodes"]
         mc_edges = [
             c
@@ -293,14 +381,49 @@ class TestGetterResolution:
             }
         }
         cg = {"<com.example.web.OrderAction: boolean isEnabled()>": []}
-        jsp = tmp_path / "page.jsp"
-        jsp.write_text('<h:commandButton rendered="#{orderAction.enabled}"/>')
         reg_file = tmp_path / "registry.json"
         reg_file.write_text(json.dumps(registry))
         cg_file = tmp_path / "cg.json"
         cg_file.write_text(json.dumps(cg))
-        result = run(jsps=tmp_path, bean_registry=reg_file, call_graph_path=cg_file)
+        el_output = {
+            "metadata": {
+                "tool": "el-precompute",
+                "total_occurrences": 1,
+                "unique_expressions": 1,
+                "resolved": 1,
+                "unresolved": 0,
+            },
+            "resolutions": {
+                "#{orderAction.enabled}": {
+                    "kind": "value",
+                    "chain": [
+                        {
+                            "step": "property",
+                            "property": "enabled",
+                            "declaring_class": "com.example.web.OrderAction",
+                            "getter": "isEnabled",
+                            "return_type": "boolean",
+                            "element_type": None,
+                        }
+                    ],
+                    "terminal": {
+                        "declaring_class": "com.example.web.OrderAction",
+                        "method_name": "enabled",
+                    },
+                }
+            },
+            "occurrences": [
+                {"file": "page.jsp", "expression": "#{orderAction.enabled}"}
+            ],
+        }
         getter_sig = "<com.example.web.OrderAction: boolean isEnabled()>"
+        with _mock_run(el_output):
+            result = run(
+                jsps=tmp_path,
+                bean_registry=reg_file,
+                call_graph_path=cg_file,
+                classpath="app.jar",
+            )
         assert getter_sig in result["nodes"]
         mc_edges = [
             c
@@ -317,6 +440,7 @@ class TestNoRegistry:
             run(
                 jsps=workspace["jsp_dir"],
                 call_graph_path=workspace["cg"],
+                classpath="app.jar",
             )
 
 
@@ -339,12 +463,14 @@ class TestSeededGraphGuard:
                 }
             )
         )
-        with pytest.raises(ValueError, match="root-seeded"):
-            run(
-                jsps=workspace["jsp_dir"],
-                bean_registry=workspace["registry"],
-                call_graph_path=cg,
-            )
+        with _mock_run():
+            with pytest.raises(ValueError, match="root-seeded"):
+                run(
+                    jsps=workspace["jsp_dir"],
+                    bean_registry=workspace["registry"],
+                    call_graph_path=cg,
+                    classpath="app.jar",
+                )
 
     def test_run_refusal_names_the_offending_entry_point(self, workspace, tmp_path):
         cg = tmp_path / "seeded-cg.json"
@@ -357,12 +483,14 @@ class TestSeededGraphGuard:
                 }
             )
         )
-        with pytest.raises(ValueError, match=re.escape(ENTRY_SIG)):
-            run(
-                jsps=workspace["jsp_dir"],
-                bean_registry=workspace["registry"],
-                call_graph_path=cg,
-            )
+        with _mock_run():
+            with pytest.raises(ValueError, match=re.escape(ENTRY_SIG)):
+                run(
+                    jsps=workspace["jsp_dir"],
+                    bean_registry=workspace["registry"],
+                    call_graph_path=cg,
+                    classpath="app.jar",
+                )
 
     def test_run_accepts_a_seeded_graph_when_the_el_entry_is_the_seed_root(
         self, workspace, tmp_path
@@ -373,20 +501,24 @@ class TestSeededGraphGuard:
                 {"seededFrom": [ENTRY_SIG], "callees": CALL_GRAPH, "callsites": {}}
             )
         )
-        result = run(
-            jsps=workspace["jsp_dir"],
-            bean_registry=workspace["registry"],
-            call_graph_path=cg,
-        )
+        with _mock_run():
+            result = run(
+                jsps=workspace["jsp_dir"],
+                bean_registry=workspace["registry"],
+                call_graph_path=cg,
+                classpath="app.jar",
+            )
         assert ENTRY_SIG in result["nodes"]
 
     def test_run_accepts_a_whole_program_graph(self, workspace):
         """No seededFrom => whole-program => guards must not break today's use."""
-        result = run(
-            jsps=workspace["jsp_dir"],
-            bean_registry=workspace["registry"],
-            call_graph_path=workspace["cg"],
-        )
+        with _mock_run():
+            result = run(
+                jsps=workspace["jsp_dir"],
+                bean_registry=workspace["registry"],
+                call_graph_path=workspace["cg"],
+                classpath="app.jar",
+            )
         assert ENTRY_SIG in result["nodes"]
 
     def test_run_refuses_when_el_entry_is_ABSENT_from_a_rooted_graphs_keys(
@@ -394,11 +526,11 @@ class TestSeededGraphGuard:
     ):
         """The deeper trap: on a genuinely rooted graph, ENTRY_SIG is not merely 'present but
         unauthorized' -- it is not a key in `callees` AT ALL, because CHA never reached it from
-        the seed root. _entry_sigs_for's name-pattern search then finds NOTHING (not a direct
-        sig, not a getter sig), so the loop that calls assert_can_answer never runs -- and
-        without a separate check, jspmap would silently emit only the JSP/EL nodes, omitting the
-        entire Java-side subtree, with NO error. This is indistinguishable from 'this bean
-        method genuinely doesn't exist', which is why it must refuse instead of guessing.
+        the seed root. _graft_terminal's name-pattern search then finds NOTHING, so the loop
+        that calls assert_can_answer never runs -- and without a separate check, jspmap would
+        silently emit only the JSP/EL nodes, omitting the entire Java-side subtree, with NO
+        error. This is indistinguishable from 'this bean method genuinely doesn't exist', which
+        is why it must refuse instead of guessing.
         """
         cg = tmp_path / "rooted-cg.json"
         cg.write_text(
@@ -412,12 +544,14 @@ class TestSeededGraphGuard:
                 }
             )
         )
-        with pytest.raises(ValueError, match="root-seeded"):
-            run(
-                jsps=workspace["jsp_dir"],
-                bean_registry=workspace["registry"],
-                call_graph_path=cg,
-            )
+        with _mock_run():
+            with pytest.raises(ValueError, match="root-seeded"):
+                run(
+                    jsps=workspace["jsp_dir"],
+                    bean_registry=workspace["registry"],
+                    call_graph_path=cg,
+                    classpath="app.jar",
+                )
 
     def test_getter_only_binding_is_not_flagged_as_ambiguous(self, tmp_path):
         """A getter-only EL binding (#{bean.status} with no direct action method of that name)
@@ -436,13 +570,48 @@ class TestSeededGraphGuard:
         }
         getter_sig = "<com.example.web.OrderAction: java.lang.String getStatus()>"
         cg = {"seededFrom": [getter_sig], "callees": {getter_sig: []}, "callsites": {}}
-        jsp = tmp_path / "page.jsp"
-        jsp.write_text('<h:outputText value="#{orderAction.status}"/>')
         reg_file = tmp_path / "registry.json"
         reg_file.write_text(json.dumps(registry))
         cg_file = tmp_path / "cg.json"
         cg_file.write_text(json.dumps(cg))
-        result = run(jsps=tmp_path, bean_registry=reg_file, call_graph_path=cg_file)
+        el_output = {
+            "metadata": {
+                "tool": "el-precompute",
+                "total_occurrences": 1,
+                "unique_expressions": 1,
+                "resolved": 1,
+                "unresolved": 0,
+            },
+            "resolutions": {
+                "#{orderAction.status}": {
+                    "kind": "value",
+                    "chain": [
+                        {
+                            "step": "property",
+                            "property": "status",
+                            "declaring_class": "com.example.web.OrderAction",
+                            "getter": "getStatus",
+                            "return_type": "java.lang.String",
+                            "element_type": None,
+                        }
+                    ],
+                    "terminal": {
+                        "declaring_class": "com.example.web.OrderAction",
+                        "method_name": "status",
+                    },
+                }
+            },
+            "occurrences": [
+                {"file": "page.jsp", "expression": "#{orderAction.status}"}
+            ],
+        }
+        with _mock_run(el_output):
+            result = run(
+                jsps=tmp_path,
+                bean_registry=reg_file,
+                call_graph_path=cg_file,
+                classpath="app.jar",
+            )
         assert getter_sig in result["nodes"]
 
 
@@ -475,10 +644,13 @@ class TestMainWiresTheSeededGraphGuard:
                 str(workspace["registry"]),
                 "--call-graph",
                 str(cg),
+                "--classpath",
+                "app.jar",
             ],
         )
-        with pytest.raises(SystemExit) as exc_info:
-            main()
+        with _mock_run():
+            with pytest.raises(SystemExit) as exc_info:
+                main()
         assert exc_info.value.code != 0
         err = capsys.readouterr().err
         assert "ERROR: " in err
@@ -501,12 +673,14 @@ class TestRefusesABackwardSlicedGraph:
                 }
             )
         )
-        with pytest.raises(ValueError, match="backward-sliced"):
-            run(
-                jsps=workspace["jsp_dir"],
-                bean_registry=workspace["registry"],
-                call_graph_path=cg,
-            )
+        with _mock_run():
+            with pytest.raises(ValueError, match="backward-sliced"):
+                run(
+                    jsps=workspace["jsp_dir"],
+                    bean_registry=workspace["registry"],
+                    call_graph_path=cg,
+                    classpath="app.jar",
+                )
 
     def test_run_refuses_even_when_the_el_entry_is_absent_from_the_slice(
         self, workspace, tmp_path
@@ -526,9 +700,11 @@ class TestRefusesABackwardSlicedGraph:
                 }
             )
         )
-        with pytest.raises(ValueError, match="backward-sliced"):
-            run(
-                jsps=workspace["jsp_dir"],
-                bean_registry=workspace["registry"],
-                call_graph_path=cg,
-            )
+        with _mock_run():
+            with pytest.raises(ValueError, match="backward-sliced"):
+                run(
+                    jsps=workspace["jsp_dir"],
+                    bean_registry=workspace["registry"],
+                    call_graph_path=cg,
+                    classpath="app.jar",
+                )

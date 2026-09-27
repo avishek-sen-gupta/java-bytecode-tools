@@ -6,6 +6,7 @@ like "the bean has no such member", which is the one thing it was not.
 """
 
 import json
+from unittest.mock import patch
 
 import pytest
 
@@ -27,6 +28,43 @@ BEAN_REGISTRY = {
     },
 }
 
+# ElPrecompute resolves #{orderAction.total} as value kind with getter getTotal
+EL_OUTPUT = {
+    "metadata": {
+        "tool": "el-precompute",
+        "total_occurrences": 1,
+        "unique_expressions": 1,
+        "resolved": 1,
+        "unresolved": 0,
+    },
+    "resolutions": {
+        "#{orderAction.total}": {
+            "kind": "value",
+            "chain": [
+                {
+                    "step": "property",
+                    "property": "total",
+                    "declaring_class": BEAN,
+                    "getter": "getTotal",
+                    "return_type": "int",
+                    "element_type": None,
+                }
+            ],
+            "terminal": {"declaring_class": BEAN, "method_name": "total"},
+        }
+    },
+    "occurrences": [{"file": "order.jsp", "expression": "#{orderAction.total}"}],
+}
+
+
+def _mock_run(el_output=EL_OUTPUT):
+    def _fake(classpath, jsps_root, beans_path):
+        return el_output
+
+    return patch(
+        "org.mojo.tools.j2ee.jspmap.jspmap._run_elprecompute", side_effect=_fake
+    )
+
 
 @pytest.fixture()
 def result(tmp_path):
@@ -45,7 +83,13 @@ def result(tmp_path):
             }
         )
     )
-    return run(jsps=jsp_dir, bean_registry=registry, call_graph_path=cg)
+    with _mock_run():
+        return run(
+            jsps=jsp_dir,
+            bean_registry=registry,
+            call_graph_path=cg,
+            classpath="app.jar",
+        )
 
 
 def edges_to(result: dict, sig: str) -> list[dict]:

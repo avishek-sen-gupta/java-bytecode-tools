@@ -2,6 +2,7 @@
 
 import json
 import textwrap
+from unittest.mock import patch
 
 import pytest
 
@@ -194,6 +195,58 @@ def workspace(tmp_path):
     return {"jsp_dir": jsp_dir, "registry": registry, "cg": cg}
 
 
+_SUBMIT_EL = lambda file: {
+    "metadata": {
+        "tool": "el-precompute",
+        "total_occurrences": 1,
+        "unique_expressions": 1,
+        "resolved": 1,
+        "unresolved": 0,
+    },
+    "resolutions": {
+        "#{orderAction.submit}": {
+            "kind": "action",
+            "chain": [
+                {
+                    "step": "property",
+                    "property": "submit",
+                    "declaring_class": "com.example.web.OrderAction",
+                    "getter": "submit",
+                    "return_type": "void",
+                    "element_type": None,
+                }
+            ],
+            "terminal": {
+                "declaring_class": "com.example.web.OrderAction",
+                "method_name": "submit",
+            },
+        }
+    },
+    "occurrences": [{"file": file, "expression": "#{orderAction.submit}"}],
+}
+
+_EMPTY_EL = {
+    "metadata": {
+        "tool": "el-precompute",
+        "total_occurrences": 0,
+        "unique_expressions": 0,
+        "resolved": 0,
+        "unresolved": 0,
+    },
+    "resolutions": {},
+    "occurrences": [],
+}
+
+
+def _mock_run(el_output):
+    def _fake(classpath, jsps_root, beans_path):
+        return el_output
+
+    return patch(
+        "org.mojo.tools.j2ee.jspmap.jspmap._run_elprecompute", side_effect=_fake
+    )
+
+
 class TestRunRecurse:
     def test_recurse_includes_child_jsp_actions(self, workspace):
         jsp_dir = workspace["jsp_dir"]
@@ -201,13 +254,15 @@ class TestRunRecurse:
         (jsp_dir / "child.jsp").write_text(
             '<h:commandButton action="#{orderAction.submit}" />'
         )
-        result = run(
-            jsps=jsp_dir,
-            bean_registry=workspace["registry"],
-            call_graph_path=workspace["cg"],
-            jsp_filter="main.jsp",
-            recurse=True,
-        )
+        with _mock_run(_SUBMIT_EL("child.jsp")):
+            result = run(
+                jsps=jsp_dir,
+                bean_registry=workspace["registry"],
+                call_graph_path=workspace["cg"],
+                classpath="app.jar",
+                jsp_filter="main.jsp",
+                recurse=True,
+            )
         jsps_in_result = {
             node.get("class", "").lstrip("/")
             for node in result["nodes"].values()
@@ -221,13 +276,15 @@ class TestRunRecurse:
         (jsp_dir / "child.jsp").write_text(
             '<h:commandButton action="#{orderAction.submit}" />'
         )
-        result = run(
-            jsps=jsp_dir,
-            bean_registry=workspace["registry"],
-            call_graph_path=workspace["cg"],
-            jsp_filter="main.jsp",
-            recurse=False,
-        )
+        with _mock_run(_SUBMIT_EL("child.jsp")):
+            result = run(
+                jsps=jsp_dir,
+                bean_registry=workspace["registry"],
+                call_graph_path=workspace["cg"],
+                classpath="app.jar",
+                jsp_filter="main.jsp",
+                recurse=False,
+            )
         jsps_in_result = {
             node.get("class", "").lstrip("/")
             for node in result["nodes"].values()
@@ -239,13 +296,15 @@ class TestRunRecurse:
         jsp_dir = workspace["jsp_dir"]
         (jsp_dir / "main.jsp").write_text('<jsp:include page="child.jsp" />')
         (jsp_dir / "child.jsp").write_text("<html/>")
-        result = run(
-            jsps=jsp_dir,
-            bean_registry=workspace["registry"],
-            call_graph_path=workspace["cg"],
-            jsp_filter="main.jsp",
-            recurse=True,
-        )
+        with _mock_run(_EMPTY_EL):
+            result = run(
+                jsps=jsp_dir,
+                bean_registry=workspace["registry"],
+                call_graph_path=workspace["cg"],
+                classpath="app.jar",
+                jsp_filter="main.jsp",
+                recurse=True,
+            )
         assert "jsp_set" in result["metadata"]
         assert "main.jsp" in result["metadata"]["jsp_set"]
         assert "child.jsp" in result["metadata"]["jsp_set"]
@@ -303,13 +362,15 @@ class TestRunRecurseIncludes:
         jsp_dir = workspace["jsp_dir"]
         (jsp_dir / "main.jsp").write_text('<jsp:include page="child.jsp" />')
         (jsp_dir / "child.jsp").write_text("<html/>")
-        result = run(
-            jsps=jsp_dir,
-            bean_registry=workspace["registry"],
-            call_graph_path=workspace["cg"],
-            jsp_filter="main.jsp",
-            recurse=True,
-        )
+        with _mock_run(_EMPTY_EL):
+            result = run(
+                jsps=jsp_dir,
+                bean_registry=workspace["registry"],
+                call_graph_path=workspace["cg"],
+                classpath="app.jar",
+                jsp_filter="main.jsp",
+                recurse=True,
+            )
         assert "jsp_includes" in result["metadata"]
         assert "child.jsp" in result["metadata"]["jsp_includes"]["main.jsp"]
 
@@ -317,11 +378,13 @@ class TestRunRecurseIncludes:
         jsp_dir = workspace["jsp_dir"]
         (jsp_dir / "main.jsp").write_text('<jsp:include page="child.jsp" />')
         (jsp_dir / "child.jsp").write_text("<html/>")
-        result = run(
-            jsps=jsp_dir,
-            bean_registry=workspace["registry"],
-            call_graph_path=workspace["cg"],
-            jsp_filter="main.jsp",
-            recurse=False,
-        )
+        with _mock_run(_EMPTY_EL):
+            result = run(
+                jsps=jsp_dir,
+                bean_registry=workspace["registry"],
+                call_graph_path=workspace["cg"],
+                classpath="app.jar",
+                jsp_filter="main.jsp",
+                recurse=False,
+            )
         assert "jsp_includes" not in result["metadata"]

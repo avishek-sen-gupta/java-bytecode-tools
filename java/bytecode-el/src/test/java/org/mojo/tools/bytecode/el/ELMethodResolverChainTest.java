@@ -127,11 +127,11 @@ class ELMethodResolverChainTest {
     assertEquals(ElKind.CONDITIONAL, r.kind());
     assertEquals(1, r.chain().size());
     var cond = assertInstanceOf(ConditionalStep.class, r.chain().get(0));
-    assertEquals(1, cond.trueBranch().size());
-    assertEquals(1, cond.falseBranch().size());
-    var trueStep = assertInstanceOf(PropertyStep.class, cond.trueBranch().get(0));
+    assertEquals(1, cond.trueBranch().chain().size());
+    assertEquals(1, cond.falseBranch().chain().size());
+    var trueStep = assertInstanceOf(PropertyStep.class, cond.trueBranch().chain().get(0));
     assertEquals("submit", trueStep.getter());
-    var falseStep = assertInstanceOf(PropertyStep.class, cond.falseBranch().get(0));
+    var falseStep = assertInstanceOf(PropertyStep.class, cond.falseBranch().chain().get(0));
     assertEquals("getName", falseStep.getter());
   }
 
@@ -284,5 +284,54 @@ class ELMethodResolverChainTest {
   void rawCollectionIndex_isUnresolvableIndex() {
     ElResolution r = resolver(reg()).resolveChain("#{orderBean.name[0]}");
     assertEquals(UnresolvedReason.UNRESOLVABLE_INDEX, r.reason());
+  }
+
+  @Test
+  void conditionalBranches_carryTheirOwnKindAndTerminal() {
+    ElResolution r = resolver(reg()).resolveChain("#{true ? orderBean.submit : orderBean.name}");
+    assertEquals(ElKind.CONDITIONAL, r.kind());
+    var cond = assertInstanceOf(ConditionalStep.class, r.chain().get(0));
+    assertEquals(ElKind.ACTION, cond.trueBranch().kind());
+    assertEquals("submit", cond.trueBranch().terminal().methodName());
+    assertEquals(ElKind.VALUE, cond.falseBranch().kind());
+    assertEquals("getName", cond.falseBranch().terminal().methodName());
+  }
+
+  @Test
+  void aBranchClassifiesIdenticallyToTheSameChainStandalone() {
+    var r = resolver(reg());
+    ElKind standalone = r.resolveChain("#{orderBean.items[0].delete}").kind();
+    var cond =
+        (ConditionalStep)
+            r.resolveChain("#{true ? orderBean.items[0].delete : orderBean.name}").chain().get(0);
+    assertEquals(standalone, cond.trueBranch().kind(), "one chain, one classification");
+    assertEquals(ElKind.ACTION, standalone);
+  }
+
+  @Test
+  void anUnresolvableBranch_reportsAReasonInsteadOfTruncating() {
+    var cond =
+        (ConditionalStep)
+            resolver(reg())
+                .resolveChain("#{true ? orderBean.nosuch : orderBean.name}")
+                .chain()
+                .get(0);
+    assertEquals(ElKind.UNRESOLVED, cond.trueBranch().kind());
+    assertEquals(UnresolvedReason.NO_SUCH_MEMBER, cond.trueBranch().reason());
+    assertNull(cond.trueBranch().terminal());
+  }
+
+  // Review Focus #5: a branch that is not a plain chain must say so rather than silently
+  // returning whichever AstValue happened to come first.
+  @Test
+  void aBranchThatIsNotAPlainChain_reportsNotAValueExpression() {
+    var cond =
+        (ConditionalStep)
+            resolver(reg())
+                .resolveChain("#{true ? orderBean.name == orderBean.name : orderBean.name}")
+                .chain()
+                .get(0);
+    assertEquals(ElKind.UNRESOLVED, cond.trueBranch().kind());
+    assertEquals(UnresolvedReason.NOT_A_VALUE_EXPRESSION, cond.trueBranch().reason());
   }
 }

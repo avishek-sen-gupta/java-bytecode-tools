@@ -222,61 +222,39 @@ def _run_elprecompute(
         Path(out_path).unlink(missing_ok=True)
 
 
-def _last_property_step(steps: list[dict]) -> dict | None:
-    for step in reversed(steps):
-        if step.get("step") == "property":
-            return step
-    return None
+_STEP_CONDITIONAL = "conditional"
+_KIND_CONDITIONAL = "conditional"
+_KIND_UNRESOLVED = "unresolved"
 
 
-def _infer_kind_from_step(step: dict) -> str:
-    if step.get("return_type") == "void":
-        return "action"
-    getter = step.get("getter", "")
-    if getter.startswith("get") or getter.startswith("is"):
-        return "value"
-    return "ambiguous"
+def _branch_terminals(chain: list[dict]) -> tuple[tuple[str, str, str], ...]:
+    return tuple(
+        (
+            branch["kind"],
+            branch["terminal"]["declaring_class"],
+            branch["terminal"]["method_name"],
+        )
+        for step in chain
+        if step.get("step", "") == _STEP_CONDITIONAL
+        for branch in (step["true_branch"], step["false_branch"])
+        if branch.get("terminal", {})
+    )
 
 
-def _collect_terminals(resolution: dict) -> list[tuple[str, str, str]]:
-    """Return list of (kind, declaring_class, method_name) tuples.
-    A conditional resolution returns two terminals, one per branch.
-    For value kind, uses the getter name from the last chain step (e.g. getName, isEnabled)
-    rather than the property name (e.g. name, enabled).
+def _terminals(resolution: dict) -> tuple[tuple[str, str, str], ...]:
+    """(kind, declaring_class, method_name) per binding, exactly as ElPrecompute classified it.
+
+    A conditional yields one entry per branch that resolved. Nothing is re-derived here: the kind
+    and the method name are read from the data, because the rule that produces them lives in
+    ELMethodResolver and a second copy of it drifted from the first.
     """
-    kind = resolution["kind"]
-    if kind == "conditional":
-        results = []
-        for step in resolution.get("chain", []):
-            if step.get("step") == "conditional":
-                for branch_steps in (
-                    step.get("true_branch", []),
-                    step.get("false_branch", []),
-                ):
-                    last_prop = _last_property_step(branch_steps)
-                    if last_prop:
-                        branch_kind = _infer_kind_from_step(last_prop)
-                        # Use getter name for value/ambiguous, property name for action
-                        if branch_kind in ("value", "ambiguous") and last_prop.get(
-                            "getter"
-                        ):
-                            method_name = last_prop["getter"]
-                        else:
-                            method_name = last_prop["property"]
-                        results.append(
-                            (branch_kind, last_prop["declaring_class"], method_name)
-                        )
-        return results
-    terminal = resolution.get("terminal")
-    if terminal:
-        if kind == "value":
-            # For value kind, look up the getter from the last chain step
-            chain = resolution.get("chain", [])
-            last_prop = _last_property_step(chain)
-            if last_prop and last_prop.get("getter"):
-                return [(kind, terminal["declaring_class"], last_prop["getter"])]
-        return [(kind, terminal["declaring_class"], terminal["method_name"])]
-    return []
+    kind = resolution.get("kind", "")
+    if kind == _KIND_CONDITIONAL:
+        return _branch_terminals(resolution.get("chain", []))
+    terminal = resolution.get("terminal", {})
+    if not terminal:
+        return ()
+    return ((kind, terminal["declaring_class"], terminal["method_name"]),)
 
 
 def _graft_terminal(
@@ -377,7 +355,7 @@ def _graft_occurrence(
     }
     calls.append({"from": jsp_key, "to": el_key, "edge_info": {"edge_type": "el_call"}})
 
-    if kind == "unresolved":
+    if kind == _KIND_UNRESOLVED:
         reason = resolution.get("reason", "")
         msg = f"could not resolve expression '{expr}' in {file_path}: {reason}"
         if on_unresolved == "error":
@@ -391,7 +369,7 @@ def _graft_occurrence(
         )
         return
 
-    terminals = _collect_terminals(resolution)
+    terminals = _terminals(resolution)
     for terminal_kind, declaring_class, method_name in terminals:
         _graft_terminal(
             el_key,

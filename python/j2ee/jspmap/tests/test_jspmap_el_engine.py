@@ -75,7 +75,7 @@ EL_PRECOMPUTE_OUTPUT = {
             ],
             "terminal": {
                 "declaring_class": "com.example.web.OrderBean",
-                "method_name": "name",
+                "method_name": "getName",
             },
         },
     },
@@ -251,3 +251,52 @@ class TestExtensionsForwarding:
         argv = captured["argv"]
         assert "--extensions" in argv
         assert argv[argv.index("--extensions") + 1] == "jspx,tag"
+
+
+CONDITIONAL_OUTPUT = {
+    "resolutions": {
+        "#{true ? orderBean.submit : orderBean.name}": {
+            "kind": "conditional",
+            "unresolved_reason": "none",
+            "terminal": None,
+            "chain": [
+                {
+                    "step": "conditional",
+                    "true_branch": {
+                        "kind": "action",
+                        "unresolved_reason": "none",
+                        "terminal": {
+                            "declaring_class": "com.example.web.OrderBean",
+                            "method_name": "submit",
+                        },
+                        "chain": [],
+                    },
+                    "false_branch": {
+                        "kind": "value",
+                        "unresolved_reason": "none",
+                        "terminal": {
+                            "declaring_class": "com.example.web.OrderBean",
+                            "method_name": "getName",
+                        },
+                        "chain": [],
+                    },
+                }
+            ],
+        }
+    },
+    "occurrences": [
+        {"file": "c.xhtml", "expression": "#{true ? orderBean.submit : orderBean.name}"}
+    ],
+    "metadata": {},
+}
+
+
+class TestConditionalBranches:
+    def test_branch_kind_is_read_from_the_data_not_re_derived(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        result = _run_with_mock_elprecompute(ws, CONDITIONAL_OUTPUT)
+        sigs = {c["to"] for c in result["calls"]}
+        # the action branch traverses, so its callee is reached
+        assert "<com.example.svc.OrderService: void place()>" in sigs
+        # the value branch contributes a leaf edge only
+        assert "<com.example.web.OrderBean: java.lang.String getName()>" in sigs

@@ -50,7 +50,7 @@ EL_OUTPUT = {
                     "element_type": None,
                 }
             ],
-            "terminal": {"declaring_class": BEAN, "method_name": "total"},
+            "terminal": {"declaring_class": BEAN, "method_name": "getTotal"},
         }
     },
     "occurrences": [{"file": "order.jsp", "expression": "#{orderAction.total}"}],

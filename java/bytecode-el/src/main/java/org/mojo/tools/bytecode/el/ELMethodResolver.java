@@ -265,26 +265,38 @@ public class ELMethodResolver {
     if (choiceNode.jjtGetNumChildren() < 3) {
       return ElResolution.unresolved(UnresolvedReason.NOT_A_VALUE_EXPRESSION, "malformed ternary");
     }
-    List<ChainStep> trueSteps = resolveBranch(choiceNode.jjtGetChild(1));
-    List<ChainStep> falseSteps = resolveBranch(choiceNode.jjtGetChild(2));
-    List<ChainStep> chain = List.of(new ConditionalStep(trueSteps, falseSteps));
+    Branch trueBranch = resolveBranch(choiceNode.jjtGetChild(1));
+    Branch falseBranch = resolveBranch(choiceNode.jjtGetChild(2));
+    List<ChainStep> chain = List.of(new ConditionalStep(trueBranch, falseBranch));
     return new ElResolution(ElKind.CONDITIONAL, chain, null, UnresolvedReason.NONE, "");
   }
 
-  private List<ChainStep> resolveBranch(Node node) {
+  private Branch resolveBranch(Node node) {
     Node value = node instanceof AstValue ? node : extractValueFromNode(node);
-    if (value == null) return List.of();
-    return walkChain(value).steps();
+    if (value == null) {
+      return new Branch(
+          ElKind.UNRESOLVED, List.of(), null, UnresolvedReason.NOT_A_VALUE_EXPRESSION, "");
+    }
+    ChainWalk walk = walkChain(value);
+    if (!walk.succeeded()) {
+      return new Branch(ElKind.UNRESOLVED, List.of(), null, walk.reason(), walk.detail());
+    }
+    PropertyStep last = lastPropertyStep(walk.steps());
+    return new Branch(
+        classify(last),
+        walk.steps(),
+        new Terminal(last.declaringClass(), last.getter()),
+        UnresolvedReason.NONE,
+        "");
   }
 
+  /**
+   * Unwraps single-child wrappers only. Descending into a comparison or arithmetic node would
+   * return whichever AstValue came first and silently drop every other operand in the branch.
+   */
   private Node extractValueFromNode(Node node) {
-    for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-      Node child = node.jjtGetChild(i);
-      if (child instanceof AstValue) return child;
-      Node found = extractValueFromNode(child);
-      if (found != null) return found;
-    }
-    return null;
+    if (node instanceof AstValue) return node;
+    return node.jjtGetNumChildren() == 1 ? extractValueFromNode(node.jjtGetChild(0)) : null;
   }
 
   private PropertyDescriptor findProperty(Class<?> clazz, String name) {

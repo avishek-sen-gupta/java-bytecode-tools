@@ -186,9 +186,25 @@ public class ElPrecompute implements Runnable {
       case ConditionalStep s ->
           Map.of(
               "step", "conditional",
-              "true_branch", s.trueBranch().stream().map(this::stepToMap).toList(),
-              "false_branch", s.falseBranch().stream().map(this::stepToMap).toList());
+              "true_branch", branchToMap(s.trueBranch()),
+              "false_branch", branchToMap(s.falseBranch()));
     };
+  }
+
+  private Map<String, Object> branchToMap(Branch b) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("kind", b.kind().name().toLowerCase());
+    m.put("unresolved_reason", b.reason().json());
+    m.put(
+        "terminal",
+        b.terminal() == null
+            ? null
+            : Map.of(
+                "declaring_class", b.terminal().declaringClass(),
+                "method_name", b.terminal().methodName()));
+    m.put("chain", b.chain().stream().map(this::stepToMap).toList());
+    if (!b.detail().isEmpty()) m.put("reason", b.detail());
+    return m;
   }
 
   static Path outputParent(Path output) {

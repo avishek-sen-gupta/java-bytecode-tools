@@ -1,6 +1,3 @@
 package org.mojo.tools.bytecode.el;
 
-import java.util.List;
-
-public record ConditionalStep(List<ChainStep> trueBranch, List<ChainStep> falseBranch)
-    implements ChainStep {}
+public record ConditionalStep(Branch trueBranch, Branch falseBranch) implements ChainStep {}

@@ -138,7 +138,7 @@ class TestUnresolvedBeans:
                     ],
                     "terminal": {
                         "declaring_class": "com.Known",
-                        "method_name": "field",
+                        "method_name": "getField",
                     },
                 }
             },

@@ -342,7 +342,7 @@ class TestGetterResolution:
                     ],
                     "terminal": {
                         "declaring_class": "com.example.web.OrderAction",
-                        "method_name": "status",
+                        "method_name": "getStatus",
                     },
                 }
             },
@@ -408,7 +408,7 @@ class TestGetterResolution:
                     ],
                     "terminal": {
                         "declaring_class": "com.example.web.OrderAction",
-                        "method_name": "enabled",
+                        "method_name": "isEnabled",
                     },
                 }
             },
@@ -597,7 +597,7 @@ class TestSeededGraphGuard:
                     ],
                     "terminal": {
                         "declaring_class": "com.example.web.OrderAction",
-                        "method_name": "status",
+                        "method_name": "getStatus",
                     },
                 }
             },

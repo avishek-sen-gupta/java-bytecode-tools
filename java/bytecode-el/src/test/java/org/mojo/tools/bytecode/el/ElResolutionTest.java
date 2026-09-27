@@ -42,15 +42,6 @@ class ElResolutionTest {
   }
 
   @Test
-  void conditionalStep_fields() {
-    var t = List.<ChainStep>of(new PropertyStep("a", "C", "getA", "void", null));
-    var f = List.<ChainStep>of(new PropertyStep("b", "C", "getB", "void", null));
-    var s = new ConditionalStep(t, f);
-    assertEquals(1, s.trueBranch().size());
-    assertEquals(1, s.falseBranch().size());
-  }
-
-  @Test
   void scannedExpression_fields() {
     var e = new ScannedExpression("views/Order.xhtml", "#{orderBean.submit}");
     assertEquals("views/Order.xhtml", e.file());

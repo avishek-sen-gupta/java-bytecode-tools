@@ -29,9 +29,12 @@ public class InterProcEdgeBuilder {
    */
   public List<DdgEdge> build(
       List<DdgNode> nodes, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
+    // Build method→nodes index once; both passes use it for O(1) lookup instead of O(n) scan.
+    Map<String, List<DdgNode>> nodesByMethod =
+        nodes.stream().collect(Collectors.groupingBy(DdgNode::method));
     List<DdgEdge> result = new ArrayList<>();
-    result.addAll(buildParamEdges(nodes, localEdges, calls));
-    result.addAll(buildReturnEdges(nodes, calls));
+    result.addAll(buildParamEdges(nodesByMethod, nodes, localEdges, calls));
+    result.addAll(buildReturnEdges(nodesByMethod, calls));
     return result;
   }
 
@@ -47,30 +50,28 @@ public class InterProcEdgeBuilder {
    * @return List of DdgEdge objects representing RETURN edges
    */
   public List<DdgEdge> buildReturnEdges(List<DdgNode> nodes, List<CallTreeEdge> calls) {
+    return buildReturnEdges(nodes.stream().collect(Collectors.groupingBy(DdgNode::method)), calls);
+  }
+
+  public List<DdgEdge> buildReturnEdges(
+      Map<String, List<DdgNode>> nodesByMethod, List<CallTreeEdge> calls) {
     return calls.stream()
         .flatMap(
             call -> {
               String caller = call.fromSig();
               String callee = call.to();
-
-              // Find RETURN nodes in callee
               List<DdgNode> returnNodes =
-                  nodes.stream()
-                      .filter(n -> n.method().equals(callee) && n.kind() == StmtKind.RETURN)
+                  nodesByMethod.getOrDefault(callee, List.of()).stream()
+                      .filter(n -> n.kind() == StmtKind.RETURN)
                       .toList();
-
-              // Find ASSIGN_INVOKE nodes in caller targeting callee
               List<DdgNode> assignInvokeNodes =
-                  nodes.stream()
+                  nodesByMethod.getOrDefault(caller, List.of()).stream()
                       .filter(
                           n ->
-                              n.method().equals(caller)
-                                  && n.kind() == StmtKind.ASSIGN_INVOKE
+                              n.kind() == StmtKind.ASSIGN_INVOKE
                                   && matchesSubSignature(
                                       callee, (String) n.call().get("targetMethodSignature")))
                       .toList();
-
-              // Create RETURN edges from each return node to each assign-invoke node
               return returnNodes.stream()
                   .flatMap(
                       returnNode ->
@@ -161,19 +162,23 @@ public class InterProcEdgeBuilder {
    */
   public List<DdgEdge> buildParamEdges(
       List<DdgNode> nodes, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
+    return buildParamEdges(
+        nodes.stream().collect(Collectors.groupingBy(DdgNode::method)), nodes, localEdges, calls);
+  }
 
+  public List<DdgEdge> buildParamEdges(
+      Map<String, List<DdgNode>> nodesByMethod,
+      List<DdgNode> nodes,
+      List<DdgEdge> localEdges,
+      List<CallTreeEdge> calls) {
     Map<String, DdgNode> nodeIndex = nodes.stream().collect(Collectors.toMap(DdgNode::id, n -> n));
-
     List<DdgEdge> edges = new ArrayList<>();
-
     for (CallTreeEdge call : calls) {
       String callerSig = call.fromSig();
       String calleeSig = call.to();
-
-      // Find @parameterN IDENTITY nodes in callee (skip @this)
       List<ParamTarget> paramTargets =
-          nodes.stream()
-              .filter(n -> n.method().equals(calleeSig) && n.kind() == StmtKind.IDENTITY)
+          nodesByMethod.getOrDefault(calleeSig, List.of()).stream()
+              .filter(n -> n.kind() == StmtKind.IDENTITY)
               .flatMap(
                   n -> {
                     Matcher m = PARAM_IDENTITY.matcher(n.stmt());
@@ -182,34 +187,25 @@ public class InterProcEdgeBuilder {
                     return Stream.of(new ParamTarget(n, idx));
                   })
               .toList();
-
-      // Find call-site nodes in caller targeting this callee
       List<DdgNode> callSiteNodes =
-          nodes.stream()
+          nodesByMethod.getOrDefault(callerSig, List.of()).stream()
               .filter(
                   n ->
-                      n.method().equals(callerSig)
-                          && (n.kind() == StmtKind.ASSIGN_INVOKE || n.kind() == StmtKind.INVOKE)
+                      (n.kind() == StmtKind.ASSIGN_INVOKE || n.kind() == StmtKind.INVOKE)
                           && matchesSubSignature(
                               calleeSig, (String) n.call().get("targetMethodSignature")))
               .toList();
-
       for (DdgNode callSiteNode : callSiteNodes) {
         for (ParamTarget pt : paramTargets) {
           String argLocal = extractArgLocal(callSiteNode.stmt(), pt.index());
           if (argLocal.isEmpty()) continue;
-
-          // A constant has no reaching definition — it is written inline at the call site — so
-          // the edge starts at the call site and carries the literal with it.
           if (isConstantArg(argLocal)) {
             edges.add(new DdgEdge(callSiteNode.id(), pt.node().id(), new ConstParamEdge(argLocal)));
             continue;
           }
-
           String reachingDefId =
               findReachingDefId(callSiteNode.id(), argLocal, localEdges, nodeIndex);
           if (reachingDefId.isEmpty()) continue;
-
           edges.add(new DdgEdge(reachingDefId, pt.node().id(), new ParamEdge()));
         }
       }

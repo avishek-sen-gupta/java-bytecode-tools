@@ -112,8 +112,8 @@ assert_json_contains "$OUT/jspmap-default.json" \
     "unresolved counts carry the population that was checked"
 
 assert_json_contains "$OUT/jspmap-default.json" \
-    '.metadata.bean_load_failures == 0' \
-    "bean_load_failures is reported, so a wrong --classpath cannot look like clean output"
+    '.metadata.beans_unreadable == 0' \
+    "every registered bean is readable, so a wrong --classpath cannot look like clean output"
 
 # Declarer identity: inheritedAction is declared on ElFixtureBase, so its Soot signature is
 # ElFixtureBase's. Looked up under ElFixture it matched nothing and the traversal was lost.
@@ -153,11 +153,11 @@ JBT_HOME="$REPO_ROOT" uv run jspmap \
     --output "$OUT/jspmap-wrongcp.json" 2>/dev/null
 
 assert_json_contains "$OUT/jspmap-wrongcp.json" \
-    '.metadata.bean_load_failures > 0' \
-    "a --classpath without the application reports bean_load_failures > 0"
+    '.metadata.beans_unreadable > 0' \
+    "a --classpath without the application reports beans_unreadable > 0"
 
 assert_json_contains "$OUT/jspmap-wrongcp.json" \
-    '.metadata.bean_load_failures == .metadata.bean_count' \
-    "and it reports that EVERY bean class failed, not just some"
+    '.metadata.beans_unreadable == .metadata.bean_count' \
+    "and it reports that EVERY bean was unreadable, not just some"
 
 report

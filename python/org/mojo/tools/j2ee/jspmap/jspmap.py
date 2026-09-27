@@ -151,19 +151,22 @@ def _assert_resolvable_on_seeded(
     )
 
 
-def _assert_any_bean_class_loaded(
-    bean_count: int, bean_load_failures: int, classpath: str, on_unresolved: str
+def _assert_any_bean_is_readable(
+    bean_count: int, beans_unreadable: int, classpath: str, on_unresolved: str
 ) -> None:
-    """Every bean class failing to load is a broken --classpath, not a finding about the application.
+    """No bean readable at all is a broken --classpath, not a finding about the application.
+
+    A bean whose supertype is absent is NOT counted here: it did not load, but its own class file
+    was read and its declared members resolve. Only a bean with no readable class file counts.
 
     Nothing downstream can tell the difference: every expression becomes `unknown_bean`, which is
     non-fatal, so the run exits 0 with JSP and EL nodes, no method edges, and output a renderer
     draws as a plausible diagram. This is the only place that number is read.
     """
-    if bean_count == 0 or bean_load_failures < bean_count:
+    if bean_count == 0 or beans_unreadable < bean_count:
         return
     message = (
-        f"not one of the {bean_count} registered bean classes could be loaded from\n  {classpath}\n"
+        f"not one of the {bean_count} registered bean classes could be read from\n  {classpath}\n"
         "Every EL expression will resolve to nothing, which is indistinguishable from an "
         "application whose EL genuinely binds nothing. This is almost always a --classpath that "
         "does not contain the application."
@@ -621,12 +624,14 @@ def run(
     }
     el_metadata = el_data.get("metadata", {})
     bean_count = el_metadata.get("bean_count", 0)
-    bean_load_failures = el_metadata.get("bean_load_failures", 0)
+    beans_unreadable = el_metadata.get("beans_unreadable", 0)
     metadata["bean_count"] = bean_count
-    metadata["bean_load_failures"] = bean_load_failures
-    _assert_any_bean_class_loaded(
-        bean_count, bean_load_failures, classpath, on_unresolved
+    metadata["beans_reflected"] = el_metadata.get("beans_reflected", 0)
+    metadata["beans_read_from_class_file"] = el_metadata.get(
+        "beans_read_from_class_file", 0
     )
+    metadata["beans_unreadable"] = beans_unreadable
+    _assert_any_bean_is_readable(bean_count, beans_unreadable, classpath, on_unresolved)
     if jsp_filter:
         metadata["jsp_filter"] = jsp_filter
     if recurse and jsp_set:

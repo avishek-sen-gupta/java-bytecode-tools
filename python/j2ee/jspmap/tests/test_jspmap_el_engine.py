@@ -315,11 +315,22 @@ class TestFatality:
         ), "one entry per occurrence, not per expression"
         assert counts["checked"] == 4
 
-    def test_bean_load_failures_are_visible(self, tmp_path):
+    def test_the_bean_readability_counts_are_visible(self, tmp_path):
+        # bean_load_failures was retired: once a bean whose supertype is absent is read from its
+        # class file, "failed to load" stops meaning "cannot be used".
         ws = _make_workspace(tmp_path)
-        el = self._output({}, [], metadata={"bean_count": 40, "bean_load_failures": 40})
+        el = self._output(
+            {},
+            [],
+            metadata={
+                "bean_count": 40,
+                "beans_reflected": 0,
+                "beans_read_from_class_file": 0,
+                "beans_unreadable": 40,
+            },
+        )
         result = self._run(ws, el, "skip")
-        assert result["metadata"]["bean_load_failures"] == 40
+        assert result["metadata"]["beans_unreadable"] == 40
         assert result["metadata"]["bean_count"] == 40
 
 
@@ -559,14 +570,19 @@ class TestEveryBeanFailedToLoad:
 
     Every expression then comes back unknown_bean, which is non-fatal, so the run exits 0 having
     emitted JSP and EL nodes and no java-method edges -- output a renderer draws as a plausible
-    diagram. The only number that distinguishes it is bean_load_failures.
+    diagram. The only number that distinguishes it is beans_unreadable.
     """
 
-    def _el(self, bean_count, failures):
+    def _el(self, reflected, from_class_file, unreadable):
         return {
             "resolutions": {},
             "occurrences": [],
-            "metadata": {"bean_count": bean_count, "bean_load_failures": failures},
+            "metadata": {
+                "bean_count": reflected + from_class_file + unreadable,
+                "beans_reflected": reflected,
+                "beans_read_from_class_file": from_class_file,
+                "beans_unreadable": unreadable,
+            },
         }
 
     def _run(self, ws, el, on_unresolved):
@@ -584,21 +600,27 @@ class TestEveryBeanFailedToLoad:
                 on_unresolved=on_unresolved,
             )
 
-    def test_error_mode_refuses_when_no_bean_class_loaded(self, tmp_path):
+    def test_error_mode_refuses_when_no_bean_is_readable(self, tmp_path):
         ws = _make_workspace(tmp_path)
         with pytest.raises(ValueError, match="bean class"):
-            self._run(ws, self._el(40, 40), "error")
+            self._run(ws, self._el(0, 0, 40), "error")
 
     def test_skip_mode_warns_instead(self, tmp_path, caplog):
         ws = _make_workspace(tmp_path)
         with caplog.at_level(logging.WARNING):
-            self._run(ws, self._el(40, 40), "skip")
+            self._run(ws, self._el(0, 0, 40), "skip")
         assert any("bean class" in r.message for r in caplog.records)
+
+    def test_a_bean_read_from_its_class_file_is_not_a_failure(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        result = self._run(ws, self._el(37, 3, 0), "error")
+        assert result["metadata"]["beans_read_from_class_file"] == 3
+        assert result["metadata"]["beans_unreadable"] == 0
 
     def test_a_partial_failure_is_not_treated_as_a_broken_classpath(self, tmp_path):
         ws = _make_workspace(tmp_path)
-        result = self._run(ws, self._el(40, 3), "error")
-        assert result["metadata"]["bean_load_failures"] == 3
+        result = self._run(ws, self._el(37, 0, 3), "error")
+        assert result["metadata"]["beans_unreadable"] == 3
 
 
 _UNLINKABLE = {

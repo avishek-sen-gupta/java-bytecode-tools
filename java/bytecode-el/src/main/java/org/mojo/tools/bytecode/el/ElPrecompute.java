@@ -81,18 +81,37 @@ public class ElPrecompute implements Runnable {
 
       // 2. Load bean classes via URLClassLoader so application JARs are visible
       ClassLoader beanLoader = buildBeanLoader();
+      ClassFileIndex index = ClassFileIndex.over(appClasspath == null ? "" : appClasspath);
       Map<String, TypeModel> beanClasses = new LinkedHashMap<>();
-      int loadFailures = 0;
+      int reflected = 0;
+      int fromClassFile = 0;
+      int unreadable = 0;
       for (var registration : beanFqcns.entrySet()) {
         String beanName = registration.getKey();
         String fqcn = registration.getValue();
+        TypeModel fromFile = ClassFileType.of(fqcn, index);
         try {
-          beanClasses.put(beanName, ReflectedType.of(Class.forName(fqcn, true, beanLoader)));
+          beanClasses.put(
+              beanName,
+              RescuingType.of(ReflectedType.of(Class.forName(fqcn, true, beanLoader)), fromFile));
+          reflected++;
         } catch (ClassNotFoundException | LinkageError ex) {
-          loadFailures++;
+          // The load failed. Its own class file may still be readable -- a supertype absent from
+          // the classpath is the common case, and the bean's own method table is intact. Every
+          // registered bean gets an entry either way, so one that cannot be read is never
+          // mistaken for a name nobody registered.
+          if (index.contains(fqcn)) {
+            beanClasses.put(beanName, fromFile);
+            fromClassFile++;
+          } else {
+            beanClasses.put(beanName, OpaqueType.named(fqcn));
+            unreadable++;
+          }
         }
       }
-      System.err.printf("Loaded %d bean classes (%d failed)%n", beanClasses.size(), loadFailures);
+      System.err.printf(
+          "Beans: %d reflected, %d read from class files, %d unreadable%n",
+          reflected, fromClassFile, unreadable);
 
       // 3. Scan JSPs for occurrences
       Set<String> exts = new LinkedHashSet<>(Arrays.asList(extensions.split(",")));
@@ -148,7 +167,9 @@ public class ElPrecompute implements Runnable {
       metadata.put("unresolved", uniqueExprs.size() - resolvedCount - conditionalCount);
       metadata.put("unresolved_by_reason", byReason);
       metadata.put("bean_count", beanFqcns.size());
-      metadata.put("bean_load_failures", loadFailures);
+      metadata.put("beans_reflected", reflected);
+      metadata.put("beans_read_from_class_file", fromClassFile);
+      metadata.put("beans_unreadable", unreadable);
       out.put("metadata", metadata);
       out.put("resolutions", resolutions);
       out.put(

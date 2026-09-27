@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -96,13 +97,25 @@ class MissingDependencyTest {
     assertEquals(UnresolvedReason.UNRESOLVABLE_CLASS, r.reason());
   }
 
+  // Was asserting that a clean getter is lost with the rest. Reflection still cannot hand over
+  // the member list, but the class file can, so getName() is recovered rather than reported.
   @Test
-  void evenACleanGetterOnThatBeanIsReported_notThrown() throws Exception {
-    // getName() references nothing missing, but the JVM will not hand over the member list at all,
-    // so this cannot resolve either -- it must still be reported rather than crash.
-    ElResolution r =
-        new ELMethodResolver(registryMissingADependency()).resolveChain("#{broken.name}");
-    assertEquals(UnresolvedReason.UNRESOLVABLE_CLASS, r.reason());
+  void aCleanMemberIsRecoveredFromTheClassFile() throws Exception {
+    try (ClassFileIndex index = ClassFileIndex.over(Path.of("target", "test-classes").toString())) {
+      TypeModel rescuing =
+          RescuingType.of(
+              ReflectedType.of(
+                  Class.forName(
+                      NeedsAbsentType.class.getName(),
+                      false,
+                      new BlockingLoader(
+                          AbsentType.class.getName(), Set.of(NeedsAbsentType.class.getName())))),
+              ClassFileType.of(NeedsAbsentType.class.getName(), index));
+      ElResolution r =
+          new ELMethodResolver(Map.of("broken", rescuing)).resolveChain("#{broken.name}");
+      assertEquals(ElKind.VALUE, r.kind());
+      assertEquals("getName", r.terminal().methodName());
+    }
   }
 
   @Test

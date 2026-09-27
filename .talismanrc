@@ -203,3 +203,5 @@ fileignoreconfig:
     checksum: b48e24e53bfe03b0925824e03fced6882dfbf946f7a190cbb00cb978d381e346
   - filename: java/bytecode-el/src/main/java/org/mojo/tools/bytecode/el/ElPrecompute.java
     checksum: 3aa1b80abc721d8c202992b22abc6279d3c152d3bcbf2921e414a68d2411deee
+  - filename: test-fixtures/tests/test_jspmap_e2e.sh
+    checksum: 939438e1afde6ca066a4e8b9948b51b560127fe38bd3c6ba16b1a391201dd813

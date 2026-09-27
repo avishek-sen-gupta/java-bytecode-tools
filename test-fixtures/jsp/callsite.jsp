@@ -4,7 +4,7 @@
 <html>
 <body>
   <h:form>
-    <h:commandButton value="Go" action="#{callSiteFixture.sameLineTwice}" />
+    <h:commandButton value="Go" action="#{callSiteFixture.sameLineTwiceAction}" />
   </h:form>
 </body>
 </html>

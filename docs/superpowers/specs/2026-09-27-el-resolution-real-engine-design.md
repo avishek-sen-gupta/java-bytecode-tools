@@ -157,7 +157,7 @@ The output schema changes from `{expression → {declaring_class, method_name}}`
       ],
       "terminal": {
         "declaring_class": "com.example.backing.ExampleBackingBeanDetails",
-        "method_name": "ahgMonthsWorked"
+        "method_name": "getAhgMonthsWorked"
       }
     },
     "#{pc_ExampleView.onPageLoadBegin}": {

@@ -179,41 +179,6 @@ class TestElEngineGrafting:
         unresolved = result["metadata"].get("unresolved_expressions", [])
         assert any("unknownBean" in str(u) for u in unresolved)
 
-    def test_unresolved_expression_raises_on_error_mode(self, tmp_path):
-        ws = _make_workspace(tmp_path)
-        el_output = {
-            **EL_PRECOMPUTE_OUTPUT,
-            "resolutions": {
-                **EL_PRECOMPUTE_OUTPUT["resolutions"],
-                "#{unknownBean.action}": {
-                    "kind": "unresolved",
-                    "chain": [],
-                    "terminal": None,
-                    "reason": "unknown bean: unknownBean",
-                },
-            },
-            "occurrences": [
-                *EL_PRECOMPUTE_OUTPUT["occurrences"],
-                {"file": "broken.xhtml", "expression": "#{unknownBean.action}"},
-            ],
-        }
-
-        def mock_run_elprecompute(classpath, jsps_root, beans_path, extensions):
-            return el_output
-
-        with patch(
-            "org.mojo.tools.j2ee.jspmap.jspmap._run_elprecompute",
-            side_effect=mock_run_elprecompute,
-        ):
-            with pytest.raises(ValueError, match="could not resolve expression"):
-                run(
-                    jsps=ws["jsp_dir"],
-                    bean_registry=ws["registry"],
-                    call_graph_path=ws["cg"],
-                    classpath="app.jar",
-                    on_unresolved="error",
-                )
-
     def test_classpath_required(self, tmp_path):
         ws = _make_workspace(tmp_path)
         with pytest.raises((ValueError, TypeError)):
@@ -223,6 +188,175 @@ class TestElEngineGrafting:
                 call_graph_path=ws["cg"],
                 # no classpath
             )
+
+
+CONDITIONAL_OUTPUT = {
+    "resolutions": {
+        "#{true ? orderBean.submit : orderBean.name}": {
+            "kind": "conditional",
+            "unresolved_reason": "none",
+            "terminal": None,
+            "chain": [
+                {
+                    "step": "conditional",
+                    "true_branch": {
+                        "kind": "action",
+                        "unresolved_reason": "none",
+                        "terminal": {
+                            "declaring_class": "com.example.web.OrderBean",
+                            "method_name": "submit",
+                        },
+                        "chain": [],
+                    },
+                    "false_branch": {
+                        "kind": "value",
+                        "unresolved_reason": "none",
+                        "terminal": {
+                            "declaring_class": "com.example.web.OrderBean",
+                            "method_name": "getName",
+                        },
+                        "chain": [],
+                    },
+                }
+            ],
+        }
+    },
+    "occurrences": [
+        {"file": "c.xhtml", "expression": "#{true ? orderBean.submit : orderBean.name}"}
+    ],
+    "metadata": {},
+}
+
+
+class TestConditionalBranches:
+    def test_branch_kind_is_read_from_the_data_not_re_derived(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        result = _run_with_mock_elprecompute(ws, CONDITIONAL_OUTPUT)
+        sigs = {c["to"] for c in result["calls"]}
+        # the action branch traverses, so its callee is reached
+        assert "<com.example.svc.OrderService: void place()>" in sigs
+        # the value branch contributes a leaf edge only
+        assert "<com.example.web.OrderBean: java.lang.String getName()>" in sigs
+
+
+_ALIAS = {
+    "kind": "unresolved",
+    "unresolved_reason": "unknown_bean",
+    "reason": "unknown bean: row",
+    "chain": [],
+    "terminal": None,
+}
+_TYPO = {
+    "kind": "unresolved",
+    "unresolved_reason": "no_such_member",
+    "reason": "no such member: typo on com.example.web.OrderBean",
+    "chain": [],
+    "terminal": None,
+}
+
+
+class TestFatality:
+    def _output(self, extra_resolutions, extra_occurrences, metadata=None):
+        return {
+            "resolutions": {**EL_PRECOMPUTE_OUTPUT["resolutions"], **extra_resolutions},
+            "occurrences": [*EL_PRECOMPUTE_OUTPUT["occurrences"], *extra_occurrences],
+            "metadata": metadata or {},
+        }
+
+    def _run(self, ws, el_output, on_unresolved):
+        def mock(classpath, jsps_root, beans_path, extensions):
+            return el_output
+
+        with patch(
+            "org.mojo.tools.j2ee.jspmap.jspmap._run_elprecompute", side_effect=mock
+        ):
+            return run(
+                jsps=ws["jsp_dir"],
+                bean_registry=ws["registry"],
+                call_graph_path=ws["cg"],
+                classpath="app.jar",
+                on_unresolved=on_unresolved,
+            )
+
+    def test_unknown_bean_does_not_abort_the_default_mode(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        el = self._output(
+            {"#{row.name}": _ALIAS}, [{"file": "list.jsp", "expression": "#{row.name}"}]
+        )
+        result = self._run(ws, el, "error")
+        codes = {u["reason_code"] for u in result["metadata"]["unresolved_expressions"]}
+        assert codes == {"unknown_bean"}
+
+    def test_no_such_member_still_aborts_the_default_mode(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        el = self._output(
+            {"#{orderBean.typo}": _TYPO},
+            [{"file": "o.jsp", "expression": "#{orderBean.typo}"}],
+        )
+        with pytest.raises(ValueError, match="no_such_member"):
+            self._run(ws, el, "error")
+
+    def test_counts_are_per_occurrence_and_carry_the_population(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        el = self._output(
+            {"#{row.name}": _ALIAS},
+            [
+                {"file": "a.jsp", "expression": "#{row.name}"},
+                {"file": "b.jsp", "expression": "#{row.name}"},
+            ],
+        )
+        result = self._run(ws, el, "skip")
+        counts = result["metadata"]["unresolved_counts"]
+        assert (
+            counts["unknown_bean"] == 2
+        ), "one entry per occurrence, not per expression"
+        assert counts["checked"] == 4
+
+    def test_bean_load_failures_are_visible(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        el = self._output({}, [], metadata={"bean_count": 40, "bean_load_failures": 40})
+        result = self._run(ws, el, "skip")
+        assert result["metadata"]["bean_load_failures"] == 40
+        assert result["metadata"]["bean_count"] == 40
+
+
+class TestOverloads:
+    def test_only_the_no_arg_signature_is_grafted(self, tmp_path):
+        ws = _make_workspace(tmp_path)
+        cg = {
+            "callees": {
+                "<com.example.web.OrderBean: java.lang.String getName()>": [],
+                "<com.example.web.OrderBean: java.lang.String getName(int)>": [],
+            },
+            "callsites": {},
+            "methodLines": {},
+        }
+        ws["cg"].write_text(json.dumps(cg))
+        el = {
+            "resolutions": {
+                "#{orderBean.name}": EL_PRECOMPUTE_OUTPUT["resolutions"][
+                    "#{orderBean.name}"
+                ]
+            },
+            "occurrences": [{"file": "d.xhtml", "expression": "#{orderBean.name}"}],
+            "metadata": {},
+        }
+
+        def mock(classpath, jsps_root, beans_path, extensions):
+            return el
+
+        with patch(
+            "org.mojo.tools.j2ee.jspmap.jspmap._run_elprecompute", side_effect=mock
+        ):
+            result = run(
+                jsps=ws["jsp_dir"],
+                bean_registry=ws["registry"],
+                call_graph_path=ws["cg"],
+                classpath="app.jar",
+                on_unresolved="skip",
+            )
+        targets = [c["to"] for c in result["calls"] if "getName" in c["to"]]
+        assert targets == ["<com.example.web.OrderBean: java.lang.String getName()>"]
 
 
 class TestExtensionsForwarding:
@@ -289,14 +423,3 @@ CONDITIONAL_OUTPUT = {
     ],
     "metadata": {},
 }
-
-
-class TestConditionalBranches:
-    def test_branch_kind_is_read_from_the_data_not_re_derived(self, tmp_path):
-        ws = _make_workspace(tmp_path)
-        result = _run_with_mock_elprecompute(ws, CONDITIONAL_OUTPUT)
-        sigs = {c["to"] for c in result["calls"]}
-        # the action branch traverses, so its callee is reached
-        assert "<com.example.svc.OrderService: void place()>" in sigs
-        # the value branch contributes a leaf edge only
-        assert "<com.example.web.OrderBean: java.lang.String getName()>" in sigs

@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from enum import Enum
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -222,6 +223,31 @@ def _run_elprecompute(
         Path(out_path).unlink(missing_ok=True)
 
 
+class UnresolvedReason(Enum):
+    """Why an EL binding produced no edge. Mirrors bytecode-el's UnresolvedReason, plus the one
+    cause that is jspmap's own: the expression resolved but the call graph has no such signature.
+    """
+
+    UNKNOWN_BEAN = "unknown_bean"
+    NO_SUCH_MEMBER = "no_such_member"
+    PARSE_ERROR = "parse_error"
+    NOT_A_VALUE_EXPRESSION = "not_a_value_expression"
+    UNRESOLVABLE_INDEX = "unresolvable_index"
+    NO_MEMBER_REFERENCED = "no_member_referenced"
+    NOT_IN_CALL_GRAPH = "not_in_call_graph"
+
+    @classmethod
+    def of(cls, code: str) -> "UnresolvedReason":
+        return _BY_CODE.get(code, cls.NOT_A_VALUE_EXPRESSION)
+
+
+_BY_CODE = {r.value: r for r in UnresolvedReason}
+
+# Only a missing member is worth aborting for: it means a stale registry or a typo in the JSP,
+# which a person can act on. Every other cause is something real JSPs contain and no registry can
+# fix -- dataTable var aliases above all -- so making them fatal would abort every real run.
+_FATAL_REASONS = frozenset({UnresolvedReason.NO_SUCH_MEMBER})
+
 _STEP_CONDITIONAL = "conditional"
 _KIND_CONDITIONAL = "conditional"
 _KIND_UNRESOLVED = "unresolved"
@@ -277,9 +303,12 @@ def _graft_terminal(
     expr: str,
 ) -> None:
     prefix = f"<{declaring_class}:"
-    name_pat = f" {method_name}("
+    # An EL binding always invokes the no-arg member. Matching " name(" as a substring also
+    # matched every overload, grafting edges -- and, for an action, whole traversals -- that the
+    # expression never reaches.
+    suffix = f" {method_name}()>"
     matching = sorted(
-        sig for sig in methods if sig.startswith(prefix) and name_pat in sig
+        sig for sig in methods if sig.startswith(prefix) and sig.endswith(suffix)
     )
 
     if not matching:
@@ -288,7 +317,14 @@ def _graft_terminal(
             _assert_resolvable_on_seeded(
                 cg_data, file_path, expr, declaring_class, method_name
             )
-        unresolved_exprs.append({"file": file_path, "expression": expr, "reason": msg})
+        unresolved_exprs.append(
+            {
+                "file": file_path,
+                "expression": expr,
+                "reason_code": UnresolvedReason.NOT_IN_CALL_GRAPH.value,
+                "reason": msg,
+            }
+        )
         return
 
     for sig in matching:
@@ -356,14 +392,18 @@ def _graft_occurrence(
     calls.append({"from": jsp_key, "to": el_key, "edge_info": {"edge_type": "el_call"}})
 
     if kind == _KIND_UNRESOLVED:
+        reason_code = UnresolvedReason.of(resolution.get("unresolved_reason", ""))
         reason = resolution.get("reason", "")
-        msg = f"could not resolve expression '{expr}' in {file_path}: {reason}"
-        if on_unresolved == "error":
-            raise ValueError(msg)
+        if on_unresolved == "error" and reason_code in _FATAL_REASONS:
+            raise ValueError(
+                f"could not resolve '{expr}' in {file_path} "
+                f"[{reason_code.value}]: {reason}"
+            )
         unresolved_exprs.append(
             {
                 "file": file_path,
                 "expression": expr,
+                "reason_code": reason_code.value,
                 "reason": reason,
             }
         )
@@ -469,6 +509,9 @@ def run(
         "bean_registry": str(bean_registry),
         "call_graph": str(call_graph_path),
     }
+    el_metadata = el_data.get("metadata", {})
+    metadata["bean_count"] = el_metadata.get("bean_count", 0)
+    metadata["bean_load_failures"] = el_metadata.get("bean_load_failures", 0)
     if jsp_filter:
         metadata["jsp_filter"] = jsp_filter
     if recurse and jsp_set:
@@ -500,6 +543,14 @@ def run(
             on_unresolved,
         )
 
+    # The population sits beside the counts: "0 unresolved" means nothing without it.
+    metadata["unresolved_counts"] = {
+        **{
+            code: sum(1 for u in unresolved_exprs if u["reason_code"] == code)
+            for code in sorted({u["reason_code"] for u in unresolved_exprs})
+        },
+        "checked": len(occurrences),
+    }
     if unresolved_exprs:
         metadata["unresolved_expressions"] = unresolved_exprs
         log.warning(

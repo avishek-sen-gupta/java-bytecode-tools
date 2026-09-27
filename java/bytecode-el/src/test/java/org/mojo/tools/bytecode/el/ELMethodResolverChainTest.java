@@ -191,4 +191,58 @@ class ELMethodResolverChainTest {
         "a chain ending in [i] terminates on the collection getter, not on null");
     assertEquals("getItems", r.terminal().methodName());
   }
+
+  public static class BaseBean {
+    public String getInherited() {
+      return "";
+    }
+
+    public void inheritedAction() {}
+
+    public Object getCovariant() {
+      return null;
+    }
+  }
+
+  public static class SubBean extends BaseBean {
+    @Override
+    public void inheritedAction() {}
+
+    @Override
+    public String getCovariant() {
+      return "";
+    }
+  }
+
+  private Map<String, Class<?>> subReg() {
+    return Map.of("sub", SubBean.class);
+  }
+
+  @Test
+  void inheritedGetter_reportsTheDeclaringClass() {
+    ElResolution r = resolver(subReg()).resolveChain("#{sub.inherited}");
+    assertEquals(BaseBean.class.getName(), r.terminal().declaringClass());
+    assertEquals("getInherited", r.terminal().methodName());
+  }
+
+  @Test
+  void overriddenAction_reportsTheSubclass() {
+    ElResolution r = resolver(subReg()).resolveChain("#{sub.inheritedAction}");
+    assertEquals(SubBean.class.getName(), r.terminal().declaringClass());
+  }
+
+  @Test
+  void covariantOverride_doesNotReportItsBridgeMethod() {
+    ElResolution r = resolver(subReg()).resolveChain("#{sub.covariant}");
+    var step = assertInstanceOf(PropertyStep.class, r.chain().get(0));
+    assertEquals(SubBean.class.getName(), step.declaringClass());
+    assertEquals(
+        "java.lang.String", step.returnType(), "the bridge method would report Object here");
+  }
+
+  @Test
+  void implicitClassProperty_isNotABinding() {
+    ElResolution r = resolver(subReg()).resolveChain("#{sub.class}");
+    assertEquals(ElKind.UNRESOLVED, r.kind());
+  }
 }

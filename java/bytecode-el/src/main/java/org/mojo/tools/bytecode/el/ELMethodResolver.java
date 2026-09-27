@@ -8,6 +8,7 @@ import java.beans.PropertyDescriptor;
 import java.io.StringReader;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -176,7 +177,7 @@ public class ELMethodResolver {
         steps.add(
             new PropertyStep(
                 prop,
-                owner.getName(),
+                readMethod.getDeclaringClass().getName(),
                 readMethod.getName(),
                 readMethod.getReturnType() == void.class ? "void" : returnType.getName(),
                 resolveElementTypeName(owner, readMethod)));
@@ -267,8 +268,17 @@ public class ELMethodResolver {
     return null;
   }
 
+  private static final String IMPLICIT_CLASS_PROPERTY = "class";
+
   private Method findMethod(Class<?> clazz, String name) {
-    // First check via Introspector (covers get*/is* properties)
+    // EL exposes an implicit 'class' property whose read method is java.lang.Object.getClass --
+    // never an application method, so binding it would only ever produce an unresolvable target.
+    if (IMPLICIT_CLASS_PROPERTY.equals(name)) return null;
+    Method property = readMethodOf(clazz, name);
+    return property != null ? property : noArgMethod(clazz, name);
+  }
+
+  private static Method readMethodOf(Class<?> clazz, String name) {
     try {
       for (PropertyDescriptor pd : Introspector.getBeanInfo(clazz).getPropertyDescriptors()) {
         if (pd.getName().equals(name) && pd.getReadMethod() != null) {
@@ -277,13 +287,26 @@ public class ELMethodResolver {
       }
     } catch (IntrospectionException ignored) {
     }
-    // Fallback: direct method lookup by name (handles void and non-getter methods)
-    for (Method m : clazz.getMethods()) {
-      if (m.getName().equals(name) && m.getParameterCount() == 0) {
-        return m;
-      }
-    }
     return null;
+  }
+
+  /**
+   * getMethod resolves an override to its most derived declaration; getMethods() does not order its
+   * result, so scanning it can name a superclass as the declarer of a method the subclass
+   * overrides. A covariant override also leaves a bridge behind, and the bridge reports Object as
+   * its return type -- both fields this lookup exists to get right.
+   */
+  private static Method noArgMethod(Class<?> clazz, String name) {
+    try {
+      Method exact = clazz.getMethod(name);
+      if (!exact.isBridge() && !exact.isSynthetic()) return exact;
+    } catch (NoSuchMethodException ignored) {
+    }
+    return Arrays.stream(clazz.getMethods())
+        .filter(m -> m.getName().equals(name) && m.getParameterCount() == 0)
+        .filter(m -> !m.isBridge() && !m.isSynthetic())
+        .findFirst()
+        .orElse(null);
   }
 
   private String resolveElementTypeName(Class<?> receiver, Method m) {

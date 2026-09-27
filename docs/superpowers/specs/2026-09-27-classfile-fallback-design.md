@@ -39,10 +39,11 @@ Two distinct losses are visible there:
 1. **`#{demoBean.name}` is lost although nothing about it is unresolvable.** `getName()`
    returns `String`; only `getThing()` needs the absent type.
 2. **`#{subBean.own}` reports `unknown_bean`.** `SubBean` extends the absent type, so
-   `Class.forName` failed and the bean never entered the registry map — making it
-   indistinguishable from a `dataTable` `var` alias, which is a different thing entirely
-   and is the one cause a sweep triages by ignoring. A registered bean reported as an
-   unregistrable alias is a wrong diagnostic, not merely a missing one.
+   `Class.forName` failed during linking and the bean never entered the registry map —
+   making it indistinguishable from a `dataTable` `var` alias, which is a different thing
+   entirely and is the one cause a sweep triages by ignoring. A registered bean reported as
+   an unregistrable alias is a wrong diagnostic, not merely a missing one. `SubBean.class`
+   is on disk the whole time, and `getOwn()` is in its method table.
 
 A class file states its members as **strings**: the method table holds a name and a
 descriptor per method, and neither requires loading the types they name. `getName`'s
@@ -59,8 +60,18 @@ owner:
   superseding spec.
 - **Parse the `Signature` attribute**, so `List<Payload>` yields `Payload` and an indexed
   chain resolves on an affected bean too.
-- **Rescue beans that failed to load at all**, not only beans that loaded and cannot be
-  reflected.
+- **Rescue beans whose supertype is absent.** `Class.forName` fails for several reasons
+  and only one of them is rescuable, so this is worth stating exactly:
+
+  | Why the load failed | Own class file | Rescuable |
+  |---|---|---|
+  | a supertype or interface is not on the classpath | present | **yes** — its own declared members are all readable |
+  | a static initialiser threw | present | yes, by the same route; the file does not care |
+  | the bean's own class file is not on the classpath | absent | no: there is nothing to read |
+  | the class file is corrupt, or a major version ASM does not know | present but unusable | no |
+
+  Only the first two are a rescue. The others are reported honestly rather than rescued —
+  see the registry states below, because today they are reported as something they are not.
 
 Out of scope: changing the call-graph traversal, `calltree`, `buildcg`, or the resolution
 schema beyond the reason codes named below.
@@ -96,6 +107,22 @@ no call site tests for null. Two implementations:
 
 `ELMethodResolver`'s constructor changes from `Map<String, Class<?>>` to
 `Map<String, TypeModel>`. `ElPrecompute` is its only caller.
+
+### Three registry states, so a bean is never mistaken for an alias
+
+Every registered bean gets an entry in the registry, whatever happened to it. The entry is
+the null object that makes the diagnostic honest:
+
+| State | Entry | What its expressions report |
+|---|---|---|
+| loaded and reflectable | `ReflectedType` | resolves as today |
+| did not load, own class file readable | `ClassFileType` | resolves from the file; members inherited from the absent supertype report `unresolvable_class` |
+| no readable class file at all | `UnreadableType` | `unresolvable_class` |
+
+The third row is the fix for the wrong diagnostic, and it needs no rescue machinery: a
+registered bean that cannot be read is simply not the same thing as a name nobody
+registered. `unknown_bean` goes back to meaning only what it says — a name that is not in
+the registry, which is overwhelmingly a `var` alias.
 
 ### `ClassFileIndex`
 
@@ -160,6 +187,7 @@ is genuinely wrong, and the abort in `--on-unresolved error` moves onto it.
 | `ReflectedType.java` | New — today's reflective behaviour, moved behind the interface |
 | `ClassFileType.java` | New — ASM-backed member table, supertype walk, `Signature` |
 | `ClassFileIndex.java` | New — FQCN to bytes across directories and jars |
+| `UnreadableType.java` | New — the registry's null object for a bean with no readable class file |
 | `ELMethodResolver.java` | Walks `TypeModel` rather than `Class<?>`; registry becomes `Map<String, TypeModel>` |
 | `GenericTypeResolver.java` | Unchanged; `ReflectedType` delegates to it |
 | `ElPrecompute.java` | Build the index; rescue failed loads; the three bean counts |
@@ -226,5 +254,7 @@ Independently committable, in order. Each leaves the suite green.
 
 - Reading members from a class file when reflection *succeeds*. The reflective path stays
   authoritative, so behaviour on a complete classpath is unchanged.
+- Recovering a bean whose own class file is absent. There is nothing to read; it is
+  reported accurately instead of being mistaken for an alias.
 - Field-backed properties, or anything EL resolves that is not a no-arg member.
 - `symbol-types`' JavaParser dependency, which is a separate question about a separate tool.

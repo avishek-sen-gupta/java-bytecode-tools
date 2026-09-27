@@ -95,6 +95,7 @@ public class ElPrecompute implements Runnable {
 
       Map<String, Object> resolutions = new LinkedHashMap<>();
       int resolvedCount = 0;
+      int conditionalCount = 0;
       for (String expr : uniqueExprs) {
         ElResolution r = resolver.resolveChain(expr);
         Map<String, Object> entry = new LinkedHashMap<>();
@@ -111,7 +112,8 @@ public class ElPrecompute implements Runnable {
         }
         if (r.reason() != null) entry.put("reason", r.reason());
         resolutions.put(expr, entry);
-        if (r.kind() != ElKind.UNRESOLVED && r.kind() != ElKind.CONDITIONAL) resolvedCount++;
+        if (r.kind() == ElKind.CONDITIONAL) conditionalCount++;
+        else if (r.kind() != ElKind.UNRESOLVED) resolvedCount++;
       }
       System.err.printf("Resolved %d / %d expressions%n", resolvedCount, uniqueExprs.size());
 
@@ -132,8 +134,10 @@ public class ElPrecompute implements Runnable {
               uniqueExprs.size(),
               "resolved",
               resolvedCount,
+              "conditional",
+              conditionalCount,
               "unresolved",
-              uniqueExprs.size() - resolvedCount,
+              uniqueExprs.size() - resolvedCount - conditionalCount,
               "bean_count",
               beanFqcns.size(),
               "bean_load_failures",

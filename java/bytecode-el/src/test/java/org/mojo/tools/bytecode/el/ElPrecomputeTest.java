@@ -113,10 +113,13 @@ class ElPrecomputeTest {
     assertTrue(
         res.get(condExpr).get("terminal").isNull(),
         "conditional terminal must be null — terminals live in branch chains");
-    // Must NOT be counted in resolved metadata
+    // resolved=0, conditional=1, unresolved=0 — three distinct buckets
+    assertEquals(
+        0, root.get("metadata").get("resolved").asInt(), "conditional must not inflate resolved");
+    assertEquals(1, root.get("metadata").get("conditional").asInt(), "conditional count must be 1");
     assertEquals(
         0,
-        root.get("metadata").get("resolved").asInt(),
-        "conditional expression must not inflate resolved count");
+        root.get("metadata").get("unresolved").asInt(),
+        "conditional must not inflate unresolved");
   }
 }

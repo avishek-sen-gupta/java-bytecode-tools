@@ -67,13 +67,13 @@ public class CallGraphBuilder {
    *   <li>no {@code line} — a synthetic or bridge statement with no source position. It IS in a
    *       block, so it still has an id.
    *   <li>{@code declaredOnly} — the target is the signature the bytecode's invoke instruction
-   *       names, not one CHA resolved to. Every virtual and interface dispatch records it
-   *       alongside whatever CHA found, so it means "as written", NOT "unimplemented". A
-   *       statement whose targets are ALL declaredOnly is one nothing on the classpath
-   *       implements: CHA is defined over runtime targets, so an interface with no implementor
-   *       resolves to the empty set and the invoke would otherwise leave no trace at all. Null
-   *       rather than false when the target was resolved, so NON_NULL omits the key and resolved
-   *       call sites serialise exactly as they did before.
+   *       names, not one CHA resolved to. Every virtual and interface dispatch records it alongside
+   *       whatever CHA found, so it means "as written", NOT "unimplemented". A statement whose
+   *       targets are ALL declaredOnly is one nothing on the classpath implements: CHA is defined
+   *       over runtime targets, so an interface with no implementor resolves to the empty set and
+   *       the invoke would otherwise leave no trace at all. Null rather than false when the target
+   *       was resolved, so NON_NULL omits the key and resolved call sites serialise exactly as they
+   *       did before.
    * </ul>
    *
    * <p>Pinned to camelCase regardless of the writer's ambient naming strategy (buildcg's JSON
@@ -96,11 +96,10 @@ public class CallGraphBuilder {
    *
    * <p>CHA is defined over runtime targets, so an interface nothing implements resolves to the
    * empty set and {@code cg.callsFrom} returns nothing for the statement — the call disappears.
-   * That is the shape a persistence mapper whose implementation is generated at runtime takes,
-   * and it is exactly the call a consumer looking for a gap needs to see. Recording the declared
-   * target at EVERY dispatch site, not only the unresolved ones, keeps {@code declaredOnly}
-   * meaning "as written": a statement is one nothing implements when ALL of its targets carry
-   * the flag.
+   * That is the shape a persistence mapper whose implementation is generated at runtime takes, and
+   * it is exactly the call a consumer looking for a gap needs to see. Recording the declared target
+   * at EVERY dispatch site, not only the unresolved ones, keeps {@code declaredOnly} meaning "as
+   * written": a statement is one nothing implements when ALL of its targets carry the flag.
    *
    * <p>{@code callees} is untouched — a method with no body must never drive reachability.
    */
@@ -131,7 +130,8 @@ public class CallGraphBuilder {
    * concrete class — is one call site, not two. Only the statements CHA reached under a DIFFERENT
    * signature, or did not reach at all, add anything.
    */
-  private List<CallSiteRef> notAlreadyResolved(List<CallSiteRef> declared, List<CallSiteRef> known) {
+  private List<CallSiteRef> notAlreadyResolved(
+      List<CallSiteRef> declared, List<CallSiteRef> known) {
     Set<String> resolvedIds =
         known == null
             ? Set.of()
@@ -319,11 +319,12 @@ public class CallGraphBuilder {
             .computeIfAbsent(target, k -> new ArrayList<>())
             .add(new CallSiteRef(stmtId, line > 0 ? line : null));
       }
-      declaredTargets(m, ids).forEach(
-          (target, refs) ->
-              callerSites
-                  .computeIfAbsent(target, k -> new ArrayList<>())
-                  .addAll(notAlreadyResolved(refs, callerSites.get(target))));
+      declaredTargets(m, ids)
+          .forEach(
+              (target, refs) ->
+                  callerSites
+                      .computeIfAbsent(target, k -> new ArrayList<>())
+                      .addAll(notAlreadyResolved(refs, callerSites.get(target))));
       if (!callees.isEmpty()) graph.put(caller, callees);
 
       // Deterministic order -- byte-identical buildcg output is an existing guarantee (d352963),

@@ -20,7 +20,13 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from org.mojo.tools.flow_explain.render import embed_json
+
+def embed_json(value: object) -> str:
+    """JSON safe to embed in a <script> element."""
+    import json as _json
+
+    return _json.dumps(value, ensure_ascii=False).replace("</", "<\\/")
+
 
 # ---------------------------------------------------------------------------
 # Vendor paths

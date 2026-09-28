@@ -60,10 +60,19 @@ class PortletRef(TypedDict):
     view: str
 
 
+class Wire(TypedDict):
+    from_portlet: str
+    from_view: str
+    event: str
+    to_portlet: str
+    to_view: str
+
+
 class Page(TypedDict):
     unique_name: str
     title: str
     portlets: list[PortletRef]
+    wires: list[Wire]
 
 
 class Collision(TypedDict):
@@ -193,18 +202,72 @@ def _names_by_objectid(root: ET.Element) -> dict[str, str]:
     }
 
 
+def _instances_by_objectid(
+    root: ET.Element, names_by_objectid: dict[str, str]
+) -> dict[str, str]:
+    """portletinstance/@objectid -> portlet name (via portletref -> objectid -> name)."""
+    return {
+        el.get("objectid", ""): names_by_objectid.get(el.get("portletref", ""), "")
+        for el in _iter(root, "portletinstance")
+        if el.get("objectid", "")
+    }
+
+
+def _strip_event(raw: str) -> str:
+    """'publish.{ns}sendRegNoEvent' -> 'sendRegNoEvent'"""
+    part = raw.split("}", 1)[-1] if "}" in raw else raw
+    return part.split(".")[-1] if "." in part else part
+
+
+def _wires_in(
+    root: ET.Element,
+    instances_by_objectid: dict[str, str],
+    portlet_view: dict[str, str],
+) -> list[Wire]:
+    wires = []
+    for wire in _iter(root, "cross-page-wire"):
+        src = instances_by_objectid.get(wire.get("source-portletinstanceref", ""), "")
+        tgt = instances_by_objectid.get(wire.get("target-portletinstanceref", ""), "")
+        event = _strip_event(wire.get("source-property", ""))
+        if src and tgt and event:
+            wires.append(
+                Wire(
+                    from_portlet=src,
+                    from_view=portlet_view.get(src, ""),
+                    event=event,
+                    to_portlet=tgt,
+                    to_view=portlet_view.get(tgt, ""),
+                )
+            )
+    return wires
+
+
 def _pages_in(root: ET.Element, portlet_view: dict[str, str]) -> list[Page]:
     names_by_objectid = _names_by_objectid(root)
-    candidates = (
-        Page(
-            unique_name=node.get("uniquename", ""),
-            title=_text(node, "title"),
-            portlets=_portlets_on(node, names_by_objectid, portlet_view),
+    instances_by_objectid = _instances_by_objectid(root, names_by_objectid)
+    wires = _wires_in(root, instances_by_objectid, portlet_view)
+    pages = []
+    for node in _iter(root, "content-node"):
+        if node.get("type", "") != _STATIC_PAGE:
+            continue
+        portlets = _portlets_on(node, names_by_objectid, portlet_view)
+        if not portlets:
+            continue
+        portlet_names = {p["portlet_name"] for p in portlets}
+        pages.append(
+            Page(
+                unique_name=node.get("uniquename", ""),
+                title=_text(node, "title"),
+                portlets=portlets,
+                wires=[
+                    w
+                    for w in wires
+                    if w["from_portlet"] in portlet_names
+                    or w["to_portlet"] in portlet_names
+                ],
+            )
         )
-        for node in _iter(root, "content-node")
-        if node.get("type", "") == _STATIC_PAGE
-    )
-    return [page for page in candidates if page["portlets"]]
+    return pages
 
 
 def _parse_portal_xml(xml_file: Path, portlet_view: dict[str, str]) -> list[Page]:

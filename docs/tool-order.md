@@ -40,8 +40,6 @@ flowchart LR
         srcxcfg[src-xcfg]:::entry
         srcxcfgdot[src-xcfg-to-dot]:::view
         srcxcfgwebgl[src-xcfg-webgl]:::view
-        flowexplain[flow-explain]:::view
-        flownarrate[flow-narrate]:::entry
     end
 
     subgraph j2ee["J2EE / JSP"]
@@ -100,9 +98,6 @@ flowchart LR
 
     srcxcfg --> srcxcfgdot
     srcxcfg --> srcxcfgwebgl
-    srcxcfg --> flowexplain
-    srcxcfg --> flownarrate
-    flownarrate --> flowexplain
 
     cfgroot --> xdot
     cfgroot -->|ir sidecar| rc
@@ -161,8 +156,6 @@ flowchart LR
 | `src-xcfg` | [tools/src-xcfg.md](tools/src-xcfg.md) |
 | `src-xcfg-to-dot` | [tools/src-xcfg-to-dot.md](tools/src-xcfg-to-dot.md) |
 | `src-xcfg-webgl` | [tools/src-xcfg-webgl.md](tools/src-xcfg-webgl.md) |
-| `flow-explain` | [tools/flow-explain.md](tools/flow-explain.md) |
-| `flow-narrate` | [tools/flow-narrate.md](tools/flow-narrate.md) |
 
 #### Call tree
 

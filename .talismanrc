@@ -157,42 +157,8 @@ fileignoreconfig:
     checksum: 848bea7c2450046740e8c765575ee12d7019e6363aabdb80b398ebd8aa26dbdf
   - filename: python/org/mojo/tools/src_xcfg_to_dot.py
     checksum: 515292d4dd8ed211cbc0e5f7568264ef00b284bbb8d13688dace8a14f44f6e16
-  - filename: docs/design/flow-explainer/mockups.html
-    checksum: 4307ce8c767db9091f0e44524048a9cefad42df087f4a3910c2ff299853d052e
-  - filename: python/org/mojo/tools/flow_explain/structure.py
-    checksum: e4a7b17176d6b41026037bbae1eb75db79c0c1ce43c6e93b7ae65f22215d33d5
-  - filename: python/tests/test_flow_explain_viewmodel.py
-    checksum: 644d5cad466f9d6bac6b057792d55f9d43a7a33c0f79c03789075705e9e6dfba
-  - filename: python/org/mojo/tools/flow_explain/conditions.py
-    checksum: 8aafb07552f706ef8a42e0172bd1815971e69a7eac2362b2bb6033b11d49eccb
-  - filename: python/org/mojo/tools/flow_explain/render.py
-    checksum: 2c42354a5a27523e419750bedd84c928c5065f34a218b319a0c1b3e044119f9d
-  - filename: test-fixtures/tests/test_flow_explain.sh
-    checksum: 5090fb81b8f0c66486999cb1cea3b7003e3504121ec9eec1345075a46cb9b4d5
-  - filename: python/org/mojo/tools/flow_explain/template.html
-    checksum: e950ff639045739fb494afb1b4dab9fe27e6b41051065cefc41fc9f7eb3ec9e8
-  - filename: docs/tools/flow-explain.md
-    checksum: 50d0110e8fedb3b02b76af20b61ab981cab21dfcffeb9a6b255b520e6107c19d
-  - filename: python/tests/test_flow_explain_narrate_cli.py
-    checksum: 7a3c92f61e09e6c024343c9744468293a7182a79fbb1e5fdae2ce09f5d09be3a
-  - filename: python/tests/test_flow_explain_narration.py
-    checksum: d84e3c4084ec2785c5ee7d7df2d2975a739aceb3a5939a860e44fa5b1f48b43e
-  - filename: python/tests/test_flow_explain_runner.py
-    checksum: 2b1b785cf0603b54126ac34a1ab4e0f01a88aad554df93e1d0c73b4abb243e6d
-  - filename: python/tests/test_flow_explain_requests.py
-    checksum: c67bd9bc6babcb45a280ad4ec458fd9a97f4ed5a403ba5b677f2d460f1857130
   - filename: docs/superpowers/specs/2026-09-25-flow-narrate-design.md
     checksum: e9e9bd1a876c026de78c9756f021eff5deb4722c89fcbd2ecdeda02c0edba1d6
-  - filename: python/org/mojo/tools/flow_explain/jsonl_narrator.py
-    checksum: e362e65d320d9cf0ef600b287e7d7fb79a819c3b06667a3c317198635628076f
-  - filename: python/org/mojo/tools/flow_explain/requests.py
-    checksum: 578f7e7bfd25ae2e52cf642fb75868e7eee154afc0415209c88815122f651b1c
-  - filename: python/org/mojo/tools/flow_explain/runner.py
-    checksum: 29511734b3e943cb6a2e97e5d061913d9724d4d2005b82f04d49b9131360bd96
-  - filename: python/org/mojo/tools/flow_explain/narrator.py
-    checksum: f47b0defbb68b72ab03e6741ecf05a20933fce2a94e298804893c629890001eb
-  - filename: docs/tools/flow-narrate.md
-    checksum: bc83e3d69ffdd2f5e9ac29ffc36f4c363e6e954f2393d6a997bd89dc119259eb
   - filename: python/org/mojo/tools/src_xcfg_webgl.py
     checksum: 5fff52c35c7c53e1c29db9d246d39775813d014320655261f91b2549e9898df2
   - filename: python/org/mojo/tools/vendor/graphology.umd.min.js
@@ -217,3 +183,5 @@ fileignoreconfig:
     checksum: dd52adbabf83d4390df7c169c00b9909814d06db3efa56b8d9e8ec8d8e4c02e7
   - filename: java/bytecode-analysis/src/main/java/org/mojo/tools/bytecode/InterProcEdgeBuilder.java
     checksum: 345155e8141804c7649312c1cec50e6b0071aafd4d9e3da1beff65ef9dab3b11
+  - filename: test-fixtures/tests/test_src_xcfg_webgl.sh
+    checksum: 2701c378dcc1eeb3d47572ab9aa5a96a2655e03948d0411d029e619a9c441279

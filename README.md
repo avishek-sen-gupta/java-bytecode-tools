@@ -212,13 +212,6 @@ BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
 | `src-xcfg` (Java) | [docs/tools/src-xcfg.md](docs/tools/src-xcfg.md) |
 | `src-xcfg-to-dot` | [docs/tools/src-xcfg-to-dot.md](docs/tools/src-xcfg-to-dot.md) |
 | `src-xcfg-webgl` | [docs/tools/src-xcfg-webgl.md](docs/tools/src-xcfg-webgl.md) |
-| `flow-explain` | [docs/tools/flow-explain.md](docs/tools/flow-explain.md) |
-| `flow-narrate` | [docs/tools/flow-narrate.md](docs/tools/flow-narrate.md) |
-
-The explainer is three steps: `src-xcfg` builds the graph, `flow-narrate` asks the model (AWS
-Bedrock via LiteLLM) for the page's text and caches it in JSONL, and `flow-explain --narration`
-assembles the HTML page from the graph, the source and that cache without calling the model. See
-[docs/tools/flow-narrate.md](docs/tools/flow-narrate.md#who-does-what).
 
 #### Python — Call tree and DDG
 

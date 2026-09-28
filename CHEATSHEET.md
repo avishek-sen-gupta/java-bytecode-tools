@@ -583,16 +583,6 @@ $UV src-xcfg-webgl --input g.json --output g.html   # WebGL, for large graphs; n
 - the sources must compile: exit 3 on compile errors unless `--allow-errors`
 - `--cp-dir DIR` adds every JAR under a deployed `WEB-INF/lib`-style tree
 
-### `flow-explain` — Business-readable explainer page for one flow
-
-```bash
-$UV flow-narrate --input g.json --output narration.jsonl          # Bedrock via LiteLLM; --dry-run to count
-$UV flow-explain --input g.json --output explainer.html --narration narration.jsonl
-$UV flow-explain --manifest flows.json --output explainer.html   # several flows, one tab each
-```
-
-- flow-narrate caches every text in JSONL and only calls the model for new or changed items; structure and decision tables are always computed
-
 ### `bean-registry` — Unified bean registry in one command
 
 Discovers `faces-config.xml` and the Spring contexts from `web.xml`, reads `@ManagedBean`

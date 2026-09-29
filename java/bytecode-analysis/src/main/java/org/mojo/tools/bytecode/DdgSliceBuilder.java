@@ -35,7 +35,7 @@ public class DdgSliceBuilder {
     // Seed: find nodes in methodSig that define localVar
     nodeIndex.values().stream()
         .filter(n -> n.method().equals(methodSig))
-        .filter(n -> isDefinitionOf(n.stmt(), localVar))
+        .filter(n -> definesLocal(n, localVar))
         .map(n -> new WorklistItem(n.id(), localVar))
         .forEach(worklist::add);
 
@@ -85,25 +85,14 @@ public class DdgSliceBuilder {
           continue;
         }
 
-        resultEdges.add(
-            buildEdge(
-                edge.from(), fromNode.method(), item.nodeId(), ddgNode.method(), edge.edgeInfo()));
+        resultEdges.add(buildEdge(fromNode, ddgNode, edge.edgeInfo()));
 
         if (edge.edgeInfo() instanceof ConstParamEdge cpe) {
           terminals.put(edge.from(), cpe.value());
           continue;
         }
 
-        String fromLocal;
-        if (edge.edgeInfo() instanceof HeapEdge) {
-          fromLocal = extractFieldWriteRhs(fromNode.stmt());
-        } else if (edge.edgeInfo() instanceof ReturnEdge) {
-          fromLocal = extractReturnedLocal(fromNode.stmt());
-        } else {
-          fromLocal = extractDefinedLocal(fromNode.stmt());
-        }
-
-        worklist.add(new WorklistItem(edge.from(), fromLocal));
+        worklist.add(new WorklistItem(edge.from(), tracedLocalAt(fromNode, edge.edgeInfo())));
       }
     }
 
@@ -164,7 +153,7 @@ public class DdgSliceBuilder {
 
     nodeIndex.values().stream()
         .filter(n -> n.method().equals(methodSig))
-        .filter(n -> isDefinitionOf(n.stmt(), localVar))
+        .filter(n -> definesLocal(n, localVar))
         .map(n -> new WorklistItem(n.id(), localVar))
         .forEach(worklist::add);
 
@@ -195,20 +184,13 @@ public class DdgSliceBuilder {
         DdgNode fromNode = nodeIndex.get(edge.from());
         if (fromNode == null) continue;
 
-        String fromLocal;
-        if (edge.edgeInfo() instanceof HeapEdge) {
-          fromLocal = extractFieldWriteRhs(fromNode.stmt());
-        } else if (edge.edgeInfo() instanceof ReturnEdge) {
-          fromLocal = extractReturnedLocal(fromNode.stmt());
-        } else if (edge.edgeInfo() instanceof ConstParamEdge) {
+        if (edge.edgeInfo() instanceof ConstParamEdge) {
           // A literal can never be an object's allocation site -- this branch of the
           // receiver's origin is a gap, not a type.
           hasUnresolvedGap[0] = true;
           continue;
-        } else {
-          fromLocal = extractDefinedLocal(fromNode.stmt());
         }
-        worklist.add(new WorklistItem(edge.from(), fromLocal));
+        worklist.add(new WorklistItem(edge.from(), tracedLocalAt(fromNode, edge.edgeInfo())));
       }
     }
 
@@ -231,35 +213,39 @@ public class DdgSliceBuilder {
     return edges.stream().filter(e -> nodeId.equals(e.to())).toList();
   }
 
-  private boolean isDefinitionOf(String stmt, String localVar) {
-    if (stmt.startsWith(localVar + " = ") || stmt.startsWith(localVar + " := ")) return true;
-    // Match bare name against SSA-renamed LHS: "varName#N = ..." matches "varName"
-    int eq = stmt.indexOf(" = ");
-    int id = stmt.indexOf(" := ");
-    int cut = (id >= 0 && (eq < 0 || id < eq)) ? id : eq;
-    if (cut < 0) return false;
-    String lhs = stmt.substring(0, cut);
-    int hash = lhs.indexOf('#');
-    return hash > 0 && lhs.substring(0, hash).equals(localVar);
+  /**
+   * Whether this node assigns {@code localVar}, read off the field the producer derived from the
+   * AST.
+   *
+   * <p>A bare seed name also matches an SSA-renamed definition: {@code value} matches {@code
+   * value#3}. That rule now lives in one place instead of being re-derived wherever a statement was
+   * sliced apart.
+   */
+  private boolean definesLocal(DdgNode node, String localVar) {
+    String defined = node.definedLocal();
+    if (defined.isEmpty()) return false;
+    if (defined.equals(localVar)) return true;
+    int suffix = defined.indexOf('#');
+    return suffix > 0 && defined.substring(0, suffix).equals(localVar);
   }
 
-  private String extractDefinedLocal(String stmt) {
-    int eq = stmt.indexOf(" = ");
-    int id = stmt.indexOf(" := ");
-    int cut = (id >= 0 && (eq < 0 || id < eq)) ? id : eq;
-    return cut >= 0 ? stmt.substring(0, cut) : stmt;
+  /**
+   * The local to keep tracking once the walk steps back across {@code edgeInfo} onto {@code node}.
+   *
+   * <p>A HEAP edge lands on the field write, where the value is its right-hand operand; a RETURN
+   * edge lands on the return, where it is the returned operand; anything else lands on a definition
+   * of the local itself. Every case reads a typed operand, never the rendered statement.
+   */
+  private String tracedLocalAt(DdgNode node, EdgeInfo edgeInfo) {
+    if (edgeInfo instanceof HeapEdge) return localNameOf(node.rightOp());
+    if (edgeInfo instanceof ReturnEdge) return localNameOf(node.returnOp());
+    return node.definedLocal();
   }
 
-  private String extractFieldWriteRhs(String stmt) {
-    // "obj.<C: T f> = val" -> "val"
-    int eq = stmt.lastIndexOf(" = ");
-    return eq >= 0 ? stmt.substring(eq + 3).trim() : "";
-  }
-
-  private String extractReturnedLocal(String stmt) {
-    String trimmed = stmt.trim();
-    if (!trimmed.startsWith("return ")) return "";
-    return trimmed.substring("return ".length()).trim();
+  /** The local an operand names, or "" when it names something that is not a local. */
+  private String localNameOf(Map<String, Object> operand) {
+    if (operand == null || !"local".equals(operand.get("kind"))) return "";
+    return operand.get("name") instanceof String name ? name : "";
   }
 
   private SliceNode buildResultNode(DdgNode node, String localVar) {
@@ -277,20 +263,15 @@ public class DdgSliceBuilder {
         dispatchConfidence);
   }
 
-  private SliceEdge buildEdge(
-      String fromId, String fromMethod, String toId, String toMethod, EdgeInfo edgeInfo) {
+  /** {@code stmtId} is the id component the node already carries, so it is read, not re-split. */
+  private SliceEdge buildEdge(DdgNode from, DdgNode to, EdgeInfo edgeInfo) {
     String kind = edgeInfo.kindName();
     String field = edgeInfo instanceof HeapEdge he ? he.field() : null;
     String value = edgeInfo instanceof ConstParamEdge cpe ? cpe.value() : null;
     return new SliceEdge(
-        new SliceEndpoint(fromMethod, extractLocalId(fromId)),
-        new SliceEndpoint(toMethod, extractLocalId(toId)),
+        new SliceEndpoint(from.method(), from.stmtId()),
+        new SliceEndpoint(to.method(), to.stmtId()),
         new SliceEdgeInfo(kind, field, value));
-  }
-
-  private String extractLocalId(String compoundId) {
-    int hash = compoundId.lastIndexOf('#');
-    return hash >= 0 ? compoundId.substring(hash + 1) : compoundId;
   }
 
   private record WorklistItem(String nodeId, String localVar) {}

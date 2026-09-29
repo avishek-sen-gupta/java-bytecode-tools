@@ -31,10 +31,58 @@ class FieldDepEnricherTest {
         List.of());
   }
 
+  private static Map<String, Object> local(String name) {
+    return Map.of("kind", "local", "name", name, "type", "int");
+  }
+
+  /** An instance_field_ref operand, exactly as ValueToMap emits one from the AST. */
+  private static Map<String, Object> fieldRef(String field, String baseLocal) {
+    return Map.of("kind", "instance_field_ref", "field", field, "base", local(baseLocal));
+  }
+
+  /** "base.&lt;field&gt; = value" -- the ref is the LEFT operand of a field write. */
+  private static DdgNode fieldWriteNode(
+      String methodSig, String localId, String field, String baseLocal, String valueLocal) {
+    return new DdgNode(
+        methodSig + "#" + localId,
+        methodSig,
+        localId,
+        baseLocal + "." + field + " = " + valueLocal,
+        -1,
+        StmtKind.ASSIGN,
+        Map.of(),
+        fieldRef(field, baseLocal),
+        local(valueLocal),
+        null,
+        null,
+        "",
+        List.of());
+  }
+
+  /** "lhs = base.&lt;field&gt;" -- the ref is the RIGHT operand of a field read. */
+  private static DdgNode fieldReadNode(
+      String methodSig, String localId, String field, String baseLocal, String lhsLocal) {
+    return new DdgNode(
+        methodSig + "#" + localId,
+        methodSig,
+        localId,
+        lhsLocal + " = " + baseLocal + "." + field,
+        -1,
+        StmtKind.ASSIGN,
+        Map.of(),
+        local(lhsLocal),
+        fieldRef(field, baseLocal),
+        null,
+        null,
+        lhsLocal,
+        List.of());
+  }
+
   @Test
   void emitsHeapEdgeForAliasingFieldReadWritePair() {
-    DdgNode writeNode2 = node(METHOD_A, "w0", "r0.<com.example.A: int count> = delta");
-    DdgNode readNode2 = node(METHOD_B, "r0", "$count = r1.<com.example.A: int count>");
+    DdgNode writeNode2 =
+        fieldWriteNode(METHOD_A, "w0", "<com.example.A: int count>", "r0", "delta");
+    DdgNode readNode2 = fieldReadNode(METHOD_B, "r0", "<com.example.A: int count>", "r1", "$count");
 
     DdgGraph ddg = new DdgGraph(List.of(writeNode2, readNode2), List.of());
     // AliasCheck that always returns true (may-alias)
@@ -52,8 +100,8 @@ class FieldDepEnricherTest {
 
   @Test
   void noEdgeWhenAliasCheckReturnsFalse() {
-    DdgNode writeNode = node(METHOD_A, "w0", "r0.<com.example.A: int count> = delta");
-    DdgNode readNode = node(METHOD_B, "r0", "$count = r1.<com.example.A: int count>");
+    DdgNode writeNode = fieldWriteNode(METHOD_A, "w0", "<com.example.A: int count>", "r0", "delta");
+    DdgNode readNode = fieldReadNode(METHOD_B, "r0", "<com.example.A: int count>", "r1", "$count");
 
     DdgGraph ddg = new DdgGraph(List.of(writeNode, readNode), List.of());
     // AliasCheck that always returns false (no alias)
@@ -66,8 +114,8 @@ class FieldDepEnricherTest {
 
   @Test
   void outOfScopeWriteExcludedInBoundedMode() {
-    DdgNode writeNode = node(METHOD_A, "w0", "r0.<com.example.A: int count> = delta");
-    DdgNode readNode = node(METHOD_B, "r0", "$count = r1.<com.example.A: int count>");
+    DdgNode writeNode = fieldWriteNode(METHOD_A, "w0", "<com.example.A: int count>", "r0", "delta");
+    DdgNode readNode = fieldReadNode(METHOD_B, "r0", "<com.example.A: int count>", "r1", "$count");
 
     DdgGraph ddg = new DdgGraph(List.of(writeNode, readNode), List.of());
     FieldDepEnricher enricher = new FieldDepEnricher((mA, lA, mB, lB) -> true, sig -> null);
@@ -80,8 +128,8 @@ class FieldDepEnricherTest {
 
   @Test
   void inScopeWriteIncludedWhenBothInScope() {
-    DdgNode writeNode = node(METHOD_A, "w0", "r0.<com.example.A: int count> = delta");
-    DdgNode readNode = node(METHOD_B, "r0", "$count = r1.<com.example.A: int count>");
+    DdgNode writeNode = fieldWriteNode(METHOD_A, "w0", "<com.example.A: int count>", "r0", "delta");
+    DdgNode readNode = fieldReadNode(METHOD_B, "r0", "<com.example.A: int count>", "r1", "$count");
 
     DdgGraph ddg = new DdgGraph(List.of(writeNode, readNode), List.of());
     FieldDepEnricher enricher = new FieldDepEnricher((mA, lA, mB, lB) -> true, sig -> null);
@@ -93,8 +141,8 @@ class FieldDepEnricherTest {
 
   @Test
   void existingEdgesArePreserved() {
-    DdgNode writeNode = node(METHOD_A, "w0", "r0.<com.example.A: int count> = delta");
-    DdgNode readNode = node(METHOD_B, "r0", "$count = r1.<com.example.A: int count>");
+    DdgNode writeNode = fieldWriteNode(METHOD_A, "w0", "<com.example.A: int count>", "r0", "delta");
+    DdgNode readNode = fieldReadNode(METHOD_B, "r0", "<com.example.A: int count>", "r1", "$count");
     DdgEdge existing = new DdgEdge(METHOD_A + "#w0", METHOD_A + "#w1", new LocalEdge());
 
     DdgGraph ddg = new DdgGraph(List.of(writeNode, readNode), List.of(existing));
@@ -108,8 +156,8 @@ class FieldDepEnricherTest {
 
   @Test
   void doesNotMutateInputGraph() {
-    DdgNode writeNode = node(METHOD_A, "w0", "r0.<com.example.A: int count> = delta");
-    DdgNode readNode = node(METHOD_B, "r0", "$count = r1.<com.example.A: int count>");
+    DdgNode writeNode = fieldWriteNode(METHOD_A, "w0", "<com.example.A: int count>", "r0", "delta");
+    DdgNode readNode = fieldReadNode(METHOD_B, "r0", "<com.example.A: int count>", "r1", "$count");
 
     DdgGraph ddg = new DdgGraph(List.of(writeNode, readNode), List.of());
     FieldDepEnricher enricher = new FieldDepEnricher((mA, lA, mB, lB) -> true, sig -> null);

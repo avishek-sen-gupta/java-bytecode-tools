@@ -1,10 +1,9 @@
 package org.mojo.tools.bytecode;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.mojo.tools.bytecode.artifact.DdgEdge;
 import org.mojo.tools.bytecode.artifact.DdgGraph;
@@ -20,13 +19,7 @@ public class FieldDepEnricher {
     boolean test(SootMethod methodA, Local localA, SootMethod methodB, Local localB);
   }
 
-  // Read:  "$count = receiver.<com.example.A: int f>"
-  private static final Pattern FIELD_READ =
-      Pattern.compile("^([\\w$][\\w$]*) = ([\\w$][\\w$]*)\\.<(.+)>$");
-
-  // Write: "receiver.<com.example.A: int f> = val"
-  private static final Pattern FIELD_WRITE =
-      Pattern.compile("^([\\w$][\\w$]*)\\.(<.+>) = ([\\w$][\\w$]*)$");
+  private static final String INSTANCE_FIELD_REF = "instance_field_ref";
 
   private final AliasCheck aliasCheck;
   private final Function<String, SootMethod> methodLookup;
@@ -49,30 +42,52 @@ public class FieldDepEnricher {
 
   private Stream<DdgEdge> matchFieldRead(
       DdgNode readNode, DdgGraph ddg, Set<String> inScopeMethodSigs) {
-    Matcher readMatcher = FIELD_READ.matcher(readNode.stmt());
-    if (!readMatcher.matches()) return Stream.empty();
+    // A field READ carries the ref on the right: "$v = recv.<C: T f>". Read off the operand the
+    // producer derived from the AST, rather than matching the rendered statement, which also lets a
+    // static field or an array-ref receiver be classified instead of silently failing a regex.
+    Map<String, Object> read = fieldRef(readNode.rightOp());
+    if (read.isEmpty()) return Stream.empty();
 
-    String readReceiver = readMatcher.group(2);
-    String fieldSig = "<" + readMatcher.group(3) + ">";
+    String fieldSig = fieldSignature(read);
+    if (fieldSig.isEmpty()) return Stream.empty();
 
     SootMethod readMethod = methodLookup.apply(readNode.method());
-    Local readLocal = resolveLocal(readMethod, readReceiver);
+    Local readLocal = resolveLocal(readMethod, baseName(read));
 
     return ddg.nodes().stream()
         .filter(writeNode -> inScopeMethodSigs.contains(writeNode.method()))
         .flatMap(
             writeNode -> {
-              Matcher writeMatcher = FIELD_WRITE.matcher(writeNode.stmt());
-              if (!writeMatcher.matches()) return Stream.empty();
-              if (!fieldSig.equals(writeMatcher.group(2))) return Stream.empty();
+              // A field WRITE carries it on the left: "recv.<C: T f> = $v".
+              Map<String, Object> write = fieldRef(writeNode.leftOp());
+              if (write.isEmpty()) return Stream.empty();
+              if (!fieldSig.equals(fieldSignature(write))) return Stream.empty();
 
               SootMethod writeMethod = methodLookup.apply(writeNode.method());
-              Local writeLocal = resolveLocal(writeMethod, writeMatcher.group(1));
+              Local writeLocal = resolveLocal(writeMethod, baseName(write));
 
               if (!aliasCheck.test(writeMethod, writeLocal, readMethod, readLocal))
                 return Stream.empty();
               return Stream.of(new DdgEdge(writeNode.id(), readNode.id(), new HeapEdge(fieldSig)));
             });
+  }
+
+  private Map<String, Object> fieldRef(Map<String, Object> operand) {
+    if (operand == null || !INSTANCE_FIELD_REF.equals(operand.get("kind"))) return Map.of();
+    return operand;
+  }
+
+  private String fieldSignature(Map<String, Object> ref) {
+    return ref.get("field") instanceof String field ? field : "";
+  }
+
+  /** The receiver local's name, or "" when the base is not a plain local. */
+  @SuppressWarnings("unchecked")
+  private String baseName(Map<String, Object> ref) {
+    if (!(ref.get("base") instanceof Map<?, ?> base)) return "";
+    Map<String, Object> baseOperand = (Map<String, Object>) base;
+    if (!"local".equals(baseOperand.get("kind"))) return "";
+    return baseOperand.get("name") instanceof String name ? name : "";
   }
 
   private static Local resolveLocal(SootMethod method, String name) {

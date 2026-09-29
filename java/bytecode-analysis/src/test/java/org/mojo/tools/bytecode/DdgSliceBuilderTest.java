@@ -13,7 +13,18 @@ class DdgSliceBuilderTest {
 
   // --- helpers ---
 
+  private static Map<String, Object> local(String name) {
+    return Map.of("kind", "local", "name", name, "type", "int");
+  }
+
+  /** A node that defines nothing the slicer tracks. */
   private static DdgNode node(String methodSig, String localId, String stmt, StmtKind kind) {
+    return node(methodSig, localId, stmt, kind, "");
+  }
+
+  /** A node that assigns {@code definedLocal}, as the producer records it off the AST. */
+  private static DdgNode node(
+      String methodSig, String localId, String stmt, StmtKind kind, String definedLocal) {
     return new DdgNode(
         methodSig + "#" + localId,
         methodSig,
@@ -22,32 +33,17 @@ class DdgSliceBuilderTest {
         -1,
         kind,
         Map.of(),
+        definedLocal.isEmpty() ? null : local(definedLocal),
         null,
         null,
         null,
-        null,
-        "",
+        definedLocal,
         List.of());
   }
 
-  private static DdgNode callNode(String methodSig, String localId, String stmt, String targetSig) {
-    return new DdgNode(
-        methodSig + "#" + localId,
-        methodSig,
-        localId,
-        stmt,
-        -1,
-        StmtKind.ASSIGN_INVOKE,
-        Map.of("targetMethodSignature", targetSig),
-        null,
-        null,
-        null,
-        null,
-        "",
-        List.of());
-  }
-
-  private static DdgNode newExprNode(String methodSig, String localId, String stmt, String type) {
+  /** "base.&lt;field&gt; = value": assigns a field, so the traced value is the right operand. */
+  private static DdgNode fieldWriteNode(
+      String methodSig, String localId, String stmt, String valueLocal) {
     return new DdgNode(
         methodSig + "#" + localId,
         methodSig,
@@ -57,10 +53,66 @@ class DdgSliceBuilderTest {
         StmtKind.ASSIGN,
         Map.of(),
         null,
-        Map.of("kind", "new_expr", "type", type),
+        local(valueLocal),
         null,
         null,
         "",
+        List.of());
+  }
+
+  /** "return x": the traced value is the returned operand. */
+  private static DdgNode returnNode(String methodSig, String localId, String returnedLocal) {
+    return new DdgNode(
+        methodSig + "#" + localId,
+        methodSig,
+        localId,
+        "return " + returnedLocal,
+        -1,
+        StmtKind.RETURN,
+        Map.of(),
+        null,
+        null,
+        null,
+        local(returnedLocal),
+        "",
+        List.of());
+  }
+
+  /** An assign-invoke; {@code assignedLocal} is what the call's result is assigned to. */
+  private static DdgNode callNode(
+      String methodSig, String localId, String stmt, String targetSig, String assignedLocal) {
+    return new DdgNode(
+        methodSig + "#" + localId,
+        methodSig,
+        localId,
+        stmt,
+        -1,
+        StmtKind.ASSIGN_INVOKE,
+        Map.of("targetMethodSignature", targetSig),
+        assignedLocal.isEmpty() ? null : local(assignedLocal),
+        null,
+        null,
+        null,
+        assignedLocal,
+        List.of());
+  }
+
+  /** An allocation; {@code assignedLocal} is the local the new object is assigned to. */
+  private static DdgNode newExprNode(
+      String methodSig, String localId, String stmt, String type, String assignedLocal) {
+    return new DdgNode(
+        methodSig + "#" + localId,
+        methodSig,
+        localId,
+        stmt,
+        -1,
+        StmtKind.ASSIGN,
+        Map.of(),
+        local(assignedLocal),
+        Map.of("kind", "new_expr", "type", type),
+        null,
+        null,
+        assignedLocal,
         List.of());
   }
 
@@ -113,9 +165,9 @@ class DdgSliceBuilderTest {
     // DDG: s0 --local--> s2, s1 --local--> s2
     List<DdgNode> nodes =
         List.of(
-            node(METHOD, "s0", "a = 1", StmtKind.ASSIGN),
-            node(METHOD, "s1", "b = 2", StmtKind.ASSIGN),
-            node(METHOD, "s2", "$i0 = a + b", StmtKind.ASSIGN));
+            node(METHOD, "s0", "a = 1", StmtKind.ASSIGN, "a"),
+            node(METHOD, "s1", "b = 2", StmtKind.ASSIGN, "b"),
+            node(METHOD, "s2", "$i0 = a + b", StmtKind.ASSIGN, "$i0"));
     List<DdgEdge> edges =
         List.of(localEdge(METHOD, "s0", METHOD, "s2"), localEdge(METHOD, "s1", METHOD, "s2"));
 
@@ -140,7 +192,7 @@ class DdgSliceBuilderTest {
 
   @Test
   void seedLocalNotFoundReturnsEmpty() {
-    List<DdgNode> nodes = List.of(node(METHOD, "s0", "a = 1", StmtKind.ASSIGN));
+    List<DdgNode> nodes = List.of(node(METHOD, "s0", "a = 1", StmtKind.ASSIGN, "a"));
     Artifact art =
         artifact(
             List.of(new CalltreeNode(METHOD, "Foo", "bar", null, List.of())),
@@ -159,10 +211,10 @@ class DdgSliceBuilderTest {
     String CALLER = "<com.example.Caller: void main()>";
     String CALLEE = "<com.example.Bar: void bar(int)>";
 
-    DdgNode defNode = node(CALLER, "s1", "a = 1", StmtKind.ASSIGN);
+    DdgNode defNode = node(CALLER, "s1", "a = 1", StmtKind.ASSIGN, "a");
     DdgNode callSiteNode =
         invokeNode(CALLER, "s2", "virtualinvoke r0.<com.example.Bar: void bar(int)>(a)", CALLEE);
-    DdgNode identityNode = node(CALLEE, "p0", "r1 := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode identityNode = node(CALLEE, "p0", "r1 := @parameter0: int", StmtKind.IDENTITY, "r1");
 
     List<DdgEdge> edges =
         List.of(
@@ -203,7 +255,7 @@ class DdgSliceBuilderTest {
             "virtualinvoke r0.<com.example.Bar: void link(java.lang.String)>(\"PGM0001\")",
             CALLEE);
     DdgNode identityNode =
-        node(CALLEE, "p0", "name := @parameter0: java.lang.String", StmtKind.IDENTITY);
+        node(CALLEE, "p0", "name := @parameter0: java.lang.String", StmtKind.IDENTITY, "name");
 
     List<DdgEdge> edges =
         List.of(
@@ -243,9 +295,10 @@ class DdgSliceBuilderTest {
     String CALLEE = "<com.example.Foo: int compute()>";
 
     DdgNode callSiteNode =
-        callNode(CALLER, "cs0", "r2 = staticinvoke <com.example.Foo: int compute()>()", CALLEE);
-    DdgNode defNode = node(CALLEE, "s0", "r5 = 42", StmtKind.ASSIGN);
-    DdgNode returnNode = node(CALLEE, "s1", "return r5", StmtKind.RETURN);
+        callNode(
+            CALLER, "cs0", "r2 = staticinvoke <com.example.Foo: int compute()>()", CALLEE, "r2");
+    DdgNode defNode = node(CALLEE, "s0", "r5 = 42", StmtKind.ASSIGN, "r5");
+    DdgNode returnNode = returnNode(CALLEE, "s1", "r5");
 
     List<DdgEdge> edges =
         List.of(
@@ -274,9 +327,9 @@ class DdgSliceBuilderTest {
   @Test
   void cycleSafetyDoesNotLoopForever() {
     String M = "<com.example.Foo: void bar()>";
-    DdgNode identityNode = node(M, "s0", "r0 := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode identityNode = node(M, "s0", "r0 := @parameter0: int", StmtKind.IDENTITY, "r0");
     DdgNode callSiteNode =
-        callNode(M, "s1", "r1 = staticinvoke <com.example.Foo: void bar()>(r0)", M);
+        callNode(M, "s1", "r1 = staticinvoke <com.example.Foo: void bar()>(r0)", M, "r1");
 
     List<DdgEdge> edges =
         List.of(
@@ -301,8 +354,8 @@ class DdgSliceBuilderTest {
     // Jimple SSA renames locals: "exportData#0 = ..." should be matched by bare name "exportData"
     List<DdgNode> nodes =
         List.of(
-            node(METHOD, "s0", "exportData#0 = null", StmtKind.ASSIGN),
-            node(METHOD, "s1", "x = 1", StmtKind.ASSIGN));
+            node(METHOD, "s0", "exportData#0 = null", StmtKind.ASSIGN, "exportData#0"),
+            node(METHOD, "s1", "x = 1", StmtKind.ASSIGN, "x"));
     List<DdgEdge> edges = List.of(localEdge(METHOD, "s1", METHOD, "s0"));
 
     Artifact art =
@@ -321,7 +374,8 @@ class DdgSliceBuilderTest {
   @Test
   void exactSsaNameStillMatches() {
     // Passing the exact SSA name "exportData#0" should still work (backward compat)
-    List<DdgNode> nodes = List.of(node(METHOD, "s0", "exportData#0 = null", StmtKind.ASSIGN));
+    List<DdgNode> nodes =
+        List.of(node(METHOD, "s0", "exportData#0 = null", StmtKind.ASSIGN, "exportData#0"));
 
     Artifact art =
         artifact(
@@ -339,7 +393,8 @@ class DdgSliceBuilderTest {
   @Test
   void bareNameDoesNotMatchDifferentVariable() {
     // "export" should NOT match "exportData#0"
-    List<DdgNode> nodes = List.of(node(METHOD, "s0", "exportData#0 = null", StmtKind.ASSIGN));
+    List<DdgNode> nodes =
+        List.of(node(METHOD, "s0", "exportData#0 = null", StmtKind.ASSIGN, "exportData#0"));
 
     Artifact art =
         artifact(
@@ -360,9 +415,11 @@ class DdgSliceBuilderTest {
     String MB = "<com.example.B: int getCount()>";
     String FIELD = "<com.example.A: int count>";
 
-    DdgNode writeNode = node(MA, "w0", "this.<com.example.A: int count> = delta", StmtKind.ASSIGN);
-    DdgNode readNode = node(MB, "r0", "$count = this.<com.example.A: int count>", StmtKind.ASSIGN);
-    DdgNode defNode = node(MB, "r1", "result = $count", StmtKind.ASSIGN);
+    DdgNode writeNode =
+        fieldWriteNode(MA, "w0", "this.<com.example.A: int count> = delta", "delta");
+    DdgNode readNode =
+        node(MB, "r0", "$count = this.<com.example.A: int count>", StmtKind.ASSIGN, "$count");
+    DdgNode defNode = node(MB, "r1", "result = $count", StmtKind.ASSIGN, "result");
 
     List<DdgEdge> edges =
         List.of(
@@ -399,7 +456,8 @@ class DdgSliceBuilderTest {
     String CALLEE = "<com.example.CLink: void cicsLink(com.example.ParentDto)>";
 
     DdgNode allocNode =
-        newExprNode(CALLER, "s0", "$stack1 = new com.example.Concrete", "com.example.Concrete");
+        newExprNode(
+            CALLER, "s0", "$stack1 = new com.example.Concrete", "com.example.Concrete", "$stack1");
     DdgNode callSiteNode =
         invokeNode(
             CALLER,
@@ -407,7 +465,7 @@ class DdgSliceBuilderTest {
             "staticinvoke <com.example.CLink: void cicsLink(com.example.ParentDto)>($stack1)",
             CALLEE);
     DdgNode identityNode =
-        node(CALLEE, "p0", "dto := @parameter0: com.example.ParentDto", StmtKind.IDENTITY);
+        node(CALLEE, "p0", "dto := @parameter0: com.example.ParentDto", StmtKind.IDENTITY, "dto");
 
     List<DdgEdge> edges =
         List.of(
@@ -458,10 +516,12 @@ class DdgSliceBuilderTest {
     // each of two distinct allocation sites. Both are legitimately possible -- union them,
     // no unresolved gap, since every path bottoms out at a real "new".
     String M = "<com.example.Foo: void bar()>";
-    DdgNode allocA = newExprNode(M, "s0", "$a = new com.example.AlphaDto", "com.example.AlphaDto");
-    DdgNode allocB = newExprNode(M, "s1", "$b = new com.example.BetaDto", "com.example.BetaDto");
+    DdgNode allocA =
+        newExprNode(M, "s0", "$a = new com.example.AlphaDto", "com.example.AlphaDto", "$a");
+    DdgNode allocB =
+        newExprNode(M, "s1", "$b = new com.example.BetaDto", "com.example.BetaDto", "$b");
     DdgNode mergeNode =
-        node(M, "s2", "dto = phi($a, $b)", StmtKind.ASSIGN); // synthetic merge point
+        node(M, "s2", "dto = phi($a, $b)", StmtKind.ASSIGN, "dto"); // synthetic merge point
 
     List<DdgEdge> edges = List.of(localEdge(M, "s0", M, "s2"), localEdge(M, "s1", M, "s2"));
 
@@ -486,7 +546,8 @@ class DdgSliceBuilderTest {
       String stmt,
       String receiverLocal,
       String receiverType,
-      String targetSig) {
+      String targetSig,
+      String assignedLocal) {
     Map<String, Object> base = Map.of("kind", "local", "name", receiverLocal, "type", receiverType);
     Map<String, Object> invokeExpr =
         Map.of("kind", "interface_invoke_expr", "method", targetSig, "base", base);
@@ -498,11 +559,11 @@ class DdgSliceBuilderTest {
         -1,
         StmtKind.ASSIGN_INVOKE,
         Map.of("targetMethodSignature", targetSig),
-        null,
+        local(assignedLocal),
         invokeExpr,
         invokeExpr,
         null,
-        "",
+        assignedLocal,
         List.of());
   }
 
@@ -517,7 +578,7 @@ class DdgSliceBuilderTest {
     String OUTER = "<com.example.Caller: void main()>";
 
     DdgNode identityNode =
-        node(CALLER, "p0", "dto := @parameter0: com.example.ParentDto", StmtKind.IDENTITY);
+        node(CALLER, "p0", "dto := @parameter0: com.example.ParentDto", StmtKind.IDENTITY, "dto");
     DdgNode callSiteNode =
         interfaceInvokeNode(
             CALLER,
@@ -526,11 +587,12 @@ class DdgSliceBuilderTest {
                 + " getStrProgramName()>()",
             "dto",
             "com.example.ParentDto",
-            CONCRETE_A);
-    DdgNode returnA = node(CONCRETE_A, "r0", "return $stackA", StmtKind.RETURN);
-    DdgNode returnB = node(CONCRETE_B, "r0", "return $stackB", StmtKind.RETURN);
+            CONCRETE_A,
+            "strProgramName");
+    DdgNode returnA = returnNode(CONCRETE_A, "r0", "$stackA");
+    DdgNode returnB = returnNode(CONCRETE_B, "r0", "$stackB");
     DdgNode allocNode =
-        newExprNode(OUTER, "o0", "$c = new com.example.ConcreteA", "com.example.ConcreteA");
+        newExprNode(OUTER, "o0", "$c = new com.example.ConcreteA", "com.example.ConcreteA", "$c");
 
     List<DdgEdge> edges =
         List.of(

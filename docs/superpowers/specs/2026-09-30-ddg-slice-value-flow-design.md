@@ -198,14 +198,23 @@ precomputed `baseOnlyLocals`. The slicer performs a set membership test and noth
 Only `LOCAL` edges are filtered. `HEAP`, `PARAM`, `CONST_PARAM` and `RETURN` are untouched — a
 `HEAP` edge is the write that produced the value, which is what a value-flow slice wants.
 
-`ddg-slice` gains `--include-receiver-chains` (default off, so **value-flow is the default**). The
-default is the contested decision and it is deliberate: the slicer's purpose, as the bug report
-frames it, is answering what value reached an argument, and a default that answers a different
-question and needs a flag to be correct leaves the bug in place for every consumer that does not
-know to pass it. Verified against the repository's own assertions — `test_field_provenance.sh` still
-sees both `HEAP` and `LOCAL` edges (9 nodes → 6) and all three `test_const_param_slice.sh`
-assertions hold. That is the repo's assertions, not every downstream consumer;
-`--include-receiver-chains` restores exactly today's behaviour.
+There is **no flag**. Receiver chains are never included.
+
+The one feature that structurally depends on tracing a receiver,
+`--resolve-receiver-types`, is unaffected: it seeds its own walk on the receiver local, which makes
+the receiver the tracked value rather than a base, so R never skips it. Measured — the allocation
+site is still reached, from a tighter slice (10 nodes to 6).
+
+Every slice assertion in the suite that can discriminate survives: `test_field_provenance` keeps
+both its HEAP and LOCAL edges (9 nodes to 6), all three content assertions in
+`test_const_param_slice` hold, `test_var_reassign_slice` is unchanged at 4 nodes, and the
+`BwTwoSites` non-emptiness check at `test_ddg_slice.sh:100` keeps 6 edges. No Python consumer reads
+slice internals.
+
+A toggle was specced and then removed: nothing needed it. If a case for receiver chains appears, it
+gets the flag then, with that case as evidence — the same standard applied to rejecting the
+`targetLocal` proposal above. Restoring the old behaviour is a one-line change, skipping the
+set-membership test.
 
 ## Effect
 
@@ -243,7 +252,7 @@ suite is the gate on that claim, and each unit below must keep it green on its o
    fields and array refs gain coverage.
 5. **S5** — `baseOnlyLocals` computed on the AST and carried on `DdgNode`.
 6. **A** — CONST_PARAM terminal.
-7. **R** — base-only exclusion plus `--include-receiver-chains`.
+7. **R** — base-only exclusion in the slicer's LOCAL-edge walk.
 
 S1–S5 are behaviour-preserving except where the text parsing was wrong; each needs a test that
 fails before it and passes after. S2 is the one with a user-visible bug fix.
@@ -266,12 +275,20 @@ fails before it and passes after. S2 is the one with a user-visible bug fix.
 - a local that is both receiver and argument **is** followed
 - `baseOnlyLocals` is empty for a node with no invoke and no field ref
 - a static-field read/write pair produces a HEAP edge (S4's new coverage)
-- `--include-receiver-chains` reproduces today's node set exactly
 
 **E2E**, one case per fixture, asserting the constant set by **equality, not containment** — the
 current containment assertions are what let this bug pass. Every assertion must be shown to fail
 against pre-change behaviour before being trusted, and must print its population:
 `1 constant / 26 nodes checked`, never a bare `0`.
+
+**A pre-existing vacuous gate, found while checking this change.** `test_ddg_slice.sh:20,24` and
+`test_inter_proc_slice.sh:38,43` assert only `.nodes | type == "array"` for the
+`OrderService.processOrder` / `i0` seed, and replaying that walk returns **0 nodes**. An empty slice
+satisfies those assertions, while `test_ddg_slice.sh:72,76` asserts the *nonexistent*-local case
+yields `length == 0` — so the positive and negative cases are currently indistinguishable. Those
+assertions are evidence for nothing, in either direction, and cannot be used to judge this change.
+Independent of this work; worth its own fix, which is to find a seed in that method that actually
+has a reaching definition and assert a specific node set.
 
 **Inverted test.** `test_const_param_slice.sh:41-44` currently documents the conflation as intended
 over-approximation. That comment asserts the bug and must be replaced, not edited around.

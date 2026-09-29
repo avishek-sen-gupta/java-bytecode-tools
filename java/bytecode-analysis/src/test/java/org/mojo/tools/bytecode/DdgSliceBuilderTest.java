@@ -43,6 +43,21 @@ class DdgSliceBuilderTest {
         null);
   }
 
+  private static DdgNode newExprNode(String methodSig, String localId, String stmt, String type) {
+    return new DdgNode(
+        methodSig + "#" + localId,
+        methodSig,
+        localId,
+        stmt,
+        -1,
+        StmtKind.ASSIGN,
+        Map.of(),
+        null,
+        Map.of("kind", "new_expr", "type", type),
+        null,
+        null);
+  }
+
   private static DdgNode invokeNode(
       String methodSig, String localId, String stmt, String targetSig) {
     return new DdgNode(
@@ -366,5 +381,182 @@ class DdgSliceBuilderTest {
 
     boolean hasHeapEdge = result.edges().stream().anyMatch(e -> "HEAP".equals(e.edgeInfo().kind()));
     assertTrue(hasHeapEdge, "HEAP edge must appear in slice output");
+  }
+
+  @Test
+  void resolveReceiverTypes_findsConcreteAllocationSite() {
+    // dto's reaching def, across a PARAM crossing, bottoms out at a "new" -- a single
+    // caller, single parameter, single allocation site chain.
+    String CALLER = "<com.example.Caller: void main()>";
+    String CALLEE = "<com.example.CLink: void cicsLink(com.example.ParentDto)>";
+
+    DdgNode allocNode =
+        newExprNode(CALLER, "s0", "$stack1 = new com.example.Concrete", "com.example.Concrete");
+    DdgNode callSiteNode =
+        invokeNode(
+            CALLER,
+            "s1",
+            "staticinvoke <com.example.CLink: void cicsLink(com.example.ParentDto)>($stack1)",
+            CALLEE);
+    DdgNode identityNode =
+        node(CALLEE, "p0", "dto := @parameter0: com.example.ParentDto", StmtKind.IDENTITY);
+
+    List<DdgEdge> edges =
+        List.of(
+            localEdge(CALLER, "s0", CALLER, "s1"),
+            new DdgEdge(allocNode.id(), identityNode.id(), new ParamEdge()));
+
+    Artifact art =
+        artifact(
+            List.of(
+                new CalltreeNode(CALLER, "Caller", "main", null, List.of()),
+                new CalltreeNode(CALLEE, "CLink", "cicsLink", null, List.of())),
+            List.of(new CalltreeEdge(CALLER, CALLEE)),
+            List.of(allocNode, callSiteNode, identityNode),
+            edges);
+
+    DdgSliceBuilder.ReceiverResolution resolution =
+        new DdgSliceBuilder().resolveReceiverTypes(art, CALLEE, "dto");
+
+    assertEquals(Set.of("com.example.Concrete"), resolution.confirmedTypes());
+    assertFalse(resolution.hasUnresolvedGap());
+  }
+
+  @Test
+  void resolveReceiverTypes_reportsUnresolvedGap_whenNoAllocationSiteFound() {
+    // dto's reaching def is a heap/field load -- no allocation site to track it to.
+    String M = "<com.example.Foo: void bar()>";
+    DdgNode fieldLoadNode =
+        node(
+            M, "s0", "dto = this.<com.example.Foo: com.example.ParentDto cached>", StmtKind.ASSIGN);
+
+    Artifact art =
+        artifact(
+            List.of(new CalltreeNode(M, "Foo", "bar", null, List.of())),
+            List.of(),
+            List.of(fieldLoadNode),
+            List.of());
+
+    DdgSliceBuilder.ReceiverResolution resolution =
+        new DdgSliceBuilder().resolveReceiverTypes(art, M, "dto");
+
+    assertTrue(resolution.confirmedTypes().isEmpty());
+    assertTrue(resolution.hasUnresolvedGap());
+  }
+
+  @Test
+  void resolveReceiverTypes_unionsAllocationSitesAcrossRealBranches() {
+    // Genuine intraprocedural branching: two LOCAL edges converge on the seed, one from
+    // each of two distinct allocation sites. Both are legitimately possible -- union them,
+    // no unresolved gap, since every path bottoms out at a real "new".
+    String M = "<com.example.Foo: void bar()>";
+    DdgNode allocA = newExprNode(M, "s0", "$a = new com.example.AlphaDto", "com.example.AlphaDto");
+    DdgNode allocB = newExprNode(M, "s1", "$b = new com.example.BetaDto", "com.example.BetaDto");
+    DdgNode mergeNode =
+        node(M, "s2", "dto = phi($a, $b)", StmtKind.ASSIGN); // synthetic merge point
+
+    List<DdgEdge> edges = List.of(localEdge(M, "s0", M, "s2"), localEdge(M, "s1", M, "s2"));
+
+    Artifact art =
+        artifact(
+            List.of(new CalltreeNode(M, "Foo", "bar", null, List.of())),
+            List.of(),
+            List.of(allocA, allocB, mergeNode),
+            edges);
+
+    DdgSliceBuilder.ReceiverResolution resolution =
+        new DdgSliceBuilder().resolveReceiverTypes(art, M, "dto");
+
+    assertEquals(
+        Set.of("com.example.AlphaDto", "com.example.BetaDto"), resolution.confirmedTypes());
+    assertFalse(resolution.hasUnresolvedGap());
+  }
+
+  private static DdgNode interfaceInvokeNode(
+      String methodSig,
+      String localId,
+      String stmt,
+      String receiverLocal,
+      String receiverType,
+      String targetSig) {
+    Map<String, Object> base = Map.of("kind", "local", "name", receiverLocal, "type", receiverType);
+    Map<String, Object> invokeExpr =
+        Map.of("kind", "interface_invoke_expr", "method", targetSig, "base", base);
+    return new DdgNode(
+        methodSig + "#" + localId,
+        methodSig,
+        localId,
+        stmt,
+        -1,
+        StmtKind.ASSIGN_INVOKE,
+        Map.of("targetMethodSignature", targetSig),
+        null,
+        invokeExpr,
+        invokeExpr,
+        null);
+  }
+
+  @Test
+  void build_withResolveReceiverTypes_prunesPolymorphicFanOutToConfirmedTarget() {
+    // Mirrors the real cicsLink(ParentDto) shape: one interfaceinvoke call site, CHA-fanned-out
+    // to two implementors via two ReturnEdges -- but the receiver's own reaching def, in THIS
+    // artifact's specific calling context, bottoms out at exactly one allocation site.
+    String CALLER = "<com.example.CLink: void cicsLink(com.example.ParentDto)>";
+    String CONCRETE_A = "<com.example.ConcreteA: java.lang.String getStrProgramName()>";
+    String CONCRETE_B = "<com.example.ConcreteB: java.lang.String getStrProgramName()>";
+    String OUTER = "<com.example.Caller: void main()>";
+
+    DdgNode identityNode =
+        node(CALLER, "p0", "dto := @parameter0: com.example.ParentDto", StmtKind.IDENTITY);
+    DdgNode callSiteNode =
+        interfaceInvokeNode(
+            CALLER,
+            "s0",
+            "strProgramName = interfaceinvoke dto.<com.example.ParentDto: java.lang.String"
+                + " getStrProgramName()>()",
+            "dto",
+            "com.example.ParentDto",
+            CONCRETE_A);
+    DdgNode returnA = node(CONCRETE_A, "r0", "return $stackA", StmtKind.RETURN);
+    DdgNode returnB = node(CONCRETE_B, "r0", "return $stackB", StmtKind.RETURN);
+    DdgNode allocNode =
+        newExprNode(OUTER, "o0", "$c = new com.example.ConcreteA", "com.example.ConcreteA");
+
+    List<DdgEdge> edges =
+        List.of(
+            new DdgEdge(allocNode.id(), identityNode.id(), new ParamEdge()),
+            new DdgEdge(returnA.id(), callSiteNode.id(), new ReturnEdge()),
+            new DdgEdge(returnB.id(), callSiteNode.id(), new ReturnEdge()));
+
+    Artifact art =
+        artifact(
+            List.of(
+                new CalltreeNode(CALLER, "CLink", "cicsLink", null, List.of()),
+                new CalltreeNode(CONCRETE_A, "ConcreteA", "getStrProgramName", null, List.of()),
+                new CalltreeNode(CONCRETE_B, "ConcreteB", "getStrProgramName", null, List.of()),
+                new CalltreeNode(OUTER, "Caller", "main", null, List.of())),
+            List.of(new CalltreeEdge(CALLER, CONCRETE_A), new CalltreeEdge(CALLER, CONCRETE_B)),
+            List.of(identityNode, callSiteNode, returnA, returnB, allocNode),
+            edges);
+
+    DdgSlice unresolved = new DdgSliceBuilder().build(art, CALLER, "strProgramName");
+    List<String> unresolvedMethods =
+        unresolved.nodes().stream().map(SliceNode::method).sorted().toList();
+    assertEquals(
+        List.of(CALLER, CONCRETE_A, CONCRETE_B),
+        unresolvedMethods,
+        "default behaviour (flag off) must be unchanged: both implementors present");
+
+    DdgSlice resolved = new DdgSliceBuilder().build(art, CALLER, "strProgramName", true);
+    List<String> resolvedMethods =
+        resolved.nodes().stream().map(SliceNode::method).sorted().toList();
+    assertEquals(
+        List.of(CALLER, CONCRETE_A),
+        resolvedMethods,
+        "with resolution on, only the confirmed implementor's return node survives");
+
+    SliceNode callSiteResult =
+        resolved.nodes().stream().filter(n -> CALLER.equals(n.method())).findFirst().orElseThrow();
+    assertEquals("confirmed", callSiteResult.dispatchConfidence());
   }
 }

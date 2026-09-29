@@ -46,4 +46,25 @@ class DdgSliceCommandParseTest {
             "r1");
     assertEquals(Path.of("/tmp/artifact.json"), cmd.input);
   }
+
+  @Test
+  void resolveReceiverTypesDefaultsToFalse() {
+    DdgSliceCommand cmd =
+        parsedCommand(FAKE_CLASSPATH, "ddg-slice", "--method", FAKE_METHOD, "--local-var", "r0");
+    assertFalse(cmd.resolveReceiverTypes);
+  }
+
+  @Test
+  void acceptsResolveReceiverTypesFlag() {
+    DdgSliceCommand cmd =
+        parsedCommand(
+            FAKE_CLASSPATH,
+            "ddg-slice",
+            "--method",
+            FAKE_METHOD,
+            "--local-var",
+            "r0",
+            "--resolve-receiver-types");
+    assertTrue(cmd.resolveReceiverTypes);
+  }
 }

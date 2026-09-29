@@ -318,6 +318,7 @@ def test_a_namespaced_portal_export_still_maps_pages(tmp_path: Path) -> None:
         {
             "unique_name": "nsPage",
             "title": "Ns",
+            "path": [],
             "portlets": [{"portlet_name": "NsPortlet", "view": "/NsView.xhtml"}],
             "wires": [],
         }

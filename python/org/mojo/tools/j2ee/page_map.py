@@ -71,6 +71,7 @@ class Wire(TypedDict):
 class Page(TypedDict):
     unique_name: str
     title: str
+    path: list[str]
     portlets: list[PortletRef]
     wires: list[Wire]
 
@@ -242,7 +243,39 @@ def _wires_in(
     return wires
 
 
-def _pages_in(root: ET.Element, portlet_view: dict[str, str]) -> list[Page]:
+def _ancestor_titles(roots: list[ET.Element]) -> dict[str, list[str]]:
+    """objectid -> [title, ...] from root down to (but not including) that node.
+
+    Accepts multiple roots so the parent chain can be resolved across files.
+    """
+    title_by_id: dict[str, str] = {}
+    parent_by_id: dict[str, str] = {}
+    for root in roots:
+        for node in _iter(root, "content-node"):
+            oid = node.get("objectid", "")
+            if oid:
+                title_by_id[oid] = _text(node, "title")
+                parent_by_id[oid] = node.get("content-parentref", "")
+
+    def _ancestors(oid: str) -> list[str]:
+        parts: list[str] = []
+        current = parent_by_id.get(oid, "")
+        while current and current in title_by_id:
+            t = title_by_id[current]
+            if t:
+                parts.append(t)
+            current = parent_by_id.get(current, "")
+        parts.reverse()
+        return parts
+
+    return {oid: _ancestors(oid) for oid in title_by_id}
+
+
+def _pages_in(
+    root: ET.Element,
+    portlet_view: dict[str, str],
+    ancestors: dict[str, list[str]],
+) -> list[Page]:
     names_by_objectid = _names_by_objectid(root)
     instances_by_objectid = _instances_by_objectid(root, names_by_objectid)
     wires = _wires_in(root, instances_by_objectid, portlet_view)
@@ -253,11 +286,13 @@ def _pages_in(root: ET.Element, portlet_view: dict[str, str]) -> list[Page]:
         portlets = _portlets_on(node, names_by_objectid, portlet_view)
         if not portlets:
             continue
+        oid = node.get("objectid", "")
         portlet_names = {p["portlet_name"] for p in portlets}
         pages.append(
             Page(
                 unique_name=node.get("uniquename", ""),
                 title=_text(node, "title"),
+                path=ancestors.get(oid, []),
                 portlets=portlets,
                 wires=[
                     w
@@ -270,10 +305,18 @@ def _pages_in(root: ET.Element, portlet_view: dict[str, str]) -> list[Page]:
     return pages
 
 
-def _parse_portal_xml(xml_file: Path, portlet_view: dict[str, str]) -> list[Page]:
+def _parse_portal_xml(
+    xml_file: Path,
+    portlet_view: dict[str, str],
+    ancestors: dict[str, list[str]] | None = None,
+) -> list[Page]:
     """Parse one XMLAccess export file; return its page entries."""
     parsed = _parse(xml_file)
-    return [] if parsed.root is _UNREADABLE else _pages_in(parsed.root, portlet_view)
+    return (
+        []
+        if parsed.root is _UNREADABLE
+        else _pages_in(parsed.root, portlet_view, ancestors or {})
+    )
 
 
 def page_map(
@@ -285,11 +328,13 @@ def page_map(
     exports = _parsed(portal_xml_dir, "*.xml")
     claims = _view_claims(_readable(descriptors), view_param)
     portlet_view = _portlet_views(claims)
+    readable_exports = _readable(exports)
+    ancestors = _ancestor_titles([e.root for e in readable_exports])
     return PageMap(
         pages=[
             page
-            for export in _readable(exports)
-            for page in _pages_in(export.root, portlet_view)
+            for export in readable_exports
+            for page in _pages_in(export.root, portlet_view, ancestors)
         ],
         collisions=_collisions(claims),
         unreadable=_unreadable_paths(descriptors) + _unreadable_paths(exports),

@@ -372,6 +372,54 @@ class DdgSliceBuilderTest {
   }
 
   @Test
+  void aNonNumericSuffixIsNotAnSsaRenameAndIsNotMatched() {
+    // The SSA rule is "name#N". Matching on the '#' alone cannot tell a rename from any other
+    // local that merely starts with the seed plus a '#', so the suffix must be digits.
+    List<DdgNode> nodes =
+        List.of(
+            node(METHOD, "s0", "a#b = null", StmtKind.ASSIGN, "a#b"),
+            node(METHOD, "s1", "x = 1", StmtKind.ASSIGN, "x"));
+    List<DdgEdge> edges = List.of(localEdge(METHOD, "s1", METHOD, "s0"));
+
+    Artifact art =
+        artifact(
+            List.of(new CalltreeNode(METHOD, "Foo", "bar", null, List.of())),
+            List.of(),
+            nodes,
+            edges);
+
+    DdgSlice result = new DdgSliceBuilder().build(art, METHOD, "a");
+
+    assertEquals(List.of(), result.nodes(), "a#b is not an SSA rename of a");
+  }
+
+  @Test
+  void aLeadingHashIsPartOfTheNameNotAnSsaSeparator() {
+    // SootUp emits synthetics named "#l0". Seeding "l0" must not reach them: the '#' is the first
+    // character of the name, not a separator, and the corpus really does contain these.
+    List<DdgNode> nodes =
+        List.of(
+            node(METHOD, "s0", "#l0 = null", StmtKind.ASSIGN, "#l0"),
+            node(METHOD, "s1", "x = 1", StmtKind.ASSIGN, "x"));
+    List<DdgEdge> edges = List.of(localEdge(METHOD, "s1", METHOD, "s0"));
+
+    Artifact art =
+        artifact(
+            List.of(new CalltreeNode(METHOD, "Foo", "bar", null, List.of())),
+            List.of(),
+            nodes,
+            edges);
+
+    assertEquals(
+        List.of(), new DdgSliceBuilder().build(art, METHOD, "l0").nodes(), "l0 must not match #l0");
+    assertEquals(
+        List.of("s0", "s1"),
+        new DdgSliceBuilder()
+            .build(art, METHOD, "#l0").nodes().stream().map(SliceNode::stmtId).sorted().toList(),
+        "the synthetic is reachable by its own full name");
+  }
+
+  @Test
   void exactSsaNameStillMatches() {
     // Passing the exact SSA name "exportData#0" should still work (backward compat)
     List<DdgNode> nodes =

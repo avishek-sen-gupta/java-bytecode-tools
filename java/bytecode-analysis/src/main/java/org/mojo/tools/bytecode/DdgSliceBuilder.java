@@ -225,8 +225,26 @@ public class DdgSliceBuilder {
     String defined = node.definedLocal();
     if (defined.isEmpty()) return false;
     if (defined.equals(localVar)) return true;
-    int suffix = defined.indexOf('#');
-    return suffix > 0 && defined.substring(0, suffix).equals(localVar);
+    return isSsaRenameOf(defined, localVar);
+  }
+
+  /**
+   * Whether {@code defined} is {@code localVar} under an SSA rename, i.e. {@code value#3} for a
+   * seed of {@code value}.
+   *
+   * <p>The suffix must be digits. Matching on the {@code '#'} alone cannot tell a rename from any
+   * other local whose name merely starts with the seed and a {@code '#'}, and this codebase has no
+   * other source of truth for which of the two it is looking at.
+   *
+   * <p>The offset must be positive, not merely non-negative: SootUp emits synthetics named {@code
+   * #l0}, where the {@code '#'} is the first character of the name rather than a separator, and a
+   * seed of {@code l0} must not reach them.
+   */
+  private boolean isSsaRenameOf(String defined, String localVar) {
+    int separator = defined.indexOf('#');
+    if (separator <= 0 || !defined.substring(0, separator).equals(localVar)) return false;
+    String version = defined.substring(separator + 1);
+    return !version.isEmpty() && version.chars().allMatch(Character::isDigit);
   }
 
   /**

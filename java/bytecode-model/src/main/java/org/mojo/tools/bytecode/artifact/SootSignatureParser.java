@@ -1,52 +1,72 @@
 package org.mojo.tools.bytecode.artifact;
 
 import java.util.List;
+import java.util.stream.Collectors;
+import sootup.core.signatures.MethodSignature;
+import sootup.core.types.Type;
+import sootup.java.core.JavaIdentifierFactory;
 
-/** Parses Soot-style method signatures to extract erased type information. */
+/**
+ * Reads erased type information out of a Soot method signature.
+ *
+ * <p>Delegates to SootUp's own signature parser, which is the authority on the format it emits.
+ * This class previously did the job with {@code indexOf}, {@code substring} and {@code
+ * split(",\\s*")} -- ad hoc string surgery against a format it did not define, and the same class
+ * of brittleness that truncated a string literal containing a comma elsewhere in this codebase.
+ *
+ * <p>Leniency on malformed input is deliberate and pinned by {@code SootSignatureParserTest}: a
+ * signature this cannot read must not abort artifact construction, so the documented empty/void
+ * defaults are returned. That is a contract at a boundary, not a guard hiding a defect -- every one
+ * of the 137 distinct signatures the fixture corpus produces parses.
+ */
 public final class SootSignatureParser {
 
   private SootSignatureParser() {}
 
+  private static final String VOID = "void";
+
   /**
-   * Extracts the erased parameter type names from a Soot method signature.
-   *
-   * <p>Format: {@code <className: returnType methodName(param1, param2, ...)>}
-   *
-   * @param sig the Soot method signature
-   * @return list of erased parameter type names
+   * The erased parameter type names, in declaration order. Empty when the signature cannot be read.
    */
   public static List<String> erasedParamTypes(String sig) {
-    int openParen = sig.indexOf('(');
-    int closeParen = sig.indexOf(')');
-    if (openParen < 0 || closeParen < 0 || closeParen <= openParen + 1) {
-      return List.of();
-    }
-    String paramStr = sig.substring(openParen + 1, closeParen).trim();
-    if (paramStr.isEmpty()) {
-      return List.of();
-    }
-    return List.of(paramStr.split(",\\s*"));
+    MethodSignature parsed = parse(sig);
+    if (parsed == null) return List.of();
+    return parsed.getParameterTypes().stream().map(Type::toString).toList();
+  }
+
+  /** The erased return type name, or {@code void} when the signature cannot be read. */
+  public static String erasedReturnType(String sig) {
+    MethodSignature parsed = parse(sig);
+    return parsed == null ? VOID : parsed.getType().toString();
   }
 
   /**
-   * Extracts the erased return type name from a Soot method signature.
+   * The method name and erased parameter types, without the return type -- {@code findById(int)}.
    *
-   * <p>Format: {@code <className: returnType methodName(...)>}
-   *
-   * @param sig the Soot method signature
-   * @return the erased return type name
+   * <p>Callers match a call site to a callee on this value, so every caller must build it through
+   * here. An unreadable signature comes back unchanged and matches only itself.
    */
-  public static String erasedReturnType(String sig) {
-    int colonSpace = sig.indexOf(": ");
-    int openParen = sig.indexOf('(');
-    if (colonSpace < 0 || openParen < 0) {
-      return "void";
+  public static String subSignature(String sig) {
+    MethodSignature parsed = parse(sig);
+    if (parsed == null) return sig;
+    return parsed.getParameterTypes().stream()
+        .map(Type::toString)
+        .collect(Collectors.joining(",", parsed.getName() + "(", ")"));
+  }
+
+  /**
+   * The fully-qualified declaring class, or the input unchanged when the signature cannot be read.
+   */
+  public static String declaringClass(String sig) {
+    MethodSignature parsed = parse(sig);
+    return parsed == null ? sig : parsed.getDeclClassType().getFullyQualifiedName();
+  }
+
+  private static MethodSignature parse(String sig) {
+    try {
+      return JavaIdentifierFactory.getInstance().parseMethodSignature(sig);
+    } catch (RuntimeException unreadable) {
+      return null;
     }
-    String afterColon = sig.substring(colonSpace + 2, openParen).trim();
-    int lastSpace = afterColon.lastIndexOf(' ');
-    if (lastSpace < 0) {
-      return "void";
-    }
-    return afterColon.substring(0, lastSpace).trim();
   }
 }

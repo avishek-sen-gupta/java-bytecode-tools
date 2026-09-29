@@ -16,6 +16,7 @@ import org.mojo.tools.bytecode.artifact.DdgNode;
 import org.mojo.tools.bytecode.artifact.LocalEdge;
 import org.mojo.tools.bytecode.artifact.ParamEdge;
 import org.mojo.tools.bytecode.artifact.ReturnEdge;
+import org.mojo.tools.bytecode.artifact.SootSignatureParser;
 import org.mojo.tools.bytecode.artifact.StmtKind;
 import org.mojo.tools.bytecode.output.CallTreeEdge;
 
@@ -154,12 +155,7 @@ public class InterProcEdgeBuilder {
    * E.g., from {@code <com.example.Foo: int bar(String,int)>} returns {@code bar(String,int)}.
    */
   public String extractSubSignature(String methodSignature) {
-    int parenOpen = methodSignature.indexOf('(');
-    if (parenOpen < 0) return methodSignature;
-    int nameStart = methodSignature.lastIndexOf(' ', parenOpen) + 1;
-    int parenClose = methodSignature.lastIndexOf(')');
-    if (parenClose < 0) return methodSignature;
-    return methodSignature.substring(nameStart, parenClose + 1);
+    return SootSignatureParser.subSignature(methodSignature);
   }
 
   /**

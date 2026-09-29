@@ -131,8 +131,7 @@ public class DdgSliceBuilder {
   }
 
   private String declaringClassOf(String methodSig) {
-    int colon = methodSig.indexOf(':');
-    return colon > 0 ? methodSig.substring(1, colon).trim() : methodSig;
+    return SootSignatureParser.declaringClass(methodSig);
   }
 
   private String receiverLocalOf(DdgNode node) {

@@ -2,11 +2,13 @@
 
 import json
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import pytest
 
 from org.mojo.tools.j2ee.page_map import (
     ViewClaim,
+    _ancestor_titles,
     _collisions,
     _parse_portal_xml,
     _portlet_view_map,
@@ -220,6 +222,33 @@ def test_parse_portal_xml_ignores_non_staticpage_nodes(tmp_path: Path) -> None:
     f = tmp_path / "label.xml"
     f.write_text(xml)
     assert _parse_portal_xml(f, {"P": "/P.xhtml"}) == []
+
+
+def test_parse_portal_xml_includes_type_page_nodes(tmp_path: Path) -> None:
+    """Real WebSphere Portal exports use type="page" for many genuine, portlet-backed
+    pages -- not only type="staticpage". Both must resolve; only unbacked nodes
+    (type="label", pure navigation folders with no portlet instances of their own)
+    are excluded."""
+    xml = """\
+<?xml version="1.0" encoding="UTF-8"?>
+<request><portal action="locate">
+  <web-app action="locate" uid="x">
+    <portlet-app action="locate" name="x">
+      <portlet action="locate" name="P" objectid="Z3_X"/>
+    </portlet-app>
+  </web-app>
+  <content-node action="update" type="page" uniquename="typedPage">
+    <localedata locale="en"><title>Typed Page</title></localedata>
+    <component type="control"><portletinstance portletref="Z3_X"/></component>
+  </content-node>
+</portal></request>
+"""
+    f = tmp_path / "page.xml"
+    f.write_text(xml)
+    pages = _parse_portal_xml(f, {"P": "/P.xhtml"})
+    assert len(pages) == 1
+    assert pages[0]["unique_name"] == "typedPage"
+    assert pages[0]["portlets"][0]["view"] == "/P.xhtml"
 
 
 def test_parse_portal_xml_skips_malformed_xml(tmp_path: Path) -> None:
@@ -495,3 +524,72 @@ def test_main_honours_a_custom_view_param(
     emitted = json.loads(capsys.readouterr().out)
     search = next(p for p in emitted["pages"] if p["unique_name"] == "searchPage")
     assert search["portlets"][0]["view"] == "/NsView.xhtml"
+
+
+# ---------------------------------------------------------------------------
+# _ancestor_titles -- locate-only stubs never clobber a real title, and
+# genuinely conflicting real titles are both preserved rather than one
+# being silently discarded
+# ---------------------------------------------------------------------------
+
+
+def test_ancestor_titles_survives_a_later_locate_stub_for_the_same_ancestor() -> None:
+    """Subtree exports commonly re-declare their ancestor chain as locate-only stubs
+    (no title, no content-parentref) so the file is self-contained without
+    re-exporting a node it doesn't own. A stub for an objectid whose real definition
+    was already seen elsewhere must never blank out that real title."""
+    real = ET.fromstring(
+        '<request><portal action="locate">'
+        '<content-node action="update" objectid="PARENT">'
+        '<localedata locale="en"><title>Parent Section</title></localedata>'
+        "</content-node>"
+        "</portal></request>"
+    )
+    child = ET.fromstring(
+        '<request><portal action="locate">'
+        '<content-node action="update" objectid="CHILD" content-parentref="PARENT">'
+        '<localedata locale="en"><title>Child Section</title></localedata>'
+        "</content-node>"
+        "</portal></request>"
+    )
+    stub = ET.fromstring(
+        '<request><portal action="locate">'
+        '<content-node action="locate" objectid="PARENT"/>'
+        "</portal></request>"
+    )
+
+    result = _ancestor_titles([real, child, stub])
+    assert result["CHILD"] == [["Parent Section"]]
+
+
+def test_ancestor_titles_preserves_both_variants_when_titles_genuinely_conflict() -> (
+    None
+):
+    """Two different subtree exports occasionally give the same objectid genuinely
+    different real titles (both action="update", neither a stub). Silently picking
+    one is an arbitrary, sort-order-dependent decision -- both are recorded instead,
+    deferring the choice to whoever consumes this."""
+    def_a = ET.fromstring(
+        '<request><portal action="locate">'
+        '<content-node action="update" objectid="PARENT">'
+        '<localedata locale="en"><title>Variant A Title</title></localedata>'
+        "</content-node>"
+        "</portal></request>"
+    )
+    def_b = ET.fromstring(
+        '<request><portal action="locate">'
+        '<content-node action="update" objectid="PARENT">'
+        '<localedata locale="en"><title>Variant B Title</title></localedata>'
+        "</content-node>"
+        "</portal></request>"
+    )
+    child = ET.fromstring(
+        '<request><portal action="locate">'
+        '<content-node action="update" objectid="CHILD" content-parentref="PARENT">'
+        '<localedata locale="en"><title>Child Page</title></localedata>'
+        "</content-node>"
+        "</portal></request>"
+    )
+
+    result = _ancestor_titles([def_a, def_b, child])
+    assert result["CHILD"] == [["Variant A Title", "Variant B Title"]]

@@ -49,7 +49,7 @@ from xml.etree import ElementTree as ET
 
 _DEFAULT_VIEW_PARAM = "com.ibm.faces.portlet.page.view"
 _PORTLET_DESCRIPTOR = "portlet.xml"
-_STATIC_PAGE = "staticpage"
+_PAGE_TYPES = frozenset({"page", "staticpage"})
 
 # A root that would not parse. Identity-compared, so it never collides with a real element.
 _UNREADABLE = ET.Element("unreadable")
@@ -71,7 +71,7 @@ class Wire(TypedDict):
 class Page(TypedDict):
     unique_name: str
     title: str
-    path: list[str]
+    path: list[list[str]]
     portlets: list[PortletRef]
     wires: list[Wire]
 
@@ -243,45 +243,65 @@ def _wires_in(
     return wires
 
 
-def _ancestor_titles(roots: list[ET.Element]) -> dict[str, list[str]]:
-    """objectid -> [title, ...] from root down to (but not including) that node.
+def _ancestor_titles(roots: list[ET.Element]) -> dict[str, list[list[str]]]:
+    """objectid -> ancestor title-chain (root-first, excluding the node itself).
+
+    Each level of the chain is a list of every distinct non-empty title seen for
+    that ancestor's objectid across all files -- ordinarily exactly one, but more
+    when two subtree exports genuinely disagree on a node's label. Which variant is
+    "correct" is left to the caller; recording both rather than silently picking one
+    loses no information.
+
+    Portal subtree exports commonly re-declare an ancestor via a locate-only stub
+    (no title, no content-parentref) so the file is self-contained without
+    re-exporting a node it doesn't own; such a stub never registers a title, and
+    never overrides an already-known content-parentref (0 real conflicts have ever
+    been observed there, unlike titles).
 
     Accepts multiple roots so the parent chain can be resolved across files.
     """
-    title_by_id: dict[str, str] = {}
+    titles_by_id: dict[str, list[str]] = {}
     parent_by_id: dict[str, str] = {}
     for root in roots:
         for node in _iter(root, "content-node"):
             oid = node.get("objectid", "")
-            if oid:
-                title_by_id[oid] = _text(node, "title")
-                parent_by_id[oid] = node.get("content-parentref", "")
+            if not oid:
+                continue
+            parent_by_id.setdefault(oid, "")
+            title = _text(node, "title")
+            if title:
+                variants = titles_by_id.setdefault(oid, [])
+                if title not in variants:
+                    variants.append(title)
+            parent = node.get("content-parentref", "")
+            if parent and not parent_by_id.get(oid):
+                parent_by_id[oid] = parent
 
-    def _ancestors(oid: str) -> list[str]:
-        parts: list[str] = []
+    def _ancestors(oid: str) -> list[list[str]]:
+        parts: list[list[str]] = []
         current = parent_by_id.get(oid, "")
-        while current and current in title_by_id:
-            t = title_by_id[current]
-            if t:
-                parts.append(t)
+        while current:
+            variants = titles_by_id.get(current, [])
+            if variants:
+                parts.append(variants)
             current = parent_by_id.get(current, "")
         parts.reverse()
         return parts
 
-    return {oid: _ancestors(oid) for oid in title_by_id}
+    return {oid: _ancestors(oid) for oid in parent_by_id}
 
 
 def _pages_in(
     root: ET.Element,
     portlet_view: dict[str, str],
-    ancestors: dict[str, list[str]],
+    ancestors: dict[str, list[list[str]]],
 ) -> list[Page]:
     names_by_objectid = _names_by_objectid(root)
     instances_by_objectid = _instances_by_objectid(root, names_by_objectid)
     wires = _wires_in(root, instances_by_objectid, portlet_view)
     pages = []
     for node in _iter(root, "content-node"):
-        if node.get("type", "") != _STATIC_PAGE:
+        if node.get("type", "") not in _PAGE_TYPES:
             continue
         portlets = _portlets_on(node, names_by_objectid, portlet_view)
         if not portlets:
@@ -308,7 +328,7 @@ def _pages_in(
 def _parse_portal_xml(
     xml_file: Path,
     portlet_view: dict[str, str],
-    ancestors: dict[str, list[str]] | None = None,
+    ancestors: dict[str, list[list[str]]] | None = None,
 ) -> list[Page]:
     """Parse one XMLAccess export file; return its page entries."""
     parsed = _parse(xml_file)

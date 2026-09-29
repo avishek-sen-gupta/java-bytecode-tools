@@ -35,6 +35,7 @@ portletinstance/@portletref -> portlet/@objectid -> portlet/@name -> init-param 
   "pages": [
     { "unique_name": "example.page.search",
       "title": "Search",
+      "path": [["Top Level"], ["Parent Section"], ["Child Section"]],
       "portlets": [
         { "portlet_name": "SearchPortlet", "view": "/search/SearchView.xhtml" },
         { "portlet_name": "LegacyPortlet", "view": "" }
@@ -49,8 +50,17 @@ portletinstance/@portletref -> portlet/@objectid -> portlet/@name -> init-param 
 ```
 
 - **`view` is `""`, never `null`**, when `portlet.xml` declares no view init-param for that portlet.
-- **Pages with no portlet instances are omitted**, as are `content-node`s whose `type` is not
-  `staticpage`.
+- **`path`** is the page's ancestor titles, root-first, resolved via `content-parentref` across
+  every readable export file (an ancestor's real definition often lives in a different file than
+  the page that descends from it — subtree exports commonly `action="locate"`-reference an
+  ancestor by objectid without re-exporting it). Each level is a list rather than a single string:
+  ordinarily one title, but more when two exports genuinely disagree on that ancestor's label.
+  Both are kept; picking one would be an arbitrary, sort-order-dependent decision this tool
+  doesn't make for you. A locate-only stub (no title) never contributes a variant and never blanks
+  out a real one found elsewhere.
+- **Pages with no portlet instances are omitted**, as are `content-node`s whose `type` is neither
+  `page` nor `staticpage` (e.g. `label` — a pure navigation folder with no content of its own — or
+  `urlpage` — an external-URL redirect with no JSF view to resolve).
 - **`collisions`** names each portlet-name that two WARs describe differently. A portlet-name is
   only unique within its WAR, so two WARs may legitimately claim the same one. Both globs are
   walked in sorted path order and the first claim is kept, which makes the result deterministic;

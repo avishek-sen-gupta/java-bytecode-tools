@@ -7,8 +7,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.mojo.tools.bytecode.artifact.ConstParamEdge;
 import org.mojo.tools.bytecode.artifact.DdgEdge;
@@ -23,9 +21,6 @@ import org.mojo.tools.bytecode.output.CallTreeEdge;
 public class InterProcEdgeBuilder {
 
   private static final String TARGET_METHOD_SIGNATURE = "targetMethodSignature";
-  private static final Pattern NUMERIC_LITERAL = Pattern.compile("^-?\\d+(\\.\\d+)?[LlFfDd]?$");
-  private static final Pattern PARAM_IDENTITY =
-      Pattern.compile("^\\w[\\w$#]* := @parameter(\\d+):");
 
   private record ParamTarget(DdgNode node, int index) {}
 
@@ -83,11 +78,11 @@ public class InterProcEdgeBuilder {
           }
         }
         case IDENTITY -> {
-          Matcher parameter = PARAM_IDENTITY.matcher(node.stmt());
-          if (parameter.find()) {
+          int index = parameterIndex(node);
+          if (index >= 0) {
             paramTargetsByMethod
                 .computeIfAbsent(node.method(), method -> new ArrayList<>())
-                .add(new ParamTarget(node, Integer.parseInt(parameter.group(1))));
+                .add(new ParamTarget(node, index));
           }
         }
         case RETURN ->
@@ -159,18 +154,33 @@ public class InterProcEdgeBuilder {
   }
 
   /**
-   * Extract the argument name at position {@code paramIndex} from a Jimple call-site statement.
-   * Returns empty string if index is out of bounds or the arg list is empty.
+   * The argument operand at {@code paramIndex}, from the AST-derived invoke the producer recorded.
+   * Empty map when there is no such argument.
+   *
+   * <p>This used to take the rendered statement, slice between its last parentheses and split on
+   * commas. Jimple text is a rendering, not a grammar: {@code middle("PGM,001", 1300)} truncated
+   * the first literal at its comma AND dropped every later argument's edge.
    */
-  public String extractArgLocal(String stmt, int paramIndex) {
-    int open = stmt.lastIndexOf('(');
-    int close = stmt.lastIndexOf(')');
-    if (open < 0 || close < 0 || close <= open) return "";
-    String args = stmt.substring(open + 1, close).trim();
-    if (args.isEmpty()) return "";
-    String[] parts = args.split(",");
-    if (paramIndex >= parts.length) return "";
-    return parts[paramIndex].trim();
+  @SuppressWarnings("unchecked")
+  public Map<String, Object> argOperand(DdgNode node, int paramIndex) {
+    Map<String, Object> invoke = node.invokeExpr();
+    if (invoke == null) return Map.of();
+    return invoke.get("arg" + paramIndex) instanceof Map<?, ?> arg
+        ? (Map<String, Object>) arg
+        : Map.of();
+  }
+
+  /** The {@code @parameterN} index an IDENTITY node binds, or -1 when it binds something else. */
+  public int parameterIndex(DdgNode node) {
+    Map<String, Object> rightOp = node.rightOp();
+    if (rightOp == null || !"parameter_ref".equals(rightOp.get("kind"))) return -1;
+    return rightOp.get("index") instanceof Number index ? index.intValue() : -1;
+  }
+
+  /** The local an operand names, or "" when it names something that is not a local. */
+  public String localName(Map<String, Object> operand) {
+    if (!"local".equals(operand.get("kind"))) return "";
+    return operand.get("name") instanceof String name ? name : "";
   }
 
   /**
@@ -189,8 +199,7 @@ public class InterProcEdgeBuilder {
       if (!(edge.edgeInfo() instanceof LocalEdge)) continue;
       DdgNode fromNode = nodeIndex.get(edge.from());
       if (fromNode == null) continue;
-      String stmt = fromNode.stmt();
-      if (stmt.startsWith(argLocal + " = ") || stmt.startsWith(argLocal + " := ")) {
+      if (argLocal.equals(fromNode.definedLocal())) {
         return edge.from();
       }
     }
@@ -204,14 +213,24 @@ public class InterProcEdgeBuilder {
   }
 
   /**
-   * Returns true if the argument string is a Jimple constant (no reaching-def to track). Constants:
-   * null, true, false, numeric literals, string literals, empty string.
+   * Whether the operand is a compile-time constant, so there is no reaching definition to track.
+   * The producer tagged the kind off the AST, so nothing is re-recognised here by its printed
+   * shape.
    */
-  public boolean isConstantArg(String arg) {
-    if (arg.isEmpty()) return true;
-    if ("null".equals(arg) || "true".equals(arg) || "false".equals(arg)) return true;
-    if (arg.startsWith("\"")) return true;
-    return NUMERIC_LITERAL.matcher(arg).matches();
+  public boolean isConstantOperand(Map<String, Object> operand) {
+    return operand.get("kind") instanceof String kind && kind.endsWith("_constant");
+  }
+
+  /**
+   * The constant as the Jimple call site writes it -- {@code "PGM0001"} with its quotes, {@code
+   * 1300}, {@code null}, {@code true} -- which is {@link ConstParamEdge}'s documented contract.
+   * Rendering from the tagged kind is what keeps a literal containing a comma whole.
+   */
+  public String renderConstant(Map<String, Object> operand) {
+    String kind = operand.get("kind") instanceof String k ? k : "";
+    if ("null_constant".equals(kind)) return "null";
+    Object value = operand.get("value");
+    return "string_constant".equals(kind) ? "\"" + value + "\"" : String.valueOf(value);
   }
 
   /**
@@ -241,15 +260,20 @@ public class InterProcEdgeBuilder {
       for (DdgNode callSiteNode :
           index.callSites(pair.caller(), extractSubSignature(pair.callee()))) {
         for (ParamTarget target : paramTargets) {
-          String argLocal = extractArgLocal(callSiteNode.stmt(), target.index());
-          if (argLocal.isEmpty()) continue;
+          Map<String, Object> arg = argOperand(callSiteNode, target.index());
+          if (arg.isEmpty()) continue;
           // A constant has no reaching definition -- it is written inline at the call site -- so
           // the edge starts at the call site and carries the literal with it.
-          if (isConstantArg(argLocal)) {
+          if (isConstantOperand(arg)) {
             edges.add(
-                new DdgEdge(callSiteNode.id(), target.node().id(), new ConstParamEdge(argLocal)));
+                new DdgEdge(
+                    callSiteNode.id(),
+                    target.node().id(),
+                    new ConstParamEdge(renderConstant(arg))));
             continue;
           }
+          String argLocal = localName(arg);
+          if (argLocal.isEmpty()) continue;
           String reachingDefId =
               findReachingDefId(callSiteNode.id(), argLocal, localEdgesByTarget, nodeIndex);
           if (reachingDefId.isEmpty()) continue;

@@ -41,6 +41,90 @@ class InterProcEdgeBuilderTest {
         List.of());
   }
 
+  // --- structured operands, as ValueToMap emits them from the AST ---
+
+  private static Map<String, Object> local(String name) {
+    return Map.of("kind", "local", "name", name, "type", "int");
+  }
+
+  private static Map<String, Object> stringConst(String value) {
+    return Map.of("kind", "string_constant", "value", value);
+  }
+
+  private static Map<String, Object> intConst(int value) {
+    return Map.of("kind", "int_constant", "value", value);
+  }
+
+  private static Map<String, Object> nullConst() {
+    return Map.of("kind", "null_constant");
+  }
+
+  /**
+   * An invoke_expr with a receiver and positional args, keyed arg0..argN as the producer keys it.
+   */
+  private static Map<String, Object> invoke(Map<String, Object>... args) {
+    Map<String, Object> m = new java.util.LinkedHashMap<>();
+    m.put("base", local("r0"));
+    for (int i = 0; i < args.length; i++) m.put("arg" + i, args[i]);
+    return m;
+  }
+
+  /** A call site carrying a structured invoke, which is what the PARAM pass reads. */
+  @SafeVarargs
+  private static DdgNode argCallNode(
+      String method, String localId, String targetSig, StmtKind kind, Map<String, Object>... args) {
+    return new DdgNode(
+        method + "#" + localId,
+        method,
+        localId,
+        "<invoke>",
+        -1,
+        kind,
+        Map.of("targetMethodSignature", targetSig),
+        null,
+        null,
+        invoke(args),
+        null,
+        "",
+        List.of());
+  }
+
+  /** A callee's {@code @parameterN} identity node, as an AST-derived parameter_ref. */
+  private static DdgNode paramNode(String method, String localId, int index, String boundLocal) {
+    return new DdgNode(
+        method + "#" + localId,
+        method,
+        localId,
+        boundLocal + " := @parameter" + index,
+        -1,
+        StmtKind.IDENTITY,
+        Map.of(),
+        local(boundLocal),
+        Map.of("kind", "parameter_ref", "index", index, "type", "int"),
+        null,
+        null,
+        boundLocal,
+        List.of());
+  }
+
+  /** An assignment that defines {@code definedLocal}. */
+  private static DdgNode defNode(String method, String localId, String definedLocal) {
+    return new DdgNode(
+        method + "#" + localId,
+        method,
+        localId,
+        definedLocal + " = 1",
+        -1,
+        StmtKind.ASSIGN,
+        Map.of(),
+        local(definedLocal),
+        null,
+        null,
+        null,
+        definedLocal,
+        List.of());
+  }
+
   private static DdgNode callNode(
       String method, String localId, String stmt, StmtKind kind, String targetSig) {
     return new DdgNode(
@@ -197,42 +281,46 @@ class InterProcEdgeBuilderTest {
             "<com.example.app.OrderRepository: java.lang.String findById(int)>"));
   }
 
-  // --- Arg parsing ---
+  // --- Argument operands ---
 
   @Test
-  void extractArgLocal_singleArg() {
-    assertEquals(
-        "a",
-        builder.extractArgLocal("r2 = virtualinvoke r0.<com.example.Bar: void bar(int)>(a)", 0));
+  void argOperand_readsPositionalArgsOffTheStructuredInvoke() {
+    DdgNode site = argCallNode(CALLER2, "s0", CALLEE2, StmtKind.INVOKE, local("a"), local("b"));
+
+    assertEquals("a", builder.localName(builder.argOperand(site, 0)));
+    assertEquals("b", builder.localName(builder.argOperand(site, 1)));
   }
 
   @Test
-  void extractArgLocal_multipleArgs() {
-    String stmt = "r2 = virtualinvoke r0.<com.example.Bar: void bar(int,int)>(a, b)";
-    assertEquals("a", builder.extractArgLocal(stmt, 0));
-    assertEquals("b", builder.extractArgLocal(stmt, 1));
+  void argOperand_outOfBoundsIsEmpty() {
+    DdgNode site = argCallNode(CALLER2, "s0", CALLEE2, StmtKind.INVOKE, local("a"));
+
+    assertEquals(Map.of(), builder.argOperand(site, 5));
   }
 
   @Test
-  void extractArgLocal_outOfBounds() {
-    assertEquals(
-        "",
-        builder.extractArgLocal("r2 = virtualinvoke r0.<com.example.Bar: void bar(int)>(a)", 5));
+  void argOperand_noArgsIsEmpty() {
+    DdgNode site = argCallNode(CALLER2, "s0", CALLEE2, StmtKind.INVOKE);
+
+    assertEquals(Map.of(), builder.argOperand(site, 0));
   }
 
   @Test
-  void extractArgLocal_noArgs() {
-    assertEquals(
-        "", builder.extractArgLocal("r2 = staticinvoke <com.example.Foo: int compute()>()", 0));
+  void argOperand_aStringLiteralContainingACommaSurvivesWhole() {
+    // The defect this replaced: the argument list was split on commas, so this literal was
+    // truncated at "PGM and the next argument's operand was lost entirely.
+    DdgNode site =
+        argCallNode(
+            CALLER2, "s0", CALLEE2, StmtKind.INVOKE, stringConst("PGM,001"), intConst(1300));
+
+    assertEquals("\"PGM,001\"", builder.renderConstant(builder.argOperand(site, 0)));
+    assertEquals("1300", builder.renderConstant(builder.argOperand(site, 1)));
   }
 
   @Test
-  void extractArgLocal_constantArg() {
-    // "null" and numeric literals should still be returned — caller decides whether to skip
-    assertEquals(
-        "null",
-        builder.extractArgLocal(
-            "virtualinvoke r0.<com.example.Bar: void bar(java.lang.Object)>(null)", 0));
+  void parameterIndex_readsTheParameterRefAndRejectsOtherIdentities() {
+    assertEquals(2, builder.parameterIndex(paramNode(CALLEE2, "p2", 2, "r3")));
+    assertEquals(-1, builder.parameterIndex(defNode(CALLEE2, "s0", "r1")));
   }
 
   // --- Reaching-def lookup ---
@@ -242,14 +330,8 @@ class InterProcEdgeBuilderTest {
 
   @Test
   void findReachingDef_findsAssignEdge() {
-    DdgNode defNode = node(CALLER, "s0", "a = 1", StmtKind.ASSIGN);
-    DdgNode callSite =
-        callNode(
-            CALLER,
-            "s1",
-            "r2 = staticinvoke <com.example.Foo: int compute()>(a)",
-            StmtKind.ASSIGN_INVOKE,
-            CALLEE);
+    DdgNode defNode = defNode(CALLER, "s0", "a");
+    DdgNode callSite = argCallNode(CALLER, "s1", CALLEE, StmtKind.ASSIGN_INVOKE, local("a"));
     Map<String, List<DdgEdge>> edgesByTarget =
         Map.of(callSite.id(), List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge())));
     Map<String, DdgNode> nodeIndex = Map.of(defNode.id(), defNode, callSite.id(), callSite);
@@ -261,14 +343,8 @@ class InterProcEdgeBuilderTest {
 
   @Test
   void findReachingDef_identityNode() {
-    DdgNode identity = node(CALLER, "p0", "a := @parameter0: int", StmtKind.IDENTITY);
-    DdgNode callSite =
-        callNode(
-            CALLER,
-            "s1",
-            "r2 = staticinvoke <com.example.Foo: int compute()>(a)",
-            StmtKind.ASSIGN_INVOKE,
-            CALLEE);
+    DdgNode identity = paramNode(CALLER, "p0", 0, "a");
+    DdgNode callSite = argCallNode(CALLER, "s1", CALLEE, StmtKind.ASSIGN_INVOKE, local("a"));
     Map<String, List<DdgEdge>> edgesByTarget =
         Map.of(callSite.id(), List.of(new DdgEdge(identity.id(), callSite.id(), new LocalEdge())));
     Map<String, DdgNode> nodeIndex = Map.of(identity.id(), identity, callSite.id(), callSite);
@@ -280,14 +356,8 @@ class InterProcEdgeBuilderTest {
 
   @Test
   void findReachingDef_noMatchReturnsEmpty() {
-    DdgNode defNode = node(CALLER, "s0", "b = 1", StmtKind.ASSIGN);
-    DdgNode callSite =
-        callNode(
-            CALLER,
-            "s1",
-            "r2 = staticinvoke <com.example.Foo: int compute()>(a)",
-            StmtKind.ASSIGN_INVOKE,
-            CALLEE);
+    DdgNode defNode = defNode(CALLER, "s0", "b");
+    DdgNode callSite = argCallNode(CALLER, "s1", CALLEE, StmtKind.ASSIGN_INVOKE, local("a"));
     Map<String, List<DdgEdge>> edgesByTarget =
         Map.of(callSite.id(), List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge())));
     Map<String, DdgNode> nodeIndex = Map.of(defNode.id(), defNode, callSite.id(), callSite);
@@ -299,14 +369,8 @@ class InterProcEdgeBuilderTest {
 
   @Test
   void findReachingDef_skipsNonLocalEdges() {
-    DdgNode defNode = node(CALLER, "s0", "a = 1", StmtKind.ASSIGN);
-    DdgNode callSite =
-        callNode(
-            CALLER,
-            "s1",
-            "r2 = staticinvoke <com.example.Foo: int compute()>(a)",
-            StmtKind.ASSIGN_INVOKE,
-            CALLEE);
+    DdgNode defNode = defNode(CALLER, "s0", "a");
+    DdgNode callSite = argCallNode(CALLER, "s1", CALLEE, StmtKind.ASSIGN_INVOKE, local("a"));
     Map<String, List<DdgEdge>> edgesByTarget =
         Map.of(
             callSite.id(),
@@ -340,14 +404,8 @@ class InterProcEdgeBuilderTest {
 
   @Test
   void findReachingDefLooksTheCallSiteUpRatherThanScanningEveryEdge() {
-    DdgNode defNode = node(CALLER, "s0", "a = 1", StmtKind.ASSIGN);
-    DdgNode callSite =
-        callNode(
-            CALLER,
-            "s1",
-            "r2 = staticinvoke <com.example.Foo: int compute()>(a)",
-            StmtKind.ASSIGN_INVOKE,
-            CALLEE);
+    DdgNode defNode = defNode(CALLER, "s0", "a");
+    DdgNode callSite = argCallNode(CALLER, "s1", CALLEE, StmtKind.ASSIGN_INVOKE, local("a"));
     Map<String, List<DdgEdge>> lookupOnly =
         new LookupOnlyMap(
             Map.of(
@@ -363,13 +421,7 @@ class InterProcEdgeBuilderTest {
   // Review Focus #5: a LOCAL edge whose source node is absent from nodes must be skipped.
   @Test
   void aLocalEdgeWithADanglingSourceIsSkipped() {
-    DdgNode callSite =
-        callNode(
-            CALLER,
-            "s1",
-            "r2 = staticinvoke <com.example.Foo: int compute()>(a)",
-            StmtKind.ASSIGN_INVOKE,
-            CALLEE);
+    DdgNode callSite = argCallNode(CALLER, "s1", CALLEE, StmtKind.ASSIGN_INVOKE, local("a"));
     String absent = CALLER + "#s99";
     Map<String, List<DdgEdge>> edgesByTarget =
         Map.of(callSite.id(), List.of(new DdgEdge(absent, callSite.id(), new LocalEdge())));
@@ -384,43 +436,27 @@ class InterProcEdgeBuilderTest {
   // --- Constant detection ---
 
   @Test
-  void isConstantArg_nullIsConstant() {
-    assertTrue(builder.isConstantArg("null"));
+  void isConstantOperand_recognisesEveryConstantKindTheProducerTags() {
+    assertTrue(builder.isConstantOperand(nullConst()));
+    assertTrue(builder.isConstantOperand(intConst(42)));
+    assertTrue(builder.isConstantOperand(stringConst("hello")));
+    assertTrue(builder.isConstantOperand(Map.of("kind", "boolean_constant", "value", true)));
+    assertTrue(builder.isConstantOperand(Map.of("kind", "long_constant", "value", 3L)));
   }
 
   @Test
-  void isConstantArg_numericConstants() {
-    assertTrue(builder.isConstantArg("0"));
-    assertTrue(builder.isConstantArg("42"));
-    assertTrue(builder.isConstantArg("-1"));
-    assertTrue(builder.isConstantArg("3L"));
-    assertTrue(builder.isConstantArg("1.5"));
-    assertTrue(builder.isConstantArg("1.5F"));
+  void isConstantOperand_aLocalIsNotAConstant() {
+    assertFalse(builder.isConstantOperand(local("r0")));
+    assertFalse(builder.isConstantOperand(local("value#1")));
+    assertFalse(builder.isConstantOperand(Map.of()));
   }
 
   @Test
-  void isConstantArg_stringLiterals() {
-    assertTrue(builder.isConstantArg("\"hello\""));
-    assertTrue(builder.isConstantArg("\"\""));
-  }
-
-  @Test
-  void isConstantArg_booleans() {
-    assertTrue(builder.isConstantArg("true"));
-    assertTrue(builder.isConstantArg("false"));
-  }
-
-  @Test
-  void isConstantArg_localVarsAreNotConstants() {
-    assertFalse(builder.isConstantArg("r0"));
-    assertFalse(builder.isConstantArg("$i0"));
-    assertFalse(builder.isConstantArg("value"));
-    assertFalse(builder.isConstantArg("value#1"));
-  }
-
-  @Test
-  void isConstantArg_emptyIsConstant() {
-    assertTrue(builder.isConstantArg(""));
+  void renderConstant_writesTheLiteralAsTheCallSiteWritesIt() {
+    assertEquals("null", builder.renderConstant(nullConst()));
+    assertEquals("1300", builder.renderConstant(intConst(1300)));
+    assertEquals("\"PGM0001\"", builder.renderConstant(stringConst("PGM0001")));
+    assertEquals("true", builder.renderConstant(Map.of("kind", "boolean_constant", "value", true)));
   }
 
   // --- PARAM edges ---
@@ -430,15 +466,9 @@ class InterProcEdgeBuilderTest {
 
   @Test
   void paramEdge_singleArgWithReachingDef() {
-    DdgNode defNode = node(CALLER2, "s0", "a = 1", StmtKind.ASSIGN);
-    DdgNode callSite =
-        callNode(
-            CALLER2,
-            "s1",
-            "virtualinvoke r0.<com.example.Bar: void bar(int)>(a)",
-            StmtKind.INVOKE,
-            CALLEE2);
-    DdgNode identity = node(CALLEE2, "p0", "r1 := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode defNode = defNode(CALLER2, "s0", "a");
+    DdgNode callSite = argCallNode(CALLER2, "s1", CALLEE2, StmtKind.INVOKE, local("a"));
+    DdgNode identity = paramNode(CALLEE2, "p0", 0, "r1");
     List<DdgNode> nodes = List.of(defNode, callSite, identity);
     List<DdgEdge> localEdges = List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge()));
     List<CallTreeEdge> calls = List.of(call(CALLER2, CALLEE2));
@@ -454,14 +484,8 @@ class InterProcEdgeBuilderTest {
 
   @Test
   void paramEdge_constantArgEmitsConstParamEdgeFromCallSite() {
-    DdgNode callSite =
-        callNode(
-            CALLER2,
-            "s0",
-            "virtualinvoke r0.<com.example.Bar: void bar(int)>(null)",
-            StmtKind.INVOKE,
-            CALLEE2);
-    DdgNode identity = node(CALLEE2, "p0", "r1 := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode callSite = argCallNode(CALLER2, "s0", CALLEE2, StmtKind.INVOKE, nullConst());
+    DdgNode identity = paramNode(CALLEE2, "p0", 0, "r1");
     List<DdgNode> nodes = List.of(callSite, identity);
     List<CallTreeEdge> calls = List.of(call(CALLER2, CALLEE2));
 
@@ -480,14 +504,9 @@ class InterProcEdgeBuilderTest {
   void paramEdge_constantArgsCarryTheirLiteralText() {
     String callee = "<com.example.Bar: void link(java.lang.String,int)>";
     DdgNode callSite =
-        callNode(
-            CALLER2,
-            "s0",
-            "staticinvoke <com.example.Bar: void link(java.lang.String,int)>(\"PGM0001\", 1300)",
-            StmtKind.INVOKE,
-            callee);
-    DdgNode param0 = node(callee, "p0", "r1 := @parameter0: java.lang.String", StmtKind.IDENTITY);
-    DdgNode param1 = node(callee, "p1", "i0 := @parameter1: int", StmtKind.IDENTITY);
+        argCallNode(CALLER2, "s0", callee, StmtKind.INVOKE, stringConst("PGM0001"), intConst(1300));
+    DdgNode param0 = paramNode(callee, "p0", 0, "r1");
+    DdgNode param1 = paramNode(callee, "p1", 1, "i0");
 
     List<DdgNode> nodes = List.of(callSite, param0, param1);
     List<CallTreeEdge> calls = List.of(call(CALLER2, callee));
@@ -504,14 +523,8 @@ class InterProcEdgeBuilderTest {
     // A parameter index past the end of the call site's argument list is not a constant;
     // isConstantArg treats the empty string as one, so this guards against a bogus edge.
     String callee = "<com.example.Bar: void baz(int,int)>";
-    DdgNode callSite =
-        callNode(
-            CALLER2,
-            "s0",
-            "virtualinvoke r0.<com.example.Bar: void baz(int,int)>(7)",
-            StmtKind.INVOKE,
-            callee);
-    DdgNode param1 = node(callee, "p1", "r2 := @parameter1: int", StmtKind.IDENTITY);
+    DdgNode callSite = argCallNode(CALLER2, "s0", callee, StmtKind.INVOKE, intConst(7));
+    DdgNode param1 = paramNode(callee, "p1", 1, "r2");
 
     List<DdgEdge> result =
         builder.buildParamEdges(
@@ -530,17 +543,11 @@ class InterProcEdgeBuilderTest {
 
   @Test
   void paramEdge_thisIdentitySkipped() {
-    DdgNode defA = node(CALLER2, "s0", "a = 1", StmtKind.ASSIGN);
-    DdgNode callSite =
-        callNode(
-            CALLER2,
-            "s1",
-            "virtualinvoke r0.<com.example.Bar: void bar(int)>(a)",
-            StmtKind.INVOKE,
-            CALLEE2);
+    DdgNode defA = defNode(CALLER2, "s0", "a");
+    DdgNode callSite = argCallNode(CALLER2, "s1", CALLEE2, StmtKind.INVOKE, local("a"));
     // @this identity node — should be skipped entirely
     DdgNode thisIdentity = node(CALLEE2, "t0", "this := @this: com.example.Bar", StmtKind.IDENTITY);
-    DdgNode paramIdentity = node(CALLEE2, "p0", "r1 := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode paramIdentity = paramNode(CALLEE2, "p0", 0, "r1");
 
     List<DdgNode> nodes = List.of(defA, callSite, thisIdentity, paramIdentity);
     List<DdgEdge> localEdges = List.of(new DdgEdge(defA.id(), callSite.id(), new LocalEdge()));
@@ -556,17 +563,11 @@ class InterProcEdgeBuilderTest {
   @Test
   void paramEdge_multipleArgs() {
     String callee3 = "<com.example.Bar: void baz(int,int)>";
-    DdgNode defA = node(CALLER2, "s0", "a = 1", StmtKind.ASSIGN);
-    DdgNode defB = node(CALLER2, "s1", "b = 2", StmtKind.ASSIGN);
-    DdgNode callSite =
-        callNode(
-            CALLER2,
-            "s2",
-            "virtualinvoke r0.<com.example.Bar: void baz(int,int)>(a, b)",
-            StmtKind.INVOKE,
-            callee3);
-    DdgNode param0 = node(callee3, "p0", "r1 := @parameter0: int", StmtKind.IDENTITY);
-    DdgNode param1 = node(callee3, "p1", "r2 := @parameter1: int", StmtKind.IDENTITY);
+    DdgNode defA = defNode(CALLER2, "s0", "a");
+    DdgNode defB = defNode(CALLER2, "s1", "b");
+    DdgNode callSite = argCallNode(CALLER2, "s2", callee3, StmtKind.INVOKE, local("a"), local("b"));
+    DdgNode param0 = paramNode(callee3, "p0", 0, "r1");
+    DdgNode param1 = paramNode(callee3, "p1", 1, "r2");
 
     List<DdgNode> nodes = List.of(defA, defB, callSite, param0, param1);
     List<DdgEdge> localEdges =
@@ -589,14 +590,8 @@ class InterProcEdgeBuilderTest {
 
   @Test
   void paramEdge_noReachingDefSkipped() {
-    DdgNode callSite =
-        callNode(
-            CALLER2,
-            "s0",
-            "virtualinvoke r0.<com.example.Bar: void bar(int)>(a)",
-            StmtKind.INVOKE,
-            CALLEE2);
-    DdgNode identity = node(CALLEE2, "p0", "r1 := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode callSite = argCallNode(CALLER2, "s0", CALLEE2, StmtKind.INVOKE, local("a"));
+    DdgNode identity = paramNode(CALLEE2, "p0", 0, "r1");
     List<DdgNode> nodes = List.of(callSite, identity);
     List<CallTreeEdge> calls = List.of(call(CALLER2, CALLEE2));
 
@@ -611,15 +606,10 @@ class InterProcEdgeBuilderTest {
     String concreteCallee = "<com.example.JdbcRepo: java.lang.String findById(int)>";
     String interfaceCallee = "<com.example.Repo: java.lang.String findById(int)>";
 
-    DdgNode defNode = node(caller, "s0", "i0 = 42", StmtKind.ASSIGN);
+    DdgNode defNode = defNode(caller, "s0", "i0");
     DdgNode callSite =
-        callNode(
-            caller,
-            "s1",
-            "$r0 = interfaceinvoke r1.<com.example.Repo: java.lang.String findById(int)>(i0)",
-            StmtKind.ASSIGN_INVOKE,
-            interfaceCallee);
-    DdgNode paramIdentity = node(concreteCallee, "p0", "r1 := @parameter0: int", StmtKind.IDENTITY);
+        argCallNode(caller, "s1", interfaceCallee, StmtKind.ASSIGN_INVOKE, local("i0"));
+    DdgNode paramIdentity = paramNode(concreteCallee, "p0", 0, "r1");
 
     List<DdgNode> nodes = List.of(defNode, callSite, paramIdentity);
     List<DdgEdge> localEdges = List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge()));
@@ -640,15 +630,9 @@ class InterProcEdgeBuilderTest {
     String caller = "<com.example.Caller: void main()>";
     String callee = "<com.example.Foo: int compute(int)>";
 
-    DdgNode defA = node(caller, "s0", "a = 1", StmtKind.ASSIGN);
-    DdgNode callSite =
-        callNode(
-            caller,
-            "s1",
-            "r2 = staticinvoke <com.example.Foo: int compute(int)>(a)",
-            StmtKind.ASSIGN_INVOKE,
-            callee);
-    DdgNode paramIdentity = node(callee, "p0", "r1 := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode defA = defNode(caller, "s0", "a");
+    DdgNode callSite = argCallNode(caller, "s1", callee, StmtKind.ASSIGN_INVOKE, local("a"));
+    DdgNode paramIdentity = paramNode(callee, "p0", 0, "r1");
     DdgNode retNode = node(callee, "s2", "return r5", StmtKind.RETURN);
 
     List<DdgNode> nodes = List.of(defA, callSite, paramIdentity, retNode);
@@ -666,7 +650,7 @@ class InterProcEdgeBuilderTest {
 
   @Test
   void build_noCalls_noEdges() {
-    List<DdgNode> nodes = List.of(node(CALLER, "s0", "a = 1", StmtKind.ASSIGN));
+    List<DdgNode> nodes = List.of(defNode(CALLER, "s0", "a"));
     List<DdgEdge> result = builder.build(nodes, List.of(), List.of());
     assertTrue(result.isEmpty());
   }
@@ -764,10 +748,9 @@ class InterProcEdgeBuilderTest {
   @Test
   void aDiscardedReturnValueGetsParamEdgesButNoReturnEdge() {
     String callee = "<com.example.Sink: void accept(int)>";
-    DdgNode invoke =
-        callNode(CALLER, "s0", "staticinvoke " + callee + "(x)", StmtKind.INVOKE, callee);
-    DdgNode def = node(CALLER, "s1", "x = 1", StmtKind.ASSIGN);
-    DdgNode param = node(callee, "p0", "v := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode invoke = argCallNode(CALLER, "s0", callee, StmtKind.INVOKE, local("x"));
+    DdgNode def = defNode(CALLER, "s1", "x");
+    DdgNode param = paramNode(callee, "p0", 0, "v");
     DdgNode ret = node(callee, "r0", "return", StmtKind.RETURN);
 
     List<DdgEdge> edges =
@@ -788,8 +771,8 @@ class InterProcEdgeBuilderTest {
   void twoCalleesSharingASubSignatureBothMatchBothCallSites() {
     String first = "<com.example.A: int find(int)>";
     String second = "<com.example.B: int find(int)>";
-    DdgNode toA = callNode(CALLER, "s0", "r0 = a.find(k)", StmtKind.ASSIGN_INVOKE, first);
-    DdgNode toB = callNode(CALLER, "s1", "r1 = b.find(k)", StmtKind.ASSIGN_INVOKE, second);
+    DdgNode toA = argCallNode(CALLER, "s0", first, StmtKind.ASSIGN_INVOKE, local("k"));
+    DdgNode toB = argCallNode(CALLER, "s1", second, StmtKind.ASSIGN_INVOKE, local("k"));
     DdgNode returnA = node(first, "r0", "return 1", StmtKind.RETURN);
 
     List<DdgEdge> edges =
@@ -808,15 +791,11 @@ class InterProcEdgeBuilderTest {
   @Test
   void twoCallSitesOfOnePairEmitOneEdgePerFactNotFour() {
     String callee = "<com.example.Foo: int compute(int)>";
-    DdgNode firstSite =
-        callNode(
-            CALLER, "s1", "r1 = staticinvoke " + callee + "(a)", StmtKind.ASSIGN_INVOKE, callee);
-    DdgNode secondSite =
-        callNode(
-            CALLER, "s3", "r3 = staticinvoke " + callee + "(b)", StmtKind.ASSIGN_INVOKE, callee);
-    DdgNode defA = node(CALLER, "s0", "a = 1", StmtKind.ASSIGN);
-    DdgNode defB = node(CALLER, "s2", "b = 2", StmtKind.ASSIGN);
-    DdgNode param = node(callee, "p0", "v := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode firstSite = argCallNode(CALLER, "s1", callee, StmtKind.ASSIGN_INVOKE, local("a"));
+    DdgNode secondSite = argCallNode(CALLER, "s3", callee, StmtKind.ASSIGN_INVOKE, local("b"));
+    DdgNode defA = defNode(CALLER, "s0", "a");
+    DdgNode defB = defNode(CALLER, "s2", "b");
+    DdgNode param = paramNode(callee, "p0", 0, "v");
     DdgNode ret = node(callee, "r0", "return v", StmtKind.RETURN);
 
     List<DdgEdge> localEdges =
@@ -844,10 +823,9 @@ class InterProcEdgeBuilderTest {
     String callee = "<com.example.Foo: void log(java.lang.String)>";
     List<DdgNode> nodes = new ArrayList<>();
     for (int i = 0; i < 3; i++) {
-      nodes.add(
-          callNode(CALLER, "s" + i, "staticinvoke " + callee + "(\"m\")", StmtKind.INVOKE, callee));
+      nodes.add(argCallNode(CALLER, "s" + i, callee, StmtKind.INVOKE, stringConst("m")));
     }
-    nodes.add(node(callee, "p0", "m := @parameter0: java.lang.String", StmtKind.IDENTITY));
+    nodes.add(paramNode(callee, "p0", 0, "m"));
     List<CallTreeEdge> calls =
         List.of(call(CALLER, callee), call(CALLER, callee), call(CALLER, callee));
 
@@ -869,9 +847,8 @@ class InterProcEdgeBuilderTest {
   void aCallEdgeWithNoMatchingInvokeNodeEmitsNothing() {
     String callee = "<com.example.Gone: int vanished(int)>";
     String other = "<com.example.Other: int elsewhere()>";
-    DdgNode unrelated =
-        callNode(CALLER, "s0", "r0 = staticinvoke " + other + "()", StmtKind.ASSIGN_INVOKE, other);
-    DdgNode param = node(callee, "p0", "v := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode unrelated = argCallNode(CALLER, "s0", other, StmtKind.ASSIGN_INVOKE);
+    DdgNode param = paramNode(callee, "p0", 0, "v");
     DdgNode ret = node(callee, "r0", "return v", StmtKind.RETURN);
 
     assertEquals(
@@ -884,11 +861,9 @@ class InterProcEdgeBuilderTest {
   @Test
   void directRecursionEmitsItsEdgesExactlyOnce() {
     String method = "<com.example.Rec: int recurse(int)>";
-    DdgNode site =
-        callNode(
-            method, "s1", "r1 = staticinvoke " + method + "(n)", StmtKind.ASSIGN_INVOKE, method);
-    DdgNode def = node(method, "s0", "n = 1", StmtKind.ASSIGN);
-    DdgNode param = node(method, "p0", "k := @parameter0: int", StmtKind.IDENTITY);
+    DdgNode site = argCallNode(method, "s1", method, StmtKind.ASSIGN_INVOKE, local("n"));
+    DdgNode def = defNode(method, "s0", "n");
+    DdgNode param = paramNode(method, "p0", 0, "k");
     DdgNode ret = node(method, "r0", "return k", StmtKind.RETURN);
 
     List<DdgEdge> edges =
@@ -913,7 +888,7 @@ class InterProcEdgeBuilderTest {
         callNode(
             CALLER, "s0", "r0 = staticinvoke " + callee + "()", StmtKind.ASSIGN_INVOKE, callee);
     DdgNode ret = node(callee, "r0", "return 1", StmtKind.RETURN);
-    DdgNode collidingId = node(CALLER, "s0", "a = 1", StmtKind.ASSIGN);
+    DdgNode collidingId = defNode(CALLER, "s0", "a");
 
     assertEquals(
         List.of(new DdgEdge(ret.id(), assignInvoke.id(), new ReturnEdge())),

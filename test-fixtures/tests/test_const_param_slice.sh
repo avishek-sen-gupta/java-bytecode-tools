@@ -57,4 +57,31 @@ assert_json_contains "$OUT/const-param-slice.json" \
   '[.nodes[] | select(.method == "'"$MIDDLE"'" and (.stmt | test("@parameter0")))] | length == 1' \
   "the slice passes through middle()'s parameter on the way"
 
+echo ""
+echo "a literal containing a comma survives argument matching"
+
+# The argument list is read off the AST-derived invoke operands. When it was recovered by splitting
+# the rendered statement on commas, this fixture produced ONE edge carrying "PGM and silently lost
+# 1300's edge -- actively wrong and lossy in the same breath.
+$UV calltree \
+  --callgraph "$OUT/callgraph.json" \
+  --from com.example.app.CommaArgFixture#entry \
+  --pattern 'com\.example' \
+  | $B ddg-inter-cfg 2>/dev/null > "$OUT/comma-ddg.json"
+
+COMMA_VALUES=$(jq -r '[.ddg.edges[] | select(.edge_info.kind == "CONST_PARAM") | .edge_info.value]
+  | sort | join(" ")' "$OUT/comma-ddg.json")
+COMMA_EDGES=$(jq '[.ddg.edges[] | select(.edge_info.kind == "CONST_PARAM")] | length' "$OUT/comma-ddg.json")
+
+assert_json_contains "$OUT/comma-ddg.json" \
+  '[.ddg.edges[] | select(.edge_info.kind == "CONST_PARAM") | .edge_info.value] | sort
+   == ["\"PGM,001\"", "1300"]' \
+  "both literals arrive intact [$COMMA_VALUES] / $COMMA_EDGES CONST_PARAM edges"
+
+# Matched by argument index, not by position in a split string.
+assert_json_contains "$OUT/comma-ddg.json" \
+  '[.ddg.edges[] | select(.edge_info.value == "\"PGM,001\"") | .to] as $t
+   | [.ddg.nodes[] | select(.id == $t[0]) | .stmt] | .[0] | test("@parameter0")' \
+  "the comma-bearing literal still lands on @parameter0"
+
 report

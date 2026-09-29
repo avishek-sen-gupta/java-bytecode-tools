@@ -2,14 +2,22 @@ package org.mojo.tools.bytecode;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.mojo.tools.bytecode.artifact.DdgEdge;
 import org.mojo.tools.bytecode.artifact.DdgNode;
 import org.mojo.tools.bytecode.artifact.LocalEdge;
 import org.mojo.tools.bytecode.artifact.StmtKind;
 import org.mojo.tools.bytecode.artifact.ValueToMap;
 import sootup.analysis.intraprocedural.reachingdefs.ReachingDefs;
+import sootup.core.jimple.basic.Local;
+import sootup.core.jimple.basic.Value;
+import sootup.core.jimple.common.expr.AbstractInstanceInvokeExpr;
+import sootup.core.jimple.common.expr.AbstractInvokeExpr;
+import sootup.core.jimple.common.ref.JArrayRef;
+import sootup.core.jimple.common.ref.JInstanceFieldRef;
 import sootup.core.jimple.common.stmt.JAssignStmt;
 import sootup.core.jimple.common.stmt.JIdentityStmt;
 import sootup.core.jimple.common.stmt.JInvokeStmt;
@@ -48,6 +56,8 @@ public class DdgInterCfgMethodGraphBuilder {
       Map<String, Object> rightOp = extractRightOp(stmt);
       Map<String, Object> invokeExpr = extractInvokeExpr(stmt);
       Map<String, Object> returnOp = extractReturnOp(stmt);
+      String definedLocal = definedLocal(stmt);
+      List<String> baseOnlyLocals = baseOnlyLocals(stmt);
       nodes.add(
           new DdgNode(
               compoundId,
@@ -60,7 +70,9 @@ public class DdgInterCfgMethodGraphBuilder {
               leftOp,
               rightOp,
               invokeExpr,
-              returnOp));
+              returnOp,
+              definedLocal,
+              baseOnlyLocals));
     }
 
     List<DdgEdge> edges = buildDdgEdges(method.getBody(), stmtToLocalId, methodSig);
@@ -82,6 +94,61 @@ public class DdgInterCfgMethodGraphBuilder {
         .extractInvoke(stmt)
         .map(invoke -> Map.of("targetMethodSignature", invoke.getMethodSignature().toString()))
         .orElse(Map.of());
+  }
+
+  /** The local this statement assigns, straight off the AST. "" when it assigns none. */
+  private String definedLocal(Stmt stmt) {
+    if (stmt instanceof JAssignStmt assign && assign.getLeftOp() instanceof Local local)
+      return local.getName();
+    if (stmt instanceof JIdentityStmt identity && identity.getLeftOp() instanceof Local local)
+      return local.getName();
+    return "";
+  }
+
+  /**
+   * Locals used solely as a base or receiver.
+   *
+   * <p>The subtraction at the end is the point: in {@code $x = virtualinvoke $a.foo($a)} the local
+   * {@code $a} is receiver AND argument, so it carries value and must not be listed. A staticinvoke
+   * has arguments but no base, so it contributes nothing.
+   */
+  private List<String> baseOnlyLocals(Stmt stmt) {
+    Set<String> bases = new LinkedHashSet<>();
+    Set<String> values = new LinkedHashSet<>();
+
+    AbstractInvokeExpr invoke = invokeExprOf(stmt);
+    if (invoke != null) {
+      if (invoke instanceof AbstractInstanceInvokeExpr instance
+          && instance.getBase() instanceof Local base) {
+        bases.add(base.getName());
+      }
+      for (int i = 0; i < invoke.getArgCount(); i++) {
+        if (invoke.getArg(i) instanceof Local arg) values.add(arg.getName());
+      }
+    }
+
+    if (stmt instanceof JAssignStmt assign) {
+      addRefBase(assign.getLeftOp(), bases);
+      addRefBase(assign.getRightOp(), bases);
+      if (assign.getRightOp() instanceof Local rhs) values.add(rhs.getName());
+    }
+
+    bases.removeAll(values);
+    return List.copyOf(bases);
+  }
+
+  private void addRefBase(Value value, Set<String> bases) {
+    if (value instanceof JInstanceFieldRef ref && ref.getBase() instanceof Local local)
+      bases.add(local.getName());
+    if (value instanceof JArrayRef ref && ref.getBase() instanceof Local local)
+      bases.add(local.getName());
+  }
+
+  private AbstractInvokeExpr invokeExprOf(Stmt stmt) {
+    if (stmt instanceof JAssignStmt assign && assign.containsInvokeExpr())
+      return assign.getInvokeExpr().orElse(null);
+    if (stmt instanceof JInvokeStmt invoke) return invoke.getInvokeExpr().orElse(null);
+    return null;
   }
 
   private Map<String, Object> extractLeftOp(Stmt stmt) {

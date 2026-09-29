@@ -40,7 +40,9 @@ class ArtifactSerializationTest {
                         null,
                         null,
                         null,
-                        null)),
+                        null,
+                        "",
+                        List.of())),
                 List.of(
                     new DdgEdge(
                         "<com.example.Foo: void bar()>#s0",

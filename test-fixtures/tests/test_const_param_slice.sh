@@ -38,13 +38,16 @@ cat "$OUT/const-param-ddg.json" \
   | $B ddg-slice --method "$SINK" --local-var "name" 2>/dev/null \
   | tee "$OUT/const-param-slice.json" > /dev/null
 
-# Containment, not equality: the slice walker follows every incoming edge of each node it
-# visits, whatever local that edge carries, so arriving at middle()'s call site brings len's
-# constant along with name's. Over-approximate in the same way PARAM and HEAP edges already
-# are; the consumer picks its parameter by looking at the edge's target.
+# Equality, not containment. The walk stops at the call site that wrote the literal, so len's
+# 1300 no longer arrives alongside name's constant. This assertion was containment, with a comment
+# arguing the conflation was acceptable over-approximation -- it was asserting the bug.
+#
+# 1300 does still appear in that call site's `stmt` text, which names every argument. That is not
+# fixable by traversal: the per-parameter answer is the CONST_PARAM edge value, matched by argument
+# index, and a consumer must read the edge rather than scrape the text.
 assert_json_contains "$OUT/const-param-slice.json" \
-  '[.edges[] | select(.edge_info.kind == "CONST_PARAM") | .edge_info.value] | index("\"PGM0001\"") != null' \
-  "slice from sink.name reaches the literal three call levels up"
+  '[.edges[] | select(.edge_info.kind == "CONST_PARAM") | .edge_info.value] | unique == ["\"PGM0001\""]' \
+  "slice from sink.name reports only name's literal, three call levels up"
 
 assert_json_contains "$OUT/const-param-slice.json" \
   '[.nodes[] | select(.local_var == "\"PGM0001\"") | .method] == ["<com.example.app.ConstArgFixture: java.lang.String entry()>"]' \

@@ -25,7 +25,9 @@ class DdgSliceBuilderTest {
         null,
         null,
         null,
-        null);
+        null,
+        "",
+        List.of());
   }
 
   private static DdgNode callNode(String methodSig, String localId, String stmt, String targetSig) {
@@ -40,7 +42,9 @@ class DdgSliceBuilderTest {
         null,
         null,
         null,
-        null);
+        null,
+        "",
+        List.of());
   }
 
   private static DdgNode newExprNode(String methodSig, String localId, String stmt, String type) {
@@ -55,7 +59,9 @@ class DdgSliceBuilderTest {
         null,
         Map.of("kind", "new_expr", "type", type),
         null,
-        null);
+        null,
+        "",
+        List.of());
   }
 
   private static DdgNode invokeNode(
@@ -71,7 +77,9 @@ class DdgSliceBuilderTest {
         null,
         null,
         null,
-        null);
+        null,
+        "",
+        List.of());
   }
 
   private static DdgEdge localEdge(String fromMethod, String fromId, String toMethod, String toId) {
@@ -493,7 +501,9 @@ class DdgSliceBuilderTest {
         null,
         invokeExpr,
         invokeExpr,
-        null);
+        null,
+        "",
+        List.of());
   }
 
   @Test

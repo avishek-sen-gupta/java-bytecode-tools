@@ -26,7 +26,19 @@ class InterProcEdgeBuilderTest {
 
   private static DdgNode node(String method, String localId, String stmt, StmtKind kind) {
     return new DdgNode(
-        method + "#" + localId, method, localId, stmt, -1, kind, Map.of(), null, null, null, null);
+        method + "#" + localId,
+        method,
+        localId,
+        stmt,
+        -1,
+        kind,
+        Map.of(),
+        null,
+        null,
+        null,
+        null,
+        "",
+        List.of());
   }
 
   private static DdgNode callNode(
@@ -42,7 +54,9 @@ class InterProcEdgeBuilderTest {
         null,
         null,
         null,
-        null);
+        null,
+        "",
+        List.of());
   }
 
   @Test

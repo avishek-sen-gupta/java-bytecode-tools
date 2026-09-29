@@ -185,3 +185,7 @@ fileignoreconfig:
     checksum: 345155e8141804c7649312c1cec50e6b0071aafd4d9e3da1beff65ef9dab3b11
   - filename: test-fixtures/tests/test_src_xcfg_webgl.sh
     checksum: 2701c378dcc1eeb3d47572ab9aa5a96a2655e03948d0411d029e619a9c441279
+  - filename: test-fixtures/src/com/example/app/ReceiverConflationFixture.java
+    checksum: 03c426f3cf65087758d8b5e4379374733cf468c616377cb2e106f90a2648ff07
+  - filename: docs/superpowers/plans/2026-09-30-ddg-slice-value-flow.md
+    checksum: 24cf5494f8f544c8e5df5f04ef0a9e9d38f1f8bab3e0a8554bd26b851fa3f55f

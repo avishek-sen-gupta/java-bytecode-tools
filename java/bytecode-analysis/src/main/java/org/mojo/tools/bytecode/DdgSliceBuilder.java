@@ -27,6 +27,10 @@ public class DdgSliceBuilder {
     List<SliceEdge> resultEdges = new ArrayList<>();
     Set<String> visited = new HashSet<>();
     Deque<WorklistItem> worklist = new ArrayDeque<>();
+    // nodeId -> the literal that reached it. Recorded for provenance, never expanded: once the
+    // traced value IS a literal, nothing upstream can influence it. Deliberately NOT added to
+    // `visited`, so a node reachable by another edge still expands when reached that way.
+    Map<String, String> terminals = new LinkedHashMap<>();
 
     // Seed: find nodes in methodSig that define localVar
     nodeIndex.values().stream()
@@ -73,24 +77,42 @@ public class DdgSliceBuilder {
         DdgNode fromNode = nodeIndex.get(edge.from());
         if (fromNode == null) continue;
 
-        String fromLocal;
-        if (edge.edgeInfo() instanceof HeapEdge) {
-          fromLocal = extractFieldWriteRhs(fromNode.stmt());
-        } else if (edge.edgeInfo() instanceof ReturnEdge) {
-          fromLocal = extractReturnedLocal(fromNode.stmt());
-        } else if (edge.edgeInfo() instanceof ConstParamEdge cpe) {
-          // The flow stops here: the value is the literal at the call site, not a local.
-          fromLocal = cpe.value();
-        } else {
-          fromLocal = extractDefinedLocal(fromNode.stmt());
+        // A local used solely as a base or receiver carries identity, not value. The defined value
+        // does depend on which object produced it, so this edge is correct dataflow -- it is simply
+        // not an answer to "what value reached this", which is the question a slice is asked.
+        if (edge.edgeInfo() instanceof LocalEdge
+            && ddgNode.baseOnlyLocals().contains(fromNode.definedLocal())) {
+          continue;
         }
 
         resultEdges.add(
             buildEdge(
                 edge.from(), fromNode.method(), item.nodeId(), ddgNode.method(), edge.edgeInfo()));
+
+        if (edge.edgeInfo() instanceof ConstParamEdge cpe) {
+          terminals.put(edge.from(), cpe.value());
+          continue;
+        }
+
+        String fromLocal;
+        if (edge.edgeInfo() instanceof HeapEdge) {
+          fromLocal = extractFieldWriteRhs(fromNode.stmt());
+        } else if (edge.edgeInfo() instanceof ReturnEdge) {
+          fromLocal = extractReturnedLocal(fromNode.stmt());
+        } else {
+          fromLocal = extractDefinedLocal(fromNode.stmt());
+        }
+
         worklist.add(new WorklistItem(edge.from(), fromLocal));
       }
     }
+
+    terminals.forEach(
+        (nodeId, literal) -> {
+          if (visited.contains(nodeId)) return;
+          DdgNode node = nodeIndex.get(nodeId);
+          if (node != null) resultNodes.add(buildResultNode(node, literal, null));
+        });
 
     return new DdgSlice(new SliceSeed(methodSig, localVar), resultNodes, resultEdges);
   }

@@ -26,7 +26,9 @@ class FieldDepEnricherTest {
         null,
         null,
         null,
-        null);
+        null,
+        "",
+        List.of());
   }
 
   @Test

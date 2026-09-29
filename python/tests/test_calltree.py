@@ -1316,3 +1316,54 @@ class TestBuildFramesGraphAnnotatesBackwardSlice:
 
         assert "note" not in nodes[SIG_A]
         assert "note" not in nodes[SIG_B]
+
+
+class TestBuildFramesGraphNodesReflectFullReachability:
+    """max_chains bounds how many EXAMPLE chains are enumerated for display, not which
+    nodes are correctly reachable (bfs_backward already computed that completely). A
+    node whose only enumerated chain got cut off by the cap must still appear in the
+    output -- silently dropping it is indistinguishable from 'not reachable', which is
+    wrong and unsafe for anything consuming this as a reachability answer."""
+
+    def test_reachable_node_appears_even_when_its_chain_is_capped(self) -> None:
+        from org.mojo.tools.calltree import build_frames_graph, enumerate_chains
+
+        callees = {SIG_MAIN: [SIG_DAO], SIG_UTIL: [SIG_DAO]}
+        reachable = {SIG_MAIN, SIG_UTIL}
+        # max_chains=1 caps enumeration to SIG_MAIN's chain (sorts first); SIG_UTIL's
+        # chain to SIG_DAO is never produced, even though SIG_UTIL is reachable.
+        chains = enumerate_chains(SIG_DAO, reachable, callees, max_chains=1)
+        assert len(chains) == 1
+        assert SIG_UTIL not in {sig for chain in chains for sig in chain}
+
+        nodes, _ = build_frames_graph(
+            chains, {}, METHOD_LINES_BACK, reachable=reachable
+        )
+
+        assert SIG_MAIN in nodes
+        assert SIG_UTIL in nodes
+
+    def test_capped_node_carries_a_note_explaining_why_it_has_no_chain(self) -> None:
+        from org.mojo.tools.calltree import build_frames_graph, enumerate_chains
+
+        callees = {SIG_MAIN: [SIG_DAO], SIG_UTIL: [SIG_DAO]}
+        reachable = {SIG_MAIN, SIG_UTIL}
+        chains = enumerate_chains(SIG_DAO, reachable, callees, max_chains=1)
+
+        nodes, _ = build_frames_graph(
+            chains, {}, METHOD_LINES_BACK, reachable=reachable
+        )
+
+        assert "note" in nodes[SIG_UTIL]
+        assert (
+            "max-chains" in nodes[SIG_UTIL]["note"]
+            or "chain" in nodes[SIG_UTIL]["note"]
+        )
+        assert "note" not in nodes[SIG_MAIN]
+
+    def test_no_reachable_param_keeps_previous_behaviour(self) -> None:
+        """Without `reachable`, output is unchanged from before this fix."""
+        from org.mojo.tools.calltree import build_frames_graph
+
+        nodes, _ = build_frames_graph([[SIG_MAIN, SIG_DAO]], {}, METHOD_LINES_BACK)
+        assert set(nodes) == {SIG_MAIN, SIG_DAO}

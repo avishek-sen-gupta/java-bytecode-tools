@@ -368,6 +368,9 @@ def enumerate_chains(
 
 
 BACKWARD_SLICE_NOTE = "backward slice — non-path calls omitted"
+CHAIN_CAPPED_NOTE = (
+    "reachable, but no example chain rendered — omitted by the --max-chains cap"
+)
 
 
 def _with_backward_slice_note(node: dict, backward_sliced: bool) -> dict:
@@ -381,6 +384,7 @@ def build_frames_graph(
     callsites: CallSites,
     method_lines: dict[str, dict],
     backward_sliced: bool = False,
+    reachable: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, dict], list[dict]]:
     """Build flat nodes+calls from a list of [root, ..., target] sig chains.
 
@@ -390,12 +394,22 @@ def build_frames_graph(
     `backward_sliced` announces, on every node, that only path edges to the target are
     present -- a node here can have real callees this graph omits, and a consumer rendering
     "children" must not present it as fully expanded.
+
+    `reachable` is the full (uncapped) backward-reachability set, when known. `chains` is
+    bounded by --max-chains for readability, so it can omit an otherwise-reachable method
+    entirely once the cap is hit; without `reachable` that method would vanish from the
+    output as if it did not reach the target at all. Every sig in `reachable` gets a node
+    here regardless, carrying CHAIN_CAPPED_NOTE when no chain reached it -- so a consumer
+    can still tell "reaches the target" from "reaches it, here is a path", without either
+    being silently indistinguishable from "does not reach it".
     """
     all_sigs = {sig for chain in chains for sig in chain}
     nodes: dict[str, dict] = {
         sig: _with_backward_slice_note(_node_entry(sig, method_lines), backward_sliced)
         for sig in all_sigs
     }
+    for sig in reachable - all_sigs:
+        nodes[sig] = {**_node_entry(sig, method_lines), "note": CHAIN_CAPPED_NOTE}
     calls: list[dict] = []
     seen_edges: set[tuple[str, str, str]] = set()
     for chain in chains:
@@ -543,7 +557,11 @@ def _run_query(
             )
             sys.exit(1)
         nodes, calls = build_frames_graph(
-            chains, callsites, method_lines, backward_sliced=bool(seeded_to(cg_data))
+            chains,
+            callsites,
+            method_lines,
+            backward_sliced=bool(seeded_to(cg_data)),
+            reachable=frozenset(reachable),
         )
         metadata: dict = {
             "tool": "calltree",

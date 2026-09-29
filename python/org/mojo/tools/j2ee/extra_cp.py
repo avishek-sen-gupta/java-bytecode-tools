@@ -506,6 +506,60 @@ def _implementor_jars(scan: JarScan, remote: RemoteIndex) -> frozenset[Path]:
     )
 
 
+def _class_ifaces(scan: JarScan) -> dict[str, frozenset[str]]:
+    """fqcn -> interfaces, for every class scan defines."""
+    return {ci.name: ci.interfaces for ci in scan.classes}
+
+
+def _outranks(
+    a_ifaces: dict[str, frozenset[str]], b_ifaces: dict[str, frozenset[str]]
+) -> bool:
+    """True if a defines some class b also defines, with a's copy implementing a strict
+    superset of b's interfaces for it — i.e. a's copy is the more complete definition.
+    """
+    return any(
+        ifaces > b_ifaces[fqcn] for fqcn, ifaces in a_ifaces.items() if fqcn in b_ifaces
+    )
+
+
+def _order_preferring_fuller_definitions(
+    jars: frozenset[Path], scans: Mapping[Path, JarScan]
+) -> tuple[Path, ...]:
+    """Order jars so that, for any class name more than one of them defines, the copy
+    implementing the fuller (superset) interface set sorts first.
+
+    A classpath assembled from many independently-deployed EJB modules routinely
+    contains more than one differently-compiled class under the same fully-qualified
+    name — an EJB client jar copied into many WEB-INF/lib directories that has drifted
+    out of sync, or two unrelated classes that happen to collide. SootUp resolves a
+    class name to whichever jar comes first on the classpath, exactly like a
+    classloader would; alphabetical order carries no signal about which copy is
+    correct. Interface conformance does — virtual/interface dispatch needs whichever
+    copy actually implements the target interface, and a class exposing more interfaces
+    elsewhere on the classpath is objectively the more complete definition.
+
+    Ties (identical interface sets, or sets that are neither a superset of the other)
+    fall back to alphabetical order, matching the previous behaviour.
+    """
+    ifaces = {jar: _class_ifaces(scans[jar]) for jar in jars}
+    remaining = set(jars)
+    ordered: list[Path] = []
+    while remaining:
+        eligible = [
+            jar
+            for jar in remaining
+            if not any(
+                _outranks(ifaces[other], ifaces[jar])
+                for other in remaining
+                if other != jar
+            )
+        ]
+        pick = min(eligible or remaining, key=str)
+        ordered.append(pick)
+        remaining.discard(pick)
+    return tuple(ordered)
+
+
 def extra_cp_for(
     own_jar: Path,
     prefixes: frozenset[str],
@@ -532,7 +586,7 @@ def extra_cp_for(
         return closure(found, visited | found)
 
     start = frozenset({own_jar})
-    return tuple(sorted(closure(start, start) - start))
+    return _order_preferring_fuller_definitions(closure(start, start) - start, scans)
 
 
 def main() -> None:

@@ -179,6 +179,125 @@ def test_extra_cp_does_not_include_own_jar(tmp_path: Path):
     assert own_jar not in extras
 
 
+def test_extra_cp_for_orders_colliding_class_by_interface_superset(tmp_path: Path):
+    """Two deps both define com.example.dto.Shared, with different interfaces. The
+    dep whose copy implements a strict superset of the other's interfaces must sort
+    first, so SootUp's first-on-classpath resolution picks it — regardless of name."""
+    fuller_dep = _make_jar(
+        {
+            "com.example.a.Alpha": _class_file("com.example.a.Alpha"),
+            "com.example.dto.Shared": _class_file(
+                "com.example.dto.Shared", interfaces=("com.example.dto.Iface",)
+            ),
+        },
+        tmp_path,
+        "zzz-fuller.jar",  # sorts AFTER thinner_dep alphabetically
+    )
+    thinner_dep = _make_jar(
+        {
+            "com.example.b.Beta": _class_file("com.example.b.Beta"),
+            "com.example.dto.Shared": _class_file("com.example.dto.Shared"),
+        },
+        tmp_path,
+        "aaa-thinner.jar",  # sorts BEFORE fuller_dep alphabetically
+    )
+    own_data = _class_file(
+        "com.example.Foo",
+        referenced_classes=("com.example.a.Alpha", "com.example.b.Beta"),
+    )
+    own_jar = _make_jar({"com.example.Foo": own_data}, tmp_path, "own.jar")
+
+    scans = scan_jars((fuller_dep, thinner_dep, own_jar))
+    index = build_class_index(scans)
+    remote = build_remote_index(scans)
+    prefixes = project_prefixes([scans[own_jar]])
+
+    extras = extra_cp_for(own_jar, prefixes, index, remote, scans)
+    assert extras.index(fuller_dep) < extras.index(thinner_dep)
+
+
+def test_extra_cp_for_falls_back_to_alphabetical_when_interfaces_identical(
+    tmp_path: Path,
+):
+    """Two deps define the same class with the same interfaces (a jar copied
+    byte-identical into two WEB-INF/lib dirs) — no signal to prefer one, so the
+    existing alphabetical order is kept."""
+    dep_a = _make_jar(
+        {
+            "com.example.a.Alpha": _class_file("com.example.a.Alpha"),
+            "com.example.dto.Shared": _class_file(
+                "com.example.dto.Shared", interfaces=("com.example.dto.Iface",)
+            ),
+        },
+        tmp_path,
+        "zzz-a.jar",
+    )
+    dep_b = _make_jar(
+        {
+            "com.example.b.Beta": _class_file("com.example.b.Beta"),
+            "com.example.dto.Shared": _class_file(
+                "com.example.dto.Shared", interfaces=("com.example.dto.Iface",)
+            ),
+        },
+        tmp_path,
+        "aaa-b.jar",
+    )
+    own_data = _class_file(
+        "com.example.Foo",
+        referenced_classes=("com.example.a.Alpha", "com.example.b.Beta"),
+    )
+    own_jar = _make_jar({"com.example.Foo": own_data}, tmp_path, "own.jar")
+
+    scans = scan_jars((dep_a, dep_b, own_jar))
+    index = build_class_index(scans)
+    remote = build_remote_index(scans)
+    prefixes = project_prefixes([scans[own_jar]])
+
+    extras = extra_cp_for(own_jar, prefixes, index, remote, scans)
+    assert extras.index(dep_b) < extras.index(dep_a)
+
+
+def test_extra_cp_for_falls_back_to_alphabetical_when_interfaces_incomparable(
+    tmp_path: Path,
+):
+    """Two deps define the same class with different, unrelated interfaces —
+    neither a superset of the other. No signal to prefer either, so this must not
+    crash and must fall back to alphabetical order for the tied pair."""
+    dep_a = _make_jar(
+        {
+            "com.example.a.Alpha": _class_file("com.example.a.Alpha"),
+            "com.example.dto.Shared": _class_file(
+                "com.example.dto.Shared", interfaces=("com.example.dto.IfaceX",)
+            ),
+        },
+        tmp_path,
+        "zzz-a.jar",
+    )
+    dep_b = _make_jar(
+        {
+            "com.example.b.Beta": _class_file("com.example.b.Beta"),
+            "com.example.dto.Shared": _class_file(
+                "com.example.dto.Shared", interfaces=("com.example.dto.IfaceY",)
+            ),
+        },
+        tmp_path,
+        "aaa-b.jar",
+    )
+    own_data = _class_file(
+        "com.example.Foo",
+        referenced_classes=("com.example.a.Alpha", "com.example.b.Beta"),
+    )
+    own_jar = _make_jar({"com.example.Foo": own_data}, tmp_path, "own.jar")
+
+    scans = scan_jars((dep_a, dep_b, own_jar))
+    index = build_class_index(scans)
+    remote = build_remote_index(scans)
+    prefixes = project_prefixes([scans[own_jar]])
+
+    extras = extra_cp_for(own_jar, prefixes, index, remote, scans)
+    assert extras.index(dep_b) < extras.index(dep_a)
+
+
 def test_webinf_lib_jars_finds_jars_under_webinf_lib(tmp_path: Path):
     lib = tmp_path / "APP" / "WebContent" / "WEB-INF" / "lib"
     lib.mkdir(parents=True)

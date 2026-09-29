@@ -2,6 +2,7 @@ package org.mojo.tools.bytecode;
 
 import java.util.List;
 import java.util.Optional;
+import org.mojo.tools.bytecode.artifact.SootSignatureParser;
 import sootup.core.model.SootMethod;
 import sootup.core.types.ClassType;
 import sootup.java.core.JavaSootClass;
@@ -28,10 +29,7 @@ public class CalleeClassifier {
    * Declaring FQCN of a signature like {@code <com.example.Foo: void bar(int)>}; "" if malformed.
    */
   String declaringClass(String sig) {
-    if (sig == null || !sig.startsWith("<")) return "";
-    int colon = sig.indexOf(':');
-    if (colon < 2) return "";
-    return sig.substring(1, colon);
+    return SootSignatureParser.declaringClass(sig);
   }
 
   /**

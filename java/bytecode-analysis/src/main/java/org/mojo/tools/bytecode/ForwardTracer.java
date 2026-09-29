@@ -11,6 +11,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
+import org.mojo.tools.bytecode.artifact.SootSignatureParser;
 import org.mojo.tools.bytecode.output.BlockTrace;
 import org.mojo.tools.bytecode.output.CfgBlock;
 import org.mojo.tools.bytecode.output.CfgBlockLike;
@@ -42,19 +43,14 @@ public class ForwardTracer {
   /** One invoke: the resolved callee, its line, and its statement id ("" when unreachable). */
   public record CallSite(String signature, int line, String stmtId) {}
 
-  /**
-   * Extract the fully qualified class name from a SootUp signature like {@code <com.example.Foo:
-   * void bar(int)>}.
-   */
+  /** The declaring class of a SootUp signature, via SootUp's own parser for that format. */
   String extractClassName(String sig) {
-    return sig.substring(1, sig.indexOf(':'));
+    return SootSignatureParser.declaringClass(sig);
   }
 
-  /**
-   * Extract the method name from a SootUp signature like {@code <com.example.Foo: void bar(int)>}.
-   */
+  /** The method name of a SootUp signature, via SootUp's own parser for that format. */
   String extractMethodName(String sig) {
-    return sig.substring(sig.lastIndexOf(' ') + 1, sig.indexOf('('));
+    return SootSignatureParser.methodName(sig);
   }
 
   /**

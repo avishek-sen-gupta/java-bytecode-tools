@@ -55,11 +55,20 @@ public final class SootSignatureParser {
   }
 
   /**
-   * The fully-qualified declaring class, or the input unchanged when the signature cannot be read.
+   * The fully-qualified declaring class, or "" when the signature cannot be read.
+   *
+   * <p>Callers that need an unreadable signature echoed back rather than blanked wrap this; the
+   * three callers in this codebase all want a blank, an empty Optional, or a filtered verdict.
    */
   public static String declaringClass(String sig) {
     MethodSignature parsed = parse(sig);
-    return parsed == null ? sig : parsed.getDeclClassType().getFullyQualifiedName();
+    return parsed == null ? "" : parsed.getDeclClassType().getFullyQualifiedName();
+  }
+
+  /** The method name, {@code <init>} included, or "" when the signature cannot be read. */
+  public static String methodName(String sig) {
+    MethodSignature parsed = parse(sig);
+    return parsed == null ? "" : parsed.getName();
   }
 
   private static MethodSignature parse(String sig) {

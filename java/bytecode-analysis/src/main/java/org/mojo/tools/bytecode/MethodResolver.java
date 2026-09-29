@@ -4,6 +4,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import org.mojo.tools.bytecode.artifact.SootSignatureParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import sootup.core.model.SootMethod;
@@ -145,14 +146,8 @@ class MethodResolver {
   }
 
   private Optional<String> extractDeclaringClass(String methodSignature) {
-    if (!methodSignature.startsWith("<") || !methodSignature.endsWith(">")) {
-      return Optional.empty();
-    }
-    int colonIndex = methodSignature.indexOf(':');
-    if (colonIndex <= 1) {
-      return Optional.empty();
-    }
-    return Optional.of(methodSignature.substring(1, colonIndex));
+    String declaringClass = SootSignatureParser.declaringClass(methodSignature);
+    return declaringClass.isEmpty() ? Optional.empty() : Optional.of(declaringClass);
   }
 
   private IllegalArgumentException methodNotFound(String methodSignature) {

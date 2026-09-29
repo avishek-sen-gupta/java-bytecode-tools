@@ -1,5 +1,14 @@
 # DDG Slice Bug: Receiver-Expression Constants Leak Into an Unrelated Argument's Slice
 
+## Status
+
+**Superseded.** The diagnosis in this document was wrong, and the fix it proposed would have broken
+legitimate slices. The corrected analysis, with reproductions and measurements, is
+`docs/superpowers/specs/2026-09-30-ddg-slice-value-flow-design.md`. The field report that follows — the symptom
+and the shape it was found in — stands, and is reproduced by a synthetic fixture,
+`ReceiverConflationFixture`, which lands with the first unit of the fix (a fixture with no test
+that exercises it cannot be committed on its own).
+
 ## Summary
 
 `DdgSliceBuilder`'s backward walk tracks a single local variable, but the
@@ -62,91 +71,42 @@ chain must cross `Delegate.getData`'s call to `remote.getData(programName,
 traced). The slice should only ever follow `programName`'s chain. It follows
 both.
 
-## Diagnosis
+## Original diagnosis (incorrect)
 
-`DdgEdge` is `(from, to, EdgeInfo)`. Of the `EdgeInfo` variants:
+This document originally attributed the conflation to `LocalEdge`, `ParamEdge` and `ReturnEdge` not
+recording which target-side local they are a reaching-definition for, and proposed tagging them with
+a `targetLocal` and filtering the slicer's `incoming` list against the local being tracked.
 
-```java
-public record LocalEdge() implements EdgeInfo { ... }   // no fields
-public record ParamEdge() implements EdgeInfo { ... }    // no fields
-public record ReturnEdge() implements EdgeInfo { ... }   // no fields
-public record HeapEdge(String field) implements EdgeInfo { ... } // field name only
-```
+That does not hold. At a visited node the tracked local is the one that node **defines**, while its
+incoming edges are reaching-definitions of the locals it **uses**. Those never coincide at an
+assignment, so the proposed filter prunes almost everything:
 
-None of `LocalEdge`, `ParamEdge`, or `ReturnEdge` records which *target-side
-local variable* the edge is a reaching-definition for. `HeapEdge` comes
-closest (it at least names the field) but still doesn't identify a plain
-local.
+| slice | current | with the proposed filter |
+|---|---|---|
+| `Remote.dao(pgm)` — the reported bug | 26 nodes | 4 nodes |
+| `Delegate.getData($stack4)` — control | 26 nodes | **2 nodes** |
+| `Delegate.getData(remote)` — control | 10 nodes | **2 nodes** |
 
-`DdgSliceBuilder.build()`'s worklist walk:
+Both controls collapse. It appears to fix the reported case only because the literal `"PGM001"`
+matches no local name, so expansion halts by accident.
 
-```java
-List<DdgEdge> incoming = incomingEdges(artifact.ddg().edges(), item.nodeId());
-...
-for (DdgEdge edge : incoming) {
-    ...
-    worklist.add(new WorklistItem(edge.from(), fromLocal));
-}
-```
+## What the causes actually are
 
-`incomingEdges` filters purely by target **node id** (i.e. by statement),
-never by which local the caller is currently tracking (`item.localVar()`).
-So for a statement with multiple used-locals, *every* incoming edge into
-that statement — regardless of which local it belongs to — gets walked,
-because the edge itself carries no way to check "is this edge for the local
-I'm tracking?"
+Three, independent:
 
-This is not a one-off. Any traced value that reaches a call site where it's
-passed as one argument alongside a non-trivially-constructed receiver
-expression is at risk of exactly this conflation. That shape — object
-receiver plus passthrough argument — is common wherever remote/delegate
-indirection sits between a caller and the eventual call that matters
-(EJB stubs, service locators, DAO factories, and similar layering).
+1. **Rendered statement text parsed as a data format.** `InterProcEdgeBuilder.extractArgLocal`
+   splits the Jimple argument list on `,`, so a string literal containing a comma truncates one
+   constant and drops the next entirely. A live, silently lossy defect, unrelated to slicing.
+2. **A literal stored where a local name belongs.** `DdgSliceBuilder` sets the tracked local to
+   `ConstParamEdge.value()` and then expands that call-site node anyway, despite the comment saying
+   the flow stops there. Its RETURN edge descends back into the callee, which is what sweeps in the
+   receiver's chain — 22 of the 26 nodes in the reproduction.
+3. **A question mismatch, not a defect.** On a field read or an assign-invoke, following the
+   receiver is *correct* backward dataflow: the value does depend on which object produced it. The
+   edges are right. What is wrong is that "what influences this value" and "what value reached this
+   argument" are different questions answered by one traversal. No edge-model change fixes this.
 
-## Proposed fix
-
-Tag `LocalEdge`, `ParamEdge`, and `ReturnEdge` with the target-side local
-variable name the edge is a reaching-definition for, the same way `HeapEdge`
-already tags its field:
-
-```java
-public record LocalEdge(String targetLocal) implements EdgeInfo { ... }
-public record ParamEdge(String targetLocal) implements EdgeInfo { ... }
-public record ReturnEdge(String targetLocal) implements EdgeInfo { ... }
-```
-
-Then in `DdgSliceBuilder.build()`, filter `incoming` to only edges whose
-`targetLocal` matches `item.localVar()` before walking them:
-
-```java
-List<DdgEdge> incoming = incomingEdges(artifact.ddg().edges(), item.nodeId())
-    .stream()
-    .filter(e -> targetLocalOf(e.edgeInfo()).equals(item.localVar()))
-    .toList();
-```
-
-This requires the edge-construction side (wherever intraprocedural
-reaching-defs get turned into `DdgEdge` instances, and the interprocedural
-`PARAM`/`RETURN` edge builder) to know which local it's building an edge
-*for* when it emits one — which it already must know internally to compute
-the reaching-definition in the first place; the gap is only that this fact
-is discarded before it reaches the serialized edge.
-
-## Scope of the fix
-
-Touches the core `DdgEdge`/`EdgeInfo` model and every place that
-constructs these edges (the intraprocedural reaching-defs pass and the
-interprocedural `PARAM`/`RETURN` edge builder), plus `DdgSliceBuilder`'s
-walk. This is a change to a data model consumed throughout the toolchain,
-not a local patch — it should go through a proper design pass (data model
-change, migration of existing serialized artifacts if any are persisted
-long-term, and a full test-suite pass across every consumer of `DdgEdge`)
-before implementation, rather than being patched ad hoc.
-
-A narrower, purely defensive stopgap is possible at the consumer side
-(reject extracted constants that are implausible as the target identifier
-being resolved — e.g. containing `/`, matching a JNDI-style path, etc.) but
-that only hides the symptom for this one shape of false positive; it does
-not fix the underlying conflation, which can produce other kinds of wrong
-answers depending on what happens to sit on an unrelated receiver's
-construction chain.
+Cause 3 is the reported symptom; cause 2 is how the traversal gets there. The fix is therefore to
+make CONST_PARAM terminal and to exclude locals used solely as a base or receiver, with all facts
+derived from the SootUp AST in the producers rather than parsed out of statement text downstream.
+See the spec for the design and its measurements.

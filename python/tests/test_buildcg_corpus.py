@@ -101,3 +101,18 @@ def test_build_one_run_that_exits_zero_without_output_is_a_failure(
     ):
         outcome, _ = _build_one(jar, tmp_path / "out", "2g", {})
     assert outcome == Outcome.FAIL
+
+
+def test_build_one_forced_run_that_fails_leaves_no_old_output(tmp_path, monkeypatch):
+    monkeypatch.setenv("JBT_HOME", str(tmp_path))
+    out_dir = tmp_path / "out"
+    jar = tmp_path / "foo.jar"
+    jar.write_bytes(b"")
+    cg = out_dir / "cg" / "foo.json"
+    cg.parent.mkdir(parents=True)
+    cg.write_text("old graph")
+
+    with patch("org.mojo.tools.j2ee.buildcg_corpus.subprocess.run", _fake_buildcg(1)):
+        outcome, _ = _build_one(jar, out_dir, "2g", {}, force=True)
+
+    assert (outcome, list(cg.parent.iterdir())) == (Outcome.FAIL, [])

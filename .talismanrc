@@ -1,6 +1,6 @@
 fileignoreconfig:
   - filename: python/tests/test_buildcg_corpus.py
-    checksum: 4d4de278e2c3763c3904167d6c7cde3eeb72126a4d68623d856d2a06d865dc3e
+    checksum: 89b00a842e1d05de85469578f59b4bc3b80e53c6e2096ec1aa987f9249ea2225
   - filename: python/uv.lock
     checksum: 2396d7be2ed1452e2d0c95fb4a610dfa59c3b5cdc23b004e109242c0be905b0d
   - filename: python/j2ee/index/schema.sql

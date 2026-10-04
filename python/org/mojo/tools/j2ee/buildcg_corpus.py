@@ -107,7 +107,9 @@ def _build_one(
     force: bool = False,
 ) -> tuple[Outcome, float]:
     out = _output_path(out_dir, jar)
-    if out.exists() and not force:
+    if force:
+        out.unlink(missing_ok=True)
+    if out.exists():
         return Outcome.SKIP, 0.0
     out.parent.mkdir(parents=True, exist_ok=True)
     log = _log_path(out_dir, jar)
@@ -195,7 +197,7 @@ def main() -> None:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Rebuild every JAR's call graph even if its output already exists.",
+        help="Delete every existing call graph and rebuild it; a failed JAR is left with no output.",
     )
     parser.add_argument(
         "--extra-cp",

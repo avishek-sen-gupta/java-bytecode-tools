@@ -11,20 +11,38 @@ Output:  <--out-dir>/cg/<jar-stem>.json
 import argparse
 import concurrent.futures
 import json
+import logging
 import os
 import pathlib
 import subprocess
 import sys
 import time
+from collections import Counter
+from enum import Enum
+
+logger = logging.getLogger(__name__)
 
 _DEFAULT_JAVA_OPTS = (
     "-Xss16m -Xmx10g -XX:+UseG1GC "
     "-Dorg.slf4j.simpleLogger.log.sootup.callgraph.AbstractCallGraphAlgorithm=error"
 )
+_HEAP_FLAG = "-Xmx"
+_JAR_SUFFIX = ".jar"
+PARTIAL_SUFFIX = ".partial"
+WORKERS = 2
+HEAP = "6g"
+_SECONDS_PER_MINUTE = 60
+_SECONDS_PER_HOUR = 3600
 
 
-def _jbt_home() -> str:
-    home = os.environ.get("JBT_HOME")
+class Outcome(Enum):
+    OK = "OK"
+    FAIL = "FAIL"
+    SKIP = "SKIP"
+
+
+def jbt_home() -> str:
+    home = os.environ.get("JBT_HOME", "")
     if not home:
         sys.exit(
             "JBT_HOME is not set — it must point to the java-bytecode-tools repo root"
@@ -32,109 +50,134 @@ def _jbt_home() -> str:
     return home
 
 
-PARTIAL_SUFFIX = ".partial"
-WORKERS = 2
-HEAP = "6g"
+def java_opts(heap: str) -> str:
+    kept = (a for a in _DEFAULT_JAVA_OPTS.split() if not a.startswith(_HEAP_FLAG))
+    return " ".join([*kept, _HEAP_FLAG + heap])
 
 
-def java_opts(heap):
-    return " ".join(
-        arg for arg in _DEFAULT_JAVA_OPTS.split() if not arg.startswith("-Xmx")
-    ) + (" -Xmx%s" % heap)
+def jar_stem(jar: pathlib.Path) -> str:
+    return jar.name.removesuffix(_JAR_SUFFIX)
 
 
-def _build_one(jar, out_dir, heap, extra_cp, force=False):
-    stem = jar.name[: -len(".jar")]
-    out = out_dir / "cg" / (stem + ".json")
+def buildcg_argv(
+    script: str, jar: pathlib.Path, extras: list[str], output: pathlib.Path
+) -> list[str]:
+    return [script, ":".join([str(jar), *extras]), "buildcg", "--output", str(output)]
+
+
+def elapsed(seconds: float) -> str:
+    whole = round(seconds)
+    if whole < _SECONDS_PER_MINUTE:
+        return f"{whole}s"
+    if whole < _SECONDS_PER_HOUR:
+        minutes, secs = divmod(whole, _SECONDS_PER_MINUTE)
+        return f"{minutes}m{secs:02d}s"
+    return f"{whole // _SECONDS_PER_HOUR}h{whole % _SECONDS_PER_HOUR // _SECONDS_PER_MINUTE:02d}m"
+
+
+def progress_line(
+    outcome: Outcome,
+    finished: int,
+    total: int,
+    stem: str,
+    seconds: float,
+    log: pathlib.Path,
+) -> str:
+    head = f"[{finished:>{len(str(total))}}/{total}]"
+    if outcome is Outcome.SKIP:
+        return f"{head} SKIP {stem}"
+    if outcome is Outcome.FAIL:
+        return f"{head} FAIL {stem} ({elapsed(seconds)}) — see {log}"
+    return f"{head} OK   {stem} ({elapsed(seconds)})"
+
+
+def _log_path(out_dir: pathlib.Path, jar: pathlib.Path) -> pathlib.Path:
+    return out_dir / "logs" / f"{jar_stem(jar)}.buildcg.log"
+
+
+def _output_path(out_dir: pathlib.Path, jar: pathlib.Path) -> pathlib.Path:
+    return out_dir / "cg" / f"{jar_stem(jar)}.json"
+
+
+def _build_one(
+    jar: pathlib.Path,
+    out_dir: pathlib.Path,
+    heap: str,
+    extra_cp: dict[str, list[str]],
+    force: bool = False,
+) -> tuple[Outcome, float]:
+    out = _output_path(out_dir, jar)
     if out.exists() and not force:
-        return "SKIP", 0.0
+        return Outcome.SKIP, 0.0
     out.parent.mkdir(parents=True, exist_ok=True)
-
-    log = out_dir / "logs" / (stem + ".buildcg.log")
+    log = _log_path(out_dir, jar)
     log.parent.mkdir(parents=True, exist_ok=True)
 
-    env = dict(os.environ)
-    env["BYTECODE_JAVA_OPTS"] = java_opts(heap)
-
-    extras = extra_cp.get(jar.name, [])
-    cp = ":".join([str(jar)] + extras)
-
-    script = os.path.join(_jbt_home(), "scripts", "bytecode.sh")
+    # A file at `out` must mean a complete graph, because the next run skips it.
     partial = out.with_name(out.name + PARTIAL_SUFFIX)
-    argv = [script, cp, "buildcg", "--output", str(partial)]
+    script = os.path.join(jbt_home(), "scripts", "bytecode.sh")
+    argv = buildcg_argv(script, jar, extra_cp.get(jar.name, []), partial)
 
     started = time.monotonic()
     with open(log, "w") as f:
         code = subprocess.run(
-            argv, env=env, stdout=f, stderr=subprocess.STDOUT
+            argv,
+            env={**os.environ, "BYTECODE_JAVA_OPTS": java_opts(heap)},
+            stdout=f,
+            stderr=subprocess.STDOUT,
         ).returncode
     seconds = time.monotonic() - started
     if code != 0 or not partial.exists():
         partial.unlink(missing_ok=True)
-        return "FAIL", seconds
+        return Outcome.FAIL, seconds
     partial.replace(out)
-    return "OK", seconds
+    return Outcome.OK, seconds
 
 
-def _elapsed(seconds):
-    seconds = round(seconds)
-    if seconds < 60:
-        return "%ds" % seconds
-    if seconds < 3600:
-        return "%dm%02ds" % divmod(seconds, 60)
-    return "%dh%02dm" % (seconds // 3600, seconds % 3600 // 60)
-
-
-def _fanout(jars, out_dir, workers, heap, extra_cp, force=False):
-    total = len(jars)
-    counts = {}
+def _fanout(
+    jars: list[pathlib.Path],
+    out_dir: pathlib.Path,
+    workers: int,
+    heap: str,
+    extra_cp: dict[str, list[str]],
+    force: bool = False,
+) -> Counter[Outcome]:
     started = time.monotonic()
 
-    def work(jar):
-        stem = jar.name[: -len(".jar")]
-        if force or not (out_dir / "cg" / (stem + ".json")).exists():
-            print("START %s" % stem, flush=True)
+    def work(jar: pathlib.Path) -> tuple[Outcome, float]:
+        if force or not _output_path(out_dir, jar).exists():
+            logger.info("START %s", jar_stem(jar))
         return _build_one(jar, out_dir, heap, extra_cp, force=force)
 
+    outcomes: Counter[Outcome] = Counter()
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(work, jar): jar for jar in jars}
         for finished, future in enumerate(concurrent.futures.as_completed(futures), 1):
             jar = futures[future]
-            stem = jar.name[: -len(".jar")]
             outcome, seconds = future.result()
-            counts[outcome] = counts.get(outcome, 0) + 1
-            head = "[%*d/%d]" % (len(str(total)), finished, total)
-            if outcome == "SKIP":
-                print("%s SKIP %s" % (head, stem), flush=True)
-            elif outcome == "FAIL":
-                log = out_dir / "logs" / (stem + ".buildcg.log")
-                print(
-                    "%s FAIL %s (%s) — see %s" % (head, stem, _elapsed(seconds), log),
-                    flush=True,
+            outcomes[outcome] += 1
+            logger.info(
+                progress_line(
+                    outcome,
+                    finished,
+                    len(jars),
+                    jar_stem(jar),
+                    seconds,
+                    _log_path(out_dir, jar),
                 )
-            else:
-                print("%s OK   %s (%s)" % (head, stem, _elapsed(seconds)), flush=True)
-
-    print(
-        "\n%d jar(s) in %s" % (total, _elapsed(time.monotonic() - started)), flush=True
-    )
-    return counts
+            )
+    logger.info("\n%d jar(s) in %s", len(jars), elapsed(time.monotonic() - started))
+    return outcomes
 
 
-def _load_extra_cp(path: str) -> dict[str, list[str]]:
-    """Load extra-cp JSONL into a dict keyed by own JAR filename."""
-    result: dict[str, list[str]] = {}
+def load_extra_cp(path: str) -> dict[str, list[str]]:
+    """Extra-cp JSONL as {own JAR filename: extra JARs}."""
     with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            row = json.loads(line)
-            result[row["jar"]] = row.get("extra_jars", [])
-    return result
+        rows = [json.loads(line) for line in f if line.strip()]
+    return {row["jar"]: row.get("extra_jars", []) for row in rows}
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -157,6 +200,7 @@ def main():
     parser.add_argument(
         "--extra-cp",
         metavar="FILE",
+        default="",
         help="JSONL from extra-cp: extra JARs to add per reactor JAR.",
     )
     parser.add_argument(
@@ -166,16 +210,21 @@ def main():
         help="Directory to write cg/ and logs/ into. No implicit default.",
     )
     args = parser.parse_args()
+    logging.basicConfig(
+        level=logging.INFO, format="%(message)s", stream=sys.stdout, force=True
+    )
     out_dir = pathlib.Path(args.out_dir)
-    extra_cp = _load_extra_cp(args.extra_cp) if args.extra_cp else {}
-    jars = sorted(pathlib.Path(args.reactor_dir).glob("*.jar"))
-    print(
-        "buildcg-corpus: %d jar(s), %d worker(s), heap %s, out %s"
-        % (len(jars), args.workers, args.heap, out_dir),
-        flush=True,
+    extra_cp = load_extra_cp(args.extra_cp) if args.extra_cp else {}
+    jars = sorted(pathlib.Path(args.reactor_dir).glob("*" + _JAR_SUFFIX))
+    logger.info(
+        "buildcg-corpus: %d jar(s), %d worker(s), heap %s, out %s",
+        len(jars),
+        args.workers,
+        args.heap,
+        out_dir,
     )
     counts = _fanout(jars, out_dir, args.workers, args.heap, extra_cp, force=args.force)
-    if counts.get("FAIL"):
+    if counts[Outcome.FAIL]:
         sys.exit(1)
 
 

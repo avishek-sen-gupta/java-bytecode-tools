@@ -2,7 +2,7 @@
 import pathlib
 from unittest.mock import MagicMock, patch
 
-from org.mojo.tools.j2ee.buildcg_corpus import _build_one
+from org.mojo.tools.j2ee.buildcg_corpus import Outcome, _build_one
 
 
 def test_build_one_skips_when_output_exists_and_not_forced(tmp_path):
@@ -17,7 +17,7 @@ def test_build_one_skips_when_output_exists_and_not_forced(tmp_path):
         outcome, _ = _build_one(jar, out_dir, "2g", {})
 
     run.assert_not_called()
-    assert outcome == "SKIP"
+    assert outcome == Outcome.SKIP
 
 
 def test_build_one_rebuilds_when_forced(tmp_path, monkeypatch):
@@ -35,7 +35,7 @@ def test_build_one_rebuilds_when_forced(tmp_path, monkeypatch):
         outcome, _ = _build_one(jar, out_dir, "2g", {}, force=True)
 
     run.assert_called_once()
-    assert outcome == "OK"
+    assert outcome == Outcome.OK
 
 
 def test_build_one_still_builds_when_output_absent_and_not_forced(
@@ -53,7 +53,7 @@ def test_build_one_still_builds_when_output_absent_and_not_forced(
         outcome, _ = _build_one(jar, out_dir, "2g", {}, force=False)
 
     run.assert_called_once()
-    assert outcome == "OK"
+    assert outcome == Outcome.OK
 
 
 def _fake_buildcg(code: int, content: str = '{"partial": true}'):
@@ -77,14 +77,14 @@ def test_build_one_failed_run_leaves_no_output_so_a_rerun_rebuilds(
 
     with patch("org.mojo.tools.j2ee.buildcg_corpus.subprocess.run", _fake_buildcg(1)):
         failed, _ = _build_one(jar, out_dir, "2g", {})
-    assert (failed, list((out_dir / "cg").iterdir())) == ("FAIL", [])
+    assert (failed, list((out_dir / "cg").iterdir())) == (Outcome.FAIL, [])
 
     with patch(
         "org.mojo.tools.j2ee.buildcg_corpus.subprocess.run",
         _fake_buildcg(0, '{"complete": true}'),
     ):
         rerun, _ = _build_one(jar, out_dir, "2g", {})
-    assert rerun == "OK"
+    assert rerun == Outcome.OK
     assert [p.name for p in (out_dir / "cg").iterdir()] == ["foo.json"]
     assert (out_dir / "cg" / "foo.json").read_text() == '{"complete": true}'
 
@@ -100,4 +100,4 @@ def test_build_one_run_that_exits_zero_without_output_is_a_failure(
         return_value=MagicMock(returncode=0),
     ):
         outcome, _ = _build_one(jar, tmp_path / "out", "2g", {})
-    assert outcome == "FAIL"
+    assert outcome == Outcome.FAIL

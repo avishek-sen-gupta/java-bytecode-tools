@@ -26,6 +26,7 @@ expand ~ inside quotes.
 
 import argparse
 import json
+import logging
 import os
 import pathlib
 import re
@@ -33,20 +34,54 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from enum import Enum
 
-from org.mojo.tools.j2ee.buildcg_corpus import (
-    _jbt_home,
-    _load_extra_cp,
-)
+from org.mojo.tools.j2ee.buildcg_corpus import PARTIAL_SUFFIX, jbt_home, load_extra_cp
 
-PARTIAL_SUFFIX = ".partial"
+logger = logging.getLogger(__name__)
+
 WORKERS = 4
+DEFAULT_EXTENSIONS = "jsp,jspf,xhtml"
+BEAN_REGISTRY_TIMEOUT_S = 60
+EL_TIMEOUT_S = 120
+_BEAN_REGISTRY_NOTHING_TO_REGISTER = 3
+_EL_JAVA_OPTS = (
+    "-Xss4m -Xmx4g "
+    f"-Dlog4jpath={pathlib.Path(tempfile.gettempdir()) / 'el-precompute-logs'}"
+)
 
 # strip the --<module>-1.0 suffix
 _MODULE_SUFFIX_RE = re.compile(r"--[^-].+-1\.0$")
 # turn the trailing -<hash>_masked into @<hash>_masked
 _HASH_RE = re.compile(r"-([a-f0-9]{11,}_masked)$")
+
+
+class Status(Enum):
+    OK = "OK"
+    SKIP = "SKIP"
+    NO_SOURCE = "NO_SOURCE"
+    NO_WEB = "NO_WEB"
+    NO_BEANS = "NO_BEANS"
+    FAIL_BEANS = "FAIL_BEANS"
+    FAIL_EL = "FAIL_EL"
+    FAIL_CP = "FAIL_CP"
+    TIMEOUT = "TIMEOUT"
+
+    @property
+    def fails_the_run(self) -> bool:
+        return self in _FAILURES
+
+    @property
+    def is_reported(self) -> bool:
+        return self not in _QUIET
+
+
+_FAILURES = frozenset(
+    {Status.FAIL_BEANS, Status.FAIL_EL, Status.FAIL_CP, Status.TIMEOUT}
+)
+_QUIET = frozenset({Status.SKIP, Status.NO_WEB, Status.NO_SOURCE, Status.NO_BEANS})
 
 
 def _source_slug(jar: pathlib.Path) -> str:
@@ -58,21 +93,135 @@ def _source_slug(jar: pathlib.Path) -> str:
     return _HASH_RE.sub(r"@\1", stem)
 
 
-def _find_webcontent(source_project: pathlib.Path) -> pathlib.Path | None:
-    """Return the first WebContent/ subtree that contains WEB-INF/web.xml."""
-    for wc in sorted(source_project.rglob("WebContent")):
-        if (wc / "WEB-INF" / "web.xml").exists():
-            return wc
-    return None
+def _webcontent_roots(source_project: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    """Every WebContent/ subtree that contains WEB-INF/web.xml."""
+    return tuple(
+        wc
+        for wc in sorted(source_project.rglob("WebContent"))
+        if (wc / "WEB-INF" / "web.xml").exists()
+    )
 
 
 def _find_src_roots(source_project: pathlib.Path) -> list[str]:
-    """Return all Java source root directories under the source project."""
+    """Every Java source root directory under the source project."""
     return [
         str(p)
         for p in sorted(source_project.rglob("src"))
         if p.is_dir() and any(p.rglob("*.java"))
     ]
+
+
+def _classpath(jar: pathlib.Path, extras: list[str], platform_cp: str) -> str:
+    return ":".join([str(jar), *extras, *(p for p in platform_cp.split(":") if p)])
+
+
+def _no_bean_loaded(meta: dict[str, int]) -> bool:
+    """True when every bean failed to load, which means the classpath is wrong."""
+    bean_count = meta.get("bean_count", 0)
+    return bean_count > 0 and meta.get("bean_load_failures", 0) >= bean_count
+
+
+def _bean_registry_argv(
+    jbt_python: str,
+    web_xml: pathlib.Path,
+    beans_path: pathlib.Path,
+    src_roots: list[str],
+) -> list[str]:
+    binary = str(pathlib.Path(jbt_python) / ".venv" / "bin" / "bean-registry")
+    base = [binary, "--web-xml", str(web_xml), "--output", str(beans_path)]
+    return base + (["--source-roots", ",".join(src_roots)] if src_roots else [])
+
+
+def _el_precompute_argv(
+    cp: str,
+    beans_path: pathlib.Path,
+    webcontent: pathlib.Path,
+    extensions: str,
+    output: pathlib.Path,
+) -> list[str]:
+    return [
+        str(pathlib.Path(jbt_home()) / "scripts" / "bytecode.sh"),
+        cp,
+        "el-precompute",
+        "--app-classpath",
+        cp,
+        "--bean-registry",
+        str(beans_path),
+        "--jsps",
+        str(webcontent),
+        "--extensions",
+        extensions,
+        "--output",
+        str(output),
+    ]
+
+
+def _status_of(
+    jar: pathlib.Path,
+    corpus_root: pathlib.Path,
+    out_dir: pathlib.Path,
+    extra_cp: dict[str, list[str]],
+    jbt_python: str,
+    platform_cp: str,
+    extensions: str,
+) -> Status:
+    out_file = out_dir / f"{_source_slug(jar)}.json"
+    if out_file.exists():
+        return Status.SKIP
+    projects = sorted(corpus_root.glob(_source_slug(jar) + "*"))
+    if not projects:
+        return Status.NO_SOURCE
+    roots = _webcontent_roots(projects[0])
+    if not roots:
+        return Status.NO_WEB
+    webcontent = roots[0]
+    cp = _classpath(jar, extra_cp.get(jar.name, []), platform_cp)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        beans_path = pathlib.Path(tmp) / "beans.json"
+        registry = subprocess.run(
+            _bean_registry_argv(
+                jbt_python,
+                webcontent / "WEB-INF" / "web.xml",
+                beans_path,
+                _find_src_roots(projects[0]),
+            ),
+            capture_output=True,
+            timeout=BEAN_REGISTRY_TIMEOUT_S,
+        )
+        if registry.returncode == _BEAN_REGISTRY_NOTHING_TO_REGISTER:
+            return Status.NO_BEANS
+        if registry.returncode != 0:
+            return Status.FAIL_BEANS
+
+        out_dir.mkdir(parents=True, exist_ok=True)
+        # A file at out_file must mean a usable map, because the next run skips it.
+        partial = out_file.with_name(out_file.name + PARTIAL_SUFFIX)
+        try:
+            el = subprocess.run(
+                _el_precompute_argv(cp, beans_path, webcontent, extensions, partial),
+                capture_output=True,
+                timeout=EL_TIMEOUT_S,
+                env={
+                    **os.environ,
+                    "JBT_HOME": jbt_home(),
+                    "BYTECODE_JAVA_OPTS": _EL_JAVA_OPTS,
+                },
+            )
+            if el.returncode != 0:
+                return Status.FAIL_EL
+            try:
+                meta = json.loads(partial.read_text(encoding="utf-8")).get(
+                    "metadata", {}
+                )
+            except (OSError, ValueError):
+                return Status.FAIL_EL
+            if _no_bean_loaded(meta):
+                return Status.FAIL_CP
+            partial.replace(out_file)
+            return Status.OK
+        finally:
+            partial.unlink(missing_ok=True)
 
 
 def _build_one_app(
@@ -82,117 +231,27 @@ def _build_one_app(
     extra_cp: dict[str, list[str]],
     jbt_python: str,
     platform_cp: str = "",
-    extensions: str = "jsp,jspf,xhtml",
-) -> tuple[str, float]:
-    slug = _source_slug(jar)
-    out_file = out_dir / f"{slug}.json"
-    partial = out_file.with_name(out_file.name + PARTIAL_SUFFIX)
-
-    if out_file.exists():
-        return "SKIP", 0.0
-
-    # Locate source project
-    source_project = next(corpus_root.glob(slug + "*"), None)
-    if source_project is None:
-        return "NO_SOURCE", 0.0
-
-    webcontent = _find_webcontent(source_project)
-    if webcontent is None:
-        return "NO_WEB", 0.0
-
-    web_xml = webcontent / "WEB-INF" / "web.xml"
-
-    # Build classpath
-    extras = extra_cp.get(jar.name, [])
-    cp_parts = [str(jar)] + extras
-    if platform_cp:
-        cp_parts += [p for p in platform_cp.split(":") if p]
-    cp = ":".join(cp_parts)
-
-    jbt_venv = str(pathlib.Path(jbt_python) / ".venv" / "bin")
-    bean_registry_bin = str(pathlib.Path(jbt_venv) / "bean-registry")
-    bytecode_sh = str(pathlib.Path(_jbt_home()) / "scripts" / "bytecode.sh")
-
+    extensions: str = DEFAULT_EXTENSIONS,
+) -> tuple[Status, float]:
     started = time.monotonic()
-    beans_path = None
     try:
-        with tempfile.NamedTemporaryFile(suffix=".json", delete=False, mode="w") as f:
-            beans_path = f.name
-
-        # Step 1: bean-registry — try faces-config first, fall back to source annotation scan
-        src_roots = _find_src_roots(source_project)
-        bean_cmd = [
-            bean_registry_bin,
-            "--web-xml",
-            str(web_xml),
-            "--output",
-            beans_path,
-        ]
-        if src_roots:
-            bean_cmd += ["--source-roots", ",".join(src_roots)]
-        result = subprocess.run(bean_cmd, capture_output=True, timeout=60)
-        if result.returncode == 3:  # nothing to register at all — skip
-            return "NO_BEANS", time.monotonic() - started
-        if result.returncode != 0:
-            return "FAIL_BEANS", time.monotonic() - started
-
-        # Step 2: el-precompute
-        out_dir.mkdir(parents=True, exist_ok=True)
-        result = subprocess.run(
-            [
-                bytecode_sh,
-                cp,
-                "el-precompute",
-                "--app-classpath",
-                cp,
-                "--bean-registry",
-                beans_path,
-                "--jsps",
-                str(webcontent),
-                "--extensions",
-                extensions,
-                "--output",
-                str(partial),
-            ],
-            capture_output=True,
-            timeout=120,
-            env={
-                **os.environ,
-                "JBT_HOME": _jbt_home(),
-                "BYTECODE_JAVA_OPTS": "-Xss4m -Xmx4g -Dlog4jpath=/tmp/el-precompute-logs",
-            },
+        status = _status_of(
+            jar, corpus_root, out_dir, extra_cp, jbt_python, platform_cp, extensions
         )
-        if result.returncode != 0:
-            return "FAIL_EL", time.monotonic() - started
-
-        try:
-            meta = json.loads(partial.read_text(encoding="utf-8")).get("metadata", {})
-        except (OSError, ValueError):
-            return "FAIL_EL", time.monotonic() - started
-        bean_count = meta.get("bean_count", 0)
-        # every bean failing to load means the --classpath is wrong
-        if bean_count > 0 and meta.get("bean_load_failures", 0) >= bean_count:
-            return "FAIL_CP", time.monotonic() - started
-
-        partial.replace(out_file)
-        return "OK", time.monotonic() - started
     except subprocess.TimeoutExpired:
-        return "TIMEOUT", time.monotonic() - started
-    finally:
-        partial.unlink(missing_ok=True)
-        if beans_path is not None:
-            pathlib.Path(beans_path).unlink(missing_ok=True)
+        status = Status.TIMEOUT
+    return status, time.monotonic() - started
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reactor-dir", required=True, metavar="DIR")
     parser.add_argument("--corpus-root", required=True, metavar="DIR")
-    parser.add_argument("--extra-cp", metavar="FILE")
+    parser.add_argument("--extra-cp", metavar="FILE", default="")
     parser.add_argument(
         "--extensions",
         metavar="PATTERNS",
-        default="jsp,jspf,xhtml",
+        default=DEFAULT_EXTENSIONS,
         help="Comma-separated extension patterns forwarded to el-precompute. "
         "Each value is a regex matched against the whole extension (jspx? covers .jsp and .jspx).",
     )
@@ -210,50 +269,43 @@ def main() -> None:
         help="Directory to write one JSON EL map per web app into.",
     )
     args = parser.parse_args()
-
-    out_dir = pathlib.Path(args.out_dir)
-    extra_cp = _load_extra_cp(args.extra_cp) if args.extra_cp else {}
-    jbt_python = str(pathlib.Path(_jbt_home()) / "python")
-    platform_cp: str = args.platform_cp
-    extensions: str = args.extensions
-
-    jars = sorted(pathlib.Path(args.reactor_dir).glob("*.jar"))
-    print(
-        f"el-precompute-corpus: {len(jars)} jar(s), {args.workers} worker(s)",
-        flush=True,
+    logging.basicConfig(
+        level=logging.INFO, format="%(message)s", stream=sys.stdout, force=True
     )
 
-    counts: dict[str, int] = {}
-    corpus_root = pathlib.Path(args.corpus_root)
+    out_dir = pathlib.Path(args.out_dir)
+    extra_cp = load_extra_cp(args.extra_cp) if args.extra_cp else {}
+    jbt_python = str(pathlib.Path(jbt_home()) / "python")
+    jars = sorted(pathlib.Path(args.reactor_dir).glob("*.jar"))
+    logger.info(
+        "el-precompute-corpus: %d jar(s), %d worker(s)", len(jars), args.workers
+    )
 
+    counts: Counter[Status] = Counter()
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         futures = {
             pool.submit(
                 _build_one_app,
                 jar,
-                corpus_root,
+                pathlib.Path(args.corpus_root),
                 out_dir,
                 extra_cp,
                 jbt_python,
-                platform_cp,
-                extensions,
+                args.platform_cp,
+                args.extensions,
             ): jar
             for jar in jars
         }
         for future in as_completed(futures):
-            jar = futures[future]
             status, secs = future.result()
-            counts[status] = counts.get(status, 0) + 1
-            if status not in ("SKIP", "NO_WEB", "NO_SOURCE", "NO_BEANS"):
-                print(f"  {status} {jar.name[:50]} ({secs:.1f}s)", flush=True)
+            counts[status] += 1
+            if status.is_reported:
+                logger.info(
+                    "  %s %s (%.1fs)", status.value, futures[future].name[:50], secs
+                )
 
-    print("Done:", counts, flush=True)
-    if (
-        counts.get("FAIL_BEANS")
-        or counts.get("FAIL_EL")
-        or counts.get("TIMEOUT")
-        or counts.get("FAIL_CP")
-    ):
+    logger.info("Done: %s", {s.value: n for s, n in counts.items()})
+    if any(status.fails_the_run for status in counts):
         sys.exit(1)
 
 

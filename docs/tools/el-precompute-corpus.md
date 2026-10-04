@@ -40,9 +40,11 @@ hand. The tool only checks that each listed directory exists.
 
 - **Several sources.** `WebContent/` and Java `src/` roots are searched across all of them, in the
   order listed.
-- **Several web apps.** If more than one listed source has a `WebContent/WEB-INF/web.xml`, only the
-  first (in listed order, then sorted path) is used; the others are ignored without a warning. Map a
-  JAR to one web app.
+- **One web app.** Of all the sources, exactly one `WebContent/` holding `WEB-INF/web.xml` may
+  exist, because `bean-registry` and `el-precompute` each take a single web root. A JAR is normally
+  one web project plus library or EJB projects, which have no `web.xml`. If more than one is found,
+  including a nested second copy inside one source, the JAR is `MULTIPLE_WEB`: it fails the run, the
+  log names every candidate, and no map is written. Fix the map so the JAR lists sources holding one.
 - **Duplicate rows.** A JAR with more than one row stops the run, naming the JAR.
 - **Rows without a `jar`.** These stop the run too.
 - **Rows without `sources`.** A missing or empty `sources` is read as an empty list.
@@ -71,6 +73,7 @@ bundled in only some apps' `WEB-INF/lib`. Use absolute paths; `~` is not expande
 | `NOT_IN_MAP` | JAR has no row in the map | |
 | `NO_SOURCE` | JAR's row has no sources, or none of its mapped directories exist under `--corpus-root` | |
 | `NO_WEB` | project has no `WebContent/WEB-INF/web.xml` | |
+| `MULTIPLE_WEB` | the JAR's sources hold more than one web app | yes |
 | `NO_BEANS` | `bean-registry` found nothing to register | |
 | `FAIL_BEANS` | `bean-registry` failed | yes |
 | `FAIL_EL` | `el-precompute` failed or wrote an unreadable map | yes |
@@ -78,8 +81,8 @@ bundled in only some apps' `WEB-INF/lib`. Use absolute paths; `~` is not expande
 | `TIMEOUT` | `bean-registry` over 60 s or `el-precompute` over 120 s | yes |
 
 Statuses other than the five quiet ones (`SKIP`, `NOT_IN_MAP`, `NO_SOURCE`, `NO_WEB`, `NO_BEANS`) are
-logged per app; a `Done: {...}` line gives the counts. The exit code is 1 if any status in the last
-four rows occurred.
+logged per app; a `Done: {...}` line gives the counts. The exit code is 1 if any status marked
+"yes" in the last column occurred.
 
 ## Skipping
 
@@ -90,14 +93,16 @@ renamed on `OK`. There is no `--force`; **delete a map to rebuild it**, for exam
 
 ## Warnings
 
-Problems with the map are logged as `WARNING <message>` and never fail the run. They are collected
-per JAR and logged by the main process, so they appear even though the work runs in subprocesses.
+Problems with the map are logged as `WARNING <message>`. Only the last row below fails the run. They
+are collected per JAR and logged by the main process, so they appear even though the work runs in
+subprocesses.
 
 | Warning | Cause |
 |---------|-------|
 | `<jar> is not in the jar-to-source map` | No row for this JAR. Status `NOT_IN_MAP`. |
 | `<jar> has no sources in the jar-to-source map` | The row has no `sources`, or an empty list. Status `NO_SOURCE`. |
 | `<jar>: mapped source '<name>' does not exist under <corpus-root>` | One per missing directory. If other sources do exist, the JAR is still built from those. |
+| `<jar> has N web apps (...); map it to sources holding exactly one` | Status `MULTIPLE_WEB`. This one also fails the run. |
 
 A map that is stale or points at the wrong `--corpus-root` shows up as a warning for every JAR, and
 as a `Done:` line with no `OK`.

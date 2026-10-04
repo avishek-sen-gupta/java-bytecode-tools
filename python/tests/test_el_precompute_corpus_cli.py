@@ -196,3 +196,27 @@ def test_warns_about_jars_missing_from_the_map_and_mapped_directories_that_do_no
         "WARNING empty.jar has no sources in the jar-to-source map",
         "WARNING unmapped.jar is not in the jar-to-source map",
     ]
+
+
+def test_a_jar_mapped_to_two_web_apps_fails_the_run_and_names_both(
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    _app(root, "twin", "src-one")
+    web_inf = root / "corpus" / "src-two" / "WebContent" / "WEB-INF"
+    web_inf.mkdir(parents=True)
+    (web_inf / "web.xml").write_text("<web-app/>")
+    map_file = root / "jar-to-source.jsonl"
+    map_file.write_text(
+        json.dumps({"jar": "twin.jar", "sources": ["src-one", "src-two"]})
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        _run(monkeypatch, root, map_file)
+
+    out = capsys.readouterr().out
+    assert exit_info.value.code == 1
+    assert _done_counts(out) == {"MULTIPLE_WEB": 1}
+    assert "src-one/WebContent" in out and "src-two/WebContent" in out
+    assert not (root / "out").exists()

@@ -153,3 +153,63 @@ def test_build_one_app_combines_webcontent_and_src_roots_across_every_mapped_sou
             jar, corpus, tmp_path / "out", {}, jar_to_source, str(tmp_path)
         ).status
     assert status == Status.OK
+
+
+def _web_root(path):
+    (path / "WebContent" / "WEB-INF").mkdir(parents=True)
+    (path / "WebContent" / "WEB-INF" / "web.xml").write_text("<web-app/>")
+    return path / "WebContent"
+
+
+def _two_web_apps(tmp_path, monkeypatch, first, second):
+    monkeypatch.setenv("JBT_HOME", str(tmp_path))
+    corpus = tmp_path / "corpus"
+    roots = (_web_root(corpus / first), _web_root(corpus / second))
+    ran = MagicMock()
+    with patch("org.mojo.tools.j2ee.el_precompute_corpus.subprocess.run", ran):
+        result = _build_one_app(
+            tmp_path / "widgetapp.jar",
+            corpus,
+            tmp_path / "out",
+            {},
+            {"widgetapp.jar": [first, second]},
+            str(tmp_path),
+        )
+    return result, roots, ran, tmp_path / "out"
+
+
+def test_build_one_app_refuses_sources_that_hold_more_than_one_web_app(
+    tmp_path, monkeypatch
+):
+    """Every mapped source contributes, but only one may be a web app: the
+    tools it drives take a single web root, so any other would be silently
+    dropped."""
+    result, roots, ran, out_dir = _two_web_apps(
+        tmp_path, monkeypatch, "widget-web", "widget-admin"
+    )
+    assert result.status == Status.MULTIPLE_WEB
+    assert result.warnings == (
+        f"widgetapp.jar has 2 web apps ({roots[0]}, {roots[1]}); "
+        "map it to sources holding exactly one",
+    )
+    ran.assert_not_called()
+    assert not out_dir.exists()
+
+
+def test_build_one_app_refuses_one_source_that_holds_two_web_apps(
+    tmp_path, monkeypatch
+):
+    """A nested second copy of a web app inside one source counts as well."""
+    monkeypatch.setenv("JBT_HOME", str(tmp_path))
+    corpus = tmp_path / "corpus"
+    _web_root(corpus / "widget-web")
+    _web_root(corpus / "widget-web" / "backup")
+    result = _build_one_app(
+        tmp_path / "widgetapp.jar",
+        corpus,
+        tmp_path / "out",
+        {},
+        {"widgetapp.jar": ["widget-web"]},
+        str(tmp_path),
+    )
+    assert result.status == Status.MULTIPLE_WEB

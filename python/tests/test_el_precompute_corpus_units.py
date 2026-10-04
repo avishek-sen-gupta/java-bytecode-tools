@@ -39,6 +39,7 @@ def test_status_failures_are_exactly_the_ones_that_fail_the_run():
         Status.FAIL_BEANS,
         Status.FAIL_EL,
         Status.FAIL_CP,
+        Status.MULTIPLE_WEB,
         Status.TIMEOUT,
     }
 

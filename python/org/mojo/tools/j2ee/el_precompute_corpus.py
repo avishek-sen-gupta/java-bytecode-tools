@@ -67,6 +67,7 @@ class Status(Enum):
     NOT_IN_MAP = "NOT_IN_MAP"
     NO_SOURCE = "NO_SOURCE"
     NO_WEB = "NO_WEB"
+    MULTIPLE_WEB = "MULTIPLE_WEB"
     NO_BEANS = "NO_BEANS"
     FAIL_BEANS = "FAIL_BEANS"
     FAIL_EL = "FAIL_EL"
@@ -83,7 +84,13 @@ class Status(Enum):
 
 
 _FAILURES = frozenset(
-    {Status.FAIL_BEANS, Status.FAIL_EL, Status.FAIL_CP, Status.TIMEOUT}
+    {
+        Status.FAIL_BEANS,
+        Status.FAIL_EL,
+        Status.FAIL_CP,
+        Status.MULTIPLE_WEB,
+        Status.TIMEOUT,
+    }
 )
 # NOT_IN_MAP and NO_SOURCE are quiet as statuses because they always carry warnings.
 _QUIET = frozenset(
@@ -211,19 +218,23 @@ def _mapped_projects(
     return [corpus_root / n for n in names if (corpus_root / n).is_dir()], missing
 
 
+def _multiple_web_warning(jar_name: str, roots: tuple[pathlib.Path, ...]) -> str:
+    return (
+        f"{jar_name} has {len(roots)} web apps ({', '.join(map(str, roots))}); "
+        "map it to sources holding exactly one"
+    )
+
+
 def _run_pipeline(
     jar: pathlib.Path,
     projects: list[pathlib.Path],
+    webcontent: pathlib.Path,
     out_file: pathlib.Path,
     extra_cp: dict[str, list[str]],
     jbt_python: str,
     platform_cp: str,
     extensions: str,
 ) -> Status:
-    roots = _webcontent_roots(projects)
-    if not roots:
-        return Status.NO_WEB
-    webcontent = roots[0]
     cp = _classpath(jar, extra_cp.get(jar.name, []), platform_cp)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -291,9 +302,27 @@ def _status_of(
         return Status.NOT_IN_MAP, warnings
     if not projects:
         return Status.NO_SOURCE, warnings
+    roots = _webcontent_roots(projects)
+    match roots:
+        case ():
+            return Status.NO_WEB, warnings
+        case (webcontent,):
+            pass
+        case _:
+            return Status.MULTIPLE_WEB, (
+                *warnings,
+                _multiple_web_warning(jar.name, roots),
+            )
     try:
         status = _run_pipeline(
-            jar, projects, out_file, extra_cp, jbt_python, platform_cp, extensions
+            jar,
+            projects,
+            webcontent,
+            out_file,
+            extra_cp,
+            jbt_python,
+            platform_cp,
+            extensions,
         )
     except subprocess.TimeoutExpired:
         status = Status.TIMEOUT

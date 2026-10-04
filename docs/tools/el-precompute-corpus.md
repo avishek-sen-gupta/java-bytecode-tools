@@ -13,19 +13,44 @@ and writes one JSON EL map per app.
 | Option | Required | Description |
 |--------|----------|-------------|
 | `--reactor-dir <dir>` | yes | Directory of compiled JARs (non-recursive). |
-| `--corpus-root <dir>` | yes | Directory holding the source projects. |
-| `--out-dir <dir>` | yes | Where the maps are written. There is no default. |
+| `--corpus-root <dir>` | yes | Directory holding the source projects. Names in the jar-to-source map are resolved relative to it. |
+| `--jar-to-source-map <file>` | yes | JSONL mapping each reactor JAR to the source projects it was built from. See [The jar-to-source map](#the-jar-to-source-map). |
+| `--out-dir <dir>` | yes | Where the maps are written, as `<jar-stem>.json`. There is no default. |
 | `--extra-cp <file>` | no | JSONL from [`extra-cp`](extra-cp.md). |
 | `--platform-cp <jars>` | no | Colon-separated JARs appended to every app's classpath. See below. |
 | `--extensions <patterns>` | no | Forwarded to `el-precompute`. Default `jsp,jspf,xhtml`. |
 | `--workers <n>` | no | Parallel processes. Default 4. |
 
-## Naming it relies on
+## The jar-to-source map
 
-Reactor JARs are named `<project>-<hash>_masked--<module>-1.0.jar`. The source project is the first
-directory in `--corpus-root`, in sorted order, named `<project>@<hash>_masked*`; the map is
-`<out-dir>/<project>@<hash>_masked.json`. The web app is the first `WebContent/` under it that
-contains `WEB-INF/web.xml`.
+How a reactor JAR's filename relates to its source project is a fact about your build, so the tool
+does not guess it. You supply it as a JSONL file with one row per JAR:
+
+```json
+{"jar": "orders-web.jar", "sources": ["orders-web", "orders-common"]}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `jar` | The reactor JAR's filename, exactly as in `--reactor-dir`. |
+| `sources` | Names of directories directly under `--corpus-root` that were compiled into it. A JAR built from several projects lists them all. |
+
+Generate it however your layout allows — from a build manifest, from a naming convention, or by
+hand. The tool only checks that each listed directory exists.
+
+- **Several sources.** `WebContent/` and Java `src/` roots are searched across all of them, in the
+  order listed.
+- **Several web apps.** If more than one listed source has a `WebContent/WEB-INF/web.xml`, only the
+  first (in listed order, then sorted path) is used; the others are ignored without a warning. Map a
+  JAR to one web app.
+- **Duplicate rows.** If a JAR has more than one row, the last one wins.
+- **Malformed rows.** A row without `jar` or `sources` stops the run with a `KeyError`.
+
+JARs that are not web apps — EJB or library JARs in the same reactor — need no row. They come out as
+`NO_SOURCE`.
+
+The map is a one-off input, not derived from the JAR: change it and delete the affected maps to
+rebuild them (see [Skipping](#skipping)).
 
 ## `--platform-cp`: the application server's own JARs are required
 
@@ -41,7 +66,7 @@ bundled in only some apps' `WEB-INF/lib`. Use absolute paths; `~` is not expande
 |--------|---------|---------------|
 | `OK` | map written | |
 | `SKIP` | map already exists | |
-| `NO_SOURCE` | no project directory for this JAR | |
+| `NO_SOURCE` | JAR absent from the map, or none of its mapped directories exist under `--corpus-root` | |
 | `NO_WEB` | project has no `WebContent/WEB-INF/web.xml` | |
 | `NO_BEANS` | `bean-registry` found nothing to register | |
 | `FAIL_BEANS` | `bean-registry` failed | yes |
@@ -58,4 +83,11 @@ occurred.
 Like [`buildcg-corpus`](buildcg-corpus.md#skipping-and-when-to-use---force), an existing map is
 skipped, and a map is only left in place when the run succeeded: it is written as `.partial` and
 renamed on `OK`. There is no `--force`; **delete a map to rebuild it**, for example after changing
-`extra-cp` or `--platform-cp`.
+`extra-cp`, `--platform-cp` or the jar-to-source map.
+
+## Reading `NO_SOURCE` with care
+
+`NO_SOURCE` is quiet and does not fail the run, because a reactor legitimately holds JARs that are
+not web apps. It therefore cannot tell "this JAR has no web app" from "the map is wrong". If every
+JAR comes out `NO_SOURCE`, check the map and `--corpus-root`: the `Done: {...}` line is where it
+shows. A mapped directory that does not exist is counted the same way as a JAR missing from the map.

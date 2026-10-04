@@ -236,6 +236,9 @@ BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
 | Tool | Docs |
 |---|---|
 | `bean-registry`, `parse-faces-config`, `parse-spring-beans`, `jspmap`, and more | [docs/tools/jspmap.md](docs/tools/jspmap.md) |
+| `extra-cp` (cross-module classpath) | [docs/tools/extra-cp.md](docs/tools/extra-cp.md) |
+| `buildcg-corpus` (call graph per reactor JAR) | [docs/tools/buildcg-corpus.md](docs/tools/buildcg-corpus.md) |
+| `el-precompute-corpus` (EL map per web app) | [docs/tools/el-precompute-corpus.md](docs/tools/el-precompute-corpus.md) |
 
 Full pipeline guide: [docs/j2ee-pipeline.md](docs/j2ee-pipeline.md)
 

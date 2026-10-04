@@ -197,6 +197,9 @@ flowchart LR
 | Tool | Documentation |
 |---|---|
 | `bean-registry`, `parse-faces-config`, `parse-jsf-navigation`, `parse-spring-beans`, `extract-http-invokers`, `parse-remoting-config`, `bridge-cross-war`, `scan-getbean`, `merge-beans`, `parse-web-xml`, `jspmap` | [tools/jspmap.md](tools/jspmap.md) |
+| `extra-cp` | [tools/extra-cp.md](tools/extra-cp.md) |
+| `buildcg-corpus` | [tools/buildcg-corpus.md](tools/buildcg-corpus.md) |
+| `el-precompute-corpus` | [tools/el-precompute-corpus.md](tools/el-precompute-corpus.md) |
 
 ### Other
 

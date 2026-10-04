@@ -6,34 +6,22 @@ project path, and runs bean-registry + el-precompute for each web app.
 Usage:
     el-precompute-corpus \\
         --reactor-dir build/jars \\
-        --corpus-root ~/code/corpus/java \\
-        --extra-cp output/out-corpus-java-cg/extra-cp.jsonl \\
-        --platform-cp "was85/plugins/com.ibm.ws.jsf.jar:\\
-was85/plugins/javax.j2ee.jsf.jar:\\
-was85/plugins/javax.j2ee.servlet.jar:\\
-was85/plugins/com.ibm.ws.portletcontainer.jar:\\
-was85/plugins/javax.j2ee.ejb.jar:\\
-~/.m2/repository/org/primefaces/primefaces/6.0/primefaces-6.0.jar:\\
-~/.m2/repository/log4j/log4j/1.2.17/log4j-1.2.17.jar:\\
-<corpus>/some-app-.../WebContent/WEB-INF/lib/SomeComponent.jar" \\
-        --out-dir output/out-el-maps
+        --corpus-root /path/to/corpus \\
+        --extra-cp extra-cp.jsonl \\
+        --platform-cp /path/to/servlet-api.jar:/path/to/jsf-api.jar \\
+        --out-dir output/el-maps
 
-The --platform-cp flag appends JARs required for bean class loading that are
-server-provided or bundled in other apps but not in every WAR's WEB-INF/lib:
+Reactor JARs are named <project>-<hash>_masked--<module>-1.0.jar, and the source
+project is the corpus directory named <project>@<hash>_masked.
 
-  WAS server-provided (was85/plugins/):
-    com.ibm.ws.jsf.jar, javax.j2ee.jsf.jar  — JSF 2.x API (javax.faces.*)
-    javax.j2ee.servlet.jar                  — Servlet API
-    com.ibm.ws.portletcontainer.jar         — Portlet container
-    javax.j2ee.ejb.jar                      — EJB 2.x API (javax.ejb.CreateException etc.)
-
-  Maven Central (via cp-oss.txt / third-party-pom.xml):
-    org.primefaces:primefaces:6.0           — PrimeFaces JSF components (PageEvent etc.)
-    log4j:log4j:1.2.17                      — Log4j 1.x (org.apache.log4j.Logger)
-
-  Corpus-bundled (any app's WEB-INF/lib):
-    a corpus-specific shared component jar — same reasoning: not every WAR
-    bundles it directly, but any copy on the classpath works for class loading.
+--platform-cp is required for any app that uses server-provided APIs. Bean classes
+are loaded to read their properties, and loading fails without the JARs their
+signatures mention. You will need the application server's own API JARs — for
+WebSphere Application Server, those under its plugins/ directory (JSF, Servlet,
+Portlet container, EJB). Add any third-party JARs the beans use that not every
+WAR bundles (a UI component library, a logging library), and any shared component
+JAR bundled in only some apps' WEB-INF/lib. Give absolute paths: the shell does not
+expand ~ inside quotes.
 """
 
 import argparse
@@ -55,17 +43,16 @@ from org.mojo.tools.j2ee.buildcg_corpus import (
 PARTIAL_SUFFIX = ".partial"
 WORKERS = 4
 
-# JAR stem pattern: strip --ModuleName-1.0 suffix
+# strip the --<module>-1.0 suffix
 _MODULE_SUFFIX_RE = re.compile(r"--[^-].+-1\.0$")
-# Replace trailing -<hash>_masked with @<hash>_masked
+# turn the trailing -<hash>_masked into @<hash>_masked
 _HASH_RE = re.compile(r"-([a-f0-9]{11,}_masked)$")
 
 
 def _source_slug(jar: pathlib.Path) -> str:
-    """Derive the source project directory name from a reactor JAR filename.
+    """Source project directory name for a reactor JAR filename.
 
-    'someapp-Prod-abc123_masked--Module-1.0.jar' ->
-    'someapp-Prod@abc123_masked'
+    'project-abc123def456_masked--module-1.0.jar' -> 'project@abc123def456_masked'
     """
     stem = _MODULE_SUFFIX_RE.sub("", jar.stem)
     return _HASH_RE.sub(r"@\1", stem)
@@ -213,7 +200,7 @@ def main() -> None:
         "--platform-cp",
         metavar="JARS",
         default="",
-        help="Colon-separated platform JARs (e.g. WAS JSF API) appended to every app classpath.",
+        help="Colon-separated platform JARs (e.g. the application server's JSF API) appended to every app classpath.",
     )
     parser.add_argument("--workers", type=int, default=WORKERS)
     parser.add_argument(

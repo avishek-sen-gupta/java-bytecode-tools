@@ -11,6 +11,7 @@ from org.mojo.tools.j2ee.el_precompute_corpus import (
     _classpath,
     _no_bean_loaded,
     _webcontent_roots,
+    load_jar_to_source,
 )
 
 
@@ -88,3 +89,49 @@ def test_el_precompute_that_outlives_its_timeout_is_a_timeout_and_leaves_no_map(
     )
 
     assert (status, list((tmp_path / "out").iterdir())) == (Status.TIMEOUT, [])
+
+
+def _map_file(tmp_path: Path, *rows: str) -> str:
+    path = tmp_path / "jar-to-source.jsonl"
+    path.write_text("\n".join(rows) + "\n")
+    return str(path)
+
+
+def test_load_jar_to_source_maps_each_jar_to_its_sources_ignoring_blank_lines(
+    tmp_path: Path,
+):
+    path = _map_file(
+        tmp_path,
+        '{"jar": "a.jar", "sources": ["one", "two"]}',
+        "",
+        '{"jar": "b.jar", "sources": ["three"]}',
+    )
+    assert load_jar_to_source(path) == {"a.jar": ["one", "two"], "b.jar": ["three"]}
+
+
+def test_load_jar_to_source_keeps_a_row_with_no_sources_as_an_empty_list(
+    tmp_path: Path,
+):
+    path = _map_file(tmp_path, '{"jar": "a.jar"}', '{"jar": "b.jar", "sources": []}')
+    assert load_jar_to_source(path) == {"a.jar": [], "b.jar": []}
+
+
+def test_load_jar_to_source_refuses_a_jar_that_has_more_than_one_row(tmp_path: Path):
+    path = _map_file(
+        tmp_path,
+        '{"jar": "a.jar", "sources": ["one"]}',
+        '{"jar": "b.jar", "sources": ["two"]}',
+        '{"jar": "a.jar", "sources": ["three"]}',
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        load_jar_to_source(path)
+    assert "a.jar" in str(exit_info.value.code) and "b.jar" not in str(
+        exit_info.value.code
+    )
+
+
+def test_load_jar_to_source_refuses_a_row_without_a_jar(tmp_path: Path):
+    path = _map_file(tmp_path, '{"sources": ["one"]}')
+    with pytest.raises(SystemExit) as exit_info:
+        load_jar_to_source(path)
+    assert "jar" in str(exit_info.value.code)

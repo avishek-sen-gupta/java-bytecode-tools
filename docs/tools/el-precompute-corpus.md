@@ -43,8 +43,9 @@ hand. The tool only checks that each listed directory exists.
 - **Several web apps.** If more than one listed source has a `WebContent/WEB-INF/web.xml`, only the
   first (in listed order, then sorted path) is used; the others are ignored without a warning. Map a
   JAR to one web app.
-- **Duplicate rows.** If a JAR has more than one row, the last one wins.
-- **Malformed rows.** A row without `jar` or `sources` stops the run with a `KeyError`.
+- **Duplicate rows.** A JAR with more than one row stops the run, naming the JAR.
+- **Rows without a `jar`.** These stop the run too.
+- **Rows without `sources`.** A missing or empty `sources` is read as an empty list.
 
 JARs that are not web apps — EJB or library JARs in the same reactor — need no row. They come out as
 `NO_SOURCE`.

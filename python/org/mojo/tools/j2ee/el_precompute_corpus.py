@@ -89,10 +89,21 @@ _QUIET = frozenset({Status.SKIP, Status.NO_WEB, Status.NO_SOURCE, Status.NO_BEAN
 def load_jar_to_source(path: str) -> dict[str, list[str]]:
     """Jar-to-source mapping as {reactor JAR filename: [corpus_root
     subdirectory name, ...]} -- a JAR may be built from more than one source
-    project, one row per JAR: {"jar": ..., "sources": [...]}."""
+    project, one row per JAR: {"jar": ..., "sources": [...]}. A row without
+    sources maps to an empty list. A row without a jar, or a second row for a
+    jar, is an error: the map would otherwise silently mean something other
+    than what it says."""
     with open(path) as f:
         rows = [json.loads(line) for line in f if line.strip()]
-    return {row["jar"]: row["sources"] for row in rows}
+    nameless = [row for row in rows if "jar" not in row]
+    if nameless:
+        sys.exit(f"jar-to-source map: row without a 'jar' field: {nameless[0]}")
+    duplicated = sorted(
+        jar for jar, n in Counter(row["jar"] for row in rows).items() if n > 1
+    )
+    if duplicated:
+        sys.exit(f"jar-to-source map: more than one row for: {', '.join(duplicated)}")
+    return {row["jar"]: row.get("sources", []) for row in rows}
 
 
 def _webcontent_roots(

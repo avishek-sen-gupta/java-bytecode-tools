@@ -7,12 +7,19 @@ Usage:
     el-precompute-corpus \\
         --reactor-dir build/jars \\
         --corpus-root /path/to/corpus \\
+        --jar-to-source-map jar-to-source.jsonl \\
         --extra-cp extra-cp.jsonl \\
         --platform-cp /path/to/servlet-api.jar:/path/to/jsf-api.jar \\
         --out-dir output/el-maps
 
-Reactor JARs are named <project>-<hash>_masked--<module>-1.0.jar, and the source
-project is the corpus directory named <project>@<hash>_masked.
+--jar-to-source-map is a JSONL file, one row per reactor JAR, mapping it to
+every corpus_root subdirectory that contributed to it (a JAR may be built
+from more than one source project):
+    {"jar": "<reactor JAR filename>", "sources": ["<corpus_root subdirectory name>", ...]}
+How a reactor JAR's filename relates to its source project directory names
+is a fact about your build's own layout and naming conventions, not
+something el-precompute-corpus can assume or derive — compute the mapping
+however your build does, and pass it in.
 
 --platform-cp is required for any app that uses server-provided APIs. Bean classes
 are loaded to read their properties, and loading fails without the JARs their
@@ -29,12 +36,12 @@ import json
 import logging
 import os
 import pathlib
-import re
 import subprocess
 import sys
 import tempfile
 import time
 from collections import Counter
+from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from enum import Enum
 
@@ -51,11 +58,6 @@ _EL_JAVA_OPTS = (
     "-Xss4m -Xmx4g "
     f"-Dlog4jpath={pathlib.Path(tempfile.gettempdir()) / 'el-precompute-logs'}"
 )
-
-# strip the --<module>-1.0 suffix
-_MODULE_SUFFIX_RE = re.compile(r"--[^-].+-1\.0$")
-# turn the trailing -<hash>_masked into @<hash>_masked
-_HASH_RE = re.compile(r"-([a-f0-9]{11,}_masked)$")
 
 
 class Status(Enum):
@@ -84,29 +86,35 @@ _FAILURES = frozenset(
 _QUIET = frozenset({Status.SKIP, Status.NO_WEB, Status.NO_SOURCE, Status.NO_BEANS})
 
 
-def _source_slug(jar: pathlib.Path) -> str:
-    """Source project directory name for a reactor JAR filename.
+def load_jar_to_source(path: str) -> dict[str, list[str]]:
+    """Jar-to-source mapping as {reactor JAR filename: [corpus_root
+    subdirectory name, ...]} -- a JAR may be built from more than one source
+    project, one row per JAR: {"jar": ..., "sources": [...]}."""
+    with open(path) as f:
+        rows = [json.loads(line) for line in f if line.strip()]
+    return {row["jar"]: row["sources"] for row in rows}
 
-    'project-abc123def456_masked--module-1.0.jar' -> 'project@abc123def456_masked'
-    """
-    stem = _MODULE_SUFFIX_RE.sub("", jar.stem)
-    return _HASH_RE.sub(r"@\1", stem)
 
-
-def _webcontent_roots(source_project: pathlib.Path) -> tuple[pathlib.Path, ...]:
-    """Every WebContent/ subtree that contains WEB-INF/web.xml."""
+def _webcontent_roots(
+    source_projects: Sequence[pathlib.Path],
+) -> tuple[pathlib.Path, ...]:
+    """Every WebContent/ subtree with a web.xml, across all of this JAR's
+    mapped source projects."""
     return tuple(
         wc
-        for wc in sorted(source_project.rglob("WebContent"))
+        for project in source_projects
+        for wc in sorted(project.rglob("WebContent"))
         if (wc / "WEB-INF" / "web.xml").exists()
     )
 
 
-def _find_src_roots(source_project: pathlib.Path) -> list[str]:
-    """Every Java source root directory under the source project."""
+def _find_src_roots(source_projects: Sequence[pathlib.Path]) -> list[str]:
+    """Every Java source root directory across all of this JAR's mapped
+    source projects."""
     return [
         str(p)
-        for p in sorted(source_project.rglob("src"))
+        for project in source_projects
+        for p in sorted(project.rglob("src"))
         if p.is_dir() and any(p.rglob("*.java"))
     ]
 
@@ -161,17 +169,23 @@ def _status_of(
     corpus_root: pathlib.Path,
     out_dir: pathlib.Path,
     extra_cp: dict[str, list[str]],
+    jar_to_source: dict[str, list[str]],
     jbt_python: str,
     platform_cp: str,
     extensions: str,
 ) -> Status:
-    out_file = out_dir / f"{_source_slug(jar)}.json"
+    out_file = out_dir / f"{jar.stem}.json"
     if out_file.exists():
         return Status.SKIP
-    projects = sorted(corpus_root.glob(_source_slug(jar) + "*"))
+    source_names = jar_to_source.get(jar.name)
+    if not source_names:
+        return Status.NO_SOURCE
+    projects = [
+        corpus_root / name for name in source_names if (corpus_root / name).is_dir()
+    ]
     if not projects:
         return Status.NO_SOURCE
-    roots = _webcontent_roots(projects[0])
+    roots = _webcontent_roots(projects)
     if not roots:
         return Status.NO_WEB
     webcontent = roots[0]
@@ -184,7 +198,7 @@ def _status_of(
                 jbt_python,
                 webcontent / "WEB-INF" / "web.xml",
                 beans_path,
-                _find_src_roots(projects[0]),
+                _find_src_roots(projects),
             ),
             capture_output=True,
             timeout=BEAN_REGISTRY_TIMEOUT_S,
@@ -229,6 +243,7 @@ def _build_one_app(
     corpus_root: pathlib.Path,
     out_dir: pathlib.Path,
     extra_cp: dict[str, list[str]],
+    jar_to_source: dict[str, list[str]],
     jbt_python: str,
     platform_cp: str = "",
     extensions: str = DEFAULT_EXTENSIONS,
@@ -236,7 +251,14 @@ def _build_one_app(
     started = time.monotonic()
     try:
         status = _status_of(
-            jar, corpus_root, out_dir, extra_cp, jbt_python, platform_cp, extensions
+            jar,
+            corpus_root,
+            out_dir,
+            extra_cp,
+            jar_to_source,
+            jbt_python,
+            platform_cp,
+            extensions,
         )
     except subprocess.TimeoutExpired:
         status = Status.TIMEOUT
@@ -247,6 +269,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reactor-dir", required=True, metavar="DIR")
     parser.add_argument("--corpus-root", required=True, metavar="DIR")
+    parser.add_argument(
+        "--jar-to-source-map",
+        required=True,
+        metavar="FILE",
+        help="JSONL file mapping each reactor JAR to every corpus_root subdirectory "
+        'that contributed to it (one row per JAR: {"jar": "<filename>", '
+        '"sources": ["<subdirectory name>", ...]}).',
+    )
     parser.add_argument("--extra-cp", metavar="FILE", default="")
     parser.add_argument(
         "--extensions",
@@ -275,6 +305,7 @@ def main() -> None:
 
     out_dir = pathlib.Path(args.out_dir)
     extra_cp = load_extra_cp(args.extra_cp) if args.extra_cp else {}
+    jar_to_source = load_jar_to_source(args.jar_to_source_map)
     jbt_python = str(pathlib.Path(jbt_home()) / "python")
     jars = sorted(pathlib.Path(args.reactor_dir).glob("*.jar"))
     logger.info(
@@ -290,6 +321,7 @@ def main() -> None:
                 pathlib.Path(args.corpus_root),
                 out_dir,
                 extra_cp,
+                jar_to_source,
                 jbt_python,
                 args.platform_cp,
                 args.extensions,

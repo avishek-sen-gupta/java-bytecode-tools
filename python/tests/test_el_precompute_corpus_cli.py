@@ -33,8 +33,6 @@ printf '{"cp": "%s", "extensions": "%s", "metadata": {"bean_count": 1, "bean_loa
   "$cp" "$extensions" > "$out"
 """
 
-_HASH = "a" * 12
-
 
 def _executable(path: Path, body: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -42,10 +40,15 @@ def _executable(path: Path, body: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
 
 
-def _app(root: Path, project: str, web_xml: str = "<web-app/>") -> None:
+# Jar filenames and their source directory names are deliberately unrelated
+# strings (no shared prefix, hash, or suffix) -- el-precompute-corpus must
+# resolve one to the other purely via the supplied map, never by pattern.
+def _app(
+    root: Path, jar_name: str, source_dir: str, web_xml: str = "<web-app/>"
+) -> None:
     (root / "reactor").mkdir(exist_ok=True)
-    (root / "reactor" / f"{project}-{_HASH}_masked--mod-1.0.jar").write_bytes(b"")
-    web_inf = root / "corpus" / f"{project}@{_HASH}_masked" / "WebContent" / "WEB-INF"
+    (root / "reactor" / f"{jar_name}.jar").write_bytes(b"")
+    web_inf = root / "corpus" / source_dir / "WebContent" / "WEB-INF"
     web_inf.mkdir(parents=True)
     (web_inf / "web.xml").write_text(web_xml)
 
@@ -59,13 +62,28 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def _run(monkeypatch: pytest.MonkeyPatch, root: Path, *args: str) -> None:
+def _write_jar_to_source_map(root: Path, mapping: dict[str, str]) -> Path:
+    path = root / "jar-to-source.jsonl"
+    path.write_text(
+        "\n".join(
+            json.dumps({"jar": f"{jar}.jar", "sources": [source]})
+            for jar, source in mapping.items()
+        )
+    )
+    return path
+
+
+def _run(
+    monkeypatch: pytest.MonkeyPatch, root: Path, jar_to_source_map: Path, *args: str
+) -> None:
     argv = [
         "el-precompute-corpus",
         "--reactor-dir",
         str(root / "reactor"),
         "--corpus-root",
         str(root / "corpus"),
+        "--jar-to-source-map",
+        str(jar_to_source_map),
         "--out-dir",
         str(root / "out"),
         "--workers",
@@ -81,8 +99,8 @@ def _done_counts(output: str) -> dict[str, int]:
     return ast.literal_eval(line.removeprefix("Done: "))
 
 
-def _map(root: Path, project: str) -> Path:
-    return root / "out" / f"{project}@{_HASH}_masked.json"
+def _map(root: Path, jar_name: str) -> Path:
+    return root / "out" / f"{jar_name}.json"
 
 
 def test_writes_one_map_per_web_app_and_skips_apps_with_nothing_to_map(
@@ -90,16 +108,19 @@ def test_writes_one_map_per_web_app_and_skips_apps_with_nothing_to_map(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ):
-    _app(root, "good")
-    _app(root, "nobeans", "<web-app>NOBEANS</web-app>")
-    (root / "reactor" / f"nosource-{_HASH}_masked--mod-1.0.jar").write_bytes(b"")
+    _app(root, "good", "src-for-good")
+    _app(root, "nobeans", "src-for-nobeans", "<web-app>NOBEANS</web-app>")
+    (root / "reactor" / "nosource.jar").write_bytes(b"")
+    jar_to_source_map = _write_jar_to_source_map(
+        root, {"good": "src-for-good", "nobeans": "src-for-nobeans"}
+    )
     extra_cp = root / "extra-cp.jsonl"
-    good_jar = f"good-{_HASH}_masked--mod-1.0.jar"
-    extra_cp.write_text(json.dumps({"jar": good_jar, "extra_jars": ["/x/a.jar"]}))
+    extra_cp.write_text(json.dumps({"jar": "good.jar", "extra_jars": ["/x/a.jar"]}))
 
     _run(
         monkeypatch,
         root,
+        jar_to_source_map,
         "--extra-cp",
         str(extra_cp),
         "--platform-cp",
@@ -110,7 +131,7 @@ def test_writes_one_map_per_web_app_and_skips_apps_with_nothing_to_map(
 
     written = json.loads(_map(root, "good").read_text())
     assert (written["cp"], written["extensions"]) == (
-        f"{root}/reactor/{good_jar}:/x/a.jar:/p/servlet.jar:/p/jsf.jar",
+        f"{root}/reactor/good.jar:/x/a.jar:/p/servlet.jar:/p/jsf.jar",
         "xhtml",
     )
     assert [p.name for p in (root / "out").iterdir()] == [_map(root, "good").name]
@@ -126,18 +147,20 @@ def test_rerun_skips_apps_whose_map_exists(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ):
-    _app(root, "good")
-    _run(monkeypatch, root)
+    _app(root, "good", "src-for-good")
+    jar_to_source_map = _write_jar_to_source_map(root, {"good": "src-for-good"})
+    _run(monkeypatch, root, jar_to_source_map)
     capsys.readouterr()
-    _run(monkeypatch, root)
+    _run(monkeypatch, root, jar_to_source_map)
     assert _done_counts(capsys.readouterr().out) == {"SKIP": 1}
 
 
 def test_bean_registry_failure_exits_nonzero_and_writes_no_map(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    _app(root, "broken", "<web-app>BADBEANS</web-app>")
+    _app(root, "broken", "src-for-broken", "<web-app>BADBEANS</web-app>")
+    jar_to_source_map = _write_jar_to_source_map(root, {"broken": "src-for-broken"})
     with pytest.raises(SystemExit) as exit_info:
-        _run(monkeypatch, root)
+        _run(monkeypatch, root, jar_to_source_map)
     assert exit_info.value.code == 1
     assert not (root / "out").exists() or list((root / "out").iterdir()) == []

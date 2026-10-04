@@ -50,11 +50,11 @@ def test_webcontent_roots_lists_every_webcontent_with_a_web_xml_in_sorted_order(
         web_inf.mkdir(parents=True)
         if has_web_xml:
             (web_inf / "web.xml").write_text("<web-app/>")
-    assert _webcontent_roots(tmp_path) == (
+    assert _webcontent_roots([tmp_path]) == (
         tmp_path / "a" / "WebContent",
         tmp_path / "b" / "WebContent",
     )
-    assert _webcontent_roots(tmp_path / "nowhere") == ()
+    assert _webcontent_roots([tmp_path / "nowhere"]) == ()
 
 
 def test_el_precompute_that_outlives_its_timeout_is_a_timeout_and_leaves_no_map(
@@ -73,13 +73,18 @@ def test_el_precompute_that_outlives_its_timeout_is_a_timeout_and_leaves_no_map(
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("JBT_HOME", str(jbt))
     monkeypatch.setattr(el, "EL_TIMEOUT_S", 0.3)
-    web_inf = tmp_path / "corpus" / "app@aaaaaaaaaaaa_masked" / "WebContent" / "WEB-INF"
+    web_inf = tmp_path / "corpus" / "src-for-app" / "WebContent" / "WEB-INF"
     web_inf.mkdir(parents=True)
     (web_inf / "web.xml").write_text("<web-app/>")
-    jar = tmp_path / "app-aaaaaaaaaaaa_masked--mod-1.0.jar"
+    jar = tmp_path / "app.jar"
 
     status, _ = el._build_one_app(
-        jar, tmp_path / "corpus", tmp_path / "out", {}, str(jbt / "python")
+        jar,
+        tmp_path / "corpus",
+        tmp_path / "out",
+        {},
+        {"app.jar": ["src-for-app"]},
+        str(jbt / "python"),
     )
 
     assert (status, list((tmp_path / "out").iterdir())) == (Status.TIMEOUT, [])

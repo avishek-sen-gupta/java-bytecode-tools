@@ -19,6 +19,7 @@ and writes one JSON EL map per app.
 | `--extra-cp <file>` | no | JSONL from [`extra-cp`](extra-cp.md). |
 | `--platform-cp <jars>` | no | Colon-separated JARs appended to every app's classpath. See below. |
 | `--extensions <patterns>` | no | Forwarded to `el-precompute`. Default `jsp,jspf,xhtml`. |
+| `--force` | no | Rebuild every web app's map even if its output exists. |
 | `--workers <n>` | no | Parallel processes. Default 4. |
 
 ## The jar-to-source map
@@ -88,8 +89,13 @@ logged per app; a `Done: {...}` line gives the counts. The exit code is 1 if any
 
 Like [`buildcg-corpus`](buildcg-corpus.md#skipping-and-when-to-use---force), an existing map is
 skipped, and a map is only left in place when the run succeeded: it is written as `.partial` and
-renamed on `OK`. There is no `--force`; **delete a map to rebuild it**, for example after changing
-`extra-cp`, `--platform-cp` or the jar-to-source map.
+renamed on `OK`. A skip does not notice that its inputs changed, so pass `--force` to rebuild every
+map after changing `extra-cp`, `--platform-cp` or the jar-to-source map; deleting one map rebuilds
+just that app.
+
+`--force` replaces an existing map only when the new run succeeds. If the forced run fails, the old
+map stays in place, as in `buildcg-corpus`, so a failure is reported in the run's exit code, not by a
+missing file.
 
 ## Warnings
 

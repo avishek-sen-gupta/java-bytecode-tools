@@ -220,3 +220,19 @@ def test_a_jar_mapped_to_two_web_apps_fails_the_run_and_names_both(
     assert _done_counts(out) == {"MULTIPLE_WEB": 1}
     assert "src-one/WebContent" in out and "src-two/WebContent" in out
     assert not (root / "out").exists()
+
+
+def test_force_rebuilds_maps_that_already_exist(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _app(root, "good", "src-for-good")
+    map_file = _write_jar_to_source_map(root, {"good": "src-for-good"})
+    _run(monkeypatch, root, map_file)
+    extra_cp = root / "extra-cp.jsonl"
+    extra_cp.write_text(json.dumps({"jar": "good.jar", "extra_jars": ["/x/a.jar"]}))
+
+    _run(monkeypatch, root, map_file, "--extra-cp", str(extra_cp))
+    assert "/x/a.jar" not in _map(root, "good").read_text()
+
+    _run(monkeypatch, root, map_file, "--extra-cp", str(extra_cp), "--force")
+    assert "/x/a.jar" in _map(root, "good").read_text()

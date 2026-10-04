@@ -213,3 +213,31 @@ def test_build_one_app_refuses_one_source_that_holds_two_web_apps(
         str(tmp_path),
     )
     assert result.status == Status.MULTIPLE_WEB
+
+
+def _build_again(tmp_path, monkeypatch, el_output: str, force: bool):
+    monkeypatch.setenv("JBT_HOME", str(tmp_path))
+    jar, corpus, out_dir, jar_to_source = _web_app(tmp_path)
+    out_dir.mkdir()
+    (out_dir / "widgetapp.json").write_text("old map")
+    with patch(
+        "org.mojo.tools.j2ee.el_precompute_corpus.subprocess.run",
+        _fake_pipeline(el_output),
+    ):
+        result = _build_one_app(
+            jar, corpus, out_dir, {}, jar_to_source, str(tmp_path), force=force
+        )
+    return result.status, (out_dir / "widgetapp.json").read_text()
+
+
+def test_build_one_app_skips_an_existing_map_unless_forced(tmp_path, monkeypatch):
+    fresh = '{"metadata": {"bean_count": 1, "bean_load_failures": 0}}'
+    assert _build_again(tmp_path, monkeypatch, fresh, force=False) == (
+        Status.SKIP,
+        "old map",
+    )
+
+
+def test_build_one_app_forced_rebuilds_over_an_existing_map(tmp_path, monkeypatch):
+    fresh = '{"metadata": {"bean_count": 1, "bean_load_failures": 0}}'
+    assert _build_again(tmp_path, monkeypatch, fresh, force=True) == (Status.OK, fresh)

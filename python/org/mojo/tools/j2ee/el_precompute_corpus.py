@@ -293,9 +293,10 @@ def _status_of(
     jbt_python: str,
     platform_cp: str,
     extensions: str,
+    force: bool,
 ) -> tuple[Status, tuple[str, ...]]:
     out_file = out_dir / f"{jar.stem}.json"
-    if out_file.exists():
+    if out_file.exists() and not force:
         return Status.SKIP, ()
     projects, warnings = _mapped_projects(jar.name, corpus_root, jar_to_source)
     if jar.name not in jar_to_source:
@@ -338,6 +339,7 @@ def _build_one_app(
     jbt_python: str,
     platform_cp: str = "",
     extensions: str = DEFAULT_EXTENSIONS,
+    force: bool = False,
 ) -> AppResult:
     started = time.monotonic()
     status, warnings = _status_of(
@@ -349,6 +351,7 @@ def _build_one_app(
         jbt_python,
         platform_cp,
         extensions,
+        force,
     )
     return AppResult(status, time.monotonic() - started, warnings)
 
@@ -378,6 +381,11 @@ def main() -> None:
         metavar="JARS",
         default="",
         help="Colon-separated platform JARs (e.g. the application server's JSF API) appended to every app classpath.",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Rebuild every web app's EL map even if its output already exists.",
     )
     parser.add_argument("--workers", type=int, default=WORKERS)
     parser.add_argument(
@@ -413,6 +421,7 @@ def main() -> None:
                 jbt_python,
                 args.platform_cp,
                 args.extensions,
+                args.force,
             ): jar
             for jar in jars
         }

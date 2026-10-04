@@ -296,7 +296,9 @@ def _status_of(
     force: bool,
 ) -> tuple[Status, tuple[str, ...]]:
     out_file = out_dir / f"{jar.stem}.json"
-    if out_file.exists() and not force:
+    if force:
+        out_file.unlink(missing_ok=True)
+    if out_file.exists():
         return Status.SKIP, ()
     projects, warnings = _mapped_projects(jar.name, corpus_root, jar_to_source)
     if jar.name not in jar_to_source:
@@ -385,7 +387,7 @@ def main() -> None:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Rebuild every web app's EL map even if its output already exists.",
+        help="Delete every existing EL map and rebuild it; a failed app is left with no map.",
     )
     parser.add_argument("--workers", type=int, default=WORKERS)
     parser.add_argument(

@@ -192,7 +192,7 @@ fileignoreconfig:
   - filename: docs/superpowers/plans/2026-09-30-ddg-slice-value-flow.md
     checksum: 24cf5494f8f544c8e5df5f04ef0a9e9d38f1f8bab3e0a8554bd26b851fa3f55f
   - filename: python/tests/test_el_precompute_corpus.py
-    checksum: 5019fd3d427f126222dc074ada4bb94a9b18535a5a353956250b955e1f4a2bd6
+    checksum: 6cba3df248ab4873a81d8eaa258cba6a4564fb3b32790edaf50f35ef5705c3e0
   - filename: python/tests/test_el_precompute_corpus_units.py
     checksum: 24413c96c71009888c69c95a4bd22043ee4321076dd585df6d13871182991c44
   - filename: python/tests/test_buildcg_corpus_cli.py

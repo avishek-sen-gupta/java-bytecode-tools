@@ -19,7 +19,7 @@ and writes one JSON EL map per app.
 | `--extra-cp <file>` | no | JSONL from [`extra-cp`](extra-cp.md). |
 | `--platform-cp <jars>` | no | Colon-separated JARs appended to every app's classpath. See below. |
 | `--extensions <patterns>` | no | Forwarded to `el-precompute`. Default `jsp,jspf,xhtml`. |
-| `--force` | no | Rebuild every web app's map even if its output exists. |
+| `--force` | no | Delete every existing map and rebuild it. A failed app is left with no map. |
 | `--workers <n>` | no | Parallel processes. Default 4. |
 
 ## The jar-to-source map
@@ -93,9 +93,8 @@ renamed on `OK`. A skip does not notice that its inputs changed, so pass `--forc
 map after changing `extra-cp`, `--platform-cp` or the jar-to-source map; deleting one map rebuilds
 just that app.
 
-`--force` replaces an existing map only when the new run succeeds. If the forced run fails, the old
-map stays in place, as in `buildcg-corpus`, so a failure is reported in the run's exit code, not by a
-missing file.
+`--force` overwrites unconditionally: every existing map is deleted before its app is processed. An
+app that then fails, or is no longer mapped, is left with no map rather than a stale one.
 
 ## Warnings
 

@@ -241,3 +241,39 @@ def test_build_one_app_skips_an_existing_map_unless_forced(tmp_path, monkeypatch
 def test_build_one_app_forced_rebuilds_over_an_existing_map(tmp_path, monkeypatch):
     fresh = '{"metadata": {"bean_count": 1, "bean_load_failures": 0}}'
     assert _build_again(tmp_path, monkeypatch, fresh, force=True) == (Status.OK, fresh)
+
+
+def test_build_one_app_forced_run_that_fails_leaves_no_old_map(tmp_path, monkeypatch):
+    no_bean_loaded = '{"metadata": {"bean_count": 1, "bean_load_failures": 1}}'
+    monkeypatch.setenv("JBT_HOME", str(tmp_path))
+    jar, corpus, out_dir, jar_to_source = _web_app(tmp_path)
+    out_dir.mkdir()
+    (out_dir / "widgetapp.json").write_text("old map")
+    with patch(
+        "org.mojo.tools.j2ee.el_precompute_corpus.subprocess.run",
+        _fake_pipeline(no_bean_loaded),
+    ):
+        result = _build_one_app(
+            jar, corpus, out_dir, {}, jar_to_source, str(tmp_path), force=True
+        )
+    assert (result.status, list(out_dir.iterdir())) == (Status.FAIL_CP, [])
+
+
+def test_build_one_app_forced_run_removes_the_old_map_of_a_jar_no_longer_mapped(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("JBT_HOME", str(tmp_path))
+    (tmp_path / "corpus").mkdir()
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    (out_dir / "widgetapp.json").write_text("old map")
+    result = _build_one_app(
+        tmp_path / "widgetapp.jar",
+        tmp_path / "corpus",
+        out_dir,
+        {},
+        {},
+        str(tmp_path),
+        force=True,
+    )
+    assert (result.status, list(out_dir.iterdir())) == (Status.NOT_IN_MAP, [])

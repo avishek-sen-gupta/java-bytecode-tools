@@ -10,7 +10,7 @@ from org.mojo.tools.j2ee.el_precompute_corpus import (
 
 def _web_app(tmp_path):
     jar = tmp_path / "widgetapp.jar"
-    source_name = "widgetapp-WidgetCorp@4588e9d4fa7_masked"
+    source_name = "widgetapp-src"
     wc = tmp_path / "corpus" / source_name / "WebContent"
     (wc / "WEB-INF").mkdir(parents=True)
     (wc / "WEB-INF" / "web.xml").write_text("<web-app/>")

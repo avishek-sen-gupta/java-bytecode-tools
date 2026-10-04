@@ -43,6 +43,11 @@ def test_status_failures_are_exactly_the_ones_that_fail_the_run():
     }
 
 
+def test_unmapped_jars_warn_but_do_not_fail_the_run():
+    assert not Status.NOT_IN_MAP.fails_the_run
+    assert not Status.NO_SOURCE.fails_the_run
+
+
 def test_webcontent_roots_lists_every_webcontent_with_a_web_xml_in_sorted_order(
     tmp_path: Path,
 ):
@@ -79,14 +84,14 @@ def test_el_precompute_that_outlives_its_timeout_is_a_timeout_and_leaves_no_map(
     (web_inf / "web.xml").write_text("<web-app/>")
     jar = tmp_path / "app.jar"
 
-    status, _ = el._build_one_app(
+    status = el._build_one_app(
         jar,
         tmp_path / "corpus",
         tmp_path / "out",
         {},
         {"app.jar": ["src-for-app"]},
         str(jbt / "python"),
-    )
+    ).status
 
     assert (status, list((tmp_path / "out").iterdir())) == (Status.TIMEOUT, [])
 

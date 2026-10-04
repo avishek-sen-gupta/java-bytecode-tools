@@ -43,6 +43,7 @@ import time
 from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import dataclass
 from enum import Enum
 
 from org.mojo.tools.j2ee.buildcg_corpus import PARTIAL_SUFFIX, jbt_home, load_extra_cp
@@ -63,6 +64,7 @@ _EL_JAVA_OPTS = (
 class Status(Enum):
     OK = "OK"
     SKIP = "SKIP"
+    NOT_IN_MAP = "NOT_IN_MAP"
     NO_SOURCE = "NO_SOURCE"
     NO_WEB = "NO_WEB"
     NO_BEANS = "NO_BEANS"
@@ -83,7 +85,23 @@ class Status(Enum):
 _FAILURES = frozenset(
     {Status.FAIL_BEANS, Status.FAIL_EL, Status.FAIL_CP, Status.TIMEOUT}
 )
-_QUIET = frozenset({Status.SKIP, Status.NO_WEB, Status.NO_SOURCE, Status.NO_BEANS})
+# NOT_IN_MAP and NO_SOURCE are quiet as statuses because they always carry warnings.
+_QUIET = frozenset(
+    {
+        Status.SKIP,
+        Status.NOT_IN_MAP,
+        Status.NO_SOURCE,
+        Status.NO_WEB,
+        Status.NO_BEANS,
+    }
+)
+
+
+@dataclass(frozen=True)
+class AppResult:
+    status: Status
+    seconds: float
+    warnings: tuple[str, ...] = ()
 
 
 def load_jar_to_source(path: str) -> dict[str, list[str]]:
@@ -175,27 +193,33 @@ def _el_precompute_argv(
     ]
 
 
-def _status_of(
+def _mapped_projects(
+    jar_name: str, corpus_root: pathlib.Path, jar_to_source: dict[str, list[str]]
+) -> tuple[list[pathlib.Path], tuple[str, ...]]:
+    """The mapped source directories that exist, and a warning for each way the
+    map fails to give this JAR a source."""
+    if jar_name not in jar_to_source:
+        return [], (f"{jar_name} is not in the jar-to-source map",)
+    names = jar_to_source[jar_name]
+    if not names:
+        return [], (f"{jar_name} has no sources in the jar-to-source map",)
+    missing = tuple(
+        f"{jar_name}: mapped source '{name}' does not exist under {corpus_root}"
+        for name in names
+        if not (corpus_root / name).is_dir()
+    )
+    return [corpus_root / n for n in names if (corpus_root / n).is_dir()], missing
+
+
+def _run_pipeline(
     jar: pathlib.Path,
-    corpus_root: pathlib.Path,
-    out_dir: pathlib.Path,
+    projects: list[pathlib.Path],
+    out_file: pathlib.Path,
     extra_cp: dict[str, list[str]],
-    jar_to_source: dict[str, list[str]],
     jbt_python: str,
     platform_cp: str,
     extensions: str,
 ) -> Status:
-    out_file = out_dir / f"{jar.stem}.json"
-    if out_file.exists():
-        return Status.SKIP
-    source_names = jar_to_source.get(jar.name)
-    if not source_names:
-        return Status.NO_SOURCE
-    projects = [
-        corpus_root / name for name in source_names if (corpus_root / name).is_dir()
-    ]
-    if not projects:
-        return Status.NO_SOURCE
     roots = _webcontent_roots(projects)
     if not roots:
         return Status.NO_WEB
@@ -219,7 +243,7 @@ def _status_of(
         if registry.returncode != 0:
             return Status.FAIL_BEANS
 
-        out_dir.mkdir(parents=True, exist_ok=True)
+        out_file.parent.mkdir(parents=True, exist_ok=True)
         # A file at out_file must mean a usable map, because the next run skips it.
         partial = out_file.with_name(out_file.name + PARTIAL_SUFFIX)
         try:
@@ -249,6 +273,33 @@ def _status_of(
             partial.unlink(missing_ok=True)
 
 
+def _status_of(
+    jar: pathlib.Path,
+    corpus_root: pathlib.Path,
+    out_dir: pathlib.Path,
+    extra_cp: dict[str, list[str]],
+    jar_to_source: dict[str, list[str]],
+    jbt_python: str,
+    platform_cp: str,
+    extensions: str,
+) -> tuple[Status, tuple[str, ...]]:
+    out_file = out_dir / f"{jar.stem}.json"
+    if out_file.exists():
+        return Status.SKIP, ()
+    projects, warnings = _mapped_projects(jar.name, corpus_root, jar_to_source)
+    if jar.name not in jar_to_source:
+        return Status.NOT_IN_MAP, warnings
+    if not projects:
+        return Status.NO_SOURCE, warnings
+    try:
+        status = _run_pipeline(
+            jar, projects, out_file, extra_cp, jbt_python, platform_cp, extensions
+        )
+    except subprocess.TimeoutExpired:
+        status = Status.TIMEOUT
+    return status, warnings
+
+
 def _build_one_app(
     jar: pathlib.Path,
     corpus_root: pathlib.Path,
@@ -258,22 +309,19 @@ def _build_one_app(
     jbt_python: str,
     platform_cp: str = "",
     extensions: str = DEFAULT_EXTENSIONS,
-) -> tuple[Status, float]:
+) -> AppResult:
     started = time.monotonic()
-    try:
-        status = _status_of(
-            jar,
-            corpus_root,
-            out_dir,
-            extra_cp,
-            jar_to_source,
-            jbt_python,
-            platform_cp,
-            extensions,
-        )
-    except subprocess.TimeoutExpired:
-        status = Status.TIMEOUT
-    return status, time.monotonic() - started
+    status, warnings = _status_of(
+        jar,
+        corpus_root,
+        out_dir,
+        extra_cp,
+        jar_to_source,
+        jbt_python,
+        platform_cp,
+        extensions,
+    )
+    return AppResult(status, time.monotonic() - started, warnings)
 
 
 def main() -> None:
@@ -340,12 +388,17 @@ def main() -> None:
             for jar in jars
         }
         for future in as_completed(futures):
-            status, secs = future.result()
-            counts[status] += 1
-            if status.is_reported:
+            result = future.result()
+            counts[result.status] += 1
+            if result.status.is_reported:
                 logger.info(
-                    "  %s %s (%.1fs)", status.value, futures[future].name[:50], secs
+                    "  %s %s (%.1fs)",
+                    result.status.value,
+                    futures[future].name[:50],
+                    result.seconds,
                 )
+            for warning in result.warnings:
+                logger.warning("WARNING %s", warning)
 
     logger.info("Done: %s", {s.value: n for s, n in counts.items()})
     if any(status.fails_the_run for status in counts):

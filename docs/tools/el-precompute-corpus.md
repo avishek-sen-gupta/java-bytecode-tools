@@ -47,8 +47,9 @@ hand. The tool only checks that each listed directory exists.
 - **Rows without a `jar`.** These stop the run too.
 - **Rows without `sources`.** A missing or empty `sources` is read as an empty list.
 
-JARs that are not web apps — EJB or library JARs in the same reactor — need no row. They come out as
-`NO_SOURCE`.
+A JAR with no row, a row with no sources, or a source that is not a directory under `--corpus-root`
+gets a [warning](#warnings). This includes JARs that are not web apps, such as EJB or library JARs in
+the same reactor, so expect one warning per such JAR unless you map it.
 
 The map is a one-off input, not derived from the JAR: change it and delete the affected maps to
 rebuild them (see [Skipping](#skipping)).
@@ -67,7 +68,8 @@ bundled in only some apps' `WEB-INF/lib`. Use absolute paths; `~` is not expande
 |--------|---------|---------------|
 | `OK` | map written | |
 | `SKIP` | map already exists | |
-| `NO_SOURCE` | JAR absent from the map, or none of its mapped directories exist under `--corpus-root` | |
+| `NOT_IN_MAP` | JAR has no row in the map | |
+| `NO_SOURCE` | JAR's row has no sources, or none of its mapped directories exist under `--corpus-root` | |
 | `NO_WEB` | project has no `WebContent/WEB-INF/web.xml` | |
 | `NO_BEANS` | `bean-registry` found nothing to register | |
 | `FAIL_BEANS` | `bean-registry` failed | yes |
@@ -75,9 +77,9 @@ bundled in only some apps' `WEB-INF/lib`. Use absolute paths; `~` is not expande
 | `FAIL_CP` | every bean class failed to load: the classpath is wrong | yes |
 | `TIMEOUT` | `bean-registry` over 60 s or `el-precompute` over 120 s | yes |
 
-Statuses other than the four quiet ones (`SKIP`, `NO_SOURCE`, `NO_WEB`, `NO_BEANS`) are logged per
-app; a `Done: {...}` line gives the counts. The exit code is 1 if any status in the last four rows
-occurred.
+Statuses other than the five quiet ones (`SKIP`, `NOT_IN_MAP`, `NO_SOURCE`, `NO_WEB`, `NO_BEANS`) are
+logged per app; a `Done: {...}` line gives the counts. The exit code is 1 if any status in the last
+four rows occurred.
 
 ## Skipping
 
@@ -86,9 +88,16 @@ skipped, and a map is only left in place when the run succeeded: it is written a
 renamed on `OK`. There is no `--force`; **delete a map to rebuild it**, for example after changing
 `extra-cp`, `--platform-cp` or the jar-to-source map.
 
-## Reading `NO_SOURCE` with care
+## Warnings
 
-`NO_SOURCE` is quiet and does not fail the run, because a reactor legitimately holds JARs that are
-not web apps. It therefore cannot tell "this JAR has no web app" from "the map is wrong". If every
-JAR comes out `NO_SOURCE`, check the map and `--corpus-root`: the `Done: {...}` line is where it
-shows. A mapped directory that does not exist is counted the same way as a JAR missing from the map.
+Problems with the map are logged as `WARNING <message>` and never fail the run. They are collected
+per JAR and logged by the main process, so they appear even though the work runs in subprocesses.
+
+| Warning | Cause |
+|---------|-------|
+| `<jar> is not in the jar-to-source map` | No row for this JAR. Status `NOT_IN_MAP`. |
+| `<jar> has no sources in the jar-to-source map` | The row has no `sources`, or an empty list. Status `NO_SOURCE`. |
+| `<jar>: mapped source '<name>' does not exist under <corpus-root>` | One per missing directory. If other sources do exist, the JAR is still built from those. |
+
+A map that is stale or points at the wrong `--corpus-root` shows up as a warning for every JAR, and
+as a `Done:` line with no `OK`.

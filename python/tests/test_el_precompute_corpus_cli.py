@@ -138,7 +138,7 @@ def test_writes_one_map_per_web_app_and_skips_apps_with_nothing_to_map(
     assert _done_counts(capsys.readouterr().out) == {
         "OK": 1,
         "NO_BEANS": 1,
-        "NO_SOURCE": 1,
+        "NOT_IN_MAP": 1,
     }
 
 
@@ -164,3 +164,35 @@ def test_bean_registry_failure_exits_nonzero_and_writes_no_map(
         _run(monkeypatch, root, jar_to_source_map)
     assert exit_info.value.code == 1
     assert not (root / "out").exists() or list((root / "out").iterdir()) == []
+
+
+def test_warns_about_jars_missing_from_the_map_and_mapped_directories_that_do_not_exist(
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    _app(root, "good", "src-for-good")
+    (root / "reactor" / "unmapped.jar").write_bytes(b"")
+    (root / "reactor" / "dangling.jar").write_bytes(b"")
+    (root / "reactor" / "empty.jar").write_bytes(b"")
+    map_file = root / "jar-to-source.jsonl"
+    map_file.write_text(
+        "\n".join(
+            [
+                json.dumps({"jar": "good.jar", "sources": ["src-for-good"]}),
+                json.dumps({"jar": "dangling.jar", "sources": ["no-such-dir"]}),
+                json.dumps({"jar": "empty.jar"}),
+            ]
+        )
+    )
+
+    _run(monkeypatch, root, map_file)
+
+    warnings = sorted(
+        line for line in capsys.readouterr().out.splitlines() if "WARNING" in line
+    )
+    assert warnings == [
+        f"WARNING dangling.jar: mapped source 'no-such-dir' does not exist under {root / 'corpus'}",
+        "WARNING empty.jar has no sources in the jar-to-source map",
+        "WARNING unmapped.jar is not in the jar-to-source map",
+    ]

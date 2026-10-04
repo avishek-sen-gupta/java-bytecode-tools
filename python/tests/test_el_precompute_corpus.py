@@ -37,9 +37,9 @@ def _build(tmp_path, monkeypatch, el_output: str):
         "org.mojo.tools.j2ee.el_precompute_corpus.subprocess.run",
         _fake_pipeline(el_output),
     ):
-        status, _ = _build_one_app(
+        status = _build_one_app(
             jar, corpus, out_dir, {}, jar_to_source, str(tmp_path)
-        )
+        ).status
     return status, out_dir
 
 
@@ -67,38 +67,65 @@ def test_build_one_app_discards_an_unreadable_map(tmp_path, monkeypatch):
     assert (status, list(out_dir.iterdir())) == (Status.FAIL_EL, [])
 
 
-def test_build_one_app_reports_no_source_when_jar_is_absent_from_the_map(
-    tmp_path, monkeypatch
-):
-    """el-precompute-corpus must not fall back to guessing a source directory
-    from the JAR's filename -- a JAR missing from the caller-supplied map is
-    exactly as unresolved as one whose mapped directories don't exist."""
+def _unmapped(tmp_path, monkeypatch, jar_to_source):
     monkeypatch.setenv("JBT_HOME", str(tmp_path))
-    jar, corpus, out_dir = (
-        tmp_path / "widgetapp.jar",
-        tmp_path / "corpus",
-        tmp_path / "out",
-    )
+    corpus = tmp_path / "corpus"
     corpus.mkdir()
-    status, _ = _build_one_app(jar, corpus, out_dir, {}, {}, str(tmp_path))
-    assert status == Status.NO_SOURCE
+    return _build_one_app(
+        tmp_path / "widgetapp.jar",
+        corpus,
+        tmp_path / "out",
+        {},
+        jar_to_source,
+        str(tmp_path),
+    )
 
 
-def test_build_one_app_reports_no_source_when_every_mapped_directory_is_missing(
+def test_build_one_app_warns_when_the_jar_is_absent_from_the_map(tmp_path, monkeypatch):
+    """No fallback to guessing a source directory from the JAR's filename: the
+    map is the only source of truth, so a JAR missing from it is reported."""
+    result = _unmapped(tmp_path, monkeypatch, {})
+    assert result.status == Status.NOT_IN_MAP
+    assert result.warnings == ("widgetapp.jar is not in the jar-to-source map",)
+
+
+def test_build_one_app_warns_when_the_jar_has_a_row_with_no_sources(
     tmp_path, monkeypatch
 ):
-    """The map pointing at directories that don't actually exist under
-    corpus_root is a legitimate miss, not a crash."""
-    monkeypatch.setenv("JBT_HOME", str(tmp_path))
-    jar, corpus, out_dir = (
-        tmp_path / "widgetapp.jar",
-        tmp_path / "corpus",
-        tmp_path / "out",
+    result = _unmapped(tmp_path, monkeypatch, {"widgetapp.jar": []})
+    assert result.status == Status.NO_SOURCE
+    assert result.warnings == ("widgetapp.jar has no sources in the jar-to-source map",)
+
+
+def test_build_one_app_warns_for_every_mapped_directory_that_does_not_exist(
+    tmp_path, monkeypatch
+):
+    result = _unmapped(
+        tmp_path, monkeypatch, {"widgetapp.jar": ["gone-one", "gone-two"]}
     )
-    corpus.mkdir()
-    jar_to_source = {jar.name: ["no-such-directory"]}
-    status, _ = _build_one_app(jar, corpus, out_dir, {}, jar_to_source, str(tmp_path))
-    assert status == Status.NO_SOURCE
+    corpus = tmp_path / "corpus"
+    assert result.status == Status.NO_SOURCE
+    assert result.warnings == (
+        f"widgetapp.jar: mapped source 'gone-one' does not exist under {corpus}",
+        f"widgetapp.jar: mapped source 'gone-two' does not exist under {corpus}",
+    )
+
+
+def test_build_one_app_still_builds_from_the_existing_sources_and_warns_about_the_rest(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("JBT_HOME", str(tmp_path))
+    jar, corpus, out_dir, jar_to_source = _web_app(tmp_path)
+    jar_to_source[jar.name].append("gone")
+    with patch(
+        "org.mojo.tools.j2ee.el_precompute_corpus.subprocess.run",
+        _fake_pipeline('{"metadata": {"bean_count": 1, "bean_load_failures": 0}}'),
+    ):
+        result = _build_one_app(jar, corpus, out_dir, {}, jar_to_source, str(tmp_path))
+    assert result.status == Status.OK
+    assert result.warnings == (
+        f"widgetapp.jar: mapped source 'gone' does not exist under {corpus}",
+    )
 
 
 def test_build_one_app_combines_webcontent_and_src_roots_across_every_mapped_source(
@@ -122,7 +149,7 @@ def test_build_one_app_combines_webcontent_and_src_roots_across_every_mapped_sou
         "org.mojo.tools.j2ee.el_precompute_corpus.subprocess.run",
         _fake_pipeline('{"metadata": {"bean_count": 1, "bean_load_failures": 0}}'),
     ):
-        status, _ = _build_one_app(
+        status = _build_one_app(
             jar, corpus, tmp_path / "out", {}, jar_to_source, str(tmp_path)
-        )
+        ).status
     assert status == Status.OK

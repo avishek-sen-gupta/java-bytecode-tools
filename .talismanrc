@@ -1,6 +1,6 @@
 fileignoreconfig:
   - filename: python/tests/test_buildcg_corpus.py
-    checksum: abdd5f64da45c3aefa36e3cb029f8bb4802251fbb2267dae178b4c14ac4f7c1b
+    checksum: 4d4de278e2c3763c3904167d6c7cde3eeb72126a4d68623d856d2a06d865dc3e
   - filename: python/uv.lock
     checksum: 2396d7be2ed1452e2d0c95fb4a610dfa59c3b5cdc23b004e109242c0be905b0d
   - filename: python/j2ee/index/schema.sql
@@ -191,3 +191,5 @@ fileignoreconfig:
     checksum: 03c426f3cf65087758d8b5e4379374733cf468c616377cb2e106f90a2648ff07
   - filename: docs/superpowers/plans/2026-09-30-ddg-slice-value-flow.md
     checksum: 24cf5494f8f544c8e5df5f04ef0a9e9d38f1f8bab3e0a8554bd26b851fa3f55f
+  - filename: python/tests/test_el_precompute_corpus.py
+    checksum: d3965cebbaeb485c0e9091945314315a08b7596ec7886ff71ad3351e36c24bee

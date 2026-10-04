@@ -52,6 +52,7 @@ from org.mojo.tools.j2ee.buildcg_corpus import (
     _load_extra_cp,
 )
 
+PARTIAL_SUFFIX = ".partial"
 WORKERS = 4
 
 # JAR stem pattern: strip --ModuleName-1.0 suffix
@@ -98,6 +99,7 @@ def _build_one_app(
 ) -> tuple[str, float]:
     slug = _source_slug(jar)
     out_file = out_dir / f"{slug}.json"
+    partial = out_file.with_name(out_file.name + PARTIAL_SUFFIX)
 
     if out_file.exists():
         return "SKIP", 0.0
@@ -163,7 +165,7 @@ def _build_one_app(
                 "--extensions",
                 extensions,
                 "--output",
-                str(out_file),
+                str(partial),
             ],
             capture_output=True,
             timeout=120,
@@ -176,21 +178,21 @@ def _build_one_app(
         if result.returncode != 0:
             return "FAIL_EL", time.monotonic() - started
 
-        # Check that at least one bean class loaded — all-fail means wrong --classpath
         try:
-            el_data = json.loads(out_file.read_text(encoding="utf-8"))
-            meta = el_data.get("metadata", {})
-            bean_count = meta.get("bean_count", 0)
-            bean_load_failures = meta.get("bean_load_failures", 0)
-            if bean_count > 0 and bean_load_failures >= bean_count:
-                return "FAIL_CP", time.monotonic() - started
-        except (OSError, ValueError, KeyError):
-            pass
+            meta = json.loads(partial.read_text(encoding="utf-8")).get("metadata", {})
+        except (OSError, ValueError):
+            return "FAIL_EL", time.monotonic() - started
+        bean_count = meta.get("bean_count", 0)
+        # every bean failing to load means the --classpath is wrong
+        if bean_count > 0 and meta.get("bean_load_failures", 0) >= bean_count:
+            return "FAIL_CP", time.monotonic() - started
 
+        partial.replace(out_file)
         return "OK", time.monotonic() - started
     except subprocess.TimeoutExpired:
         return "TIMEOUT", time.monotonic() - started
     finally:
+        partial.unlink(missing_ok=True)
         if beans_path is not None:
             pathlib.Path(beans_path).unlink(missing_ok=True)
 

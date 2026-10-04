@@ -32,6 +32,7 @@ def _jbt_home() -> str:
     return home
 
 
+PARTIAL_SUFFIX = ".partial"
 WORKERS = 2
 HEAP = "6g"
 
@@ -59,7 +60,8 @@ def _build_one(jar, out_dir, heap, extra_cp, force=False):
     cp = ":".join([str(jar)] + extras)
 
     script = os.path.join(_jbt_home(), "scripts", "bytecode.sh")
-    argv = [script, cp, "buildcg", "--output", str(out)]
+    partial = out.with_name(out.name + PARTIAL_SUFFIX)
+    argv = [script, cp, "buildcg", "--output", str(partial)]
 
     started = time.monotonic()
     with open(log, "w") as f:
@@ -67,7 +69,11 @@ def _build_one(jar, out_dir, heap, extra_cp, force=False):
             argv, env=env, stdout=f, stderr=subprocess.STDOUT
         ).returncode
     seconds = time.monotonic() - started
-    return ("OK" if code == 0 else "FAIL"), seconds
+    if code != 0 or not partial.exists():
+        partial.unlink(missing_ok=True)
+        return "FAIL", seconds
+    partial.replace(out)
+    return "OK", seconds
 
 
 def _elapsed(seconds):

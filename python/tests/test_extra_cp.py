@@ -19,6 +19,8 @@ from org.mojo.tools.j2ee.extra_cp import (
     extra_cp_for,
     main,
     ClassInfo,
+    RemoteIndex,
+    conflicting_definitions,
     parse_class,
     jars_in,
     project_prefixes,
@@ -565,29 +567,23 @@ def test_build_class_index_keeps_first_jar_defining_a_class(tmp_path: Path):
     assert build_class_index(scan_jars((second, first))) == {"com.example.Foo": second}
 
 
+_REFERENCED_EXTRAS = ["api.jar", "deep.jar", "plain.jar", "stub.jar", "util.jar"]
+_IMPLEMENTOR_ONLY_EXTRAS = [
+    "aaa-other.jar",
+    "audit.jar",
+    "auditbase.jar",
+    "ejb.jar",
+    "ejb2.jar",
+    "inv.jar",
+    "jk.jar",
+    "legacy.jar",
+    "pay.jar",
+    "ship.jar",
+]
+
+
 def _expected_jsonl(lib: Path) -> str:
-    extras = [
-        str(lib / name)
-        for name in sorted(
-            [
-                "aaa-other.jar",
-                "api.jar",
-                "audit.jar",
-                "auditbase.jar",
-                "deep.jar",
-                "ejb.jar",
-                "ejb2.jar",
-                "inv.jar",
-                "jk.jar",
-                "legacy.jar",
-                "pay.jar",
-                "plain.jar",
-                "ship.jar",
-                "stub.jar",
-                "util.jar",
-            ]
-        )
-    ]
+    extras = [str(lib / name) for name in _REFERENCED_EXTRAS + _IMPLEMENTOR_ONLY_EXTRAS]
     return json.dumps({"jar": "web.jar", "extra_jars": extras}) + "\n"
 
 
@@ -630,3 +626,124 @@ def test_main_searches_every_webinf_lib_under_a_corpus_root(
     corpus = str(tmp_path / "corpus")
     _run_main(monkeypatch, "--reactor-dir", reactor, "--webinf-lib", corpus)
     assert capsys.readouterr().out == _expected_jsonl(webinf_lib)
+
+
+_API = "com.example.client.Api"
+_DELEGATE = "com.example.client.Delegate"
+_SHARED = "com.example.dto.Shared"
+
+
+def _stale_and_owning_client_jars(tmp_path: Path) -> tuple[Path, Path]:
+    """Two same-shaped client jars. The stale one is found only by the @Remote
+    implementor sweep, sorts first alphabetically, and also holds a copy of
+    Shared implementing a strict superset of the owning copy's interfaces."""
+    owning = _make_jar(
+        {
+            _API: _class_file(_API),
+            _DELEGATE: _class_file(_DELEGATE, referenced_classes=("java.util.List",)),
+            _SHARED: _class_file(_SHARED),
+        },
+        tmp_path,
+        "zzz-owning.jar",
+    )
+    stale = _make_jar(
+        {
+            _DELEGATE: _class_file(_DELEGATE),
+            _SHARED: _class_file(_SHARED, interfaces=("com.example.dto.Iface",)),
+        },
+        tmp_path,
+        "aaa-stale.jar",
+    )
+    return owning, stale
+
+
+def test_extra_cp_for_orders_implementor_only_jar_after_referenced_jar(tmp_path: Path):
+    """A jar the own JAR references outranks one found only because it implements a
+    @Remote interface: the sweep adds jars for CHA to see, it must never let one
+    shadow the copy the code was actually compiled against."""
+    owning, stale = _stale_and_owning_client_jars(tmp_path)
+    own_jar = _make_jar(
+        {
+            "com.example.Foo": _class_file(
+                "com.example.Foo", referenced_classes=(_DELEGATE,)
+            )
+        },
+        tmp_path,
+        "own.jar",
+    )
+    scans = scan_jars((owning, stale, own_jar))
+    remote = RemoteIndex(
+        interfaces=frozenset({_API}), implementors={_API: frozenset({stale})}
+    )
+    extras = extra_cp_for(
+        own_jar,
+        project_prefixes([scans[own_jar]]),
+        build_class_index(scans),
+        remote,
+        scans,
+    )
+    assert extras == (owning, stale)
+
+
+def test_conflicting_definitions_reports_only_differing_copies_in_classpath_order(
+    tmp_path: Path,
+):
+    identical = _class_file("com.example.dto.Same")
+    jar_b = _make_jar(
+        {
+            "com.example.dto.Same": identical,
+            _SHARED: _class_file(_SHARED, interfaces=("com.example.dto.Iface",)),
+        },
+        tmp_path,
+        "b.jar",
+    )
+    jar_a = _make_jar(
+        {"com.example.dto.Same": identical, _SHARED: _class_file(_SHARED)},
+        tmp_path,
+        "a.jar",
+    )
+    scans = scan_jars((jar_a, jar_b))
+    assert conflicting_definitions((jar_b, jar_a), scans) == {_SHARED: (jar_b, jar_a)}
+
+
+def test_main_warns_on_stderr_about_each_class_defined_differently_in_extras(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    reactor, lib = tmp_path / "reactor", tmp_path / "lib"
+    reactor.mkdir()
+    lib.mkdir()
+    _make_jar(
+        {
+            "com.example.Foo": _class_file(
+                "com.example.Foo",
+                referenced_classes=("com.example.a.Alpha", "com.example.b.Beta"),
+            )
+        },
+        reactor,
+        "own.jar",
+    )
+    _make_jar(
+        {
+            "com.example.a.Alpha": _class_file("com.example.a.Alpha"),
+            _SHARED: _class_file(_SHARED, interfaces=("com.example.dto.Iface",)),
+        },
+        lib,
+        "a.jar",
+    )
+    _make_jar(
+        {
+            "com.example.b.Beta": _class_file("com.example.b.Beta"),
+            _SHARED: _class_file(_SHARED),
+        },
+        lib,
+        "b.jar",
+    )
+    _run_main(monkeypatch, *_search_args(tmp_path))
+    warnings = [
+        line for line in capsys.readouterr().err.splitlines() if "warning" in line
+    ]
+    assert len(warnings) == 1
+    assert "own.jar" in warnings[0] and _SHARED in warnings[0]
+    assert warnings[0].index("a.jar") < warnings[0].index("b.jar")

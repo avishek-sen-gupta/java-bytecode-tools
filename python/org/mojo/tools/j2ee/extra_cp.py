@@ -569,24 +569,49 @@ def extra_cp_for(
 ) -> tuple[Path, ...]:
     """Fixpoint over reference providers and @Remote implementors, from own_jar."""
 
-    def closure(frontier: frozenset[Path], visited: frozenset[Path]) -> frozenset[Path]:
+    def closure(
+        frontier: frozenset[Path],
+        visited: frozenset[Path],
+        referenced: frozenset[Path],
+    ) -> tuple[frozenset[Path], frozenset[Path]]:
         if not frontier:
-            return visited
+            return visited, referenced
         defined = frozenset[str]().union(*(scans[jar].defined for jar in visited))
-        found = (
-            frozenset[Path]().union(
-                *(
-                    _provider_jars(scans[jar], defined, prefixes, class_index)
-                    | _implementor_jars(scans[jar], remote)
-                    for jar in frontier
-                )
+        provided = frozenset[Path]().union(
+            *(
+                _provider_jars(scans[jar], defined, prefixes, class_index)
+                for jar in frontier
             )
-            - visited
         )
-        return closure(found, visited | found)
+        implemented = frozenset[Path]().union(
+            *(_implementor_jars(scans[jar], remote) for jar in frontier)
+        )
+        found = (provided | implemented) - visited
+        return closure(found, visited | found, referenced | provided)
 
     start = frozenset({own_jar})
-    return _order_preferring_fuller_definitions(closure(start, start) - start, scans)
+    reached, referenced = closure(start, start, frozenset())
+    extras = reached - start
+    return _order_preferring_fuller_definitions(
+        extras & referenced, scans
+    ) + _order_preferring_fuller_definitions(extras - referenced, scans)
+
+
+def conflicting_definitions(
+    jars: tuple[Path, ...], scans: Mapping[Path, JarScan]
+) -> dict[str, tuple[Path, ...]]:
+    """class name -> the jars defining it, in jars' order, for every class that more
+    than one jar defines and not all of them define the same way."""
+    copies = sorted(
+        ((info.name, jar, info) for jar in jars for info in scans[jar].classes),
+        key=itemgetter(0),
+    )
+    by_name = {name: list(group) for name, group in groupby(copies, key=itemgetter(0))}
+    return {
+        name: tuple(jar for _, jar, _ in group)
+        for name, group in by_name.items()
+        if len({info for _, _, info in group}) > 1
+    }
 
 
 def main() -> None:
@@ -653,6 +678,13 @@ def main() -> None:
         (jar, extra_cp_for(jar, prefixes, class_index, remote, scans))
         for jar in reactor_jars
     ]
+    for jar, extras in extras_by_jar:
+        for fqcn, defining in conflicting_definitions(extras, scans).items():
+            print(
+                f"warning: {jar.name}: {fqcn} is defined differently in "
+                f"{' > '.join(p.name for p in defining)}; the first wins",
+                file=sys.stderr,
+            )
     lines = [
         json.dumps({"jar": jar.name, "extra_jars": [str(p) for p in extras]})
         for jar, extras in extras_by_jar

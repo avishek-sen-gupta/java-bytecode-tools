@@ -37,6 +37,24 @@ implement a same-named copy of the remote interface in another package, as
 client stubs do. The price is that an unrelated class with the same simple name
 also matches, which adds a JAR but never loses one.
 
+## Classpath order
+
+SootUp resolves a class to the first JAR on the classpath that defines it, so the
+order of `extra_jars` decides which copy of a duplicated class is analysed.
+
+1. **Referenced JARs first** — those found as reference providers. The own JAR was
+   compiled against these.
+2. **Implementor-only JARs after** — found solely because they implement a remote
+   interface. They are there for CHA to see, and must never shadow a referenced copy.
+
+Within each tier, a JAR whose copy of a shared class implements a strict superset of
+another's interfaces sorts first; otherwise alphabetical.
+
+When two extras define the same class differently, `extra-cp` prints a
+`warning: <jar>: <class> is defined differently in a.jar > b.jar; the first wins` line
+to stderr. Stale copies of one JAR scattered across a corpus are not resolved, only
+reported: which copy is right cannot be known without a module-to-WAR mapping.
+
 ## Options
 
 | Option | Required | Description |

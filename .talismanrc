@@ -126,11 +126,11 @@ fileignoreconfig:
   - filename: docs/tools/xtrace-slice.md
     checksum: be6d8a5a61f9b4bae05afefede8b62e53b547aebcf390ab18cc4f5bde27bf9b9
   - filename: python/org/mojo/tools/j2ee/extra_cp.py
-    checksum: 8bc86efa0fb0994b79c7ea079ac0fd7a7dae60d7c79fd97ba1be7a8de2e6dd59
+    checksum: 46f645d4587b13984d3ca999528548da3a3098880199b0e03f472823d62eb7fe
   - filename: docs/tools/extra-cp.md
     checksum: c51b68a17f638e6ee2f2daeb5cbf6b711d9ae46c0f7925bd9b033cbc3acb9436
   - filename: python/tests/test_extra_cp.py
-    checksum: 3ce943c370685b02103345f5a3ebbf3f53e931b9b77dfe603e07141d40d3d98c
+    checksum: b70c1191428be9752ac499bf84fcff9ddc2dac1b2e982f186d6ab13105121c4e
   - filename: test-fixtures/tests/test_buildcg_rooted.sh
     checksum: 8f013887ce5a3b31de78482b613e032e692c077570cee9cb394547122f174ab9
   - filename: spikes/src-xcfg/SrcXcfgSpike.java

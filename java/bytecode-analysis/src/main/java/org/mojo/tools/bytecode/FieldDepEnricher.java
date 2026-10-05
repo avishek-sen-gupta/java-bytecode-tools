@@ -20,6 +20,8 @@ public class FieldDepEnricher {
   }
 
   private static final String INSTANCE_FIELD_REF = "instance_field_ref";
+  private static final String STATIC_FIELD_REF = "static_field_ref";
+  private static final Set<String> FIELD_REF_KINDS = Set.of(INSTANCE_FIELD_REF, STATIC_FIELD_REF);
 
   private final AliasCheck aliasCheck;
   private final Function<String, SootMethod> methodLookup;
@@ -63,17 +65,22 @@ public class FieldDepEnricher {
               if (write.isEmpty()) return Stream.empty();
               if (!fieldSig.equals(fieldSignature(write))) return Stream.empty();
 
-              SootMethod writeMethod = methodLookup.apply(writeNode.method());
-              Local writeLocal = resolveLocal(writeMethod, baseName(write));
-
-              if (!aliasCheck.test(writeMethod, writeLocal, readMethod, readLocal))
-                return Stream.empty();
+              if (!mayAlias(writeNode, write, readMethod, readLocal)) return Stream.empty();
               return Stream.of(new DdgEdge(writeNode.id(), readNode.id(), new HeapEdge(fieldSig)));
             });
   }
 
+  /** A static field is one storage location, so only an instance field has a receiver to alias. */
+  private boolean mayAlias(
+      DdgNode writeNode, Map<String, Object> write, SootMethod readMethod, Local readLocal) {
+    if (STATIC_FIELD_REF.equals(write.get("kind"))) return true;
+    SootMethod writeMethod = methodLookup.apply(writeNode.method());
+    Local writeLocal = resolveLocal(writeMethod, baseName(write));
+    return aliasCheck.test(writeMethod, writeLocal, readMethod, readLocal);
+  }
+
   private Map<String, Object> fieldRef(Map<String, Object> operand) {
-    if (operand == null || !INSTANCE_FIELD_REF.equals(operand.get("kind"))) return Map.of();
+    if (operand == null || !FIELD_REF_KINDS.contains(operand.get("kind"))) return Map.of();
     return operand;
   }
 

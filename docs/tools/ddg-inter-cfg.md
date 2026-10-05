@@ -10,7 +10,7 @@ Enriches a `calltree` flat graph with per-method data dependency graphs (DDGs) a
 |--------|----------|-------------|
 | `--input <file>` | no | `calltree` JSON (reads stdin if omitted) |
 | `--output <file>` | no | Write artifact JSON to file (writes stdout if omitted) |
-| `--unbounded` | no | Add HEAP edges for field read/write pairs (conservative may-alias). Without this flag, only LOCAL, PARAM, and RETURN edges are emitted |
+| `--unbounded` | no | Add HEAP edges for field read/write pairs (conservative may-alias), for instance and static fields alike. Without this flag, only LOCAL, PARAM, and RETURN edges are emitted |
 
 ## Input
 
@@ -130,7 +130,7 @@ the calltree nodes through the same ObjectMapper.
 | Kind | Description |
 |------|-------------|
 | `LOCAL` | Def-use on a Jimple local variable |
-| `HEAP` | Field read/write via conservative may-alias (requires `--unbounded`) |
+| `HEAP` | Field read/write via conservative may-alias (requires `--unbounded`). A static field is one storage location, so its reads link to every in-scope write of it, typically the declaring class's `<clinit>`, which the calltree includes whenever a static field is touched |
 | `PARAM` | Argument → parameter across a call boundary |
 | `CONST_PARAM` | Constant argument → parameter across a call boundary; carries `value` |
 | `RETURN` | Callee return value → caller use site |

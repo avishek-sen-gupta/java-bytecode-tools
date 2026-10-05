@@ -164,10 +164,8 @@ jq '.nodes[].stmt' slice.json
   `HEAP` edges are unordered, so that case is not detectable either.
 
   *Possible follow-up:* have `ddg-inter-cfg` record `--unbounded` in `metadata`, and have
-  `ddg-slice` mark a reached instance-field read with no incoming `HEAP` edge (unbounded artifacts
-  only) as an implicit-default terminal, with a stderr warning. This would cover only the
-  no-write case; static fields would need `HEAP` edges first, since `--unbounded` links instance
-  fields only.
+  `ddg-slice` mark a reached field read with no incoming `HEAP` edge (unbounded artifacts only) as
+  an implicit-default terminal, with a stderr warning. This would cover only the no-write case.
 
 ## Notes
 

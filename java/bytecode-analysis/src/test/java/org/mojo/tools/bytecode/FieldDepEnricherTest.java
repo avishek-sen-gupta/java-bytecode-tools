@@ -78,6 +78,47 @@ class FieldDepEnricherTest {
         List.of());
   }
 
+  /** A static_field_ref operand, exactly as ValueToMap emits one: no base. */
+  private static Map<String, Object> staticFieldRef(String field) {
+    return Map.of("kind", "static_field_ref", "field", field);
+  }
+
+  private static DdgNode staticFieldWriteNode(
+      String methodSig, String localId, String field, String valueLocal) {
+    return new DdgNode(
+        methodSig + "#" + localId,
+        methodSig,
+        localId,
+        field + " = " + valueLocal,
+        -1,
+        StmtKind.ASSIGN,
+        Map.of(),
+        staticFieldRef(field),
+        local(valueLocal),
+        null,
+        null,
+        "",
+        List.of());
+  }
+
+  private static DdgNode staticFieldReadNode(
+      String methodSig, String localId, String field, String lhsLocal) {
+    return new DdgNode(
+        methodSig + "#" + localId,
+        methodSig,
+        localId,
+        lhsLocal + " = " + field,
+        -1,
+        StmtKind.ASSIGN,
+        Map.of(),
+        local(lhsLocal),
+        staticFieldRef(field),
+        null,
+        null,
+        lhsLocal,
+        List.of());
+  }
+
   @Test
   void emitsHeapEdgeForAliasingFieldReadWritePair() {
     DdgNode writeNode2 =
@@ -165,6 +206,40 @@ class FieldDepEnricherTest {
     enricher.enrich(ddg, Set.of(METHOD_A, METHOD_B));
 
     assertTrue(ddg.edges().isEmpty(), "input graph must not be mutated");
+  }
+
+  @Test
+  void staticFieldReadIsLinkedToItsWriteWithoutConsultingAliasCheck() {
+    String clinit = "<com.example.A: void <clinit>()>";
+    String staticField = "<com.example.A: java.lang.String CODE>";
+    DdgNode writeNode = staticFieldWriteNode(clinit, "s1", staticField, "$stack0");
+    DdgNode readNode = staticFieldReadNode(METHOD_B, "s0", staticField, "$stack1");
+
+    DdgGraph ddg = new DdgGraph(List.of(writeNode, readNode), List.of());
+    // A static field is one storage location, so there is no receiver for an alias check to judge.
+    FieldDepEnricher enricher = new FieldDepEnricher((mA, lA, mB, lB) -> false, sig -> null);
+
+    DdgGraph enriched = enricher.enrich(ddg, Set.of(clinit, METHOD_B));
+
+    assertEquals(
+        List.of(new DdgEdge(clinit + "#s1", METHOD_B + "#s0", new HeapEdge(staticField))),
+        enriched.edges());
+  }
+
+  @Test
+  void staticFieldReadIsNotLinkedToAWriteOfAnotherStaticField() {
+    String clinit = "<com.example.A: void <clinit>()>";
+    DdgNode writeNode =
+        staticFieldWriteNode(clinit, "s1", "<com.example.A: java.lang.String OTHER>", "$stack0");
+    DdgNode readNode =
+        staticFieldReadNode(METHOD_B, "s0", "<com.example.A: java.lang.String CODE>", "$stack1");
+
+    DdgGraph ddg = new DdgGraph(List.of(writeNode, readNode), List.of());
+    FieldDepEnricher enricher = new FieldDepEnricher((mA, lA, mB, lB) -> true, sig -> null);
+
+    DdgGraph enriched = enricher.enrich(ddg, Set.of(clinit, METHOD_B));
+
+    assertTrue(enriched.edges().isEmpty(), "a different static field must not be linked");
   }
 
   @Test

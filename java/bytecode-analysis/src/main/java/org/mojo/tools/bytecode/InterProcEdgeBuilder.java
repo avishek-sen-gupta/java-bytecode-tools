@@ -184,26 +184,24 @@ public class InterProcEdgeBuilder {
   }
 
   /**
-   * Find the reaching-def node ID for a given local at a call site, among the LOCAL edges pointing
-   * at it. Returns empty string if there is none.
+   * Every reaching-def node ID for a given local at a call site, among the LOCAL edges pointing at
+   * it. A local assigned on both arms of a branch has one per arm, and each is a value the argument
+   * may carry.
    *
    * <p>The edges arrive grouped by target, but the LocalEdge test stays here: grouping is a lookup,
    * not a semantic filter, and a caller handing this a heap edge must still get nothing back.
    */
-  public String findReachingDefId(
+  public List<String> findReachingDefIds(
       String callSiteNodeId,
       String argLocal,
       Map<String, List<DdgEdge>> edgesByTarget,
       Map<String, DdgNode> nodeIndex) {
-    for (DdgEdge edge : edgesByTarget.getOrDefault(callSiteNodeId, List.of())) {
-      if (!(edge.edgeInfo() instanceof LocalEdge)) continue;
-      DdgNode fromNode = nodeIndex.get(edge.from());
-      if (fromNode == null) continue;
-      if (argLocal.equals(fromNode.definedLocal())) {
-        return edge.from();
-      }
-    }
-    return "";
+    return edgesByTarget.getOrDefault(callSiteNodeId, List.of()).stream()
+        .filter(edge -> edge.edgeInfo() instanceof LocalEdge)
+        .filter(edge -> nodeIndex.containsKey(edge.from()))
+        .filter(edge -> argLocal.equals(nodeIndex.get(edge.from()).definedLocal()))
+        .map(DdgEdge::from)
+        .toList();
   }
 
   private static Map<String, List<DdgEdge>> byTarget(List<DdgEdge> edges) {
@@ -240,7 +238,8 @@ public class InterProcEdgeBuilder {
    * literal.
    *
    * <p>Skips: {@code @this} identity, parameters with no argument at the call site, non-constant
-   * arguments with no reaching definition.
+   * arguments with no reaching definition. An argument with several reaching definitions gets one
+   * PARAM edge from each.
    */
   public List<DdgEdge> buildParamEdges(
       List<DdgNode> nodes, List<DdgEdge> localEdges, List<CallTreeEdge> calls) {
@@ -274,10 +273,9 @@ public class InterProcEdgeBuilder {
           }
           String argLocal = localName(arg);
           if (argLocal.isEmpty()) continue;
-          String reachingDefId =
-              findReachingDefId(callSiteNode.id(), argLocal, localEdgesByTarget, nodeIndex);
-          if (reachingDefId.isEmpty()) continue;
-          edges.add(new DdgEdge(reachingDefId, target.node().id(), new ParamEdge()));
+          findReachingDefIds(callSiteNode.id(), argLocal, localEdgesByTarget, nodeIndex).stream()
+              .map(defId -> new DdgEdge(defId, target.node().id(), new ParamEdge()))
+              .forEach(edges::add);
         }
       }
     }

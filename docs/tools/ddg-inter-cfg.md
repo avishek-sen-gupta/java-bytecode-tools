@@ -131,7 +131,7 @@ the calltree nodes through the same ObjectMapper.
 |------|-------------|
 | `LOCAL` | Def-use on a Jimple local variable |
 | `HEAP` | Field read/write via conservative may-alias (requires `--unbounded`). A static field is one storage location, so its reads link to every in-scope write of it, typically the declaring class's `<clinit>`, which the calltree includes whenever a static field is touched |
-| `PARAM` | Argument → parameter across a call boundary |
+| `PARAM` | Argument → parameter across a call boundary, from each definition of the argument that reaches the call site (one per branch arm when the argument is assigned on several) |
 | `CONST_PARAM` | Constant argument → parameter across a call boundary; carries `value` |
 | `RETURN` | Callee return value → caller use site |
 

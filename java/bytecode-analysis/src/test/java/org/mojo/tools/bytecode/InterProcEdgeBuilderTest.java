@@ -336,9 +336,28 @@ class InterProcEdgeBuilderTest {
         Map.of(callSite.id(), List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge())));
     Map<String, DdgNode> nodeIndex = Map.of(defNode.id(), defNode, callSite.id(), callSite);
 
-    String result = builder.findReachingDefId(callSite.id(), "a", edgesByTarget, nodeIndex);
+    List<String> result = builder.findReachingDefIds(callSite.id(), "a", edgesByTarget, nodeIndex);
 
-    assertEquals(defNode.id(), result);
+    assertEquals(List.of(defNode.id()), result);
+  }
+
+  @Test
+  void findReachingDefs_returnsEveryDefinitionThatReachesTheCallSite() {
+    DdgNode thenDef = defNode(CALLER, "s0", "a");
+    DdgNode elseDef = defNode(CALLER, "s3", "a");
+    DdgNode callSite = argCallNode(CALLER, "s1", CALLEE, StmtKind.ASSIGN_INVOKE, local("a"));
+    Map<String, List<DdgEdge>> edgesByTarget =
+        Map.of(
+            callSite.id(),
+            List.of(
+                new DdgEdge(thenDef.id(), callSite.id(), new LocalEdge()),
+                new DdgEdge(elseDef.id(), callSite.id(), new LocalEdge())));
+    Map<String, DdgNode> nodeIndex =
+        Map.of(thenDef.id(), thenDef, elseDef.id(), elseDef, callSite.id(), callSite);
+
+    List<String> result = builder.findReachingDefIds(callSite.id(), "a", edgesByTarget, nodeIndex);
+
+    assertEquals(List.of(thenDef.id(), elseDef.id()), result);
   }
 
   @Test
@@ -349,22 +368,22 @@ class InterProcEdgeBuilderTest {
         Map.of(callSite.id(), List.of(new DdgEdge(identity.id(), callSite.id(), new LocalEdge())));
     Map<String, DdgNode> nodeIndex = Map.of(identity.id(), identity, callSite.id(), callSite);
 
-    String result = builder.findReachingDefId(callSite.id(), "a", edgesByTarget, nodeIndex);
+    List<String> result = builder.findReachingDefIds(callSite.id(), "a", edgesByTarget, nodeIndex);
 
-    assertEquals(identity.id(), result);
+    assertEquals(List.of(identity.id()), result);
   }
 
   @Test
-  void findReachingDef_noMatchReturnsEmpty() {
+  void findReachingDefs_noMatchIsEmpty() {
     DdgNode defNode = defNode(CALLER, "s0", "b");
     DdgNode callSite = argCallNode(CALLER, "s1", CALLEE, StmtKind.ASSIGN_INVOKE, local("a"));
     Map<String, List<DdgEdge>> edgesByTarget =
         Map.of(callSite.id(), List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge())));
     Map<String, DdgNode> nodeIndex = Map.of(defNode.id(), defNode, callSite.id(), callSite);
 
-    String result = builder.findReachingDefId(callSite.id(), "a", edgesByTarget, nodeIndex);
+    List<String> result = builder.findReachingDefIds(callSite.id(), "a", edgesByTarget, nodeIndex);
 
-    assertEquals("", result);
+    assertEquals(List.of(), result);
   }
 
   @Test
@@ -377,9 +396,9 @@ class InterProcEdgeBuilderTest {
             List.of(new DdgEdge(defNode.id(), callSite.id(), new HeapEdge("<F: int x>"))));
     Map<String, DdgNode> nodeIndex = Map.of(defNode.id(), defNode, callSite.id(), callSite);
 
-    String result = builder.findReachingDefId(callSite.id(), "a", edgesByTarget, nodeIndex);
+    List<String> result = builder.findReachingDefIds(callSite.id(), "a", edgesByTarget, nodeIndex);
 
-    assertEquals("", result);
+    assertEquals(List.of(), result);
   }
 
   /** Answers a lookup and fails if anything tries to walk it. */
@@ -398,7 +417,7 @@ class InterProcEdgeBuilderTest {
     @Override
     public java.util.Set<Entry<String, List<DdgEdge>>> entrySet() {
       throw new AssertionError(
-          "findReachingDefId must look the call site up, never walk every edge");
+          "findReachingDefIds must look the call site up, never walk every edge");
     }
   }
 
@@ -412,8 +431,8 @@ class InterProcEdgeBuilderTest {
                 callSite.id(), List.of(new DdgEdge(defNode.id(), callSite.id(), new LocalEdge()))));
 
     assertEquals(
-        defNode.id(),
-        builder.findReachingDefId(
+        List.of(defNode.id()),
+        builder.findReachingDefIds(
             callSite.id(), "a", lookupOnly, Map.of(defNode.id(), defNode, callSite.id(), callSite)),
         "the grouped map is an index; a pass that scans it has lost the point of grouping");
   }
@@ -427,8 +446,8 @@ class InterProcEdgeBuilderTest {
         Map.of(callSite.id(), List.of(new DdgEdge(absent, callSite.id(), new LocalEdge())));
 
     assertEquals(
-        "",
-        builder.findReachingDefId(
+        List.of(),
+        builder.findReachingDefIds(
             callSite.id(), "a", edgesByTarget, Map.of(callSite.id(), callSite)),
         "the edge names a node that does not exist, so there is no reaching definition");
   }
@@ -480,6 +499,28 @@ class InterProcEdgeBuilderTest {
     assertEquals(defNode.id(), edge.from());
     assertEquals(identity.id(), edge.to());
     assertInstanceOf(ParamEdge.class, edge.edgeInfo());
+  }
+
+  @Test
+  void paramEdge_anArgWithTwoReachingDefsGetsAParamEdgeFromEach() {
+    DdgNode thenDef = defNode(CALLER2, "s0", "a");
+    DdgNode elseDef = defNode(CALLER2, "s3", "a");
+    DdgNode callSite = argCallNode(CALLER2, "s1", CALLEE2, StmtKind.INVOKE, local("a"));
+    DdgNode identity = paramNode(CALLEE2, "p0", 0, "r1");
+    List<DdgNode> nodes = List.of(thenDef, elseDef, callSite, identity);
+    List<DdgEdge> localEdges =
+        List.of(
+            new DdgEdge(thenDef.id(), callSite.id(), new LocalEdge()),
+            new DdgEdge(elseDef.id(), callSite.id(), new LocalEdge()));
+    List<CallTreeEdge> calls = List.of(call(CALLER2, CALLEE2));
+
+    List<DdgEdge> result = builder.buildParamEdges(nodes, localEdges, calls);
+
+    assertEquals(
+        List.of(
+            new DdgEdge(thenDef.id(), identity.id(), new ParamEdge()),
+            new DdgEdge(elseDef.id(), identity.id(), new ParamEdge())),
+        result);
   }
 
   @Test

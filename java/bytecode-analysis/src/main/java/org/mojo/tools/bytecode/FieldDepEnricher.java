@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.mojo.tools.bytecode.artifact.DdgEdge;
 import org.mojo.tools.bytecode.artifact.DdgGraph;
@@ -32,18 +33,31 @@ public class FieldDepEnricher {
   }
 
   public DdgGraph enrich(DdgGraph ddg, Set<String> inScopeMethodSigs) {
+    Map<String, List<DdgNode>> writesByField = writesByField(ddg.nodes(), inScopeMethodSigs);
     List<DdgEdge> heapEdges =
         ddg.nodes().stream()
             .filter(readNode -> inScopeMethodSigs.contains(readNode.method()))
-            .flatMap(readNode -> matchFieldRead(readNode, ddg, inScopeMethodSigs))
+            .flatMap(readNode -> matchFieldRead(readNode, writesByField))
             .toList();
 
     List<DdgEdge> allEdges = Stream.concat(ddg.edges().stream(), heapEdges.stream()).toList();
     return new DdgGraph(ddg.nodes(), allEdges);
   }
 
+  /**
+   * In-scope field writes grouped by field signature, each group in node order. A field WRITE
+   * carries the ref on the left: "recv.&lt;C: T f&gt; = $v".
+   */
+  private Map<String, List<DdgNode>> writesByField(
+      List<DdgNode> nodes, Set<String> inScopeMethodSigs) {
+    return nodes.stream()
+        .filter(writeNode -> inScopeMethodSigs.contains(writeNode.method()))
+        .filter(writeNode -> !fieldSignature(fieldRef(writeNode.leftOp())).isEmpty())
+        .collect(Collectors.groupingBy(writeNode -> fieldSignature(fieldRef(writeNode.leftOp()))));
+  }
+
   private Stream<DdgEdge> matchFieldRead(
-      DdgNode readNode, DdgGraph ddg, Set<String> inScopeMethodSigs) {
+      DdgNode readNode, Map<String, List<DdgNode>> writesByField) {
     // A field READ carries the ref on the right: "$v = recv.<C: T f>". Read off the operand the
     // producer derived from the AST, rather than matching the rendered statement, which also lets a
     // static field or an array-ref receiver be classified instead of silently failing a regex.
@@ -56,18 +70,10 @@ public class FieldDepEnricher {
     SootMethod readMethod = methodLookup.apply(readNode.method());
     Local readLocal = resolveLocal(readMethod, baseName(read));
 
-    return ddg.nodes().stream()
-        .filter(writeNode -> inScopeMethodSigs.contains(writeNode.method()))
-        .flatMap(
-            writeNode -> {
-              // A field WRITE carries it on the left: "recv.<C: T f> = $v".
-              Map<String, Object> write = fieldRef(writeNode.leftOp());
-              if (write.isEmpty()) return Stream.empty();
-              if (!fieldSig.equals(fieldSignature(write))) return Stream.empty();
-
-              if (!mayAlias(writeNode, write, readMethod, readLocal)) return Stream.empty();
-              return Stream.of(new DdgEdge(writeNode.id(), readNode.id(), new HeapEdge(fieldSig)));
-            });
+    return writesByField.getOrDefault(fieldSig, List.of()).stream()
+        .filter(
+            writeNode -> mayAlias(writeNode, fieldRef(writeNode.leftOp()), readMethod, readLocal))
+        .map(writeNode -> new DdgEdge(writeNode.id(), readNode.id(), new HeapEdge(fieldSig)));
   }
 
   /** A static field is one storage location, so only an instance field has a receiver to alias. */

@@ -242,6 +242,79 @@ class FieldDepEnricherTest {
     assertTrue(enriched.edges().isEmpty(), "a different static field must not be linked");
   }
 
+  /** Counts every walk over the node list, so a test can see how often the enricher scans it. */
+  private static final class TraversalCountingList extends java.util.AbstractList<DdgNode> {
+    private final List<DdgNode> backing;
+    int traversals = 0;
+
+    TraversalCountingList(List<DdgNode> backing) {
+      this.backing = backing;
+    }
+
+    @Override
+    public DdgNode get(int index) {
+      return backing.get(index);
+    }
+
+    @Override
+    public int size() {
+      return backing.size();
+    }
+
+    @Override
+    public java.util.Iterator<DdgNode> iterator() {
+      traversals++;
+      return backing.iterator();
+    }
+  }
+
+  private static int traversalsToEnrich(int fieldReads) {
+    DdgNode write = fieldWriteNode(METHOD_A, "w0", FIELD, "r0", "delta");
+    List<DdgNode> reads =
+        java.util.stream.IntStream.range(0, fieldReads)
+            .mapToObj(i -> fieldReadNode(METHOD_B, "r" + i, FIELD, "r1", "$count" + i))
+            .toList();
+    TraversalCountingList nodes =
+        new TraversalCountingList(
+            java.util.stream.Stream.concat(java.util.stream.Stream.of(write), reads.stream())
+                .toList());
+    new FieldDepEnricher((mA, lA, mB, lB) -> true, sig -> null)
+        .enrich(new DdgGraph(nodes, List.of()), Set.of(METHOD_A, METHOD_B));
+    return nodes.traversals;
+  }
+
+  @Test
+  void theNodeListIsNotRescannedForEachFieldRead() {
+    assertEquals(
+        traversalsToEnrich(1),
+        traversalsToEnrich(5),
+        "writes are looked up by field; scanning every node per read is quadratic in the DDG");
+  }
+
+  @Test
+  void eachReadIsLinkedToItsFieldsWritesInNodeOrder() {
+    String otherField = "<com.example.A: int other>";
+    DdgNode firstWrite = fieldWriteNode(METHOD_A, "w0", FIELD, "r0", "delta");
+    DdgNode otherWrite = fieldWriteNode(METHOD_A, "w1", otherField, "r0", "delta");
+    DdgNode secondWrite = fieldWriteNode(METHOD_A, "w2", FIELD, "r0", "delta");
+    DdgNode read = fieldReadNode(METHOD_B, "r0", FIELD, "r1", "$count");
+    DdgNode otherRead = fieldReadNode(METHOD_B, "r1", otherField, "r1", "$other");
+
+    DdgGraph enriched =
+        new FieldDepEnricher((mA, lA, mB, lB) -> true, sig -> null)
+            .enrich(
+                new DdgGraph(
+                    List.of(firstWrite, read, otherWrite, otherRead, secondWrite), List.of()),
+                Set.of(METHOD_A, METHOD_B));
+
+    assertEquals(
+        List.of(
+            new DdgEdge(firstWrite.id(), read.id(), new HeapEdge(FIELD)),
+            new DdgEdge(secondWrite.id(), read.id(), new HeapEdge(FIELD)),
+            new DdgEdge(otherWrite.id(), otherRead.id(), new HeapEdge(otherField))),
+        enriched.edges());
+  }
+
   @Test
   void emptyDdgReturnsEmptyDdg() {
     DdgGraph ddg = new DdgGraph(List.of(), List.of());

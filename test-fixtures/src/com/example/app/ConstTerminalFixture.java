@@ -6,6 +6,28 @@ package com.example.app;
  */
 public class ConstTerminalFixture {
 
+  public String inlinedConstant() {
+    return sink(ConstTerminalConsts.INLINED);
+  }
+
+  public String inlinedConstantViaGetter() {
+    return sink(ConstTerminalConsts.viaGetter());
+  }
+
+  public String instanceField() {
+    return sink(new ConstTerminalDto().getCode());
+  }
+
+  public String instanceFieldOverwrittenBySetter() {
+    ConstTerminalDto dto = new ConstTerminalDto();
+    dto.setCode("PGM9999");
+    return sink(dto.getCode());
+  }
+
+  public String unsetInstanceField() {
+    return sink(new ConstTerminalUnsetDto().getCode());
+  }
+
   public String staticField() {
     return sink(ConstTerminalConsts.mutableCode);
   }

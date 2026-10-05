@@ -29,4 +29,9 @@ assert_json_contains "$OUT/branch-arg-slice.json" \
   '[.nodes[] | select(.method == "'"$ENTRY"'") | .stmt] | sort == ["code = \"PGM_X\"", "code = \"PGM_Y\""]' \
   "the slice reaches both branch arms' literals"
 
+assert_json_contains "$OUT/branch-arg-slice.json" \
+  '[.nodes[] | select(.constant) | .constant] | sort_by(.value)
+   == [{"kind": "string_constant", "value": "PGM_X"}, {"kind": "string_constant", "value": "PGM_Y"}]' \
+  "each arm's literal is carried as the node's constant"
+
 report

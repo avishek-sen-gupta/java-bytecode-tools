@@ -1,6 +1,13 @@
 # Findings: `ddg-slice` can reach a field's literal initializer via `--unbounded`, but never surfaces it as a constant
 
-**Status:** diagnosed, root cause confirmed via a from-scratch synthetic reproduction (full
+**Resolution (2026-10-06):** fixed along the lines of candidate direction 1, generalised. A slice
+node now carries `constant` (the literal operand, verbatim from `right_op`/`return_op`) wherever the
+walk reaches a statement that wrote a literal down, whichever edge led there: `HEAP`, `RETURN` or
+`LOCAL`. Static fields now get `HEAP` edges too, and an argument with several reaching definitions
+gets a `PARAM` edge from each. `--unbounded` is still opt-in. See
+`docs/tools/ddg-slice.md#where-literals-are-reported` and `test-fixtures/tests/test_const_terminal_slice.sh`.
+
+**Status (as filed):** diagnosed, root cause confirmed via a from-scratch synthetic reproduction (full
 pipeline, real `bytecode.sh` invocations, included below verbatim); fix direction has a
 clear recommendation but the exact edge/node shape is a design call for whoever owns
 `ddg-inter-cfg`/`ddg-slice`'s output schema, so it is **not** shipped here.

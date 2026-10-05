@@ -456,18 +456,20 @@ class InterProcEdgeBuilderTest {
 
   @Test
   void isConstantOperand_recognisesEveryConstantKindTheProducerTags() {
-    assertTrue(builder.isConstantOperand(nullConst()));
-    assertTrue(builder.isConstantOperand(intConst(42)));
-    assertTrue(builder.isConstantOperand(stringConst("hello")));
-    assertTrue(builder.isConstantOperand(Map.of("kind", "boolean_constant", "value", true)));
-    assertTrue(builder.isConstantOperand(Map.of("kind", "long_constant", "value", 3L)));
+    assertTrue(InterProcEdgeBuilder.isConstantOperand(nullConst()));
+    assertTrue(InterProcEdgeBuilder.isConstantOperand(intConst(42)));
+    assertTrue(InterProcEdgeBuilder.isConstantOperand(stringConst("hello")));
+    assertTrue(
+        InterProcEdgeBuilder.isConstantOperand(Map.of("kind", "boolean_constant", "value", true)));
+    assertTrue(
+        InterProcEdgeBuilder.isConstantOperand(Map.of("kind", "long_constant", "value", 3L)));
   }
 
   @Test
   void isConstantOperand_aLocalIsNotAConstant() {
-    assertFalse(builder.isConstantOperand(local("r0")));
-    assertFalse(builder.isConstantOperand(local("value#1")));
-    assertFalse(builder.isConstantOperand(Map.of()));
+    assertFalse(InterProcEdgeBuilder.isConstantOperand(local("r0")));
+    assertFalse(InterProcEdgeBuilder.isConstantOperand(local("value#1")));
+    assertFalse(InterProcEdgeBuilder.isConstantOperand(Map.of()));
   }
 
   @Test

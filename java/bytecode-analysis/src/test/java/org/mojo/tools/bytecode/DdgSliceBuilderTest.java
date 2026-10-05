@@ -155,7 +155,118 @@ class DdgSliceBuilderTest {
         Map.of());
   }
 
+  private static Map<String, Object> stringConst(String value) {
+    return Map.of("kind", "string_constant", "value", value);
+  }
+
+  /**
+   * A statement whose value operand -- {@code returnOp} for a return, else {@code rightOp} -- is
+   * set.
+   */
+  private static DdgNode valueNode(
+      String methodSig,
+      String localId,
+      String stmt,
+      StmtKind kind,
+      Map<String, Object> valueOperand,
+      String definedLocal) {
+    boolean isReturn = kind == StmtKind.RETURN;
+    return new DdgNode(
+        methodSig + "#" + localId,
+        methodSig,
+        localId,
+        stmt,
+        -1,
+        kind,
+        Map.of(),
+        definedLocal.isEmpty() ? null : local(definedLocal),
+        isReturn ? null : valueOperand,
+        null,
+        isReturn ? valueOperand : null,
+        definedLocal,
+        List.of());
+  }
+
+  /** stmtId -> constant, for exactly the slice nodes that carry one. */
+  private static Map<String, Map<String, Object>> constantsByStmtId(DdgSlice slice) {
+    return slice.nodes().stream()
+        .filter(n -> n.constant() != null)
+        .collect(java.util.stream.Collectors.toMap(SliceNode::stmtId, SliceNode::constant));
+  }
+
   // --- tests ---
+
+  @Test
+  void aSliceThroughAGetterEndsAtTheReturnedLiteralAndCarriesIt() {
+    String CALLER = "<com.example.Caller: void main()>";
+    String GETTER = "<com.example.Consts: java.lang.String viaGetter()>";
+
+    DdgNode callSite = callNode(CALLER, "cs0", "$s = staticinvoke " + GETTER + "()", GETTER, "$s");
+    DdgNode literalReturn =
+        valueNode(GETTER, "s0", "return \"PGM_A\"", StmtKind.RETURN, stringConst("PGM_A"), "");
+
+    Artifact art =
+        artifact(
+            List.of(),
+            List.of(),
+            List.of(callSite, literalReturn),
+            List.of(new DdgEdge(literalReturn.id(), callSite.id(), new ReturnEdge())));
+
+    DdgSlice result = new DdgSliceBuilder().build(art, CALLER, "$s");
+
+    assertEquals(List.of("cs0", "s0"), result.nodes().stream().map(SliceNode::stmtId).toList());
+    assertEquals(Map.of("s0", stringConst("PGM_A")), constantsByStmtId(result));
+  }
+
+  @Test
+  void aSliceThroughAFieldEndsAtTheWrittenLiteralAndCarriesIt() {
+    String INIT = "<com.example.Dto: void <init>()>";
+    String GETTER = "<com.example.Dto: java.lang.String getCode()>";
+    String FIELD = "<com.example.Dto: java.lang.String code>";
+
+    DdgNode literalWrite =
+        valueNode(
+            INIT,
+            "s3",
+            "this.<" + FIELD + "> = \"PGM0042\"",
+            StmtKind.ASSIGN,
+            stringConst("PGM0042"),
+            "");
+    DdgNode read = node(GETTER, "s1", "$v = this.<" + FIELD + ">", StmtKind.ASSIGN, "$v");
+
+    Artifact art =
+        artifact(
+            List.of(),
+            List.of(),
+            List.of(literalWrite, read),
+            List.of(heapEdge(INIT, "s3", GETTER, "s1", FIELD)));
+
+    DdgSlice result = new DdgSliceBuilder().build(art, GETTER, "$v");
+
+    assertEquals(List.of("s1", "s3"), result.nodes().stream().map(SliceNode::stmtId).toList());
+    assertEquals(Map.of("s3", stringConst("PGM0042")), constantsByStmtId(result));
+  }
+
+  @Test
+  void aLocalAssignedALiteralOnEachBranchArmCarriesEachLiteral() {
+    DdgNode thenArm =
+        valueNode(METHOD, "s0", "code = \"PGM_X\"", StmtKind.ASSIGN, stringConst("PGM_X"), "code");
+    DdgNode elseArm =
+        valueNode(METHOD, "s3", "code = \"PGM_Y\"", StmtKind.ASSIGN, stringConst("PGM_Y"), "code");
+    DdgNode use = valueNode(METHOD, "s4", "r = code", StmtKind.ASSIGN, local("code"), "r");
+
+    Artifact art =
+        artifact(
+            List.of(),
+            List.of(),
+            List.of(thenArm, elseArm, use),
+            List.of(localEdge(METHOD, "s0", METHOD, "s4"), localEdge(METHOD, "s3", METHOD, "s4")));
+
+    DdgSlice result = new DdgSliceBuilder().build(art, METHOD, "r");
+
+    assertEquals(
+        Map.of("s0", stringConst("PGM_X"), "s3", stringConst("PGM_Y")), constantsByStmtId(result));
+  }
 
   @Test
   void singleMethodArithmeticSlice() {

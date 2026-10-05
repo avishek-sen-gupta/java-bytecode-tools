@@ -85,6 +85,10 @@ convention as [`ddg-inter-cfg`](ddg-inter-cfg.md). `kind` values are UPPERCASE.
   bare Java name, a `$stack`/SSA temp, `this`, or a parameter name)
 - `nodes[].kind` — one of `ASSIGN`, `ASSIGN_INVOKE`, `IDENTITY`, `RETURN` (uppercase, same
   vocabulary as `ddg-inter-cfg` node kinds)
+- `nodes[].constant` — present only when the statement's value operand (the returned operand
+  for a `RETURN`, otherwise the right-hand side) is a literal, copied verbatim from the
+  `ddg-inter-cfg` node's `return_op`/`right_op`: `{"kind": "string_constant", "value": "PGM0042"}`.
+  See [Where literals are reported](#where-literals-are-reported)
 
 ### Edge kinds in output
 
@@ -119,6 +123,25 @@ Read the value off the edge and pick your parameter by the edge's `to`: a slice 
 of each node it visits, whatever local that edge carries, so arriving at a call site brings the
 other arguments' constants with it — over-approximate in the same way `PARAM` and `HEAP` already
 are.
+
+### Where literals are reported
+
+A literal that reaches the seed is reported in exactly one of two places, both as data:
+
+| How the literal was written | Reported as |
+|---|---|
+| Handed straight to a call: `link("PGM0001")` | `CONST_PARAM` edge, `edge_info.value` (`"\"PGM0001\""`, quoted as written) |
+| Returned: `return "PGM_A"` | that node's `constant` |
+| Stored in a field: `this.code = "PGM0042"`, `<clinit>`'s `CODE = "PGM_C"` (needs `--unbounded`) | that node's `constant` |
+| Assigned to a local: `code = "PGM_X"` | that node's `constant` |
+
+`constant` carries the operand's own kind and unquoted value, so a consumer never parses `stmt`.
+
+Read the full set, not the first hit. A slice reports every literal that **may** reach the seed:
+each arm of a branch contributes its own, and `HEAP` edges are unordered, so a field initializer is
+still reported after a setter has overwritten it. A value the slice cannot see, such as a JDK
+call's result or a field's implicit default, is reported as nothing at all; see
+[Known limitations](#known-limitations).
 
 ## Examples
 

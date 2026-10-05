@@ -278,7 +278,14 @@ public class DdgSliceBuilder {
         localVar,
         node.line(),
         node.kind().name(),
-        dispatchConfidence);
+        dispatchConfidence,
+        constantOf(node));
+  }
+
+  /** The node's value operand when it is a literal, else null. */
+  private Map<String, Object> constantOf(DdgNode node) {
+    Map<String, Object> value = node.kind() == StmtKind.RETURN ? node.returnOp() : node.rightOp();
+    return value != null && InterProcEdgeBuilder.isConstantOperand(value) ? value : null;
   }
 
   /** {@code stmtId} is the id component the node already carries, so it is read, not re-split. */

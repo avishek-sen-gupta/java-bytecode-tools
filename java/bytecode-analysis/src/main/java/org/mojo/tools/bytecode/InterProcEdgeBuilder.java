@@ -215,7 +215,7 @@ public class InterProcEdgeBuilder {
    * The producer tagged the kind off the AST, so nothing is re-recognised here by its printed
    * shape.
    */
-  public boolean isConstantOperand(Map<String, Object> operand) {
+  public static boolean isConstantOperand(Map<String, Object> operand) {
     return operand.get("kind") instanceof String kind && kind.endsWith("_constant");
   }
 

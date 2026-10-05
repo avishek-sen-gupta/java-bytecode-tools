@@ -153,6 +153,22 @@ jq '[.edges[].edge_info.kind] | unique' slice.json
 jq '.nodes[].stmt' slice.json
 ```
 
+## Known limitations
+
+- **A field's implicit default value is never surfaced.** A field with no initializer holds
+  `null`, `0` or `false` until something writes it, but no statement carries that value, so the
+  slice has no node for it. If nothing in scope writes the field, the slice simply ends at the
+  field read (`$v = this.<C: T f>`) and exits 0. That dead end looks identical to one from an
+  artifact built without `--unbounded`, and the artifact's `metadata` does not record which mode
+  built it. Even when writes exist, the read may still see the default if it runs before them;
+  `HEAP` edges are unordered, so that case is not detectable either.
+
+  *Possible follow-up:* have `ddg-inter-cfg` record `--unbounded` in `metadata`, and have
+  `ddg-slice` mark a reached instance-field read with no incoming `HEAP` edge (unbounded artifacts
+  only) as an implicit-default terminal, with a stderr warning. This would cover only the
+  no-write case; static fields would need `HEAP` edges first, since `--unbounded` links instance
+  fields only.
+
 ## Notes
 
 - Required by: [`ddg-format`](ddg-format.md)

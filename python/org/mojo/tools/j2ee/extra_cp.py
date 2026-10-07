@@ -692,7 +692,9 @@ def main() -> None:
     ]
 
     if args.output:
-        Path(args.output).write_text("\n".join(lines) + ("\n" if lines else ""))
+        out = Path(args.output)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text("\n".join(lines) + ("\n" if lines else ""))
     else:
         print("\n".join(lines))
 

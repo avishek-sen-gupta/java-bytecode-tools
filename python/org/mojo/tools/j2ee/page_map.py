@@ -398,7 +398,9 @@ def main() -> None:
     )
     text = json.dumps(result, indent=2)
     if args.output:
-        Path(args.output).write_text(text, encoding="utf-8")
+        out = Path(args.output)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
         print(f"Written to {args.output}", file=sys.stderr)
     else:
         print(text)

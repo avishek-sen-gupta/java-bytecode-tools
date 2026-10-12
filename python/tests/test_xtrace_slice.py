@@ -100,6 +100,33 @@ class TestExpandRefs:
         expanded = expand_refs(ref, _index_from_nodes(full), frozenset())
         assert expanded["callSiteLine"] == 42
 
+    def test_callsitestmtid_preserved_from_ref_node(self):
+        """The call site's statement identity survives expansion, alongside its line: two
+        calls on one line are told apart only by it."""
+        sig = "<com.example.Svc: void doWork()>"
+        full = _make_full_node(sig)
+        full["callSiteStmtId"] = "<com.example.Other: void x()>#s9"
+        ref = {
+            **_make_ref_node(sig, call_site_line=42),
+            "callSiteStmtId": "<C: void m()>#s3",
+        }
+        expanded = expand_refs(ref, _index_from_nodes(full), frozenset())
+        assert (expanded["callSiteLine"], expanded["callSiteStmtId"]) == (
+            42,
+            "<C: void m()>#s3",
+        )
+
+    def test_callsitestmtid_stays_absent_when_ref_node_has_none(self):
+        """A call in unreachable code has no statement id; expansion must not borrow one
+        from the callee's full body."""
+        sig = "<com.example.Svc: void doWork()>"
+        full = _make_full_node(sig)
+        full["callSiteStmtId"] = "<com.example.Other: void x()>#s9"
+        expanded = expand_refs(
+            _make_ref_node(sig), _index_from_nodes(full), frozenset()
+        )
+        assert "callSiteStmtId" not in expanded
+
     def test_ref_flag_removed(self):
         sig = "<com.example.Svc: void doWork()>"
         expanded = expand_refs(

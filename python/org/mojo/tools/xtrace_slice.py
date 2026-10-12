@@ -39,6 +39,11 @@ from org.mojo.tools.xtrace_types import MethodCFG, RawBlock, RawBlockEdge, RawTr
 
 _log = logging.getLogger(__name__)
 
+# Fields describing the call, not the callee: an expanded body takes them from the ref
+# node at the call site, never from the callee's own entry in refIndex.
+_CALL_SITE_FIELDS = frozenset({"callSiteLine", "callSiteStmtId"})
+_REPLACED_BODY_FIELDS = frozenset({"ref", "children"}) | _CALL_SITE_FIELDS
+
 # ---------------------------------------------------------------------------
 # Ref-expansion  (from xtrace_expand_refs)
 # ---------------------------------------------------------------------------
@@ -73,9 +78,14 @@ def _expand_ref_node(
     return cast(
         MethodCFG,
         {
-            **{k: v for k, v in full.items() if k != "ref" and k != "children"},
+            **{k: v for k, v in full.items() if k not in _REPLACED_BODY_FIELDS},
             **(
                 {"callSiteLine": node["callSiteLine"]} if "callSiteLine" in node else {}
+            ),
+            **(
+                {"callSiteStmtId": node["callSiteStmtId"]}
+                if "callSiteStmtId" in node
+                else {}
             ),
             "children": [
                 expand_refs(c, index, path | {sig}) for c in full.get("children", [])

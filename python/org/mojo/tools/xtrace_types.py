@@ -280,6 +280,7 @@ class MethodCFG(_MethodCFGRequired, total=False):
     - children: recursive child method calls
     - ref, cycle, filtered: leaf-node markers
     - callSiteLine: line where this method was called
+    - callSiteStmtId: id of the invoke statement that called it (absent in unreachable code)
 
     Enriched fields (added by pipeline passes 1-3):
     - clusterAssignment, blockAliases: intermediate
@@ -300,6 +301,7 @@ class MethodCFG(_MethodCFGRequired, total=False):
     cycle: bool
     filtered: bool
     callSiteLine: int
+    callSiteStmtId: str
 
     # Pass-enriched metadata (accumulated by passes 1-3, consumed and dropped by pass 4)
     metadata: dict[str, PassData]
@@ -328,6 +330,7 @@ class MethodSemanticCFG(_MethodSemanticCFGRequired, total=False):
     cycle: bool
     filtered: bool
     callSiteLine: int
+    callSiteStmtId: str
 
     # Semantic graph (intra-method)
     nodes: list[SemanticNode]

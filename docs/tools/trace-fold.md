@@ -1,24 +1,60 @@
-# trace-fold — Signed Invocations and Loop Runs
+# trace-fold — Collapse repeated invocations and loop passes
 
-Takes a [`trace-project`](trace-project.md) output and collapses it into a summary: every invocation gains a `signature` covering everything it and its callees did, and every loop's per-iteration `passes` become `runs` — consecutive stretches of passes that did the same thing. A hundred iterations with one anomaly reads as `1-37`, `38`, `39-100` instead of a hundred near-identical blocks.
+A hundred loop passes, one different — which one? `trace-fold` signs every invocation by its control flow and folds loop passes into runs, so `1-37`, `38`, `39-100` is what you read instead of a hundred copies.
 
-It is pure computation over the projected stream. No CFGs, no source, no trace.
+## Quick use
 
-**Invocation:** `uv run --project python trace-fold --input projected.ndjson [options]`
+```bash
+mkdir -p agent-run
+javac --release 21 -g -d agent-run test-fixtures/src/com/example/app/TraceDemo.java
+cat > agent-run/patterns.json <<'JSON'
+{"class_patterns": ["com\\.example\\.app\\.TraceDemo"], "opaque_call_patterns": ["java\\..*"]}
+JSON
+AGENT=logging-agent/target/logging-agent-1.0.jar
+java -javaagent:"$AGENT"=class_patterns=agent-run/patterns.json -Xbootclasspath/a:"$AGENT" \
+  -Dlogging.agent.json=true -Dlogging.agent.trace=true \
+  -Dlogging.agent.output=agent-run/trace.ndjson -cp agent-run com.example.app.TraceDemo
+uv run --project python trace-walk --input agent-run/trace.ndjson \
+  | uv run --project python trace-project --source-dir test-fixtures/src \
+  | uv run --project python trace-fold --output folded.ndjson
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--input <file>` | no | `trace-project` output NDJSON (stdin if omitted) |
-| `--output <file>` | no | Write the folded NDJSON to file (writes stdout if omitted) |
-| `--split-ratio <float>` | no | Declare a loop degraded when distinct runs exceed `RATIO × passes` (default `0.5`) |
+| Option | Meaning |
+|---|---|
+| `--input <file>` | `trace-project` NDJSON. Reads stdin if omitted. |
+| `--output <file>` | Write here instead of stdout. |
+| `--split-ratio <float>` | Declare a loop degraded when distinct runs exceed this fraction of its passes. Default 0.5. |
 
-## Input
+## Output
+
+The stream with each invocation signed and each loop's passes grouped into `runs`. Stderr
+summarises, e.g. on the Quick use:
+
+```text
+104 invocations signed, 6 distinct / 104 signatures, 1 folded / 1 outer loops, 0 degraded / 1 outer loops
+```
+
+## Known limitations
+
+- **Same control flow is not the same computation.** Two passes that took the same branches fold
+  together even if their values differed.
+- **A loop with too many distinct runs is reported as degraded, not summarised** — tune
+  `--split-ratio` if needed.
+
+## Related tools
+
+- [`trace-project`](trace-project.md) — produces the input.
+- [`trace-narrate`](trace-narrate.md) — render it.
+
+## Details
+
+### Input
 
 A `trace-project` output. Each body item and each loop decision's `passes` — their `decisions` and the `items` they name in the invocation's `body` — are what the fold reads; both are produced by `trace-project` and require nothing extra at capture time beyond what that tool already demands.
 
-## Output Schema
+### Output Schema
 
 The projected stream, with `signature` added to every invocation node and each decision's `passes` replaced by `runs`, `degraded` and `distinctPasses`:
 
@@ -32,7 +68,7 @@ The projected stream, with `signature` added to every invocation node and each d
 - `degraded` — `true` when the fold **declined to summarise**. It does not mean the loop was uniform; it means the opposite, and `runs` is empty for that reason rather than for lack of iterations.
 - `distinctPasses` — the number of runs the loop would have produced, reported whether or not they were emitted, so a degraded loop still says how badly it fragmented.
 
-## What the signature covers, and what it deliberately excludes
+### What the signature covers, and what it deliberately excludes
 
 Signing is **bottom-up and deep**: an invocation's signature covers its own decisions and, recursively, the signatures of everything it called. Two invocations share a signature only when the whole subtree beneath them matched, so "a hundred identical iterations" is a claim that has been checked rather than one that merely looks true from the top.
 
@@ -50,17 +86,17 @@ Excluded, on purpose:
 - **Step lines and site ordinals.** Steps are implied by the decisions; including them would split invocations that made identical decisions merely because a step landed on a different line.
 - **SQL and hook nodes.** A signature is a control-flow identity, and SQL text is data. Hook payloads naming screens are arguably control flow — an open question deliberately settled as "excluded for now".
 
-## The limit: same control flow is not same computation
+### The limit: same control flow is not same computation
 
 The trace carries **no values**. Two passes that made identical decisions fold together even if they computed entirely different things — a loop summing an array signs the same on every pass regardless of what it summed. The signature answers "same control flow", not "same computation". Reading a run as "these 62 iterations did the same work" is an over-reading of what the data supports.
 
-## Degradation is a refusal, not a summary
+### Degradation is a refusal, not a summary
 
 When a loop's passes nearly all differ — a stateful accumulator, a loop over heterogeneous input — there is no summary worth printing. Emitting a thousand runs drowns the reader; folding them as though uniform lies. So the fold declines: `degraded: true`, `runs: []`, and `distinctPasses` saying how many there would have been.
 
 The threshold is `distinct runs > split_ratio × passes`. The default of `0.5` **has no evidence behind it** — it is a guess that half the passes differing is already too many to be a summary. `--split-ratio` exists because that guess should be adjustable.
 
-## Example
+### Example
 
 The fixture the tool exists for: a uniform loop with a single anomalous pass.
 
@@ -79,6 +115,7 @@ public class Demo {
 }
 ```
 
+<!-- not-run -->
 ```bash
 # patterns.json: copy logging-agent/example-patterns.json and edit the patterns
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \

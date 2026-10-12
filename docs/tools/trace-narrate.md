@@ -1,25 +1,70 @@
-# trace-narrate — The Folded Trace as Pseudocode
+# trace-narrate — The folded trace as pseudocode
 
-Takes a [`trace-fold`](trace-fold.md) output and prints it as indented pseudocode: one line per thing that happened, nested by where it happened. This is the point at which the trace pipeline produces something a person reads rather than something the next tool consumes.
+What did the program actually do, in readable form? `trace-narrate` renders [`trace-fold`](trace-fold.md) output as indented pseudocode: each call, each decision and which way it went, with loop passes shown as runs. Every number on the page comes from the fold.
 
-It performs **no analysis**. Every number on the page — iteration counts, run bounds, the calls shown inside a run — is read from the folded stream. If a rendering ever disagrees with the fold, the renderer is not the place to look.
+## Quick use
 
-**Invocation:** `uv run --project python trace-narrate --input folded.ndjson [options]`
+```bash
+mkdir -p agent-run
+javac --release 21 -g -d agent-run test-fixtures/src/com/example/app/TraceDemo.java
+cat > agent-run/patterns.json <<'JSON'
+{"class_patterns": ["com\\.example\\.app\\.TraceDemo"], "opaque_call_patterns": ["java\\..*"]}
+JSON
+AGENT=logging-agent/target/logging-agent-1.0.jar
+java -javaagent:"$AGENT"=class_patterns=agent-run/patterns.json -Xbootclasspath/a:"$AGENT" \
+  -Dlogging.agent.json=true -Dlogging.agent.trace=true \
+  -Dlogging.agent.output=agent-run/trace.ndjson -cp agent-run com.example.app.TraceDemo
+uv run --project python trace-walk --input agent-run/trace.ndjson \
+  | uv run --project python trace-project --source-dir test-fixtures/src \
+  | uv run --project python trace-fold \
+  | uv run --project python trace-narrate --output narrative.txt
+cat narrative.txt
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--input <file>` | no | `trace-fold` output NDJSON (stdin if omitted) |
-| `--output <file>` | no | Write the rendering to file (writes stdout if omitted) |
+| Option | Meaning |
+|---|---|
+| `--input <file>` | `trace-fold` NDJSON. Reads stdin if omitted. |
+| `--output <file>` | Write the rendering here instead of stdout. |
 
-`--input` is preferred because rendering seeks: narration is pre-order while the file is post-order, so the tool scans once *without parsing* to build an id→byte-offset index, then seeks. Stdin has no seeks, so it is spooled to a temp file first.
+## Output
 
-## Input
+From the Quick use (start):
+
+```text
+com.example.app.TraceDemo.main([Ljava/lang/String;)V
+  call
+    com.example.app.TraceDemo.<init>()V
+      call java/lang/Object.<init>()V [uninstrumented]
+  call
+    com.example.app.TraceDemo.run(I)V
+      loop:for (i < limit) @20 ×100
+        passes 1-37
+          if (i == 37) @21 → else
+          call
+            com.example.app.TraceDemo.step(I)V
+        pass 38
+          if (i == 37) @21 → then
+```
+
+## Known limitations
+
+- **Same control flow is not the same computation** — inherited from [`trace-fold`](trace-fold.md).
+
+## Related tools
+
+- [`trace-fold`](trace-fold.md) — produces the input.
+- [`trace-md`](trace-md.md) — a browsable view of the raw trace instead.
+- Recipe: [what actually ran at runtime](../recipes.md#what-actually-ran-at-runtime).
+
+## Details
+
+### Input
 
 A `trace-fold` output. Beyond the runs themselves, the renderer reads the `items` each run and each loop names in the enclosing invocation's `body` — that is how a call is shown inside the pass it happened in, and how a loop's hundred calls avoid being listed a second time at the method's own level.
 
-## The format
+### The format
 
 Two spaces per level. Nesting depth is the only visual dimension, because nesting is the thing being shown.
 
@@ -57,12 +102,13 @@ demo.Demo.main([Ljava/lang/String;)V
 
 Reading the runs: `pass 38` is the pass where `i` is 37, because `i` starts at 0 and passes are counted from 1.
 
-## The whole pipeline
+### The whole pipeline
 
 `trace-narrate` is the last of five stages. Every stage reads stdin when `--input` is omitted and
 writes stdout when `--output` is, so the four chain directly — diagnostics go to stderr and do not
 corrupt the pipe.
 
+<!-- not-run -->
 ```bash
 # 1. capture — patterns.json: copy logging-agent/example-patterns.json and edit the patterns
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
@@ -84,6 +130,7 @@ whose arms share a source line is settled from branch events. Passing
 Each stage also takes `--output`, which is what you want when inspecting an intermediate — the
 projected NDJSON is how a subtree-duplication bug was found that the rendered text could not show:
 
+<!-- not-run -->
 ```bash
 uv run --project python trace-walk    --input trace.ndjson    --output walk.ndjson
 uv run --project python trace-project --input walk.ndjson --source-dir src --output projected.ndjson
@@ -91,7 +138,7 @@ uv run --project python trace-fold    --input projected.ndjson --output folded.n
 uv run --project python trace-narrate --input folded.ndjson    --output narrated.txt
 ```
 
-## Worked example
+### Worked example
 
 The fixture the pipeline exists for — a hundred iterations, one of them different:
 
@@ -125,6 +172,6 @@ demo.Demo.main([Ljava/lang/String;)V
         call demo.Demo.step(I)V
 ```
 
-## The limit: same control flow is not same computation
+### The limit: same control flow is not same computation
 
 The rendering inherits [`trace-fold`](trace-fold.md)'s limit. The trace carries no values, so `passes 1-37` says those thirty-seven passes made the same decisions and the same calls — not that they computed the same thing. A loop summing an array renders identically regardless of what it summed.

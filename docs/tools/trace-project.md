@@ -1,38 +1,68 @@
-# trace-project — What Each Source Construct Decided
+# trace-project — What each source construct decided
 
-Takes a [`trace-walk`](trace-walk.md) invocation stream and attaches, to every invocation, what the
-source constructs in that method decided: which `if`-arm ran, which `switch`-case, how many times
-each loop body executed, whether a `catch` was entered.
+Which `if` arm ran, which `switch` case, how many times did each loop run? `trace-project` attaches those decisions to every invocation in a [`trace-walk`](trace-walk.md) stream, reading the constructs straight from the `.java` source with tree-sitter — no CFG involved.
 
-Constructs are read straight from the `.java` source with tree-sitter. **There is no CFG.** A CFG
-introduces blocks, whose identity a trace event cannot name, and bridging that gap is what an
-earlier version of this tool spent four tie-breaking heuristics on. A construct instead carries what
-an event *can* be matched against: a line, a source order, and the line range of each arm.
+## Quick use
 
-**Invocation:** `uv run --project python trace-project --input walk.ndjson --source-dir src [options]`
+```bash
+mkdir -p agent-run
+javac --release 21 -g -d agent-run test-fixtures/src/com/example/app/TraceDemo.java
+cat > agent-run/patterns.json <<'JSON'
+{"class_patterns": ["com\\.example\\.app\\.TraceDemo"], "opaque_call_patterns": ["java\\..*"]}
+JSON
+AGENT=logging-agent/target/logging-agent-1.0.jar
+java -javaagent:"$AGENT"=class_patterns=agent-run/patterns.json -Xbootclasspath/a:"$AGENT" \
+  -Dlogging.agent.json=true -Dlogging.agent.trace=true \
+  -Dlogging.agent.output=agent-run/trace.ndjson -cp agent-run com.example.app.TraceDemo
+uv run --project python trace-walk --input agent-run/trace.ndjson \
+  | uv run --project python trace-project --source-dir test-fixtures/src --output projected.ndjson
+jq -c 'select(.n == "inv" and .method.method == "run") | .decisions[] | {kind, line, text, iterations}' projected.ndjson
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--input <file>` | no | `trace-walk` output NDJSON (stdin if omitted) |
-| `--output <file>` | no | Write NDJSON here (stdout if omitted) |
-| `--source-dir <dir>` | yes* | Root of a Java source tree (repeatable for multi-module projects) |
-| `--source-root <dir>` | yes* | Project root to search for source directories (repeatable) |
-| `--source-pattern <glob>` | no | Glob for `--source-root` discovery (default `src/main/java`) |
+| Option | Meaning |
+|---|---|
+| `--input <file>` | `trace-walk` NDJSON. Reads stdin if omitted. |
+| `--output <file>` | Write here instead of stdout. |
+| `--source-dir <dir>` | A Java source root. Repeatable. |
+| `--source-root <dir>` | A project root searched for source roots matching `--source-pattern`. Repeatable. |
+| `--source-pattern <glob>` | What `--source-root` looks for. Default `src/main/java`. |
 
-\* at least one of `--source-dir` or `--source-root`.
+At least one of `--source-dir` and `--source-root` is required.
 
-Non-standard layouts are common in legacy projects; a `--source-dir` pointing at a module's own
-`src` works as well as a Maven default.
+## Output
 
-## Input
+The same stream, with `decisions` and `sourceMissing` added to every invocation. Each decision:
+
+- `kind` — `if`, `ternary`, `switch`, `loop:while`, `loop:for`, `loop:for-each`, `loop:do`, `try`,
+  `catch:<Type>`, `finally`; `line`; `text` — the condition as written.
+- `ran`, `taken` — whether it executed, and the arms reached (`then`, `else`, `skip`, `key:<n>`,
+  `default`).
+- `evaluations`, `iterations` — condition tests and body runs (a loop tests once more than it runs).
+- `passes` — one per loop-body run, with that pass's own decisions; `children` — nested non-loop
+  constructs.
+
+## Known limitations
+
+- **The trace must be captured with `-Dlogging.agent.trace=true`** (which enables branch events).
+- **`sourceMissing: true`** when the file is not found, or overloads differ only by generic
+  arguments, which bytecode erases.
+
+## Related tools
+
+- [`trace-walk`](trace-walk.md) — produces the input.
+- [`trace-fold`](trace-fold.md) — the next stage.
+
+## Details
+
+### Input
 
 A `trace-walk` invocation stream. The trace behind it must have been captured with
 `-Dlogging.agent.trace=true`, which also enables branch events — a construct's outcome is read from
 them.
 
-## Output
+### Output
 
 The same stream, with two fields added to every invocation node:
 
@@ -64,7 +94,7 @@ The record shape changed (node lines, not nested trees), but the semantics are u
   method name is overloaded and no declaration matched the bytecode descriptor. A method with no
   control flow at all is **not** missing — it has nothing to report, which is a different fact.
 
-## How an outcome is decided
+### How an outcome is decided
 
 Three rules, all exact. Nothing searches, and no polarity is inferred from an opcode.
 
@@ -85,19 +115,19 @@ traces:
 
 **Which switch-arm ran.** The event's `key` names the source case directly; `arm: -1` is the default.
 
-## Arm ranges span statements, not braces
+### Arm ranges span statements, not braces
 
 `javac` attributes a jump past a block to that block's **closing brace**. A range covering the
 braces therefore makes *leaving* an arm look like *entering* it — it reported every `catch` as having
 run, and inflated `while` iteration counts. Ranges are the span of a block's statements.
 
-## Overloads
+### Overloads
 
 The bytecode descriptor's parameter type names are matched against each source declaration's. Two
 overloads distinguished only by a generic argument stay unresolved and report `sourceMissing`,
 because bytecode erases them too — they are genuinely indistinguishable, not merely unhandled.
 
-## Worked example
+### Worked example
 
 ```java
 package demo;

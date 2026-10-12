@@ -56,15 +56,15 @@ fileignoreconfig:
   - filename: python/org/mojo/tools/trace_stream.py
     checksum: d1b854896af792356b39a4ef1aae1ea0873965ce0da59d4cd7d11e5b940f1919
   - filename: docs/tools/trace-project.md
-    checksum: 24b5cb9839f0117ecdd18969c4c368078c946a9bfadb1e00a41f5193a5c3be70
+    checksum: 1e00d55bdeac62e06152b3a526879b1992e0526c3b70575bf75588e861c2e70f
   - filename: python/tests/test_trace_project.py
     checksum: beb129809e7d8e12f3d2c551dbe776b2f7a91c1a415aa500b0ae477f02ffe440
   - filename: docs/tools/trace-walk.md
-    checksum: 92954f7f8c9a8663c9b5b3506b75dd0d6049591b3b0ba34d461c042adab7dfa5
+    checksum: c9bdeafee6aadbf994fe59a2cb2fd9930a899f15b0a3ca3f41d50e26b97cc977
   - filename: python/tests/test_pipeline_io.py
     checksum: 0192b5edc9f6a3a34b841682539b8b4cf389151ba87ec9f6fa410aad37a565df
   - filename: docs/tools/trace-fold.md
-    checksum: 77020f30c0e1fcc0cfa28c81ce2dd72aeed3a7ef6a793714d1328bff979a6c9e
+    checksum: 9496d3eb31a876f99592526599a6d240842d0fd7aa58b77e0da103f71a9e43b6
   - filename: python/org/mojo/tools/trace_fold.py
     checksum: 69293789abf83c11c3f37fd0f99d1b3155dd1d1180d2ae08eff8fb773c233e0c
   - filename: python/org/mojo/tools/trace_project.py
@@ -88,7 +88,7 @@ fileignoreconfig:
   - filename: python/j2ee/jspmap/tests/test_jspmap_unresolved.py
     checksum: a4b02e78924092ed1ff85654794b919a2df0a84b020fb66761e2f575ce8d9ef1
   - filename: docs/tools/reindex.md
-    checksum: 33fc84c6559e3b8481a2196c45b8bb71b46d5b7507cf87e4180463e3306970ea
+    checksum: 0c6d032ec3b1a0b09d330e2ad4dcd0e6893767b3e191fcda0e1b91ecadc59fd8
   - filename: docs/superpowers/plans/2026-09-19-buildcg-to-backward-slice.md
     checksum: ccc167aa88625619969c89d665595d0d6fa6d69a016eba8f55f2e40c8e6ef3b4
   - filename: java/bytecode-analysis/src/main/java/org/mojo/tools/bytecode/CallSiteIndex.java
@@ -207,3 +207,5 @@ fileignoreconfig:
     checksum: 626c29a1b545b3022db55b3cc080c974dbfc08c674a3059763f652ebb05090b4
   - filename: docs/tools/ddg-slice.md
     checksum: f7b78ccf434a5b4633a2909dbd96fba592ded0fc6a4555c7fc292e2c9fe84800
+  - filename: docs/tools/logging-agent.md
+    checksum: e3514357dbc03ad852b38b7a26c985950a1c0f20660dd7debc9585006fcffbf4

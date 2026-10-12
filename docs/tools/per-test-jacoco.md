@@ -1,11 +1,65 @@
-# Per-Test JaCoCo Coverage
+# per-test-jacoco — Coverage per test method
 
-`per-test-jacoco` is a JUnit 4 library that writes one JaCoCo `.exec` file per
-test method. This lets you answer the question **"which lines did *this specific
-test* actually execute?"** — a direct observation rather than an inference from
-`verify()` calls or aggregate coverage numbers.
+Which lines did *this one test* execute? `per-test-jacoco` is a JUnit 4 library that writes one
+JaCoCo `.exec` file per test method, so you look the answer up instead of inferring it from
+`verify()` calls or aggregate coverage.
 
-## Why it exists
+## Quick use
+
+Install it into your local Maven repository, from this repository's root (`./build.sh` alone does
+not — it never writes to `~/.m2`):
+
+<!-- corpus-only -->
+```bash
+(cd java && mvn install -q -DskipTests -pl per-test-jacoco -am)
+```
+
+Then, in the project under test, add the dependency and register the Surefire listener
+([Wiring into a project](#wiring-into-a-project)), run the tests, and read one test's lines:
+
+<!-- corpus-only -->
+```bash
+mvn test
+java -jar "$JACOCO_CLI" report /tmp/jacoco-per-test/com.example.OrderServiceTest/submitOrder_happyPath.exec \
+  --classfiles target/classes --sourcefiles src/main/java --xml happyPath.xml
+xmllint --xpath "//sourcefile[@name='OrderService.java']/line[@ci>0]/@nr" happyPath.xml
+```
+
+The project must already run JaCoCo's `prepare-agent` goal — see
+[Minimum JaCoCo setup](#minimum-jacoco-setup).
+
+## Options
+
+| Setting | Meaning |
+|---|---|
+| `-Dpertest.coverage.dir=<dir>` | Where the `.exec` files go. Default `/tmp/jacoco-per-test`. Set in the shell or Surefire's `<argLine>`. |
+
+## Output
+
+One file per test method:
+
+```text
+/tmp/jacoco-per-test/<fully.qualified.TestClassName>/<methodName>.exec
+```
+
+Read them with the JaCoCo CLI or Maven report goal — see [Reading the results](#reading-the-results).
+
+## Known limitations
+
+- **With the Surefire listener, the aggregate `jacoco.exec` holds only the last test's data** —
+  counters reset before every test. Per-test files are correct. For valid aggregate coverage too,
+  use the `@Rule` on selected classes instead; see
+  [Effect on aggregate coverage](#effect-on-aggregate-coverage).
+- **JUnit 4 only.**
+
+## Related tools
+
+- [`logging-agent`](logging-agent.md) — line-level execution of a running program rather than a
+  test.
+
+## Details
+
+### Why it exists
 
 Standard JaCoCo gives you aggregate coverage across all tests in a run. When a
 test returns an unexpected value — say `null` — and you want to know which exit
@@ -17,32 +71,11 @@ point it hit, you have two options:
 
 Per-test coverage turns hypothesis-proving into a lookup.
 
----
-
-## Prerequisites
-
-1. **JaCoCo Maven plugin** already configured in the target project (the
-   `prepare-agent` goal must run so the JaCoCo agent is attached to the test
-   JVM). If the project doesn't have JaCoCo set up yet, see
-   [Minimum JaCoCo setup](#minimum-jacoco-setup) below.
-
-2. **`per-test-jacoco` installed** in your local Maven repository:
-
-   ```bash
-   cd ~/code/java-bytecode-tools/java
-   mvn install -q -DskipTests -pl per-test-jacoco -am
-   ```
-
-   `./build.sh` is not enough on its own — it runs `mvn package`, which never writes to `~/.m2`.
-   The `-am` is required because the module inherits from the `java/` parent POM.
-
----
-
-## Wiring into a project
+### Wiring into a project
 
 Two additions to the target project's `pom.xml` — nothing else.
 
-### 1. Dependency
+#### 1. Dependency
 
 ```xml
 <dependency>
@@ -56,7 +89,7 @@ Two additions to the target project's `pom.xml` — nothing else.
 This also brings in `org.jacoco:org.jacoco.agent:runtime` transitively, which is
 the JAR that allows test code to call back into the running JaCoCo agent.
 
-### 2. Surefire listener registration
+#### 2. Surefire listener registration
 
 ```xml
 <plugin>
@@ -76,42 +109,11 @@ the JAR that allows test code to call back into the running JaCoCo agent.
 
 That's it. No changes to test source files.
 
----
+### Reading the results
 
-## Output
+#### Option A — JaCoCo Maven report goal (HTML)
 
-After a test run, one `.exec` file per test method appears under:
-
-```
-/tmp/jacoco-per-test/<fully.qualified.TestClassName>/<methodName>.exec
-```
-
-Example for two tests in `com.example.OrderServiceTest`:
-
-```
-/tmp/jacoco-per-test/
-└── com.example.OrderServiceTest/
-    ├── submitOrder_happyPath.exec          (91 KB)
-    └── submitOrder_validationFailure.exec  (34 KB)
-```
-
-The file sizes differ because the happy path exercises more code paths than the
-early-exit validation failure.
-
-### Changing the output directory
-
-Set the system property `pertest.coverage.dir` — either in your shell or via
-Surefire `<argLine>`:
-
-```xml
-<argLine>@{argLine} -Dpertest.coverage.dir=/var/tmp/my-coverage</argLine>
-```
-
----
-
-## Reading the results
-
-### Option A — JaCoCo Maven report goal (HTML)
+<!-- corpus-only -->
 
 ```bash
 mvn jacoco:report \
@@ -122,15 +124,19 @@ mvn jacoco:report \
 Opens the HTML report at `/tmp/reports/submitOrder_happyPath/index.html`.
 Navigate to the class under test; covered lines are green, missed lines are red.
 
-### Option B — JaCoCo CLI (XML, scriptable)
+#### Option B — JaCoCo CLI (XML, scriptable)
 
 Locate the `org.jacoco.cli` nodeps jar in your local Maven repo:
+
+<!-- corpus-only -->
 
 ```bash
 JACOCO_CLI=~/.m2/repository/org/jacoco/org.jacoco.cli/0.8.14/org.jacoco.cli-0.8.14-nodeps.jar
 ```
 
 Generate XML:
+
+<!-- corpus-only -->
 
 ```bash
 java -jar "$JACOCO_CLI" report \
@@ -142,6 +148,8 @@ java -jar "$JACOCO_CLI" report \
 
 Query covered lines for a specific source file:
 
+<!-- corpus-only -->
+
 ```bash
 xmllint --xpath \
   "//sourcefile[@name='OrderService.java']/line[@ci>0]/@nr" \
@@ -151,9 +159,11 @@ xmllint --xpath \
 Each `nr` value is a source line number executed by that test. Lines with
 `mi>0` and `ci=0` were missed.
 
-### Option C — diff two tests
+#### Option C — diff two tests
 
 To see what lines test A covers that test B misses:
+
+<!-- corpus-only -->
 
 ```bash
 # generate XML for each
@@ -170,9 +180,7 @@ xmllint --xpath "//sourcefile[@name='OrderService.java']/line[@ci>0]/@nr" /tmp/b
 comm -23 /tmp/lines-a.txt /tmp/lines-b.txt
 ```
 
----
-
-## Alternative: opt-in per test class (`@Rule`)
+### Alternative: opt-in per test class (`@Rule`)
 
 If you prefer explicit opt-in rather than a global listener, skip the Surefire
 `<properties>` block and add a `@Rule` to individual test classes instead:
@@ -201,7 +209,7 @@ public PerTestCoverageRule perTestCoverage =
 The `@Rule` and the listener are functionally identical; they share the same
 `reset()` / `getExecutionData()` mechanics.
 
-### Choosing between listener and `@Rule`
+#### Choosing between listener and `@Rule`
 
 | Situation | Recommended approach |
 |---|---|
@@ -213,9 +221,7 @@ If you use the Surefire listener and also run `jacoco:report` in the same Maven
 invocation, the report will reflect only the last test's data (see below). Use
 `@Rule` when you need aggregate coverage to remain valid.
 
----
-
-## Effect on aggregate coverage
+### Effect on aggregate coverage
 
 `PerTestCoverageListener` calls `RT.getAgent().reset()` before each test to zero
 the in-memory counters, ensuring each test's `.exec` reflects only that test's
@@ -240,9 +246,7 @@ aggregate coverage, remove the `<properties>` block from the Surefire plugin
 configuration and add `@Rule` to the test classes where per-test `.exec` files
 are wanted.
 
----
-
-## Minimum JaCoCo setup
+### Minimum JaCoCo setup
 
 If the target project does not already have JaCoCo, add to `pom.xml`:
 
@@ -271,9 +275,7 @@ placeholder so JaCoCo's agent flag is appended rather than replaced:
 <argLine>@{argLine} -Xmx512m</argLine>
 ```
 
----
-
-## Troubleshooting
+### Troubleshooting
 
 **`[per-test-jacoco] WARN: reset failed (JaCoCo agent not running?)`**
 — The JaCoCo `prepare-agent` goal did not run, so no agent is attached.

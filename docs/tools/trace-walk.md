@@ -1,20 +1,63 @@
-# trace-walk — Agent NDJSON Trace to Invocation Graph
+# trace-walk — Group agent events into method invocations
 
-Turns the [`logging-agent`](logging-agent.md)'s flat NDJSON event stream into an invocation graph: one node per method invocation, carrying its ordered body of line steps and call sites, with edges linking each call site to its callee.
+What did each method call do, in order? `trace-walk` turns the [`logging-agent`](logging-agent.md)'s flat event stream into an invocation graph: one node per method invocation, with its ordered line steps, branches and call sites, and edges from each call site to its callee.
 
-**Invocation:** `uv run --project python trace-walk [options]`
+## Quick use
+
+```bash
+mkdir -p agent-run
+javac --release 21 -g -d agent-run test-fixtures/src/com/example/app/TraceDemo.java
+cat > agent-run/patterns.json <<'JSON'
+{"class_patterns": ["com\\.example\\.app\\.TraceDemo"], "opaque_call_patterns": ["java\\..*"]}
+JSON
+AGENT=logging-agent/target/logging-agent-1.0.jar
+java -javaagent:"$AGENT"=class_patterns=agent-run/patterns.json -Xbootclasspath/a:"$AGENT" \
+  -Dlogging.agent.json=true -Dlogging.agent.trace=true \
+  -Dlogging.agent.output=agent-run/trace.ndjson -cp agent-run com.example.app.TraceDemo
+uv run --project python trace-walk --input agent-run/trace.ndjson --output walk.ndjson
+jq -c 'select(.n == "inv") | {id, depth, method: .method.method, exitKind}' walk.ndjson
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--input <file>` | no | Trace NDJSON produced by the agent (reads stdin if omitted) |
-| `--output <file>` | no | Write the walk NDJSON to file (writes stdout if omitted) |
+| Option | Meaning |
+|---|---|
+| `--input <file>` | Agent NDJSON. Reads stdin if omitted; raw stderr captures (`[J] ` prefixes, banner lines) are accepted. |
+| `--output <file>` | Write the walk here instead of stdout. |
 
-## Input
+## Output
+
+NDJSON in **post-order** — a callee's node and the edge naming it come before its caller — so
+consumers process it in one pass. Each line starts with its discriminator, `n` (node) or `e` (edge).
+
+- `{"n": "inv", "id", "depth", "method": {"cls", "method", "desc"}, "file", "exitKind", "body"}` —
+  one invocation. `exitKind` is `normal`, `threw` or `unterminated`; `body` lists its steps,
+  branches and calls in order.
+- `{"n": "sql" | "hook", ...}` — SQL and hook events, attributed to the innermost open frame.
+- `{"e": "call" | "emits" | "hooks", "from", "to", "slot"}` — `slot` indexes the caller's `body`;
+  `to` is 0 for an uninstrumented callee.
+
+## Known limitations
+
+- **An unfinished trace keeps its open frames** as `exitKind: "unterminated"` rather than dropping
+  them — expect these after a hard kill.
+- **Branch items need the trace captured with branch (or trace) mode**; without it bodies hold
+  steps and calls only.
+- **`target.cls` and `method.cls` differ under virtual dispatch** — the static owner versus the
+  runtime class. Not a mismatch; see Details.
+
+## Related tools
+
+- [`logging-agent`](logging-agent.md) — produces the input.
+- [`trace-project`](trace-project.md) — the next stage.
+
+## Details
+
+### Input
 
 A trace produced by `logging-agent` with both JSON and line tracing enabled:
 
+<!-- not-run -->
 ```bash
 # patterns.json: copy logging-agent/example-patterns.json and edit the patterns
 java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
@@ -25,13 +68,13 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
 
 The walk needs `enter`/`exit`/`throw` events for the frame structure, `trace` events for line steps, `call` events for call sites, `class` events for the source-file mapping, and — when branch mode was on — `branch` events for conditional-jump outcomes. The agent writes these to stderr interleaved with its own banner lines and a `[J] ` prefix; both are stripped on read, so the raw stderr capture can be passed straight in.
 
-## Output Schema
+### Output Schema
 
 NDJSON: one node or edge per line, in **post-order**. A callee's node line and the `call` edge naming it both precede the caller's node line, so every consumer can process the stream in a single pass without sorting or building the full tree in memory.
 
 The discriminator (`n` or `e`) is written first on every line, so a reader can classify without parsing the whole record.
 
-### Node lines
+#### Node lines
 
 Three kinds: `inv` (invocation), `sql` (SQL emission), `hook` (hook invocation).
 
@@ -61,7 +104,7 @@ SQL events used to be silently discarded (`EventKind` had no member for them). T
 
 Hook events used to be silently discarded. They are now nodes. Their body item in the caller's invocation is `{"what": "hook", "line": 430}`, and the payload lives on the node. Attribution is to the innermost open frame, matching how `trace`, `branch` and `call` events are attributed.
 
-### Edge lines
+#### Edge lines
 
 Three kinds: `call` (call site to callee), `emits` (frame to SQL), `hooks` (frame to hook).
 
@@ -84,11 +127,11 @@ Same structure as `call`. An empty `to` (0) means the edge could not be linked.
 
 A `branch` body item records one conditional jump: `taken` is that execution's outcome, and `targetLine` is the source line control reaches when the jump is taken (`0` when the target carries no line information). `targetLine` is a static property of the instruction — only `taken` varies between executions. Branch items appear **only** when the trace was captured with `-Dlogging.agent.branch=true`; without that flag the body contains steps and calls alone.
 
-### Post-order is a guarantee
+#### Post-order is a guarantee
 
 `trace-walk` gets post-order for free: a frame is complete exactly at its `exit` event, and its children have all exited already. Every consumer relies on this property, so no consumer has to sort or buffer the full graph.
 
-### `target.cls` and `method.cls` are different namings of different things
+#### `target.cls` and `method.cls` are different namings of different things
 
 `target.cls` on a call site is the **slash-separated static owner** recorded at the call instruction. A callee invocation's own `method.cls` is the **dotted runtime class** of the object actually dispatched to. Under virtual dispatch the two legitimately differ:
 
@@ -99,7 +142,7 @@ A `branch` body item records one conditional jump: `taken` is that execution's o
 
 A reader comparing the two naively — by string equality, or after normalising slashes — will conclude the walk has mismatched a callee to the wrong call site. It has not.
 
-## Example
+### Example
 
 Given `Demo.java`:
 
@@ -123,6 +166,7 @@ public class Demo {
 
 traced with `class_patterns` matching `demo\.Demo` and walked:
 
+<!-- not-run -->
 ```bash
 uv run --project python trace-walk --input trace.ndjson --output walk.ndjson
 ```

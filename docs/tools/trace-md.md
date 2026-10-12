@@ -1,32 +1,62 @@
-# trace-md — A Raw Agent Trace as a Collapsible Outline
+# trace-md — Browse a raw agent trace as a collapsible outline
 
-Reads a [`logging-agent`](logging-agent.md) NDJSON trace and writes an outline of it: Markdown for reading top to bottom, and a self-contained HTML page whose every frame is a nested `<details>`, so a reader opens only the path that matters. Each frame advertises how many events lie below it, which is how the expensive branch of a run is found without reading the cheap ones.
+Where did this run spend its events? `trace-md` reads the agent's NDJSON directly — no walk, project or fold — and writes a Markdown outline and/or a self-contained HTML page where every frame is collapsible and says how many events lie beneath it.
 
-It reads the agent's output **directly** — no `trace-walk`, no `trace-project`, no `trace-fold` — and does its own folding on the way past. That is a deliberate duplication; see [Overlap with the folding pipeline](#overlap-with-the-folding-pipeline).
+## Quick use
 
-**Invocation:** `uv run --project python trace-md <trace.ndjson> --output-html report.html [options]`
+```bash
+mkdir -p agent-run
+javac --release 21 -g -d agent-run test-fixtures/src/com/example/app/TraceDemo.java
+cat > agent-run/patterns.json <<'JSON'
+{"class_patterns": ["com\\.example\\.app\\.TraceDemo"], "opaque_call_patterns": ["java\\..*"]}
+JSON
+AGENT=logging-agent/target/logging-agent-1.0.jar
+java -javaagent:"$AGENT"=class_patterns=agent-run/patterns.json -Xbootclasspath/a:"$AGENT" \
+  -Dlogging.agent.json=true -Dlogging.agent.trace=true \
+  -Dlogging.agent.output=agent-run/trace.ndjson -cp agent-run com.example.app.TraceDemo
+uv run --project python trace-md agent-run/trace.ndjson --source-root test-fixtures/src \
+  --output-md report.md --output-html report.html
+head -20 report.md
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `<trace.ndjson>` | yes | Input NDJSON trace (positional) |
-| `--output-md <file>` | at least one of the two | Markdown outline, with summary sections |
-| `--output-html <file>` | at least one of the two | Self-contained collapsible HTML page |
-| `--source-root <dir>` | no | Source root for resolving a class to its `.java`, to annotate branches with the condition text |
-| `--sql-only-class <regex>` | no | Class whose SQL is kept and whose other events are dropped (repeatable) |
-| `--exclude-class <regex>` | no | Class to drop entirely (repeatable) |
-| `--exclude-method <regex>` | no | Method to drop entirely, matched on the bare name (repeatable) |
-| `--program-entry <regex>` | no | Method that starts a program, matched on the bare name or on `class.method`; matching frames are labelled `PROGRAM` and ruled off with a banner (repeatable) |
-| `--max-sql-chars <n>` | no | Statement length shown in the outline body; `0` disables (default `120`) |
-| `--max-period <n>` | no | Longest repeating unit the collapser looks for, in outline items (default `16`) |
+| Option | Meaning |
+|---|---|
+| `<trace.ndjson>` | Required positional. The agent's NDJSON. |
+| `--output-md <file>` | Markdown outline with summary sections. |
+| `--output-html <file>` | Self-contained collapsible HTML page. |
+| `--source-root <dir>` | Resolve classes to `.java` files to annotate branches with their condition text. |
+| `--sql-only-class <regex>` | Keep only SQL from matching classes. Repeatable. |
+| `--exclude-class <regex>` | Drop matching classes entirely. Repeatable. |
+| `--exclude-method <regex>` | Drop matching methods (bare name). Repeatable. |
+| `--program-entry <regex>` | Label matching frames `PROGRAM` and rule them off. Matches the bare name or `class.method`. Repeatable. |
+| `--max-sql-chars <n>` | SQL length shown in the outline; 0 disables. Default 120. |
+| `--max-period <n>` | Longest repeating unit the collapser looks for, in outline items. Default 16. |
 
-Passing neither output exits `2` rather than doing work nobody asked for.
+At least one of `--output-md` and `--output-html` is required.
 
-## Input
+## Output
+
+An outline of `CALL`, `CODE`, branch and SQL lines, with straight-line runs folded into blocks, loop iterations collapsed, and every frame annotated with the events below it — which is how the expensive branch of a run is found without reading the cheap ones.
+
+## Known limitations
+
+- **Branch polarity reads inverted from the source** — see Details.
+- **No folding by signature** — for loop runs and pseudocode, use the [walk/project/fold/narrate pipeline](trace-narrate.md).
+
+## Related tools
+
+- [`logging-agent`](logging-agent.md) — produces the input.
+- [`trace-narrate`](trace-narrate.md) — the folded alternative.
+
+## Details
+
+### Input
 
 Bare NDJSON from the agent, or a whole build log containing it. Lines are accepted with or without the `[J] ` prefix, and non-JSON lines are skipped, so a Maven log can be passed in unfiltered.
 
+<!-- not-run -->
 ```bash
 JAVA_TOOL_OPTIONS="-javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patterns.json \
   -Dlogging.agent.enabled=true -Dlogging.agent.trace=true -Dlogging.agent.branch=true \
@@ -36,7 +66,7 @@ mvn -o test -pl <module> -Dtest='<Class>#<method>' -DskipTests=false
 
 Without `-Dlogging.agent.output=`, the agent writes to **stderr**, so a plain `> file` captures the build log and none of the events. `2> file` works and needs no filtering. Check the capture with `wc -l` before rendering: a few hundred lines means the events went elsewhere.
 
-## The five reductions
+### The five reductions
 
 Applied in this order, each reporting what it removed:
 
@@ -48,11 +78,11 @@ Applied in this order, each reporting what it removed:
 
 The header of both outputs carries events read, events kept and outline lines, so a filter that quietly discarded everything is visible rather than silent. **An unmatched `--exclude-class` fails silently** — a kept count far above what was expected means a regex did not match.
 
-## Branch polarity is inverted from the source
+### Branch polarity is inverted from the source
 
 At an `IFEQ` the jump is taken when the source condition was **false**, so `taken=True` usually means the guarded block was *skipped*. Both outputs repeat this warning, because reading it the other way inverts every decision on the page.
 
-## What the HTML does that the Markdown cannot
+### What the HTML does that the Markdown cannot
 
 The Markdown outline is a flat tree: reading past a subtree means scrolling past every line in it. The HTML page loads nothing — no script, stylesheet or font — so it opens straight from a filesystem path, and:
 
@@ -61,7 +91,7 @@ The Markdown outline is a flat tree: reading past a subtree means scrolling past
 - clicking a SQL line reveals the whole statement, whatever `--max-sql-chars` clipped;
 - the top level starts expanded and everything below starts closed — except a `PROGRAM` frame, which is expanded wherever it sits, along with every frame on the path down to it, since a closed ancestor would hide it.
 
-## Overlap with the folding pipeline
+### Overlap with the folding pipeline
 
 [`trace-fold`](trace-fold.md) already folds, and does it better: its signatures are deep and bottom-up, so "a hundred identical iterations" is a checked claim rather than a structural resemblance. `trace-md`'s own fold is shallower — signature equality over one level of outline items, capped at `--max-period`.
 
@@ -73,7 +103,7 @@ The duplication persists because the folded stream does not carry what this outl
 
 Until then the two are separate answers to separate questions: `trace-md` is one command over a raw capture, `trace-fold` is a stage in a pipeline that has already parsed source and projected the walk.
 
-## Measured
+### Measured
 
 On a 2,174,844-event capture with one `--sql-only-class`, one `--exclude-method` and one `--exclude-class`: **1,730,676 events kept**, both outputs written in **48s** wall (58M of Markdown, 60M of HTML). Reductions are only as strong as the filter set — a capture dominated by generated classes falls to a few percent of its events, and one without them barely moves.
 

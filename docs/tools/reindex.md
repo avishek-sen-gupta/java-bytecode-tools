@@ -1,32 +1,57 @@
 # reindex — Regenerate a SCIP index
 
-Compiles one or more Java source trees with `javac`, then indexes them with `scip-java` into a
-single `index.scip`. Run whenever source files change.
+Need a SCIP index for an external code-intelligence tool? `reindex` compiles Java source trees with
+`javac`, then indexes them with [`scip-java`](https://github.com/sourcegraph/scip-java) into one
+`index.scip`. Nothing else in this repository reads it.
 
-**Invocation:** `uv run --project python reindex [options]`
+## Quick use
 
-Requires `javac` and [`scip-java`](https://github.com/sourcegraph/scip-java) on `PATH`.
+Needs `javac` and `scip-java` on the `PATH`.
+
+<!-- corpus-only -->
+```bash
+uv run --project python reindex --src src/main/java --classes target/classes \
+  --lib-dir lib --output target/index.scip
+uv run --project python reindex --config reindex.conf
+```
 
 ## Options
 
-Either `--config` or `--src` — never both.
+| Option | Meaning |
+|---|---|
+| `--config <file>` | A [config file](#config-file). Exclusive with `--src`/`--classes`/`--output`; flags override it per key. |
+| `--src <dir>` | A source root. Repeatable. Needs `--classes` and `--output`. |
+| `--classes <dir>` | A classes directory. Repeatable; the first is `javac -d`, all join the classpath. |
+| `--output <file>` | Where to write `index.scip`. |
+| `--encoding <charset>` | `javac -encoding`, e.g. `windows-874`. |
+| `--lib-dir <dir>` | Add every `*.jar` here to the classpath. Repeatable. |
+| `--add-exports <MODULE/PKG=TARGET>` | `javac --add-exports`, e.g. `java.base/sun.net.www.protocol.https=ALL-UNNAMED`. Repeatable. |
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--config <file>` | no* | Config file (see below). Exclusive with `--src`/`--classes`/`--output`. |
-| `--src <dir>` | no* | Source root; repeatable. Requires `--classes` and `--output`. |
-| `--classes <dir>` | with `--src` | Classes dir; repeatable. The **first** is `javac -d`; all are joined into `-cp`. |
-| `--output <file>` | with `--src` | Output `index.scip` path |
-| `--encoding <charset>` | no | `javac -encoding` value, e.g. `windows-874` |
-| `--lib-dir <dir>` | no | Directory whose `*.jar` files are added to `-cp`; repeatable |
-| `--add-exports <MODULE/PKG=TARGET>` | no | `javac --add-exports` value; repeatable, e.g. `java.base/sun.net.www.protocol.https=ALL-UNNAMED` |
+Use either `--config` or `--src`, never both.
 
-## Config file
+## Output
 
-`key=value`, one per line; `#` comments and blank lines ignored. Keys may repeat to build arrays.
-The same keys as the flags: `src`, `classes`, `output`, `encoding`, `lib_dir`, `add_exports`.
+One `index.scip` at `--output`, covering every source root.
 
-```
+## Known limitations
+
+- **Duplicate classes keep the first copy.** Sources are de-duplicated by fully qualified name
+  (path relative to their root), so overlapping roots compile, but a later, different copy is
+  ignored.
+- **Rerun after source changes** — the index is a snapshot.
+
+## Related tools
+
+- [`symbol-types`](symbol-types.md) — source-level symbol resolution inside this pipeline.
+
+## Details
+
+### Config file
+
+`key=value`, one per line; `#` comments and blank lines are ignored; repeat a key for several
+values. Keys: `src`, `classes`, `output`, `encoding`, `lib_dir`, `add_exports`.
+
+```text
 src=module-a/src/main/java
 src=module-b/src/main/java
 classes=module-a/target/classes
@@ -34,26 +59,5 @@ classes=module-b/target/classes
 output=target/index.scip
 ```
 
-CLI flags override the config file per key.
-
-## Examples
-
-```bash
-uv run --project python reindex --config reindex.conf
-
-uv run --project python reindex \
-  --src src/main/java \
-  --classes target/classes \
-  --lib-dir lib \
-  --output target/index.scip
-```
-
-## Notes
-
-- Source files are collected recursively and **de-duplicated by FQCN** (path relative to its source
-  root), keeping the first occurrence — so overlapping source roots that ship the same class twice
-  do not break the compile.
-- Sources are compiled *and then* indexed, with the same flags both times; `scip-java` re-runs
-  `javac` under its own wrapper.
-- Nothing else in this repo reads `index.scip`. It exists for external SCIP consumers; use
-  [`symbol-types`](symbol-types.md) for source-level symbol resolution inside the pipeline.
+Sources are compiled and then indexed with the same flags; `scip-java` reruns `javac` under its own
+wrapper.

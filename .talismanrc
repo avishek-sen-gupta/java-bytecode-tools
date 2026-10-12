@@ -87,8 +87,6 @@ fileignoreconfig:
     checksum: 273b967dacca1e30f3080f42a82b904e7ff4f0c94e24f4d9ba7e8f428b8fbec2
   - filename: python/j2ee/jspmap/tests/test_jspmap_unresolved.py
     checksum: a4b02e78924092ed1ff85654794b919a2df0a84b020fb66761e2f575ce8d9ef1
-  - filename: CHEATSHEET.md
-    checksum: 071f26c152bddfd3ae0711a3360059fc8c55918dfdead4e343ac977798e0fade
   - filename: docs/tools/reindex.md
     checksum: 33fc84c6559e3b8481a2196c45b8bb71b46d5b7507cf87e4180463e3306970ea
   - filename: docs/superpowers/plans/2026-09-19-buildcg-to-backward-slice.md

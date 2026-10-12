@@ -1,6 +1,7 @@
 # Tool Pipeline Order
 
-Click any tool name to go to its full documentation.
+How the tools feed each other, then every tool in one index. Know the question but not the tool?
+Start from [the recipes](recipes.md).
 
 ```mermaid
 flowchart LR
@@ -122,88 +123,103 @@ flowchart LR
     prologemit --> prologrun
 ```
 
-## Tool Index
+## Tool index
 
-### Java CLI (`scripts/bytecode.sh … <subcommand>`)
+### Java CLI — `scripts/bytecode.sh [--prefix P]... <classpath> <subcommand>`
 
-| Subcommand | Documentation |
+| Tool | Answers |
 |---|---|
-| `buildcg` | [tools/buildcg.md](tools/buildcg.md) |
-| `buildcg-to` | [tools/buildcg-to.md](tools/buildcg-to.md) |
-| `dump` | [tools/dump.md](tools/dump.md) |
-| `cfg-root` | [tools/cfg-root.md](tools/cfg-root.md) |
-| `ddg-inter-cfg` | [tools/ddg-inter-cfg.md](tools/ddg-inter-cfg.md) |
-| `ddg-slice` | [tools/ddg-slice.md](tools/ddg-slice.md) |
-| `symbol-types` | [tools/symbol-types.md](tools/symbol-types.md) |
-| `call-target-repetition` | [tools/call-target-repetition.md](tools/call-target-repetition.md) |
+| [`buildcg`](tools/buildcg.md) | The whole-program (or root-seeded) call graph every other bytecode tool starts from |
+| [`buildcg-to`](tools/buildcg-to.md) | A call graph of only the methods that can reach given targets — fast backward questions |
+| [`dump`](tools/dump.md) | Every method of a class with its source line range |
+| [`cfg-root`](tools/cfg-root.md) | The statement-level CFG of everything an entry point reaches |
+| [`ddg-inter-cfg`](tools/ddg-inter-cfg.md) | The interprocedural data dependency graph over a call tree |
+| [`ddg-slice`](tools/ddg-slice.md) | Everything one variable's value depends on, backward across methods |
+| [`symbol-types`](tools/symbol-types.md) | Declared types, scopes and call-site signatures from source |
+| [`call-target-repetition`](tools/call-target-repetition.md) | How much virtual call sites collapse onto one target (diagnostic) |
+| `el-precompute` | Which class and method each JSF EL expression resolves to, by reflection; run per app by [`el-precompute-corpus`](tools/el-precompute-corpus.md) |
 
-### Python (`uv run --project python <tool>`)
+### Source CFG — `scripts/src-xcfg.sh`
 
-#### CFG pipeline
-
-`cfg-root` is a Java CLI subcommand (see the table above) — the tools below consume its output.
-
-| Tool | Documentation |
+| Tool | Answers |
 |---|---|
-| `xtrace-slice` | [tools/xtrace-slice.md](tools/xtrace-slice.md) |
-| `reaching-conditions` | [tools/reaching-conditions.md](tools/reaching-conditions.md) |
-| `xtrace-semantic` | [tools/xtrace-semantic.md](tools/xtrace-semantic.md) |
-| `xtrace-source-enrich` | [tools/xtrace-source-enrich.md](tools/xtrace-source-enrich.md) |
-| `xtrace-src-flat-paths` | [tools/xtrace-src-flat-paths.md](tools/xtrace-src-flat-paths.md) |
-| `xtrace-validate` | [tools/xtrace-validate.md](tools/xtrace-validate.md) |
-| `xtrace-semantic-to-dot` | [tools/xtrace-semantic-to-dot.md](tools/xtrace-semantic-to-dot.md) |
-| `xtrace-to-dot` | [tools/xtrace-to-dot.md](tools/xtrace-to-dot.md) |
-| `src-xcfg` | [tools/src-xcfg.md](tools/src-xcfg.md) |
-| `src-xcfg-to-dot` | [tools/src-xcfg-to-dot.md](tools/src-xcfg-to-dot.md) |
-| `src-xcfg-webgl` | [tools/src-xcfg-webgl.md](tools/src-xcfg-webgl.md) |
+| [`src-xcfg`](tools/src-xcfg.md) | A source-shaped interprocedural CFG from javac-attributed `.java` files |
 
-#### Call tree
+### Python — `uv run --project python <tool>`
 
-| Tool | Documentation |
+**Call graph and control flow**
+
+| Tool | Answers |
 |---|---|
-| `calltree` | [tools/calltree.md](tools/calltree.md) |
-| `calltree-print` | [tools/calltree-print.md](tools/calltree-print.md) |
-| `calltree-to-dot` | [tools/calltree-to-dot.md](tools/calltree-to-dot.md) |
-| `frames-print` | [tools/frames-print.md](tools/frames-print.md) |
+| [`calltree`](tools/calltree.md) | Forward, backward or bidirectional call trees from a call graph |
+| [`calltree-print`](tools/calltree-print.md) | A call tree as an ASCII tree |
+| [`frames-print`](tools/frames-print.md) | Backward call chains as readable stack frames |
+| [`calltree-to-dot`](tools/calltree-to-dot.md) | A call tree (or `jspmap` output) as DOT/SVG/PNG |
+| [`xtrace-slice`](tools/xtrace-slice.md) | A `cfg-root` CFG cut down to the paths to a target, with callee bodies inlined |
+| [`xtrace-semantic`](tools/xtrace-semantic.md) | A sliced CFG as semantic blocks ready for rendering |
+| [`xtrace-validate`](tools/xtrace-validate.md) | Structural invariants of a semantic graph |
+| [`xtrace-semantic-to-dot`](tools/xtrace-semantic-to-dot.md) | A semantic graph as DOT/SVG/PNG |
+| [`xtrace-source-enrich`](tools/xtrace-source-enrich.md) | Semantic graph nodes annotated with their Java source text |
+| [`xtrace-src-flat-paths`](tools/xtrace-src-flat-paths.md) | Every path through a sliced CFG as source lines with branch outcomes |
+| [`xtrace-to-dot`](tools/xtrace-to-dot.md) | A raw `cfg-root` CFG as DOT/SVG/PNG, unsliced |
+| [`src-xcfg-to-dot`](tools/src-xcfg-to-dot.md) | A `src-xcfg` graph as DOT |
+| [`src-xcfg-webgl`](tools/src-xcfg-webgl.md) | A large `src-xcfg` graph as a self-contained WebGL page |
 
-#### Runtime trace (`logging-agent` output)
+**Data flow**
 
-`trace-md` reads the agent's NDJSON directly; the other four are a pipeline, each consuming the one above it.
-
-| Tool | Documentation |
+| Tool | Answers |
 |---|---|
-| `trace-md` | [tools/trace-md.md](tools/trace-md.md) |
-| `trace-walk` | [tools/trace-walk.md](tools/trace-walk.md) |
-| `trace-project` | [tools/trace-project.md](tools/trace-project.md) |
-| `trace-fold` | [tools/trace-fold.md](tools/trace-fold.md) |
-| `trace-narrate` | [tools/trace-narrate.md](tools/trace-narrate.md) |
+| [`ddg-format`](tools/ddg-format.md) | A `ddg-slice` result as ASCII, DOT or SVG |
+| [`reaching-conditions`](tools/reaching-conditions.md) | The branch conditions that must hold for a line to be reached |
 
-#### DDG (data dependency)
+**J2EE / JSP**
 
-| Tool | Documentation |
+| Tool | Answers |
 |---|---|
-| `ddg-format` | [tools/ddg-format.md](tools/ddg-format.md) |
+| [`jspmap`](tools/jspmap.md) | Which Java methods each JSP/JSF EL expression calls, as a call graph |
+| [`page-map`](tools/page-map.md) | Which JSF views sit on which WebSphere Portal page |
+| [`extra-cp`](tools/extra-cp.md) | The cross-module classpath each Java EE JAR needs |
+| [`buildcg-corpus`](tools/buildcg-corpus.md) | One call graph per JAR in a reactor directory |
+| [`el-precompute-corpus`](tools/el-precompute-corpus.md) | One EL resolution map per web app in a reactor |
+| [`bean-registry`](j2ee-pipeline.md#bean-registry--the-short-path) | One bean-name → class registry from `web.xml`, Spring XML and `@ManagedBean` source |
+| [`parse-web-xml`](j2ee-pipeline.md) | The config file paths a `web.xml` names |
+| [`parse-faces-config`](j2ee-pipeline.md) | JSF managed beans from `faces-config.xml` |
+| [`parse-jsf-navigation`](j2ee-pipeline.md) | JSF navigation rules from `faces-config.xml` |
+| [`parse-spring-beans`](j2ee-pipeline.md) | Spring beans from an application-context XML |
+| [`scan-getbean`](j2ee-pipeline.md) | Implicit `getBean()` dependencies in Spring bean source |
+| [`merge-beans`](j2ee-pipeline.md) | Several bean registries merged into one |
+| [`extract-http-invokers`](j2ee-pipeline.md) | The HttpInvoker proxies among Spring beans |
+| [`parse-remoting-config`](j2ee-pipeline.md) | A `remoting-servlet.xml` URL → endpoint map |
+| [`bridge-cross-war`](j2ee-pipeline.md) | HttpInvoker proxies joined to their server-side endpoints across WARs |
 
-#### Prolog / inference
+**Runtime traces** (from `logging-agent` output)
 
-| Tool | Documentation |
+| Tool | Answers |
 |---|---|
-| `ast-emit` | [tools/ast-emit.md](tools/ast-emit.md) |
-| `prolog-emit` | [tools/prolog-emit.md](tools/prolog-emit.md) |
-| `prolog-runner` | [tools/prolog-runner.md](tools/prolog-runner.md) |
+| [`trace-md`](tools/trace-md.md) | The raw agent trace as a collapsible Markdown/HTML outline |
+| [`trace-walk`](tools/trace-walk.md) | Agent events grouped into one node per method invocation |
+| [`trace-project`](tools/trace-project.md) | What each source construct decided: `if` arm, `switch` case, loop count |
+| [`trace-fold`](tools/trace-fold.md) | Invocations signed and loop passes folded into runs |
+| [`trace-narrate`](tools/trace-narrate.md) | The folded trace as indented pseudocode |
 
-#### J2EE / JSP
+**Prolog**
 
-| Tool | Documentation |
+| Tool | Answers |
 |---|---|
-| `bean-registry`, `parse-faces-config`, `parse-jsf-navigation`, `parse-spring-beans`, `extract-http-invokers`, `parse-remoting-config`, `bridge-cross-war`, `scan-getbean`, `merge-beans`, `parse-web-xml`, `jspmap` | [tools/jspmap.md](tools/jspmap.md) |
-| `extra-cp` | [tools/extra-cp.md](tools/extra-cp.md) |
-| `buildcg-corpus` | [tools/buildcg-corpus.md](tools/buildcg-corpus.md) |
-| `el-precompute-corpus` | [tools/el-precompute-corpus.md](tools/el-precompute-corpus.md) |
+| [`ast-emit`](tools/ast-emit.md) | Tree-sitter AST facts for the classes a call tree touches |
+| [`prolog-emit`](tools/prolog-emit.md) | CFG, data-flow and AST as Prolog facts |
+| [`prolog-runner`](tools/prolog-runner.md) | A pipeline of Prolog micro-passes over a fact base |
 
-### Other
+**Other**
 
-| Tool | Documentation |
+| Tool | Answers |
 |---|---|
-| `logging-agent` (JVM agent) | [tools/logging-agent.md](tools/logging-agent.md) |
-| `reindex` (SCIP index; not part of any pipeline) | [tools/reindex.md](tools/reindex.md) |
+| [`reindex`](tools/reindex.md) | A SCIP index for source trees (standalone) |
+| `java-corpus-parse` | One tree-sitter JSON per `.java` file under a source root, mirroring the tree |
+
+### Agents and libraries
+
+| Tool | Answers |
+|---|---|
+| [`logging-agent`](tools/logging-agent.md) | What ran: a JVM agent logging lines, branches and SQL calls |
+| [`per-test-jacoco`](tools/per-test-jacoco.md) | Coverage per test method, one JaCoCo `.exec` per test |

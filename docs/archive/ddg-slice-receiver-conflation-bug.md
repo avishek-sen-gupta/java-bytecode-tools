@@ -1,5 +1,7 @@
 # DDG Slice Bug: Receiver-Expression Constants Leak Into an Unrelated Argument's Slice
 
+> **Archived investigation.** Status: superseded — the diagnosis was wrong; the symptom is fixed in `8c1261d` (follow value flow, not receiver identity).
+
 ## Status
 
 **Superseded.** The diagnosis in this document was wrong, and the fix it proposed would have broken

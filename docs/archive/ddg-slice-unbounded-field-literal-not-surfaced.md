@@ -1,5 +1,7 @@
 # Findings: `ddg-slice` can reach a field's literal initializer via `--unbounded`, but never surfaces it as a constant
 
+> **Archived investigation.** Status: fixed in `d280573` — see [ddg-slice: where literals are reported](../tools/ddg-slice.md#where-literals-are-reported).
+
 **Resolution (2026-10-06):** fixed along the lines of candidate direction 1, generalised. A slice
 node now carries `constant` (the literal operand, verbatim from `right_op`/`return_op`) wherever the
 walk reaches a statement that wrote a literal down, whichever edge led there: `HEAP`, `RETURN` or
@@ -22,7 +24,7 @@ through `ddg-slice`, not just the one that found it.
 
 A downstream tool resolves the literal value of a string argument at a cross-system
 bridge call (a DAO → remote-bean-delegate → RMI-stub chain, the same shape as the one in
-[`ddg-slice-receiver-conflation-bug.md`](../ddg-slice-receiver-conflation-bug.md)) by
+[`ddg-slice-receiver-conflation-bug.md`](ddg-slice-receiver-conflation-bug.md)) by
 backward-slicing that argument with `ddg-slice`, then extracting string constants from
 the resulting slice artifact. For one call site this failed outright: the slice came back
 with real nodes — a clean, 5-hop interprocedural walk across three method boundaries —

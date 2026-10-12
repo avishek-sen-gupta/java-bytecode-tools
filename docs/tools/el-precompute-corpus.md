@@ -1,12 +1,22 @@
 # el-precompute-corpus — Build an EL map for every web app in a reactor
 
-For each reactor JAR, finds its web app in the corpus, runs `bean-registry`, then `el-precompute`,
-and writes one JSON EL map per app.
+Need EL resolutions for every web application in a large build? `el-precompute-corpus` finds each
+reactor JAR's web app in the source corpus, runs `bean-registry` and then the Java `el-precompute`
+subcommand on it, and writes one EL map per app.
 
-**Invocation:** `uv run --project python el-precompute-corpus --reactor-dir <dir> --corpus-root <dir> --out-dir <dir> [options]`
+## Quick use
 
-`JBT_HOME` must point at this repo's root. It runs `$JBT_HOME/python/.venv/bin/bean-registry` and
-`$JBT_HOME/scripts/bytecode.sh`.
+<!-- corpus-only -->
+```bash
+JBT_HOME="$PWD" uv run --project python el-precompute-corpus \
+  --reactor-dir build/jars --corpus-root corpus/ --jar-to-source-map jar-sources.jsonl \
+  --extra-cp extra-cp.jsonl --platform-cp "/opt/appserver/plugins/jsf.jar:/opt/appserver/plugins/servlet.jar" \
+  --out-dir el-maps/
+```
+
+`JBT_HOME` must point at this repository: the tool runs `$JBT_HOME/python/.venv/bin/bean-registry`
+and `$JBT_HOME/scripts/bytecode.sh`. You write the jar-to-source map yourself — see
+[The jar-to-source map](#the-jar-to-source-map).
 
 ## Options
 
@@ -22,7 +32,48 @@ and writes one JSON EL map per app.
 | `--force` | no | Delete every existing map and rebuild it. A failed app is left with no map. |
 | `--workers <n>` | no | Parallel processes. Default 4. |
 
-## The jar-to-source map
+## Output
+
+- `<out-dir>/<jar-stem>.json` — the EL map for that JAR's web app.
+- One status per JAR (table below); a final `Done: {...}` line counts them. Exit 1 if any status
+  that fails the run occurred.
+
+| Status | Meaning | Fails the run |
+|--------|---------|---------------|
+| `OK` | map written | |
+| `SKIP` | map already exists | |
+| `NOT_IN_MAP` | JAR has no row in the map | |
+| `NO_SOURCE` | JAR's row has no sources, or none of its mapped directories exist under `--corpus-root` | |
+| `NO_WEB` | project has no `WebContent/WEB-INF/web.xml` | |
+| `MULTIPLE_WEB` | the JAR's sources hold more than one web app | yes |
+| `NO_BEANS` | `bean-registry` found nothing to register | |
+| `FAIL_BEANS` | `bean-registry` failed | yes |
+| `FAIL_EL` | `el-precompute` failed or wrote an unreadable map | yes |
+| `FAIL_CP` | every bean class failed to load: the classpath is wrong | yes |
+| `TIMEOUT` | `bean-registry` over 60 s or `el-precompute` over 120 s | yes |
+
+Statuses other than the five quiet ones (`SKIP`, `NOT_IN_MAP`, `NO_SOURCE`, `NO_WEB`, `NO_BEANS`) are
+logged per app; a `Done: {...}` line gives the counts. The exit code is 1 if any status marked
+"yes" in the last column occurred.
+
+## Known limitations
+
+- **Bean classes must load, so the application server's API JARs are required.** See
+  [`--platform-cp`](#--platform-cp-the-application-servers-own-jars-are-required). Without them
+  most apps end in `FAIL_CP`.
+- **A skipped app is not rebuilt when its inputs change.** See [Skipping](#skipping).
+- **Expect a `NOT_IN_MAP` warning for every unmapped non-web JAR** (EJB, library) in the reactor.
+
+## Related tools
+
+- [`extra-cp`](extra-cp.md) — the `--extra-cp` input; [`buildcg-corpus`](buildcg-corpus.md) — the
+  call-graph counterpart.
+- [`bean-registry`](../j2ee-pipeline.md#bean-registry--the-short-path),
+  [`jspmap`](jspmap.md) — the single-app tools.
+
+## Details
+
+### The jar-to-source map
 
 How a reactor JAR's filename relates to its source project is a fact about your build, so the tool
 does not guess it. You supply it as a JSONL file with one row per JAR:
@@ -57,7 +108,7 @@ the same reactor, so expect one warning per such JAR unless you map it.
 The map is a one-off input, not derived from the JAR: change it and delete the affected maps to
 rebuild them (see [Skipping](#skipping)).
 
-## `--platform-cp`: the application server's own JARs are required
+### `--platform-cp`: the application server's own JARs are required
 
 Bean classes are loaded to read their properties, and loading fails without the JARs their
 signatures mention. **You will need the application server's own API JARs** — for WebSphere
@@ -65,27 +116,7 @@ Application Server, those under its `plugins/` directory (JSF, Servlet, Portlet 
 plus any third-party JARs the beans use that not every WAR bundles, and any shared component JAR
 bundled in only some apps' `WEB-INF/lib`. Use absolute paths; `~` is not expanded inside quotes.
 
-## Statuses
-
-| Status | Meaning | Fails the run |
-|--------|---------|---------------|
-| `OK` | map written | |
-| `SKIP` | map already exists | |
-| `NOT_IN_MAP` | JAR has no row in the map | |
-| `NO_SOURCE` | JAR's row has no sources, or none of its mapped directories exist under `--corpus-root` | |
-| `NO_WEB` | project has no `WebContent/WEB-INF/web.xml` | |
-| `MULTIPLE_WEB` | the JAR's sources hold more than one web app | yes |
-| `NO_BEANS` | `bean-registry` found nothing to register | |
-| `FAIL_BEANS` | `bean-registry` failed | yes |
-| `FAIL_EL` | `el-precompute` failed or wrote an unreadable map | yes |
-| `FAIL_CP` | every bean class failed to load: the classpath is wrong | yes |
-| `TIMEOUT` | `bean-registry` over 60 s or `el-precompute` over 120 s | yes |
-
-Statuses other than the five quiet ones (`SKIP`, `NOT_IN_MAP`, `NO_SOURCE`, `NO_WEB`, `NO_BEANS`) are
-logged per app; a `Done: {...}` line gives the counts. The exit code is 1 if any status marked
-"yes" in the last column occurred.
-
-## Skipping
+### Skipping
 
 Like [`buildcg-corpus`](buildcg-corpus.md#skipping-and-when-to-use---force), an existing map is
 skipped, and a map is only left in place when the run succeeded: it is written as `.partial` and
@@ -96,7 +127,7 @@ just that app.
 `--force` overwrites unconditionally: every existing map is deleted before its app is processed. An
 app that then fails, or is no longer mapped, is left with no map rather than a stale one.
 
-## Warnings
+### Warnings
 
 Problems with the map are logged as `WARNING <message>`. Only the last row below fails the run. They
 are collected per JAR and logged by the main process, so they appear even though the work runs in

@@ -1,6 +1,6 @@
 # Findings: `extra-cp`'s jar-level "fuller definition" ordering can prefer a stale copy
 
-> **Archived investigation.** Status: fixed in `2bea9ec` (referenced JARs outrank implementor-only JARs); extras that define one class differently now warn on stderr — see [extra-cp](../tools/extra-cp.md).
+> **Archived investigation.** Status: fixed in `2bea9ec` (referenced JARs outrank implementor-only JARs); extras that define one class differently now warn on stderr — see [extra-cp Known limitations](../tools/extra-cp.md#known-limitations).
 
 **Status:** diagnosed, root cause confirmed via live reproduction against a real corpus;
 fix direction **not decided** — this doc exists because the fix requires a design choice

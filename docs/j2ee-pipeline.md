@@ -1,8 +1,118 @@
-# J2EE Static Analysis Pipeline
+# J2EE pipeline — bean registries and JSP-to-Java maps
 
-Tools for building a static stack map of a J2EE application — from JSP button click to DAO — without running the application. Designed for JSF + Spring HttpInvoker deployments split across two WARs (client and server).
+Which Java code does a JSF/JSP page call? These tools build the bean registry that
+[`jspmap`](tools/jspmap.md) needs — which bean name means which class — from `web.xml`, Spring XML,
+`faces-config.xml` and `@ManagedBean` source, and bridge HttpInvoker calls between a client and a
+server WAR. Most of the time [`bean-registry`](#bean-registry--the-short-path) is all you need; the
+[recipe](recipes.md#which-java-code-does-this-jspjsf-page-call) shows the end-to-end run.
 
-## Tool Dependency Diagram
+## `bean-registry` — the short path
+
+One command for the whole registry: it finds `faces-config.xml` and the Spring contexts through
+`web.xml`, reads `@ManagedBean` annotations from source, and merges all three.
+
+### Quick use
+
+<!-- corpus-only -->
+```bash
+uv run --project python bean-registry --web-xml ClientWar/WEB-INF/web.xml \
+  --source-roots ClientWar/src,ClientWar/src-gen --output unified-beans.json
+jq '.metadata | {counts, collisions}' unified-beans.json
+```
+
+### Options
+
+| Option | Meaning |
+|---|---|
+| `--web-xml <file>` | `web.xml` to discover `faces-config.xml` and the Spring contexts from. |
+| `--spring-configs <list>` | Comma-separated Spring XML files, in addition to what `web.xml` names. |
+| `--source-roots <list>` | Comma-separated Java source roots to scan for `@ManagedBean`. |
+| `--output <file>` | Write JSON here instead of stdout. |
+
+At least one of `--web-xml`, `--spring-configs`, `--source-roots` is required.
+
+### Output
+
+- `beans` — one entry per bean name, with its class and winning `source`: `jsf` (XML
+  `<managed-bean>`), `jsf-annotation` (`@ManagedBean`) or `spring`.
+- `metadata.counts` — what each source declared *before* the merge, so they need not sum to the
+  bean count.
+- `metadata.collisions` — each contested name, its sources, and the winner.
+- **Exit 3 means "nothing to register"** (no configs, no source roots) — a fact about the
+  application, not a failure; a sweep should write an empty registry and continue. Every other
+  failure exits 1.
+
+### Known limitations
+
+- **No implicit `getBean()` wiring and no cross-WAR bridge.** For those, compose the
+  [individual tools](#individual-tools) as in the [composition example](#composition-example).
+
+### Details
+
+Priority, lower wins: `jsf` → `jsf-annotation` → `spring`. JSF 2 lets an XML entry override the
+annotation on the same name, and Spring's `DelegatingVariableResolver` consults JSF first. Sources
+merge in priority order, not argument order, so argument order cannot change the winner.
+
+A `@ManagedBean` with no name defaults to the class's simple name decapitalised the way
+`java.beans.Introspector` does: `OrderBean` → `orderBean`, but `URLBean` stays `URLBean`.
+
+## Individual tools
+
+Each reads and writes JSON (stdout unless `--output` is given), so they pipe together. Run each
+from the application root.
+
+<!-- corpus-only -->
+```bash
+# JSF managed beans → registry (optionally enriched from a ctags index)
+uv run --project python parse-faces-config --faces-config WEB-INF/faces-config.xml \
+  --ctags ctags.json > jsf-beans.json
+# JSF navigation rules {from, outcome, to_view}
+uv run --project python parse-jsf-navigation --faces-config WEB-INF/faces-config.xml > nav-rules.json
+# Spring beans, following <import>, with explicit <property ref> wiring
+uv run --project python parse-spring-beans --spring-config WEB-INF/applicationContext.xml \
+  > spring-beans.json
+# Implicit getBean("literal") wiring, found with tree-sitter
+uv run --project python scan-getbean --beans spring-beans.json --source-root src \
+  > spring-beans-scanned.json
+# Merge registries, JSF first; --spring repeats
+uv run --project python merge-beans --jsf jsf-beans.json --spring spring-beans.json \
+  --spring spring-beans-scanned.json --output unified-beans.json
+# Config paths named in web.xml: --faces or --spring (one per line)
+uv run --project python parse-web-xml --web-xml WEB-INF/web.xml --spring
+# HttpInvoker proxies (client) → remoting endpoints (server) → joined bridges
+uv run --project python extract-http-invokers --beans spring-beans.json > proxies.json
+uv run --project python parse-remoting-config --remoting-config ../ServerWar/WEB-INF/remoting-servlet.xml \
+  > endpoints.json
+uv run --project python bridge-cross-war --proxies proxies.json --endpoints endpoints.json > bridges.json
+```
+
+### Tool summary
+
+| Tool | CLI | Input | Output |
+|---|---|---|---|
+| `bean-registry` | `--web-xml` `--spring-configs` `--source-roots` | `web.xml` + the configs it names, Java source | UnifiedBeans `{beans}` + `metadata.counts/collisions` |
+| `parse-faces-config` | `--faces-config` `--ctags` (opt) | `faces-config.xml`, ctags JSON | UnifiedBeans `{beans}` with `metadata.entry_points` |
+| `parse-jsf-navigation` | `--faces-config` | `faces-config.xml` | `{framework:"jsf", navigation:[{from, outcome, to_view}]}` |
+| `parse-spring-beans` | `--spring-config` | `applicationContext_*.xml` | UnifiedBeans `{beans}` with explicit wiring from `<property ref>` |
+| `extract-http-invokers` | stdin / `--beans` | spring-beans JSON | `{proxies: {name: {service_interface, url_tail}}}` |
+| `parse-remoting-config` | `--remoting-config` | `remoting-servlet.xml` | `{endpoints: {url_tail: {service_interface, ref}}}` |
+| `bridge-cross-war` | `--proxies` `--endpoints` | proxies JSON + endpoints JSON | `{bridges: {url_tail: {service_interface, url_tail, server_ref}}}` |
+| `scan-getbean` | `--beans` `--source-root` | UnifiedBeans JSON + Java source | UnifiedBeans `{beans}` with implicit wiring from `getBean()` calls |
+| `merge-beans` | `--jsf` `--spring` (repeatable) | UnifiedBeans inputs | Merged UnifiedBeans `{beans}` (JSF-first conflict resolution) |
+| `parse-web-xml` | `--web-xml (--faces\|--spring)` | `web.xml` | Config file path(s) — one per line for `--spring` |
+| `jspmap` | `--beans` `--call-graph` `--jsp-dir` | UnifiedBeans + callgraph + JSP dir | flat `{nodes, calls, metadata}` |
+
+### `parse-spring-configs.sh`
+
+`python/j2ee/parse-spring-configs.sh` is a small bash wrapper (not a Python console script) that
+reads one or more Spring config file paths from stdin, runs `parse-spring-beans` on each, and
+merges the results with `merge-beans`. It exists so the two-step "parse each config, then merge"
+pattern doesn't have to be repeated inline at every call site (see the diagram's `psc_web` /
+`psc_srv` subgraphs). Because it shells out to `parse-spring-beans` and `merge-beans` by their
+bare command names internally, it requires those console scripts to already be on `PATH` — i.e.
+an activated `python` venv — rather than going through `uv run --project python`.
+
+## Tool dependency diagram
 
 ```mermaid
 flowchart TD
@@ -146,60 +256,15 @@ flowchart TD
     jm --> calltree
 ```
 
-## Tool Summary
+## Composition example
 
-| Tool | CLI | Input | Output |
-|---|---|---|---|
-| `bean-registry` | `--web-xml` `--spring-configs` `--source-roots` | `web.xml` + the configs it names, Java source | UnifiedBeans `{beans}` + `metadata.counts/collisions` |
-| `parse-faces-config` | `--faces-config` `--ctags` (opt) | `faces-config.xml`, ctags JSON | UnifiedBeans `{beans}` with `metadata.entry_points` |
-| `parse-jsf-navigation` | `--faces-config` | `faces-config.xml` | `{framework:"jsf", navigation:[{from, outcome, to_view}]}` |
-| `parse-spring-beans` | `--spring-config` | `applicationContext_*.xml` | UnifiedBeans `{beans}` with explicit wiring from `<property ref>` |
-| `extract-http-invokers` | stdin / `--beans` | spring-beans JSON | `{proxies: {name: {service_interface, url_tail}}}` |
-| `parse-remoting-config` | `--remoting-config` | `remoting-servlet.xml` | `{endpoints: {url_tail: {service_interface, ref}}}` |
-| `bridge-cross-war` | `--proxies` `--endpoints` | proxies JSON + endpoints JSON | `{bridges: {url_tail: {service_interface, url_tail, server_ref}}}` |
-| `scan-getbean` | `--beans` `--source-root` | UnifiedBeans JSON + Java source | UnifiedBeans `{beans}` with implicit wiring from `getBean()` calls |
-| `merge-beans` | `--jsf` `--spring` (repeatable) | UnifiedBeans inputs | Merged UnifiedBeans `{beans}` (JSF-first conflict resolution) |
-| `parse-web-xml` | `--web-xml (--faces\|--spring)` | `web.xml` | Config file path(s) — one per line for `--spring` |
-| `jspmap` | `--beans` `--call-graph` `--jsp-dir` | UnifiedBeans + callgraph + JSP dir | flat `{nodes, calls, metadata}` |
+The full hand-composed pipeline for a client WAR and a server WAR, with implicit `getBean()`
+wiring layered in on both sides.
 
-## `bean-registry` — the short path
+Run from the J2EE application's root. `parse-spring-configs.sh` calls `parse-spring-beans` and
+`merge-beans` by bare name, so activate the venv first (`source python/.venv/bin/activate`).
 
-The composition below predates `bean-registry`, which does the whole bean half in one command:
-discovers `faces-config.xml` and the Spring contexts from `web.xml`, reads `@ManagedBean`
-annotations from Java source, and merges all three by priority (`jsf` > `jsf-annotation` >
-`spring`, lower wins).
-
-```bash
-uv run --project python bean-registry \
-  --web-xml ClientWar/WEB-INF/web.xml \
-  --source-roots ClientWar/src \
-  --output unified-beans-web.json
-```
-
-See [`docs/tools/jspmap.md`](tools/jspmap.md#bean-registry) for the full option list, the priority
-rule and the exit-status contract.
-
-**Use the hand-composed pipeline below instead when** you need `scan-getbean`'s implicit
-`getBean()` wiring layered in, or the cross-WAR bridge — `bean-registry` does neither.
-
-## `parse-spring-configs.sh`
-
-`python/j2ee/parse-spring-configs.sh` is a small bash wrapper (not a Python console script) that
-reads one or more Spring config file paths from stdin, runs `parse-spring-beans` on each, and
-merges the results with `merge-beans`. It exists so the two-step "parse each config, then merge"
-pattern doesn't have to be repeated inline at every call site (see the diagram's `psc_web` /
-`psc_srv` subgraphs). Because it shells out to `parse-spring-beans` and `merge-beans` by their
-bare command names internally, it requires those console scripts to already be on `PATH` — i.e.
-an activated `python` venv — rather than going through `uv run --project python`.
-
-## Composition Example
-
-The commands below follow [`docs/tools/jspmap.md`](tools/jspmap.md)'s convention and are invoked
-via `uv run --project python <tool>`. The one exception is `parse-spring-configs.sh` itself
-(see above): since it internally calls `parse-spring-beans`/`merge-beans` as bare commands, running
-it — and therefore this whole example — requires an activated venv (e.g. `source
-python/.venv/bin/activate`) so those commands resolve on `PATH`.
-
+<!-- corpus-only -->
 ```bash
 UV="uv run --project python"
 
@@ -262,8 +327,8 @@ $UV merge-beans \
   --spring merged-scanned.json \
   > unified-beans-web.json
 
-# 10. Generate JSP/EL calltree
-$UV jspmap \
+# 10. Generate JSP/EL calltree (JBT_HOME points at this repository)
+JBT_HOME=/path/to/java-bytecode-tools $UV jspmap \
   --beans unified-beans-web.json \
   --call-graph callgraph.json \
   --classpath app.jar:WEB-INF/lib/some.jar \

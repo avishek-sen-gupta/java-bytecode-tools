@@ -1,260 +1,104 @@
-# J2EE Static Analysis Tools
+# jspmap — Which Java code each JSP/JSF expression calls
 
-A suite of composable CLI tools that derive a full static stack map of a JSF + Spring HttpInvoker application — from JSP button click to DAO — without running the app. Each tool reads and writes JSON so they can be piped together.
+What Java runs when this page's button is clicked? `jspmap` resolves every EL expression in a set
+of JSP/JSF pages through a bean registry and the call graph, and emits the result as the same flat
+`{nodes, calls, metadata}` graph as [`calltree`](calltree.md).
 
-See [docs/j2ee-pipeline.md](../j2ee-pipeline.md) for the full dependency diagram and composition example.
-
----
-
-## parse-faces-config
-
-Parses `faces-config.xml` → JSF managed beans in UnifiedBeans format (fqcn, scope, entry-point metadata).
+## Quick use
 
 ```bash
-uv run --project python parse-faces-config \
-  --faces-config /path/to/faces-config.xml \
-  --ctags ctags.json \    # optional
-  > jsf-beans.json
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+JBT_HOME="$PWD" uv run --project python jspmap \
+  --jsp-dir test-fixtures/jsp --beans test-fixtures/jsp/beans.json \
+  --call-graph callgraph.json --classpath test-fixtures/classes \
+  --on-unresolved skip --output jspmap.json
+jq '.metadata | {unresolved_counts, bean_count, beans_unreadable}' jspmap.json
+uv run --project python calltree-print --input jspmap.json
 ```
 
----
+`JBT_HOME` must point at this repository.
 
-## parse-jsf-navigation
+## Options
 
-Parses `faces-config.xml` → navigation rules `{from, outcome, to_view}`.
+| Option | Meaning |
+|---|---|
+| `--beans <file>` | Required. The bean registry from [`bean-registry`](../j2ee-pipeline.md#bean-registry--the-short-path) or `merge-beans`; `-` for stdin. |
+| `--call-graph <file>` | Required. A whole-program call graph from [`buildcg`](buildcg.md). |
+| `--jsp-dir <dir>` | Required. The directory of pages. |
+| `--classpath <paths>` | Required. `:`-separated JARs and class directories — the classpath given to `buildcg`. Bean classes are reflected against it. No glob expansion: expand `WEB-INF/lib/*` yourself. |
+| `--pattern <regex>` | Expand only Java methods matching this regex. Default `.`, everything. |
+| `--jsp-filter <path>` | Analyse only this page, relative to `--jsp-dir`. |
+| `--recurse` | With `--jsp-filter`, follow `<jsp:include>` transitively. |
+| `--extensions <list>` | Comma-separated regexes matched case-insensitively against a filename's extension. Default `jsp,jspf,xhtml`; `jspx?` covers both `.jsp` and `.jspx`. A leading dot is stripped; an empty value is refused. |
+| `--on-unresolved <error\|skip>` | `error` (default) aborts only on bindings a person can fix — see [Unresolved EL](#unresolved-el). `skip` records everything. |
+| `--unresolved-output <file>` | Also write every unresolved binding, with its `reason_code`, to this file. |
+| `--output <file>` | Write the graph here instead of stdout. |
+
+## Output
+
+- `nodes`, `calls` — JSP, EL-expression and Java method nodes; render with
+  [`calltree-print`](calltree-print.md) or [`calltree-to-dot`](calltree-to-dot.md).
+- `metadata.unresolved_counts` — unresolved bindings by `reason_code`, plus `checked`, the
+  population counted.
+- `metadata.unresolved_expressions` — each unresolved binding: `file`, `expression`,
+  `reason_code`, `reason`.
+- `metadata.beans_unreadable` — **read this first.** Every bean unreadable means `--classpath`
+  does not contain the application.
+
+The bindings worth acting on:
 
 ```bash
-uv run --project python parse-jsf-navigation \
-  --faces-config /path/to/faces-config.xml \
-  > nav-rules.json
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+JBT_HOME="$PWD" uv run --project python jspmap \
+  --jsp-dir test-fixtures/jsp --beans test-fixtures/jsp/beans.json \
+  --call-graph callgraph.json --classpath test-fixtures/classes \
+  --on-unresolved skip --output jspmap.json
+jq '.metadata.unresolved_expressions[] | select(.reason_code == "no_such_member")' jspmap.json
 ```
 
----
+## Known limitations
 
-## parse-spring-beans
+- **Needs a whole-program call graph.** A root-seeded graph is refused unless it was seeded from
+  every EL entry point (rare); a [`buildcg-to`](buildcg-to.md) graph is refused outright.
+- **Only no-arg members bind.** `#{bean.save(item)}` is reported as `method_with_arguments`, not
+  graphed.
+- **`unknown_bean` is mostly noise** — `dataTable` `var` aliases are not beans.
+- **A `--classpath` missing the application looks like an app that binds nothing**, except for
+  `beans_unreadable`; `--on-unresolved error` refuses when every bean is unreadable.
 
-Parses `applicationContext_*.xml` (following `<import>`) → UnifiedBeans with explicit wiring from `<property ref>`.
+## Related tools
 
-```bash
-uv run --project python parse-spring-beans \
-  --spring-config /path/to/applicationContext.xml \
-  > spring-beans.json
-```
+- [`bean-registry` and the J2EE pipeline](../j2ee-pipeline.md) — build the `--beans` input.
+- [`buildcg`](buildcg.md) — the call graph; [`page-map`](page-map.md) — which views sit on which
+  portal page.
+- Recipe: [which Java code does this page call](../recipes.md#which-java-code-does-this-jspjsf-page-call).
 
----
-
-## extract-http-invokers
-
-Filters spring-beans to `HttpInvokerProxyFactoryBean` entries → URL tails + service interfaces.
-
-```bash
-uv run --project python extract-http-invokers \
-  --beans spring-beans.json \
-  > proxies.json
-```
-
----
-
-## parse-remoting-config
-
-Parses `remoting-servlet.xml` → URL tail → service interface + implementation ref.
-
-```bash
-uv run --project python parse-remoting-config \
-  --remoting-config /path/to/remoting-servlet.xml \
-  > endpoints.json
-```
-
----
-
-## bridge-cross-war
-
-Joins client-side HttpInvoker proxies with server-side remoting endpoints on URL tail.
-
-```bash
-uv run --project python bridge-cross-war \
-  --proxies proxies.json \
-  --endpoints endpoints.json \
-  > bridges.json
-```
-
----
-
-## scan-getbean
-
-Scans Spring bean source files for `getBean("literal")` calls (tree-sitter AST, no regex) → UnifiedBeans with implicit wiring.
-
-```bash
-uv run --project python scan-getbean \
-  --beans spring-beans.json \
-  --source-root /path/to/src \
-  > spring-beans-wired.json
-```
-
----
-
-## bean-registry
-
-Builds the whole registry in one command: discovers `faces-config.xml` and the Spring configs from
-`web.xml`, reads `@ManagedBean` annotations from Java source, and merges all three by priority.
-Prefer it over composing `parse-faces-config` + `parse-spring-beans` + `merge-beans` by hand; the
-individual tools remain for pipelines that need to interpose a step (`scan-getbean`, say).
-
-```bash
-uv run --project python bean-registry \
-  --web-xml ClientWar/WEB-INF/web.xml \
-  --source-roots ClientWar/src,ClientWar/src-gen \
-  --spring-configs extra-context.xml \
-  --output unified-beans.json
-```
-
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--web-xml <file>` | no | `web.xml` to discover `faces-config.xml` and Spring contexts from |
-| `--spring-configs <list>` | no | Comma-separated Spring XML configs, *in addition to* what `web.xml` names |
-| `--source-roots <list>` | no | Comma-separated Java source roots to scan for `@ManagedBean` |
-| `--output <file>` | no | Write JSON to file (default: stdout) |
-
-At least one of the three inputs is required.
-
-**Priority — lower wins.** `jsf` (XML `<managed-bean>`) → `jsf-annotation` (`@ManagedBean`) →
-`spring`. XML beats the annotation because JSF 2 says an XML entry overrides the annotation on the
-same name; Spring is last because `DelegatingVariableResolver` consults the JSF context first.
-Sources are merged in priority order rather than argument order, so a caller cannot change the
-winner by accident.
-
-Each bean carries its winning `source`. `metadata` holds per-source `counts` (what each source
-declared *before* the merge, so they do not sum to `len(beans)` when a name was declared twice —
-that is the point) and `collisions`, each naming the colliding sources and the winner.
-
-**Exit status 3 means "nothing to register"** — no faces-config, no Spring context, no source
-roots — which is a fact about the application, not a failure. Every other failure exits 1. A sweep
-over many applications should treat 3 as "write an empty registry and carry on".
-
-An `@ManagedBean` with no explicit name defaults to the class's simple name decapitalized the way
-`java.beans.Introspector` does: `OrderBean` → `orderBean`, but `URLBean` → `URLBean`, since two
-leading capitals are left alone.
-
----
-
-## merge-beans
-
-Merges multiple UnifiedBeans inputs (JSF + Spring) with JSF-first conflict resolution.
-
-```bash
-uv run --project python merge-beans \
-  --jsf jsf-beans.json \
-  --spring spring-beans-wired.json \
-  --output unified-beans.json
-```
-
-Multiple `--spring` flags are accepted.
-
----
-
-## parse-web-xml
-
-Extracts `faces-config.xml` or Spring config paths declared in `web.xml`.
-
-```bash
-uv run --project python parse-web-xml \
-  --web-xml /path/to/web.xml \
-  --spring    # extract Spring config paths
-```
-
----
-
-## jspmap
-
-Maps JSP EL actions through the call graph using a UnifiedBeans registry. Emits the same flat `{nodes, calls, metadata}` schema as [`calltree`](calltree.md).
-
-**Invocation:** `uv run --project python jspmap [options]`
-
-### Options
-
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--beans <file>` | yes | UnifiedBeans JSON from `bean-registry` or `merge-beans` (or `-` for stdin) |
-| `--call-graph <file>` | yes | Call graph JSON from [`buildcg`](buildcg.md) |
-| `--jsp-dir <dir>` | yes | Directory containing JSP files |
-| `--classpath <paths>` | yes | Colon-separated JARs and class directories — the same classpath passed to [`buildcg`](buildcg.md). It serves two purposes at once: SootUp's view of the application, and the classloader reflection resolves bean classes against. No glob expansion, so `WEB-INF/lib/*` must be expanded into colon-separated entries. |
-| `--pattern <regex>` | no | Restrict Java call graph traversal to this pattern (default: `.` = all) |
-| `--jsp-filter <path>` | no | Analyze only this JSP (relative to `--jsp-dir`) |
-| `--recurse` | no | Follow transitive `<jsp:include>` from `--jsp-filter` |
-| `--extensions <list>` | no | Comma-separated extension patterns (default: `jsp,jspf,xhtml`). Each is a **regex** matched against the whole text after a filename's last dot, case-insensitively — `jspx?` covers `.jsp` and `.jspx`. A leading dot is stripped, so `.JSP` works; a pattern meant to begin with the any-character `.` is therefore rejected as invalid rather than quietly matching nothing. A pattern cannot contain a comma, which is the separator. An empty or all-blank value is **refused**, since scanning for no extensions is indistinguishable from an empty directory. |
-| `--on-unresolved <error\|skip>` | no | Default `error`, which aborts **only** on the causes a person can act on — see the table in [Unresolved EL](#unresolved-el). `skip` records everything and never aborts. |
-| `--unresolved-output <file>` | no | Write every unresolved EL binding, with its `reason_code`, to this file as well as to `metadata`. See [Unresolved EL](#unresolved-el). |
-| `--output <file>` | no | Write flat graph JSON to file (writes stdout if omitted) |
-
-### Examples
-
-```bash
-# Basic (piped from merge-beans)
-uv run --project python merge-beans \
-  --jsf jsf-beans.json \
-  --spring spring-beans.json \
-  | uv run --project python jspmap \
-      --jsp-dir /path/to/jsps \
-      --beans - \
-      --call-graph callgraph.json \
-      --classpath app.jar:WEB-INF/lib/some.jar \
-      | uv run --project python calltree-print
-
-# With pattern and rendering
-uv run --project python jspmap \
-  --beans unified-beans.json \
-  --call-graph callgraph.json \
-  --classpath app.jar:WEB-INF/lib/some.jar \
-  --jsp-dir /path/to/jsps \
-  --pattern '^com\.example\.' \
-  | uv run --project python calltree-to-dot --svg --output jspmap.svg
-
-# Single JSP with includes
-uv run --project python jspmap \
-  --beans unified-beans.json \
-  --call-graph callgraph.json \
-  --classpath app.jar:WEB-INF/lib/some.jar \
-  --jsp-dir /path/to/jsps \
-  --jsp-filter admin/orders.jsp \
-  --recurse \
-  --output admin-orders.json
-```
+## Details
 
 ### Unresolved EL
 
-An EL expression that produces no edge is reported with a **machine-readable
-`reason_code`**, because the causes differ in what a person can do about them. Consumers
-branch on the code; the free-text `reason` beside it names the class and member that a
-code cannot.
+An expression that produces no edge gets a machine-readable `reason_code`, because the causes
+differ in what you can do about them. Only `no_such_member` is something a person can fix, so it is
+the only cause that aborts by default.
 
-| `reason_code` | Meaning | `--on-unresolved error` | `skip` |
+| `reason_code` | Meaning | `error` | `skip` |
 |---|---|---|---|
-| `no_such_member` | The bean resolved; it has no readable property and no no-arg method of that name. A stale registry, or a typo in the JSP. | **aborts** | records |
-| `unknown_bean` | The name is not in the registry. Overwhelmingly `dataTable` `var` aliases, which are not beans and never will be. | records | records |
-| `no_member_referenced` | No member is named: a bare `#{bean}`, or the bean subscripted directly as `#{bean['k']}`. Either way there is no Java method to bind. | records | records |
-| `implicit_property` | EL's implicit `class` property, whose read method is `java.lang.Object.getClass`. The member exists; it is just never an application method. | records | records |
-| `method_with_arguments` | An EL 2.2 invocation, `#{bean.save(item)}`. The member exists and the expression is valid; this resolver binds no-arg members only. | records | records |
-| `unresolvable_class` | Neither reflection nor the class file could answer: the bean's own class file is absent or unreadable, or the member lives on a supertype whose file is absent. A bean whose *supertype* is absent is **not** this — its own declared members resolve from its class file. | records | records |
+| `no_such_member` | The bean resolved but has no readable property or no-arg method of that name: a stale registry or a typo in the page. | **aborts** | records |
+| `unknown_bean` | The name is not in the registry — overwhelmingly `dataTable` `var` aliases. | records | records |
+| `no_member_referenced` | No member named: `#{bean}` or `#{bean['k']}`. | records | records |
+| `implicit_property` | EL's implicit `class` property (`Object.getClass`). | records | records |
+| `method_with_arguments` | An EL 2.2 call such as `#{bean.save(item)}`; only no-arg members bind. | records | records |
+| `unresolvable_class` | Neither reflection nor the class file could answer: the bean's own class file is missing or unreadable, or the member lives on a missing supertype. | records | records |
 | `parse_error` | The EL parser rejected the text. | records | records |
-| `not_a_value_expression` | It parsed, but the root is not a property chain — `#{a.b and c.d}`, a comparison, arithmetic. | records | records |
-| `unresolvable_index` | A property is read *past* an `[i]` whose element type cannot be determined — `#{bean.attrs['k'].name}` on a `Map<String,Object>`. A **trailing** index is not an error: nothing follows it, so the collection getter is the method invoked and it resolves normally. | records | records |
-| `not_in_call_graph` | It resolved to a class and method the call graph has no signature for. | aborts only on a [root-seeded](buildcg.md#rooted-mode-root-seeded-cha) graph | records |
-| `not_seeded_for_traversal` | It resolved, but the signature is not among a root-seeded graph's seed roots, so walking forward from it would return truncated callees. The leaf edge is kept and the walk withheld. | aborts | records |
+| `not_a_value_expression` | Parsed, but not a property chain — `#{a.b and c.d}`, a comparison, arithmetic. | records | records |
+| `unresolvable_index` | A property read *past* an `[i]` whose element type is unknown, e.g. `#{bean.attrs['k'].name}` on a `Map<String,Object>`. A trailing index resolves normally. | records | records |
+| `not_in_call_graph` | Resolved to a method the call graph does not know. | aborts on a root-seeded graph | records |
+| `not_seeded_for_traversal` | Resolved, but not among a root-seeded graph's seeds; the leaf edge is kept, the walk withheld. | aborts | records |
 
-Only `no_such_member` aborts, because only it means something a person can act on. The others
-are all things real JSPs contain and no registry can fix — making any of them fatal would abort
-essentially every real run on its first `dataTable`.
+`#{bean.class}` and `#{bean.save(item)}` have their own codes precisely because the member
+exists. If you add a cause, ask whether a person reading the message could act on it.
 
-Two of them exist precisely because they are *not* missing members: `#{bean.class}` and
-`#{bean.save(item)}` both name something that exists, so routing either onto `no_such_member`
-would abort a whole run over an expression nobody can fix. If you are adding a cause, the test is
-whether a person reading the message could do anything about it.
-
-One more number aborts regardless of code: if **every** registered bean class fails to load,
-`--on-unresolved error` refuses outright. That is a `--classpath` which does not contain the
-application, and the output is otherwise indistinguishable from an application binding nothing.
-
-Everything is recorded under `metadata`, in one list with a counts breakdown:
+The metadata block:
 
 ```json
 "unresolved_expressions": [
@@ -268,22 +112,13 @@ Everything is recorded under `metadata`, in one list with a counts breakdown:
 "beans_unreadable": 1
 ```
 
-`checked` is the population the counts were drawn from: a zero next to it is a result,
-where a bare zero is only a claim. **`beans_unreadable` is the one to read first.** A
-`--classpath` that does not actually contain the application yields no readable bean at all,
-and the output is then indistinguishable from an application whose EL genuinely resolves to
-nothing, except by that number — `--on-unresolved error` refuses outright when every bean is
-unreadable.
+`beans_read_from_class_file` counts beans that did not load (usually a supertype missing from
+the classpath) but whose own class file was read; they still contribute the members they declare.
+A member inherited from the missing supertype reports `unresolvable_class`, which keeps
+`no_such_member` reserved for when the whole hierarchy was visible.
 
-`beans_read_from_class_file` counts beans that did **not** load but whose own class file was
-read: overwhelmingly a supertype missing from the classpath. Those beans still contribute every
-member they declare themselves, so the number is informational rather than a problem. A member
-inherited from the absent supertype reports `unresolvable_class`, because the tool genuinely
-could not see whether it exists — which is what keeps `no_such_member` claimable only when the
-whole hierarchy was visible.
-
-`--unresolved-output <file>` writes the same list to its own file, for sweeping many
-applications:
+`--unresolved-output` writes the same list to its own file; the graph is byte-identical either
+way:
 
 ```json
 {
@@ -295,22 +130,12 @@ applications:
 }
 ```
 
-The graph is byte-identical whether or not the flag is given.
-
-Under either mode the JSP and EL nodes stay: an EL node with no outgoing method edge is the
-truthful record that the view binds something the graph cannot explain.
-
-**EL bindings resolve against the whole method universe**, not just the callers. `callees` is
-keyed by caller, so a method that calls nothing is absent from its keys — and property getters
-are overwhelmingly leaves, since `return this.field` has no invoke in it. jspmap unions
-`callees` keys, the callee lists, `methodLines` and `seededFrom`, so `#{bean.name}` resolves
-to a getter like any other method. The signature is matched on the **declaring** class and the
-**no-arg** member, so an inherited getter resolves under the class that declares it, and an
-overload taking arguments is never grafted.
+Under either mode the page and EL nodes stay: an EL node with no method edge records that the view
+binds something the graph cannot explain.
 
 ### How an expression is classified
 
-`kind` is a property of the terminal method alone:
+`kind` depends only on the terminal method:
 
 | Terminal | `kind` | What jspmap does |
 |---|---|---|
@@ -318,55 +143,19 @@ overload taking arguments is never grafted.
 | named `get*` or `is*` | `value` | leaf edge only |
 | anything else | `ambiguous` | both, and logs the ambiguity |
 
-How the chain reached the method does not enter into it: `#{bean.rows[0].delete}` is an
-action if `delete()` returns void, index or no index. A ternary is `conditional`, and each
-branch carries its own `kind`, `terminal` and `reason_code` under
-`chain[].true_branch` / `chain[].false_branch`.
+`#{bean.rows[0].delete}` is an action if `delete()` returns void. A ternary is `conditional`; each
+branch carries its own `kind`, `terminal` and `reason_code` under `chain[].true_branch` /
+`chain[].false_branch`.
+
+### Method resolution
+
+Bindings resolve against every method the call graph knows (`callees` keys and values,
+`methodLines`, `seededFrom`), not just callers — getters are almost always leaves, absent from
+`callees` keys. Signatures match on the declaring class and the no-arg member, so an inherited
+getter resolves under the class that declares it and an overload with arguments is never grafted.
 
 ### Root-seeded call graphs
 
-See [`buildcg`](buildcg.md#rooted-mode-root-seeded-cha) for what `--from`/`seededFrom` mean.
-jspmap's entry points come from JSP EL expressions (`bean.method`), each resolved to a Java
-signature at grafting time. `jspmap` refuses to graft an EL action whose resolved entry point is
-not in `seededFrom`, naming the offending entry point, rather than silently walking a call graph
-that cannot answer for it. In practice this means `--call-graph` almost always needs to be a
-whole-program graph (no `--from`) for `jspmap` — a rooted graph would have to have been seeded
-from every one of the JSPs' resolved entry points to be usable, which is rarely the case.
-
-`jspmap` also refuses a [`seededTo`](buildcg.md#seededto--backward-slices-and-the-three-graph-states)
-backward-sliced graph outright. jspmap walks forward from EL-derived entry points it discovers on
-its own, and a `seededTo` graph has no full callee sets to walk — it holds path edges to targets
-jspmap never asked for.
-
----
-
-## Full J2EE Pipeline Example
-
-The cross-WAR path — client HttpInvoker proxies joined to server remoting endpoints — still needs
-the individual tools; the bean registry does not.
-
-```bash
-WEB=ClientWar/WEB-INF
-APP=ServerWar/WEB-INF
-
-# Bean registry: faces-config + Spring contexts + @ManagedBean, in one command
-uv run --project python bean-registry \
-  --web-xml $WEB/web.xml --source-roots ClientWar/src --output unified-beans.json
-
-# Cross-WAR bridge
-uv run --project python parse-spring-beans --spring-config $WEB/applicationContext.xml > spring-web.json
-uv run --project python extract-http-invokers --beans spring-web.json > proxies.json
-uv run --project python parse-remoting-config --remoting-config $APP/remoting-servlet.xml > endpoints.json
-uv run --project python bridge-cross-war --proxies proxies.json --endpoints endpoints.json > bridges.json
-
-# Map JSP actions through the call graph
-uv run --project python jspmap \
-  --beans unified-beans.json \
-  --call-graph callgraph.json \
-  --classpath app.jar:WEB-INF/lib/some.jar \
-  --jsp-dir ClientWar/WebContent \
-  | uv run --project python calltree-to-dot --svg --output jspmap.svg
-```
-
-To layer implicit `getBean()` wiring in, compose by hand instead — see
-[docs/j2ee-pipeline.md](../j2ee-pipeline.md).
+jspmap's entry points are discovered from EL, so it refuses to graft an action whose resolved
+method is not in the graph's `seededFrom`, naming it, rather than walk a graph that cannot answer.
+See [buildcg: what a rooted graph cannot do](buildcg.md#seededfrom--and-what-a-rooted-graph-cannot-do).

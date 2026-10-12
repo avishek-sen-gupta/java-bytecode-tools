@@ -1,112 +1,84 @@
-# extra-cp — Resolve cross-module classpath dependencies for Java EE JARs
+# extra-cp — The cross-module classpath each Java EE JAR needs
 
-For every JAR in `--reactor-dir`, emits a JSONL record listing the additional
-JARs needed on the `buildcg` classpath so that cross-module calls — EJB delegates,
-CICS links, and similar boundaries — are visible to CHA.
+Why is a call into another module missing from the call graph? Usually because that module's JAR
+was not on the classpath. `extra-cp` works out, for every JAR in a reactor, which other JARs
+`buildcg` needs so that cross-module calls — EJB delegates, CICS links and the like — are visible.
 
-**Invocation:** `uv run --project python extra-cp --reactor-dir <dir> [options]`
+## Quick use
 
-## How it works
+<!-- corpus-only -->
+```bash
+uv run --project python extra-cp --reactor-dir build/jars --webinf-lib corpus/ \
+  --output extra-cp.jsonl
+jq -r 'select(.jar == "orders-web.jar") | ([.jar] + .extra_jars) | join(":")' extra-cp.jsonl
+```
 
-One fixpoint per reactor JAR, starting from that JAR. Every JAR added in one
-round contributes, in the next:
-
-- **Reference providers** — the search-path JARs defining the project-prefix
-  classes its constant pool references that no JAR added so far defines.
-- **@Remote implementors** — every JAR holding a class that implements a remote
-  interface it defines. This bridges the EJB client/implementation split that
-  references alone cannot cross, because the client JAR deliberately never
-  references the implementation class.
-
-It stops when a round adds nothing, so an implementor JAR's own references are
-followed too.
-
-Which interfaces are remote is read from the whole search path, since the
-annotation may sit on either side:
-
-- an interface annotated `@Remote`;
-- the interfaces a bean class names in `@Remote(X.class, …)`;
-- a bean class's business interfaces, when it carries a bare `@Remote`.
-
-A class implements an interface if any of its superclasses or superinterfaces,
-transitively, is that interface. Both `javax.ejb.Remote` and
-`jakarta.ejb.Remote` are recognised.
-
-Implementors are also matched by **simple name**, deliberately: a bean may
-implement a same-named copy of the remote interface in another package, as
-client stubs do. The price is that an unrelated class with the same simple name
-also matches, which adds a JAR but never loses one.
-
-## Classpath order
-
-SootUp resolves a class to the first JAR on the classpath that defines it, so the
-order of `extra_jars` decides which copy of a duplicated class is analysed.
-
-1. **Referenced JARs first** — those found as reference providers. The own JAR was
-   compiled against these.
-2. **Implementor-only JARs after** — found solely because they implement a remote
-   interface. They are there for CHA to see, and must never shadow a referenced copy.
-
-Within each tier, a JAR whose copy of a shared class implements a strict superset of
-another's interfaces sorts first; otherwise alphabetical.
-
-When two extras define the same class differently, `extra-cp` prints a
-`warning: <jar>: <class> is defined differently in a.jar > b.jar; the first wins` line
-to stderr. Stale copies of one JAR scattered across a corpus are not resolved, only
-reported: which copy is right cannot be known without a module-to-WAR mapping.
+Prefix the own JAR's path to its `extra_jars` and pass the result as the `buildcg` classpath, or
+hand the file to [`buildcg-corpus`](buildcg-corpus.md) to do that for every JAR.
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--reactor-dir <dir>` | yes | Directory containing the own compiled JARs to analyse (non-recursive). |
-| `--search-dir <dir>` | repeatable | Directory to search recursively for dependency JARs. |
-| `--webinf-lib <dir>` | repeatable | Corpus root whose `WEB-INF/lib` directories are searched for JARs. Equivalent to passing every `WEB-INF/lib` subdirectory as `--search-dir`; use this when your JARs are deployed in standard Java EE WAR layout. |
-| `--output <file>` | no | Write JSONL here instead of stdout. |
+| Option | Meaning |
+|---|---|
+| `--reactor-dir <dir>` | Required. The project's own compiled JARs (not recursive). |
+| `--webinf-lib <dir>` | Search every `**/WEB-INF/lib/*.jar` under this corpus root. Repeatable. Use for Java EE WAR layouts. |
+| `--search-dir <dir>` | Search every `**/*.jar` under this directory. Repeatable. |
+| `--output <file>` | Write JSONL here instead of stdout. |
 
 ## Output
 
-One JSON line per reactor JAR that has at least one dependency:
+One line per reactor JAR that needs anything; JARs with no cross-module dependencies get no line.
+`extra_jars` is in [classpath order](#classpath-order):
 
 ```json
 {"jar": "myapp-1.0.jar", "extra_jars": ["/abs/path/dep1.jar", "/abs/path/dep2.jar"]}
 ```
 
-JARs with no cross-module dependencies produce no output line.
+## Known limitations
 
-## Examples
+- **A class defined differently by two extras is resolved by order, not by knowing which is
+  right.** The first wins, and stderr says so:
+  `warning: <jar>: <class> is defined differently in a.jar > b.jar; the first wins`. Stale copies of
+  one JAR scattered across a corpus are reported, not fixed — choosing needs a module-to-WAR
+  mapping ([background](../archive/extra-cp-jar-level-ordering-can-prefer-stale-copy.md)).
+- **Implementors match by simple name**, so an unrelated class with the same simple name adds a JAR
+  (never loses one).
+- **EJB 3.x `@Remote` only.** EJB 2.x home interfaces and Spring/CDI injection are not resolved.
+- **Only project classes count** — the prefix set comes from the classes in `--reactor-dir`; JDK
+  and third-party references are ignored.
 
-```bash
-# Java EE WAR layout: use --webinf-lib to search WEB-INF/lib dirs automatically
-uv run --project python extra-cp \
-  --reactor-dir build/jars \
-  --webinf-lib  /path/to/corpus \
-  --output      extra-cp.jsonl
+## Related tools
 
-# Explicit search directories
-uv run --project python extra-cp \
-  --reactor-dir build/jars \
-  --search-dir  src/APP/WebContent/WEB-INF/lib \
-  --search-dir  build/jars \
-  --output      extra-cp.jsonl
+- [`buildcg-corpus`](buildcg-corpus.md) — builds every JAR's call graph from this file.
+- [`buildcg`](buildcg.md) — consumes the classpath.
+- Recipe: [running on a real codebase](../recipes.md#running-on-a-real-codebase).
 
-# Pipe to stdout
-uv run --project python extra-cp \
-  --reactor-dir build/jars \
-  --webinf-lib  /path/to/corpus \
-  | jq .
-```
+## Details
 
-## Notes
+### How it works
 
-- `--webinf-lib DIR` rglobs `DIR/**/WEB-INF/lib/*.jar`. `--search-dir DIR` rglobs
-  `DIR/**/*.jar`. Use `--webinf-lib` for Java EE corpus roots; use `--search-dir`
-  for arbitrary library directories.
-- The project prefix set is derived automatically from the classes defined in
-  `--reactor-dir`. Only classes whose package roots appear in that set are
-  considered cross-module references; JDK and third-party classes are ignored.
-- The output is consumed by `buildcg` via a colon-separated classpath argument.
-  Concatenate `own_jar + ":" + ":".join(extra_jars)` before passing to
-  `scripts/bytecode.sh`.
-- Implementor resolution handles EJB 3.x `@Remote` interfaces only. EJB 2.x home interfaces and
-  Spring/CDI injection require different resolution strategies not covered here.
+One fixpoint per reactor JAR, starting from that JAR. Each JAR added contributes, next round:
+
+- **Reference providers** — search-path JARs defining project classes its constant pool references
+  that no added JAR defines yet.
+- **`@Remote` implementors** — every JAR holding a class that implements a remote interface it
+  defines. This crosses the EJB client/implementation split, which references cannot: the client
+  never references the implementation.
+
+It stops when a round adds nothing. An interface is remote if it is annotated `@Remote`, named in
+a bean's `@Remote(X.class, …)`, or is a business interface of a bean with a bare `@Remote`; both
+`javax.ejb.Remote` and `jakarta.ejb.Remote` count. Implementation is transitive through
+superclasses and superinterfaces. Matching by simple name is deliberate: client stubs implement a
+same-named copy of the interface in another package.
+
+### Classpath order
+
+SootUp loads a class from the first JAR that defines it, so `extra_jars` order decides which copy
+of a duplicated class is analysed:
+
+1. **Referenced JARs first** — the own JAR was compiled against these.
+2. **Implementor-only JARs after** — there for CHA to see; they must never shadow a referenced
+   copy.
+
+Within a tier, a JAR whose copy of a shared class implements a strict superset of another's
+interfaces sorts first; otherwise alphabetical.

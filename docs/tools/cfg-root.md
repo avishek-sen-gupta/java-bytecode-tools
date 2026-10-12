@@ -1,34 +1,64 @@
-# cfg-root — Rooted CFG Dump
+# cfg-root — Statement-level CFG from one entry point
 
-Discovers every method reachable from a single entry point (`--from`), builds a full
-`MethodCFG` for each, and emits the `{trace, refIndex}` envelope consumed directly by
-[`xtrace-slice`](xtrace-slice.md). `--from` is **mandatory** — there is no whole-program
-mode. Only methods reachable from the entry point are discovered and built, which keeps
-the build bounded on a large codebase (whole-program `cfg-index` and the separate Python
-`cfg-root` step it fed have both been folded into this one Java command).
+What does the control flow look like from this method down? `cfg-root` builds a full CFG for every
+method reachable from one entry point and writes the `{trace, refIndex}` envelope that
+[`xtrace-slice`](xtrace-slice.md) consumes.
 
-Callees in the project are marked as `ref` leaves; callees outside the project are marked
-as `filtered` leaves.
+## Quick use
 
-**Invocation:** `scripts/bytecode.sh [--prefix <pkg>]... <classpath> cfg-root [options]`
+```bash
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes cfg-root \
+  --call-graph callgraph.json --from com.example.app.OrderService#processOrder \
+  --cfg-output forward.json --ir-output ir.json
+jq '.trace | {class, method, lineStart, lineEnd}' forward.json
+jq '.refIndex | keys' forward.json
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--call-graph <file>` | **yes** | Call graph JSON from [`buildcg`](buildcg.md). See below — this is not optional |
-| `--cfg-output <file>` | yes | Write the `{trace, refIndex}` envelope JSON to this file |
-| `--from <spec>` | **yes** | The entry-point method, named a full signature `<C: R m(A)>`, a class and method `C#methodName`, or a class and any line inside it `C:lineNumber`. `C#name` fails, listing candidates, if the name is overloaded. |
-| `--class <FQCN>` | no | Accepted for symmetry with `buildcg`, but `cfg-root` needs exactly ONE root, and a class almost never names one — it fails with the count. |
-| `--ir-output <file>` | no | Also write the [`reaching-conditions`](reaching-conditions.md) IR sidecar (every reachable statement's Jimple/AST) to this file |
+| Option | Meaning |
+|---|---|
+| `--call-graph <file>` | Required. Call graph from [`buildcg`](buildcg.md); it resolves virtual calls to their implementations. |
+| `--from <method>` | Required. The entry point: `<C: R m(A)>`, `C#method`, or `C:line`. `C#name` fails, listing candidates, when the name is overloaded — use `C:line`. |
+| `--cfg-output <file>` | Required. Where to write the envelope. |
+| `--ir-output <file>` | Also write the [`reaching-conditions`](reaching-conditions.md) IR sidecar. |
+| `--class <FQCN>` | Accepted for symmetry with `buildcg`, but `cfg-root` needs exactly one root, so it fails with the count of methods the class names. |
 
+There is no whole-program mode: only methods reachable from `--from` are built.
 
-## Input
+## Output
 
-- Compiled `.class` files on the classpath
-- `buildcg` output (call graph JSON) — required, see below
+- `trace` — the entry method's CFG: `blocks` (statements with `stmtId`, `line`), `edges`
+  (`label` `T`/`F` for branches, `kind: "drilldown"` into a call), `traps`, `sourceTrace`
+  (per-line calls and branch conditions) and `children` (its call sites).
+- `refIndex` — the CFG of every other reachable project method, keyed by signature.
+- `children[]` — one entry per invoke statement: `ref: true` for project callees (body in
+  `refIndex`), `filtered: true` for library callees. `callSiteLine` and `callSiteStmtId` are
+  independent and either may be absent.
 
-## Output Schema
+## Known limitations
+
+- **`ref` leaves have no `lineStart`** (the key is omitted). Run `xtrace-slice --expand-refs`
+  before slicing to a `C:line` inside a callee.
+- **Calls in unreachable code get no drilldown edge** — their statement is in no block, so there is
+  no `callSiteStmtId`. The run logs one summary line: `N call sites had no block (unreachable code)`.
+- **A root-seeded call graph must be seeded from the same root**, verbatim; a different root is
+  refused. A `seededTo` (backward-sliced) graph is refused outright — it lacks full callee sets.
+  See [buildcg: what a rooted graph cannot do](buildcg.md#seededfrom--and-what-a-rooted-graph-cannot-do).
+- **Rebuild after the call graph changes.**
+
+## Related tools
+
+- [`buildcg`](buildcg.md) — the call graph it needs.
+- [`xtrace-slice`](xtrace-slice.md) — slice the envelope; [`xtrace-to-dot`](xtrace-to-dot.md) —
+  render it raw; [`reaching-conditions`](reaching-conditions.md) — reads the IR sidecar.
+- Recipes: [control flow](../recipes.md#show-me-the-control-flow-from-x-to-y),
+  [reaching conditions](../recipes.md#under-what-conditions-is-line-n-reached).
+
+## Details
+
+### Output schema
 
 ```json
 {
@@ -46,13 +76,7 @@ as `filtered` leaves.
       { "line": 19 }
     ],
     "blocks": [
-      {
-        "id": "<sig>#s0",
-        "kind": "cfg_block",
-        "stmts": [
-          { "stmtId": "<sig>#s0", "line": 17 }
-        ]
-      }
+      { "id": "<sig>#s0", "kind": "cfg_block", "stmts": [ { "stmtId": "<sig>#s0", "line": 17 } ] }
     ],
     "edges": [
       { "fromBlock": "<sig>#s0", "toBlock": "<sig>#s9", "label": "T" },
@@ -84,68 +108,23 @@ as `filtered` leaves.
 }
 ```
 
-- `trace` — the root method's own `MethodCFG`, plus `fromClass` (the class passed via
-  `--from`) and `fromLine` (the first source line of the root method's body)
-- `refIndex` — every **other** transitively reachable project method (reached via `ref:
-  true` DFS from root); the root itself is excluded from `refIndex` — it only appears
-  under `trace`
-- Each `MethodCFG` (both `trace` and every `refIndex` entry) has `class`, `method`,
-  `methodSignature`, `lineStart`, `lineEnd`, `sourceLineCount`, `sourceTrace`, `blocks`,
-  `edges`, `traps`, and `children`
-- `sourceLineCount` — number of distinct source lines covered by the method
-- `sourceTrace` — per-source-line summary; each entry has `line` and, when applicable,
-  `calls` (callee names on that line) or `branch` (condition text)
-- `blocks[].stmts[]` — each stmt has `stmtId` and `line`
-- `edges[]` — `fromBlock`/`toBlock`, plus either `label` (branch edge, e.g. `T`/`F`) or
-  `kind: "drilldown"` (edge into a call's own CFG)
-- `traps[]` — `handler` (handler block id), `type` (exception type), `coveredBlocks`,
-  `handlerBlocks`
-- `children` with `ref: true` — project methods; their bodies live in `refIndex` (the
-  root's own callees included — the root itself is the only method whose body is not
-  duplicated into `refIndex`, since it already lives under `trace`). Include
-  `methodSignature`, `callSiteLine` (the source line of the call, omitted when unknown),
-  and `callSiteStmtId` (the id of the invoke statement, omitted when the statement is in
-  unreachable code)
-- `children` with `filtered: true` — out-of-scope callees (library methods, outside
-  `--prefix`)
-- `children[]` has **one entry per invoke STATEMENT**, not one per `(callee, line)` pair
-  and not one per distinct callee: if a method calls the same target from two different
-  lines, the same `methodSignature` appears twice in `children`, each with its own
-  `callSiteLine` and `callSiteStmtId`. Two invokes of the same callee on the *same* source
-  line (e.g. `foo(a); foo(b);` written on one line) **also** yield two children — they
-  share `callSiteLine` but are distinguishable by `callSiteStmtId`, which is the
-  `<method-signature>#sN` id `buildcg` records in its `callsites` map for that same invoke
-  statement (see [buildcg.md](buildcg.md)).
-- `callSiteLine` and `callSiteStmtId` are **independent facts** about a call site — neither
-  implies the other:
-  - A call site with no line info (synthetic, bridge, or compiler-generated code) is still
-    a statement that lives in a real block, so it still gets a `callSiteStmtId` and a
-    `drilldown` edge; it simply has no `callSiteLine`.
-  - A call site whose statement is in NO block (unreachable code, e.g. a catch handler the
-    block graph never reaches) has no `callSiteStmtId` and no `drilldown` edge — there is
-    nowhere honest to hang one — but it may still carry a real `callSiteLine`. SootUp's
-    linearised statement list (what `buildcg` walks to find call sites) is a superset of
-    its reachable block graph (what `cfg-root` builds blocks from), so a call site can have
-    a genuine line whose statement lands in no block. "Has no `callSiteStmtId`" and "is
-    unreachable" are the same fact: `StatementIdIndex` only assigns ids while walking the
-    reachable block graph.
+- `fromClass` is the class passed via `--from`; `fromLine` the first source line of the root's
+  body. Only `trace` carries them; the root is not duplicated into `refIndex`.
+- **One child per invoke statement**, not per callee or per `(callee, line)`: two calls to the
+  same target on one line are two children sharing `callSiteLine`, told apart by
+  `callSiteStmtId` — the same `<signature>#sN` id `buildcg` records in `callsites`.
+- A call with no line info (synthetic or bridge code) still sits in a block, so it has a
+  `callSiteStmtId` and a drilldown edge. A call in unreachable code has neither, though it may have
+  a `callSiteLine`: SootUp's statement list (which `buildcg` walks) is a superset of its reachable
+  block graph (which `cfg-root` builds from).
+- Each drilldown edge hangs off the block that contains that exact statement id — never the first
+  block with a matching line, which is wrong when several invokes share a line (a for-each header's
+  `iterator()`, `hasNext()`, `next()`). So **drilldown edges = children with a `callSiteStmtId`**.
 
-  `cfg-root` counts the unreachable case and logs a single summary line at the end of the
-  run (`N call sites had no block (unreachable code)`) rather than emitting one log line
-  per occurrence. The `drilldown` edge for a child that DOES have a `callSiteStmtId` is
-  always anchored on the block that literally CONTAINS that statement id — found by an
-  exact statement-id lookup, never by searching for the first block containing a matching
-  line (which is unsound whenever several invokes share a line across different blocks,
-  e.g. a for-each loop header's `iterator()`, `hasNext()`, and `next()` calls). In short:
-  **the number of `drilldown` edges is exactly equal to the number of children with a
-  `callSiteStmtId`** — not to the number with a `callSiteLine`, which is a different,
-  independent count.
+### The `--ir-output` sidecar
 
-## The `--ir-output` sidecar
-
-Pass `--ir-output <file>` to additionally write the reaching-conditions IR sidecar
-alongside the envelope — one Jimple/AST entry per statement, for every method reachable
-from the root:
+One Jimple/AST entry per statement, for every reachable method — the `--ir` input of
+[`reaching-conditions`](reaching-conditions.md):
 
 ```json
 {
@@ -160,84 +139,17 @@ from the root:
 }
 ```
 
-This sidecar is [`reaching-conditions`](reaching-conditions.md)'s `--ir` input — it
-replaces the DuckDB program-model index that tool used to read IR from.
+### Why the call graph is required
 
-## Examples
+Bytecode records only a call's declared type. In `CovBaseDao dao = new CovConcreteDao();
+dao.lookup(x);` the invoke names the abstract `CovBaseDao.lookup`, which has no body; read straight
+off the bytecode, the walk would stop at the abstraction. The call graph resolves it to
+`CovConcreteDao.lookup`.
 
-```bash
-scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
-  buildcg --output callgraph.json
+### Why rooted-only
 
-# By method name
-scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
-  cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService#processOrder \
-  --cfg-output forward.json
-
-# By source line (use dump to find it; required when the name is overloaded)
-scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
-  cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService:17 \
-  --cfg-output forward.json
-
-# Also emit the reaching-conditions IR sidecar
-scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
-  cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService#processOrder \
-  --cfg-output forward.json --ir-output ir.json
-
-# Inspect
-jq '.trace | {class, method, lineStart, lineEnd}' forward.json
-jq '.refIndex | keys | length' forward.json
-```
-
-## Why `--call-graph` is required
-
-`cfg-root` is layered on [`buildcg`](buildcg.md). It reads the blocks and branches of each
-method out of the bytecode itself, but to say *which* method a call actually reaches it
-needs the call graph.
-
-The reason is virtual dispatch. Bytecode records only the **declared** type at a call
-site — the static type of the variable, not the object that will actually be there at
-runtime:
-
-```java
-CovBaseDao dao = new CovConcreteDao();
-dao.lookup(x);            // bytecode says: invokevirtual CovBaseDao.lookup
-```
-
-`CovBaseDao` is abstract. It has no body. So a callee read straight off the bytecode is
-classified `filtered`, becomes a leaf, and the walk **stops at the abstraction boundary
-and never enters the implementation**. The call graph is what resolves
-`CovBaseDao.lookup` to `CovConcreteDao.lookup`.
-
-## Why rooted-only
-
-Whole-program indexing spends most of its time building method bodies that a single root
-will never reach: measured on a 15,165-method corpus, the mean root reached 0.26% of the
-program and the worst reached 17.9%. Discovery follows only `ref: true` children from
-`--from`, so the build is bounded by the reachable set, not the size of the codebase.
-
-`--from` here is independent of `--from` on
-[`buildcg`](buildcg.md#rooted-mode-root-seeded-cha): you may run whole-program `buildcg`
-and then query it with `cfg-root`, or feed `cfg-root` an already root-seeded
-`callgraph.json`. In the latter case, `--from` **must name the same root buildcg was
-seeded from** (verbatim, per `seededFrom`) — a different root is refused loudly rather than
-silently answered with a truncated index. See
-[buildcg's `seededFrom` section](buildcg.md#seededfrom--and-what-a-rooted-graph-cannot-do)
-for why.
-
-`--call-graph` must not be a
-[`seededTo`](buildcg.md#seededto--backward-slices-and-the-three-graph-states) backward-sliced
-graph, either: `cfg-root` walks forward, and a `seededTo` graph holds path edges to its targets
-only, not a method's full callee set, so a forward walk over it would silently omit real callees.
-This is refused outright.
-
-## Notes
-
-- Required by: [`xtrace-slice`](xtrace-slice.md), [`reaching-conditions`](reaching-conditions.md) (via `--ir-output`)
-- Takes `buildcg` output — rebuild whenever the call graph changes
-- `ref` leaves in the raw output have no `lineStart` key at all (it is omitted, not
-  present with a `null` value) — pass `--expand-refs` to `xtrace-slice` before using
-  a `--to C:line` spec
+Whole-program indexing mostly builds bodies one root never reaches: on a 15,165-method corpus the
+mean root reached 0.26% of the program, the worst 17.9%. Following only `ref` children from
+`--from` keeps the build bounded by the reachable set. This `--from` is independent of
+[`buildcg`'s](buildcg.md#rooted-mode-root-seeded-cha) — run whole-program `buildcg` and query any
+root, or reuse a graph seeded from the same root.

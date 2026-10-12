@@ -1,44 +1,43 @@
-# xtrace-to-dot — Render a raw CFG envelope
+# xtrace-to-dot — Render a raw cfg-root envelope
 
-Renders the raw `{trace: {...}}` envelope from [`cfg-root`](cfg-root.md) directly as Graphviz DOT,
-SVG or PNG — no slicing, no semantic normalization. Use it to look at what `cfg-root` actually
-produced before the rest of the pipeline reshapes it.
+What did `cfg-root` actually produce? `xtrace-to-dot` draws its envelope as-is — basic blocks per
+method, no slicing or semantic rewriting. For the polished picture of a sliced trace use
+[`xtrace-semantic-to-dot`](xtrace-semantic-to-dot.md).
 
-For the polished rendering of a sliced, semantic graph, use
-[`xtrace-semantic-to-dot`](xtrace-semantic-to-dot.md) instead.
+## Quick use
 
-**Invocation:** `uv run --project python xtrace-to-dot [options]`
+```bash
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes cfg-root --call-graph callgraph.json \
+  --from com.example.app.OrderService#processOrder --cfg-output forward.json
+uv run --project python xtrace-to-dot --input forward.json --output forward.svg
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--input <file>` | no | Input JSON (default: stdin) |
-| `-o`, `--output <file>` | no | Output file (default: DOT on stdout) |
-| `--svg` | no | Render via `dot -Tsvg`. Exclusive with `--png`. |
-| `--png` | no | Render via `dot -Tpng`. Exclusive with `--svg`. |
+| Option | Meaning |
+|---|---|
+| `--input <file>` | The `cfg-root` envelope. Reads stdin if omitted. |
+| `-o`, `--output <file>` | Write here. DOT on stdout if omitted. |
+| `--svg` | Render via `dot -Tsvg`. Exclusive with `--png`. |
+| `--png` | Render via `dot -Tpng`. Exclusive with `--svg`. |
 
-With `--output` and neither `--svg` nor `--png`, the format is taken from the file extension:
-`.svg` and `.png` render through `dot`, anything else writes DOT.
+With `--output` and neither flag, the extension decides: `.svg`/`.png` render through `dot`,
+anything else writes DOT.
 
-## Input
+## Output
 
-`{"trace": {"blocks": [...], "children": [...]}}` — the `trace` field of `cfg-root --cfg-output`.
-An input with no `trace` field exits 1.
+One labelled cluster per method, holding its basic blocks and control-flow edges; call edges run
+between clusters from the block holding the call site.
 
-## Examples
+## Known limitations
 
-```bash
-uv run --project python xtrace-to-dot --input forward.json --output forward.svg
+- **`ref` callees render as leaf stubs** — their bodies live in `refIndex`, which this tool does
+  not read. Pipe through `xtrace-slice --expand-refs` first to inline them.
+- **Input without a `trace` field exits 1.**
+- **`--svg`/`--png` need Graphviz** (`dot` on the `PATH`).
 
-uv run --project python xtrace-to-dot --input forward.json > forward.dot
-```
+## Related tools
 
-## Notes
-
-- Requires Graphviz `dot` on `PATH` for `--svg`/`--png`.
-- Each method becomes a labelled `subgraph cluster` of its basic blocks, with control-flow edges
-  inside and call edges between clusters, drawn from the block holding the call site.
-- Children are rendered recursively, but a `ref` child renders as a **leaf stub**: its body lives
-  in `refIndex`, which this tool does not read. Pipe through
-  [`xtrace-slice --expand-refs`](xtrace-slice.md) first to inline callee bodies.
+- [`cfg-root`](cfg-root.md) — produces the input; [`xtrace-slice`](xtrace-slice.md) — expand refs.
+- [`xtrace-semantic-to-dot`](xtrace-semantic-to-dot.md) — the sliced, semantic rendering.

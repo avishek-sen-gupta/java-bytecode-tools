@@ -1,28 +1,32 @@
-# calltree-print — Print Call Tree as ASCII
+# calltree-print — Print a call tree as ASCII
 
-Renders a flat `{nodes, calls, metadata}` call tree graph as an ASCII tree.
+Want to read a call tree in the terminal? `calltree-print` renders a flat `{nodes, calls,
+metadata}` graph from `calltree` or `jspmap` as an indented ASCII tree.
 
-**Invocation:** `uv run --project python calltree-print [options]`
+## Quick use
+
+```bash
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+uv run --project python calltree --callgraph callgraph.json \
+  --from com.example.app.OrderService#processOrder --pattern 'com\.example' \
+  | uv run --project python calltree-print
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--input <file>` | no | Flat graph JSON (reads stdin if omitted) |
+| Option | Meaning |
+|---|---|
+| `--input <file>` | Flat graph JSON. Reads stdin if omitted. |
 
-## Input
+## Output
 
-`calltree` or `jspmap` flat graph JSON — `{nodes, calls, metadata}`.
+One method per line, indented by depth. A callee called from several statements is drawn once,
+labelled with all its call-site lines (`B.bar:1639,1808,1849,1881`, long runs elided as
+`(+N more)`).
 
-## Examples
+## Related tools
 
-```bash
-uv run --project python calltree-print --input calltree.json
-
-# Piped from calltree
-uv run --project python calltree \
-  --callgraph callgraph.json \
-  --from com.example.app.OrderService#processOrder \
-  --pattern 'com\.example' \
-  | uv run --project python calltree-print
-```
+- [`calltree`](calltree.md), [`jspmap`](jspmap.md) — produce the input.
+- [`frames-print`](frames-print.md) — backward chains instead of a tree;
+  [`calltree-to-dot`](calltree-to-dot.md) — a picture instead of text.
+- Recipe: [who calls X](../recipes.md#who-calls-x--what-does-x-reach).

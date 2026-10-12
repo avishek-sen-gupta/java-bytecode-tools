@@ -1,20 +1,38 @@
-# dump — Inspect Class Methods and Line Ranges
+# dump — List a class's methods and line ranges
 
-Lists every method in a class with its source line range. Use this to find the `lineStart`/`lineEnd` values needed by `cfg-root --from C:line` and `xtrace-slice --to C:line`.
+Which lines does each method span? `dump` lists every method of a class with its source line
+range — the numbers you pass as `C:line` to `cfg-root`, `xtrace-slice` and friends.
 
-**Invocation:** `scripts/bytecode.sh [--prefix <pkg>]... <classpath> dump <fully-qualified-class> [options]`
+## Quick use
+
+```bash
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes dump com.example.app.OrderService \
+  --output order-service.json
+jq '.methods[] | {method, lineStart, lineEnd}' order-service.json
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--output <file>` | no | Write JSON to file instead of stdout |
+| Option | Meaning |
+|---|---|
+| `<class>` | Required positional. The fully qualified class name. |
+| `--output <file>` | Write JSON here instead of stdout. |
 
-## Input
+## Output
 
-Compiled `.class` files on the classpath. No prior tool output required.
+- `methods[].method`, `signature` — the name and full SootUp signature.
+- `methods[].lineStart`, `lineEnd` — the source line range.
+- `methods[].lineMap` — source line → number of bytecode statements on it; shows which lines
+  carry code.
 
-## Output Schema
+## Related tools
+
+- [`cfg-root`](cfg-root.md), [`xtrace-slice`](xtrace-slice.md) — take `C:line` arguments.
+- Recipe: [diagnostics](../recipes.md#diagnostics).
+
+## Details
+
+### Output schema
 
 ```json
 {
@@ -28,43 +46,11 @@ Compiled `.class` files on the classpath. No prior tool output required.
       "lineEnd": 23,
       "stmtCount": 10,
       "sourceLines": 6,
-      "lineMap": {
-        "17": 4,
-        "18": 1,
-        "19": 1,
-        "21": 1,
-        "22": 2,
-        "23": 1
-      }
+      "lineMap": {"17": 4, "18": 1, "19": 1, "21": 1, "22": 2, "23": 1}
     }
   ]
 }
 ```
 
-- `methodCount` — number of methods in `methods`
-- `signature` — full SootUp method signature
-- `stmtCount` — total bytecode statement count for the method
-- `sourceLines` — number of distinct source lines the method's bytecode maps to
-- `lineMap` — map from source line number (string) to the count of bytecode instructions attributed to that line
-
-## Examples
-
-```bash
-# Print to stdout
-scripts/bytecode.sh --prefix com.example. test-fixtures/classes dump com.example.app.OrderService
-
-# Write to file
-scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
-  dump com.example.app.OrderService --output order-service.json
-
-# Find line range for a named method
-jq '.methods[] | select(.method == "processOrder") | {method, lineStart, lineEnd}' order-service.json
-
-# List all methods with line ranges
-jq '.methods[] | {method, lineStart, lineEnd}' order-service.json
-
-# Find the last line of a method (useful for --to C:line)
-scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
-  dump com.example.app.OrderService \
-  | jq '.methods[] | select(.method == "processOrder") | .lineEnd'
-```
+`stmtCount` is the method's bytecode statement count; `sourceLines` the number of distinct lines
+it maps to.

@@ -1,38 +1,97 @@
-# src-xcfg — Source-Level Interprocedural CFG
+# src-xcfg — Source-level interprocedural CFG
 
-Builds a whole-program control-flow graph, rooted at one method, whose nodes are **Java source
-statements** and whose branches are **whole source conditions** — for every reachable method whose
-source you supply. Calls are resolved by javac itself; virtual dispatch is Class Hierarchy Analysis
-(CHA) over the classes declared in source. Anything without source (JDK, libraries) is an `opaque`
-node, still named by its exact signature.
+Want a control-flow graph that reads like the code? `src-xcfg` builds one from javac-attributed
+`.java` source, rooted at one method: nodes are source statements, branches are whole conditions,
+calls are resolved by javac and dispatched by CHA over source classes. Code without source (JDK,
+libraries) appears as `opaque` nodes named by exact signature.
 
-**Why not the Jimple CFG?** Jimple is correct but reads badly: it splits `a && b` into two
+## Quick use
+
+```bash
+scripts/src-xcfg.sh --src test-fixtures/src \
+  --root com.example.app.OrderController#handleGet --output xcfg.json
+uv run --project python src-xcfg-to-dot --input xcfg.json --output xcfg.dot
+dot -Tsvg xcfg.dot -o xcfg.svg
+
+# Every polymorphic call
+jq -r '.nodes[] | select(.calls) | .calls[] | select(.targets | length > 1) | .static' xcfg.json
+```
+
+## Options
+
+| Option | Meaning |
+|---|---|
+| `--root <method>` | Required. `<pkg.C: R m(A)>` or `pkg.Class#method` (nested classes use `$`; `#<init>` and `#<clinit>` work). An overloaded name is refused, listing every candidate. |
+| `--src <dir>` | Walk this directory for `.java` files. Repeatable. |
+| `--src-root <dir>` | Use every `src/main/java` under this directory. Repeatable. |
+| `--cp <path>` | Classpath string (`:`-separated). Repeatable. |
+| `--cp-dir <dir>` | Add every `*.jar` under this directory, recursively. Repeatable. |
+| `--encoding <enc>` | Source encoding. Default `UTF-8`; legacy code is often `ISO-8859-1` or `Cp1252`. |
+| `--output <file>` | Write JSON here instead of stdout. |
+| `--allow-errors` | Build even if the sources do not compile. |
+
+JVM options come from `SRC_XCFG_JAVA_OPTS` (default `-Xmx8g -Xss64m`). javac holds every attributed
+tree in memory, so raise `-Xmx` for a large codebase; the deep stack is for generated code with
+thousands of else-if arms. Build the Java modules first (`./build.sh`).
+
+The sources must compile: pass every module's main and generated sources, and a complete classpath.
+See [What to pass as source](#what-to-pass-as-source) and
+[What to pass as classpath](#what-to-pass-as-classpath).
+
+## Output
+
+- `root` — the resolved root signature.
+- `nodes[]` — `id` (`m{i}:n{j}`; `n0` entry, `n1` exit; `o{k}` opaque), `kind`, `method`,
+  `fileName`, `startLine`/`endLine`, `text` (one-line label) and `source` (exact span), `calls`
+  (each with `static` and resolved `targets`), `raises`.
+- `edges[]` — `kind` `flow`/`call`/`return`, with a `category` such as `true`/`false`, `case`,
+  `exception`.
+- Exit 0: written; 2: usage error, including a `--root` matching nothing; 3: compile errors
+  without `--allow-errors`.
+
+Signatures are JVM-exact SootUp format, so they join with `buildcg`, `cfg-root` and the rest of
+the pipeline.
+
+## Known limitations
+
+- Lambda bodies are not followed; the enclosing call is marked `deferredArg`.
+- Implicit runtime exceptions (NPE, divide-by-zero, array bounds, class cast) are not modelled.
+- Subclasses that exist only in JARs are not dispatch targets.
+- String concatenation and boxing calls are not listed.
+- Switch expressions inside `if`/loop conditions and `for` headers stay inline in that node.
+- Record accessors and enum `values()` / `valueOf` have no source trees, so they are opaque.
+- A record's implicit canonical constructor shows only `super();` — the field assignments javac
+  generates have no source.
+- An exhaustive enum `switch` *statement* that uses `case null` (with no `default` and no patterns)
+  gets a spurious `default` edge to the join.
+- The entry node of an anonymous class's javac-generated constructor has empty `text`.
+- A `--root` that matches nothing is refused without suggesting candidates (an overloaded one does
+  list them).
+- On a large codebase, calls on an `Object` receiver scan every concrete source class; results are
+  not cached per (type, method).
+- Under `--allow-errors`, a `catch` of an unresolved type is treated as catching every exception,
+  and `raises` may show `<any>`. One crash in one method still aborts the whole run.
+- **Callees are shared, not inlined per call site**, so call and return are not matched per site:
+  a path walker must pair each `return` edge with the `call` it came through.
+- **Only code passed as source gets a CFG.** A module present only as a JAR is opaque.
+
+## Related tools
+
+- [`src-xcfg-to-dot`](src-xcfg-to-dot.md), [`src-xcfg-webgl`](src-xcfg-webgl.md) — render it.
+- [`cfg-root`](cfg-root.md) — the bytecode equivalent.
+- Recipe: [control flow](../recipes.md#show-me-the-control-flow-from-x-to-y).
+
+## Details
+
+### Why not the Jimple CFG?
+
+Jimple is correct but reads badly: it splits `a && b` into two
 conditionals, lowers a string `switch` to `hashCode`/`equals` chains, turns an enhanced `for` into
 iterator calls, duplicates `finally` blocks, and introduces temporaries. None of that maps back to
 the source a person reads. `src-xcfg` builds from javac's attributed syntax trees instead, so every
 node is a line of code you can point at.
 
-**Invocation:** `scripts/src-xcfg.sh [options]` (Java; build first with `./build.sh` or
-`cd java && mvn package -DskipTests`). Render with [`src-xcfg-to-dot`](src-xcfg-to-dot.md).
-
-## Options
-
-| Option | Repeatable | Meaning |
-|---|---|---|
-| `--src DIR` | yes | Walk `DIR` for `.java` files |
-| `--src-root DIR` | yes | Use every `src/main/java` under `DIR` |
-| `--cp PATH` | yes | Classpath string (`:`-separated) |
-| `--cp-dir DIR` | yes | Add every `*.jar` under `DIR` (recursive) |
-| `--encoding ENC` | no | Source encoding (default `UTF-8`; legacy code is often `ISO-8859-1` / `Cp1252`) |
-| `--root SPEC` | no (required) | Full signature `<pkg.C: R m(A)>`, or `pkg.Class#method` (nested classes use `$`; `#<init>` and `#<clinit>` work). An overloaded `Class#method` is refused with every candidate's signature listed |
-| `--output FILE` | no | JSON output (stdout when omitted) |
-| `--allow-errors` | no | Build even if the sources do not compile |
-
-JVM options come from `SRC_XCFG_JAVA_OPTS` (default `-Xmx8g -Xss64m`): javac holds every attributed
-tree in memory, so raise `-Xmx` for a large codebase; the large stack is for generated code, whose
-else-if chains run to thousands of arms (javac and the CFG builder both recurse once per arm).
-
-## What to pass as source
+### What to pass as source
 
 javac is handed an explicit list of files, and takes each file's package from its `package`
 declaration, not its path — so `--src` may be any ancestor directory. What matters is **which files
@@ -56,27 +115,28 @@ several module declarations cannot share one javac run. Add non-standard roots (
 
 Only code passed as source gets a CFG. A module present only as a JAR comes out as opaque nodes.
 
-## What to pass as classpath
+### What to pass as classpath
 
 The sources must **compile**: with missing JARs, calls javac cannot resolve drop out of the graph.
 
-- **Maven** (multi-module) — collect and merge each module's classpath:
-
-  ```bash
-  mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt
-  cat $(find . -name cp.txt) | tr ':' '\n' | grep -v '^$' | sort -u | paste -sd: - > /tmp/cp.txt
-  find . -name cp.txt -delete
-  ```
-
-  Do **not** add `-Dmdep.includeScope=compile`: it drops `provided` JARs (servlet, EJB, AOP APIs)
-  that a Java EE codebase needs to compile.
 - **Deployed layout** (WAR/EAR, `WEB-INF/lib`) — `--cp-dir` on the directories holding the JARs.
+- **Maven** (multi-module) — collect and merge each module's classpath, from the project root:
+
+<!-- corpus-only -->
+```bash
+mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt
+cat $(find . -name cp.txt) | tr ':' '\n' | grep -v '^$' | sort -u | paste -sd: - > all-cp.txt
+find . -name cp.txt -delete
+```
+
+Do **not** add `-Dmdep.includeScope=compile`: it drops `provided` JARs (servlet, EJB, AOP APIs)
+that a Java EE codebase needs to compile.
 
 Classpath JARs are read as class-file **symbols** only — nothing is recompiled and no bytecode is
 generated. Calls *into* them are still resolved exactly (overloads included); their bodies are
 opaque, and subclasses that exist only in JARs are not dispatch targets.
 
-## stderr and exit codes
+### stderr and exit codes
 
 ```
 [src-xcfg] 69 source files, 0 classpath entries
@@ -96,7 +156,7 @@ JAR is missing from the classpath.
 With `--allow-errors`, a call javac could not resolve is kept with `kind: "unresolved"` and its
 source text as `static`.
 
-## Output schema
+### Output schema
 
 ```json
 {
@@ -166,7 +226,7 @@ Callees are **shared, not inlined** per call site, so the graph stays linear in 
 reachable methods. Call/return is therefore not matched per site: anything that walks paths must
 pair each `return` edge with the `call` it came through.
 
-## Signatures
+### Signatures
 
 Signatures are SootUp format and **JVM-exact**, so they join with `buildcg`, `cfg-root` and the rest
 of the pipeline: erased types, binary names (`Outer$Inner`), arrays as `T[]`, the synthetic enclosing
@@ -174,7 +234,7 @@ instance parameter of inner-class constructors, and `java.lang.String, int` on e
 Anonymous and local class constructors also receive captured variables, whose order javac chooses
 internally; their entry nodes carry `approximateSignature: true`.
 
-## Constructs
+### Constructs
 
 | Construct | Shape |
 |---|---|
@@ -203,7 +263,7 @@ and `Error`. For each raised type `E`, catch clauses are tried in order: `E <: C
 `RuntimeException`/`Error` every call may raise reaches handlers and cleanups but never adds an edge
 straight from the raising node to `exit` — otherwise every call in every method would carry one.
 
-## Dispatch
+### Dispatch
 
 - Constructors, `static`, `private`, `final` methods, methods of `final` classes and `super.m()`
   calls bind to exactly the method javac chose.
@@ -213,42 +273,10 @@ straight from the raising node to `exit` — otherwise every call in every metho
 - When the receiver's static type is a library type, the static target is kept (opaque) alongside
   any source implementors, so library implementations are not lost.
 
-## Known limitations
-
-- Lambda bodies are not followed; the enclosing call is marked `deferredArg`.
-- Implicit runtime exceptions (NPE, divide-by-zero, array bounds, class cast) are not modelled.
-- Subclasses that exist only in JARs are not dispatch targets.
-- String concatenation and boxing calls are not listed.
-- Switch expressions inside `if`/loop conditions and `for` headers stay inline in that node.
-- Record accessors and enum `values()` / `valueOf` have no source trees, so they are opaque.
-- A record's implicit canonical constructor shows only `super();` — the field assignments javac
-  generates have no source.
-- An exhaustive enum `switch` *statement* that uses `case null` (with no `default` and no patterns)
-  gets a spurious `default` edge to the join.
-- The entry node of an anonymous class's javac-generated constructor has empty `text`.
-- A `--root` that matches nothing is refused without suggesting candidates (an overloaded one does
-  list them).
-- On a large codebase, calls on an `Object` receiver scan every concrete source class; results are
-  not cached per (type, method).
-- Under `--allow-errors`, a `catch` of an unresolved type is treated as catching every exception,
-  and `raises` may show `<any>`. One crash in one method still aborts the whole run.
-
-## Verification
+### Verification
 
 `test-fixtures/tests/test_src_xcfg.sh` runs `src-xcfg` from every caller in the fixtures' `buildcg`
 call graph and requires identical source-backed callee sets (`<clinit>` targets excluded). It pins
 one documented divergence: for a class that extends a class *and* implements an interface whose
 default method the superclass shadows, SootUp's CHA also offers the default method; JVMS resolution
 — and `src-xcfg` — do not.
-
-## Example
-
-```bash
-scripts/src-xcfg.sh --src test-fixtures/src \
-  --root com.example.app.OrderController#handleGet --output /tmp/xcfg.json
-uv run --project python src-xcfg-to-dot --input /tmp/xcfg.json --output /tmp/xcfg.dot
-dot -Tsvg /tmp/xcfg.dot -o /tmp/xcfg.svg
-
-# Every polymorphic call
-jq -r '.nodes[] | select(.calls) | .calls[] | select(.targets | length > 1) | .static' /tmp/xcfg.json
-```

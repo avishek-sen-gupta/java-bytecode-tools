@@ -1,73 +1,52 @@
-# xtrace-source-enrich — Add Java Source Text to Semantic Graph Nodes
+# xtrace-source-enrich — Add Java source text to semantic graph nodes
 
-Adds a `source` field to every semantic graph node containing the collapsed single-line text of the Java statement at that node's source line (truncated to 120 characters). Useful for producing human-readable graph output without a separate source lookup step.
+Want the actual statement on each node, not just a line number? `xtrace-source-enrich` adds a
+`source` field to every [`xtrace-semantic`](xtrace-semantic.md) node: the Java statement at that
+line, collapsed to one line and truncated to 120 characters.
 
-**Invocation:** `uv run --project python xtrace-source-enrich [options]`
+## Quick use
+
+```bash
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes cfg-root --call-graph callgraph.json \
+  --from com.example.app.OrderService#processOrder --cfg-output forward.json
+uv run --project python xtrace-slice --expand-refs --input forward.json \
+  --to com.example.app.JdbcOrderRepository \
+  | uv run --project python xtrace-semantic \
+  | uv run --project python xtrace-source-enrich --source-dir test-fixtures/src --output enriched.json
+jq '[.nodes[] | {lines, source}]' enriched.json
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--input <file>` | no | Semantic graph JSON (reads stdin if omitted) |
-| `--output <file>` | no | Write enriched semantic graph JSON to file (writes stdout if omitted) |
-| `--source-root <dir>` | no* | Walk DIR and discover source roots matching `--source-pattern` (repeatable) |
-| `--source-pattern <glob>` | no | Glob pattern used by `--source-root` discovery (default: `src/main/java`) |
-| `--source-dir <dir>` | no* | Explicit Java source root (repeatable; combined with any `--source-root` results) |
+| Option | Meaning |
+|---|---|
+| `--input <file>` | Semantic graph JSON. Reads stdin if omitted. |
+| `--output <file>` | Write the enriched graph here instead of stdout. |
+| `--source-dir <dir>` | A Java source root. Repeatable; combines with `--source-root` results. |
+| `--source-root <dir>` | Walk this directory for source roots matching `--source-pattern`. Repeatable. |
+| `--source-pattern <glob>` | The pattern `--source-root` looks for. Default `src/main/java`; use e.g. `*/src` for other layouts. |
 
-\* At least one of `--source-root` or `--source-dir` is required.
+At least one of `--source-root` and `--source-dir` is required.
 
-## Input
+## Output
 
-`xtrace-semantic` output — semantic graph JSON.
-
-## Output Schema
-
-Same recursive `MethodSemanticCFG` structure as [`xtrace-semantic`](xtrace-semantic.md) output
-(or a flat `{nodes, edges, ...}` graph if that's what's passed in), with a `source` field added
-in place to each node that has a resolved statement at its line:
+The input graph, with `source` added in place to every node that has a statement at its line:
 
 ```json
-{
-  "nodes": [
-    {
-      "id": "n0",
-      "lines": [17],
-      "kind": "plain",
-      "label": ["L17"],
-      "className": "com.example.app.OrderService",
-      "stmtId": "<com.example.app.OrderService: java.lang.String processOrder(int)>#s0",
-      "source": "String order = repo.findById(id);"
-    }
-  ]
-}
+{ "id": "n0", "lines": [17], "kind": "plain", "label": ["L17"],
+  "className": "com.example.app.OrderService",
+  "source": "String order = repo.findById(id);" }
 ```
 
-Note `lines` (a list) and `className`, not `line`/`class` — see
-[`xtrace-semantic`](xtrace-semantic.md) for the full node shape this tool enriches. Nodes with
-no statement at their line (e.g. placeholder `Rn` nodes) are left without a `source` field.
+Placeholder `Rn` nodes and other nodes with no statement at their line get no `source`.
 
-Progress is logged to stderr at DEBUG level: `[parsed]` per file loaded, `[not-found]` per missing class, `[no-stmt]` per node with no statement at the given line, and a summary at the end.
+## Known limitations
 
-## Examples
+- **Unresolved classes and lines are silent at the default log level.** Per-file `[parsed]`,
+  `[not-found]` and `[no-stmt]` messages, and the end summary, are logged at DEBUG.
 
-```bash
-# Standard Maven multi-module project
-uv run --project python xtrace-source-enrich \
-  --input semantic.json \
-  --output semantic-enriched.json \
-  --source-root /path/to/project
+## Related tools
 
-# Non-standard layout (src/ directly, not src/main/java)
-uv run --project python xtrace-source-enrich \
-  --input semantic.json \
-  --output semantic-enriched.json \
-  --source-root /path/to/project \
-  --source-pattern "*/src"
-
-# Explicit source dirs (multi-module)
-uv run --project python xtrace-source-enrich \
-  --input semantic.json \
-  --output semantic-enriched.json \
-  --source-dir /path/to/module-a/src/main/java \
-  --source-dir /path/to/module-b/src/main/java
-```
+- [`xtrace-semantic`](xtrace-semantic.md) — produces the input.
+- [`xtrace-src-flat-paths`](xtrace-src-flat-paths.md) — source text along each path instead.

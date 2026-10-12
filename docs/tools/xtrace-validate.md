@@ -1,57 +1,41 @@
-# xtrace-validate — Validate Semantic Graph Output
+# xtrace-validate — Check a semantic graph's structure
 
-Validates semantic graph output produced by [`xtrace-semantic`](xtrace-semantic.md). Exits non-zero if validation fails.
+Is this semantic graph well-formed? `xtrace-validate` checks the invariants of
+[`xtrace-semantic`](xtrace-semantic.md) output, exits non-zero on a violation, and passes valid
+input through unchanged — so it can sit in the middle of a pipeline.
 
-**Invocation:** `uv run --project python xtrace-validate [options]`
-
-## Options
-
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--input <file>` | no | Semantic graph JSON (reads stdin if omitted) |
-| `--output <file>` | no | Write the (unchanged) input JSON here on success (writes stdout if omitted) |
-
-## Input
-
-`xtrace-semantic` output — semantic graph JSON.
-
-## Output
-
-On success (no violations), the input JSON is passed through **unchanged** to stdout (or
-`--output`) — this makes `xtrace-validate` safe to splice into the middle of a pipeline purely
-for its side effect (a non-zero exit / stderr violations on failure), without altering the data
-flowing to the next stage:
+## Quick use
 
 ```bash
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes cfg-root --call-graph callgraph.json \
+  --from com.example.app.OrderService#processOrder --cfg-output forward.json
 uv run --project python xtrace-slice --expand-refs --input forward.json \
+  --to com.example.app.JdbcOrderRepository \
   | uv run --project python xtrace-semantic \
   | uv run --project python xtrace-validate \
   | uv run --project python xtrace-semantic-to-dot --output trace.svg
 ```
 
-Violations are logged to stderr, one per line, in the form:
+## Options
 
-```
-[kind] method:node_id — message
-```
+| Option | Meaning |
+|---|---|
+| `--input <file>` | Semantic graph JSON. Reads stdin if omitted. |
+| `--output <file>` | On success, write the unchanged input here instead of stdout. |
 
-for example:
+## Output
 
-```
+On success, the input unchanged. On failure, exit non-zero with one violation per stderr line:
+
+```text
 [dangling_edge_ref] OrderService.processOrder:nBOGUS — Edge references non-existent node 'nBOGUS' (to)
 [non_branch_edge_violation] OrderService.processOrder:n0 — Non-branch node has 2 outgoing edges, expected at most 1
 ```
 
-Method-level violations (no specific node, e.g. a leaf node carrying forbidden graph fields)
-omit the `:node_id` suffix and print as `[kind] method — message`.
+Method-level violations (no node) omit `:node_id`: `[kind] method — message`.
 
-## Examples
+## Related tools
 
-```bash
-uv run --project python xtrace-validate --input semantic.json
-
-# Piped
-uv run --project python xtrace-slice --expand-refs --input forward.json \
-  | uv run --project python xtrace-semantic \
-  | uv run --project python xtrace-validate
-```
+- [`xtrace-semantic`](xtrace-semantic.md) — produces the input, and defines the node kinds checked.
+- [`xtrace-semantic-to-dot`](xtrace-semantic-to-dot.md) — the usual next step.

@@ -1,41 +1,49 @@
-# src-xcfg-webgl — Render a src-xcfg Graph as an Interactive WebGL Page
+# src-xcfg-webgl — Explore a large src-xcfg graph in the browser
 
-Renders the `{root, nodes, edges}` JSON written by [`src-xcfg`](src-xcfg.md) as one self-contained
-HTML page drawn with [sigma.js](https://www.sigmajs.org/) (WebGL). Use it for graphs too large for
-[`src-xcfg-to-dot`](src-xcfg-to-dot.md) and an SVG viewer: thousands of nodes stay responsive.
+Graph too big for an SVG viewer? `src-xcfg-webgl` renders [`src-xcfg`](src-xcfg.md) JSON as one
+self-contained HTML page drawn with WebGL ([sigma.js](https://www.sigmajs.org/)); thousands of
+nodes stay responsive, and the page works offline.
 
-**Invocation:** `uv run --project python src-xcfg-webgl --input graph.json --output graph.html`
-
-Requires Graphviz's `sfdp` on `PATH` for the layout. sigma.js and graphology are vendored in
-`python/org/mojo/tools/vendor/` and inlined into the page, so it opens offline without a server.
-
-## Options
-
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--input <file>` | yes | src-xcfg JSON |
-| `--output <file>` | yes | HTML page to write |
-| `--title <text>` | no | Page title (default: the root method signature) |
-
-## The page
-
-- One dot per node, coloured by node `kind` (entry/exit blue, condition amber, return green, throw
-  red, opaque callee grey), sized by degree. Labels are `startLine: text`, cut at 60 characters.
-- One arrow per edge, coloured by edge `category` (true green, false red, call blue, return cyan,
-  exception red, sequential grey).
-- The side panel has a search box (dims every node whose label does not match) and one checkbox per
-  node kind and edge category present in the graph.
-- Hovering a node highlights it, its neighbours and its edges; hovering an edge shows
-  `category: source → target`. Nodes can be dragged; clicking one shows its kind and degree.
-
-Layout is structure only: `sfdp` gets node ids and edges without labels. Edges whose endpoint is not
-a node of the graph are dropped, and so is their category's checkbox.
-
-## Example
+## Quick use
 
 ```bash
 scripts/src-xcfg.sh --src-root test-fixtures/checkout \
-  --root 'com.example.checkout.web.CheckoutController#submit' --output /tmp/checkout.json
-uv run --project python src-xcfg-webgl --input /tmp/checkout.json --output /tmp/checkout-webgl.html
-open /tmp/checkout-webgl.html
+  --root 'com.example.checkout.web.CheckoutController#submit' --output checkout.json
+uv run --project python src-xcfg-webgl --input checkout.json --output checkout.html
 ```
+
+Open `checkout.html` in a browser.
+
+## Options
+
+| Option | Meaning |
+|---|---|
+| `--input <file>` | Required. `src-xcfg` JSON. |
+| `--output <file>` | Required. The HTML page to write. |
+| `--title <text>` | Page title. Default: the root method signature. |
+
+## Output
+
+- One dot per node, coloured by `kind` (entry/exit blue, condition amber, return green, throw red,
+  opaque grey) and sized by degree; labels `startLine: text`, cut at 60 characters.
+- One arrow per edge, coloured by `category` (true green, false red, call blue, return cyan,
+  exception red, sequential grey).
+- A side panel with a search box (dims non-matching nodes) and a checkbox per node kind and edge
+  category. Hover a node to highlight its neighbourhood; hover an edge for
+  `category: source → target`; drag nodes; click one for its kind and degree.
+
+## Known limitations
+
+- **Needs Graphviz's `sfdp`** on the `PATH` for the layout.
+- **Layout ignores labels** — `sfdp` sees only node ids and edges.
+- **Edges to nodes not in the graph are dropped**, along with their category's checkbox.
+
+## Related tools
+
+- [`src-xcfg`](src-xcfg.md) — produces the input.
+- [`src-xcfg-to-dot`](src-xcfg-to-dot.md) — a static DOT/SVG rendering for small graphs.
+
+## Details
+
+sigma.js and graphology are vendored in `python/org/mojo/tools/vendor/` and inlined into the page,
+so it needs no server or network.

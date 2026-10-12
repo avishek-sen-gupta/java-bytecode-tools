@@ -1,74 +1,89 @@
-# calltree — Forward and Backward Call Tree Traversal
+# calltree — Forward and backward call trees
 
-Walks the call graph from a named entry point (forward) or toward a target method (backward) and emits a flat `{nodes, calls, metadata}` graph. Method nodes and caller→callee edges only — no CFG blocks.
+What does this method reach, and who reaches that one? `calltree` walks a call graph forward from an
+entry point, backward to a target, or both, and emits a flat `{nodes, calls, metadata}` graph of
+methods and call edges.
 
-**Invocation:** `uv run --project python calltree [options]`
+## Quick use
+
+```bash
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+
+# Forward: everything processOrder reaches
+uv run --project python calltree --callgraph callgraph.json \
+  --from com.example.app.OrderService#processOrder --pattern 'com\.example' \
+  | uv run --project python calltree-print
+
+# Backward: every chain reaching findById
+uv run --project python calltree --callgraph callgraph.json \
+  --to com.example.app.JdbcOrderRepository#findById | uv run --project python frames-print
+
+# Bidirectional: chains from one entry point to one target
+uv run --project python calltree --callgraph callgraph.json \
+  --from com.example.app.OrderController#handleGet \
+  --to com.example.app.JdbcOrderRepository#findById --output chains.json
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--callgraph <file>`, `-g <file>` | yes | Call graph JSON from [`buildcg`](buildcg.md) |
-| `--from <spec>` | no* | Entry method for forward or bidirectional traversal |
-| `--to <spec>` | no* | Target method for backward or bidirectional traversal |
-| `--pattern <regex>` | no | Restrict traversal to methods matching this regex (repeatable; patterns are ORed) |
-| `--max-depth <n>` | no | Cap backward BFS depth |
-| `--max-chains <n>` | no | Cap number of returned chains (default: 50) |
-| `--output <file>`, `-o <file>` | no | Write to file instead of stdout |
+| Option | Meaning |
+|---|---|
+| `-g`, `--callgraph <file>` | Required. Call graph from [`buildcg`](buildcg.md) or [`buildcg-to`](buildcg-to.md). |
+| `--from <method>` | Entry method: forward traversal, or bidirectional with `--to`. |
+| `--to <method>` | Target method: backward traversal, or bidirectional with `--from`. |
+| `--pattern <regex>` | Expand only methods matching this regex. Repeatable (ORed). Others become `filtered` leaves. |
+| `--max-depth <n>` | Cap backward search depth. |
+| `--max-chains <n>` | Cap the number of returned chains. Default 50. |
+| `-o`, `--output <file>` | Write here instead of stdout. |
 
-\* At least one of `--from` or `--to` is required.
+At least one of `--from` and `--to` is required. Method forms are under
+[Method specs](#method-specs).
+
+## Output
+
+- `nodes` — a dict keyed by method signature: `class`, `method`, `lineStart`, `lineEnd`.
+- `calls` — one edge per invoke statement (not per caller/callee pair), with `from`, `to`,
+  `callSiteLine` and `callSiteStmtId` when known. `filtered: true` marks a callee outside
+  `--pattern`; `cycle: true` a recursive call; neither is expanded.
+- `metadata` — `tool`, `entryClass`, `entryMethod`, `root`; plus `seededFrom` when the answer is
+  scoped by a root-seeded graph.
+
+## Known limitations
+
+- **Repeated call sites repeat edges.** A method calling the same target from four statements has
+  four edges; group by `(from, to)` yourself if you need one row per pair. `calltree-print` does.
+- **Root-seeded and backward-sliced graphs refuse some queries** rather than return a truncated
+  answer — see [Root-seeded call graphs](#root-seeded-call-graphs) and
+  [Backward-sliced call graphs](#backward-sliced-call-graphs).
+- **Not CFG-level.** Don't pipe it through `xtrace-semantic`; that pipeline is for `cfg-root`
+  output.
+
+## Related tools
+
+- [`calltree-print`](calltree-print.md), [`frames-print`](frames-print.md),
+  [`calltree-to-dot`](calltree-to-dot.md) — render the result.
+- [`ddg-inter-cfg`](ddg-inter-cfg.md), [`ast-emit`](ast-emit.md) — consume it.
+- Recipe: [who calls X](../recipes.md#who-calls-x--what-does-x-reach).
+
+## Details
 
 ### Method specs
 
-`--from` and `--to` each take one self-contained string naming one method, in the same forms as
-[`buildcg --from`](buildcg.md):
+`--from` and `--to` each name one method, in the same forms as [`buildcg --from`](buildcg.md):
 
 | Form | Example | Names |
-|------|---------|-------|
+|---|---|---|
 | `<C: R m(A)>` | `'<com.example.Foo: void bar(int)>'` | exactly that signature |
 | `C#m` | `com.example.Foo#bar` | the method `bar` declared in `Foo` |
 | `C:line` | `com.example.Foo:42` | the method of `Foo` whose body spans line 42 |
 
-- A leading `<` always means a signature, so its own colons are never read as a line number.
-- `C#m` naming an overloaded method fails and lists every overload, rather than picking one.
-  Pass the exact signature instead.
-- `C:line` uses the `methodLines` ranges in the call graph. A lambda's body sits inside its
-  enclosing method's range, so the narrowest range spanning the line wins: a line in the lambda
-  names the lambda. Two methods with identical ranges fail as ambiguous.
+- A leading `<` always means a signature, so its colons are never read as a line number.
+- `C#m` on an overloaded name fails and lists every overload; pass the signature.
+- `C:line` uses the graph's `methodLines`. The narrowest range spanning the line wins, so a line in
+  a lambda names the lambda. Two methods with identical ranges fail as ambiguous.
 - A bare class name is not a spec.
 
-## Traversal Modes
-
-| Flags | Mode |
-|-------|------|
-| `--from` | **Forward** — all transitively reachable methods |
-| `--to` | **Backward** — all call chains reaching the target |
-| Both `--from` and `--to` | **Bidirectional** — chains from entry to target |
-
-## Input
-
-`buildcg` call graph JSON.
-
-## Output Schema — flat `{nodes, calls, metadata}` graph
-
-`nodes` is a DICT keyed by method signature, not an array. Each edge in `calls` carries
-`edge_info` (always present, possibly empty) plus an optional `callSiteLine` and
-`callSiteStmtId`.
-
-**`calls` has one edge per invoke STATEMENT, not one per `(caller, callee)` pair.** A call site
-is an invoke statement, identified by `callSiteStmtId` — the same `<method-signature>#sN` id
-`buildcg` records in its `callsites` map and `cfg-root` puts on its children. If a method calls
-the same target from four statements, the same `from`/`to` pair appears **four times** in `calls`,
-each edge carrying its own `callSiteLine` and `callSiteStmtId`. Two invokes of one callee on the
-*same* source line are still two edges: they share a `callSiteLine` and differ in `callSiteStmtId`.
-
-`callSiteLine` and `callSiteStmtId` are **independent** — either may be absent. An unreachable
-statement has no id; a synthetic or bridge statement has no line.
-
-Consumers that need one row per `(caller, callee)` must group the edges themselves.
-`calltree-print` does this: it draws a repeated callee's subtree **once**, labelled with all of its
-call-site lines (`B.bar:1639,1808,1849,1881`), eliding long runs as `(+N more)`. Rendering one
-subtree per edge would redraw the whole subtree once per call site, compounding with depth.
+### Output schema
 
 ```json
 {
@@ -83,11 +98,6 @@ subtree per edge would redraw the whole subtree once per call site, compounding 
     }
   },
   "calls": [
-    {
-      "from": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
-      "to": "<com.example.app.JdbcOrderRepository: java.lang.String findById(int)>",
-      "edge_info": {}
-    },
     {
       "from": "<com.example.app.OrderService: java.lang.String processOrder(int)>",
       "to": "<com.example.app.OrderService: java.lang.String transform(java.lang.String)>",
@@ -110,97 +120,34 @@ subtree per edge would redraw the whole subtree once per call site, compounding 
 }
 ```
 
-- `nodes[sig]` — one entry per method reached, keyed by its method signature; `node_type` is
-  always `"java_method"`
-- `calls[].edge_info` — edge-level metadata object, always present (empty `{}` unless populated
-  by a later pass such as `ddg-inter-cfg`)
-- `calls[].filtered: true` — top-level flag on the edge; callee was out of scope (not matching
-  `--pattern`) and was not expanded further
-- `calls[].cycle: true` — top-level flag on the edge; recursive call, not expanded further
-- `calls[].callSiteLine` — source line of this call site, when known
-- `calls[].callSiteStmtId` — id of the invoke statement, when the statement is reachable. This is
-  the call site's identity: it is what distinguishes two invokes of the same callee
+- `edge_info` is always present; it stays `{}` unless a later pass such as `ddg-inter-cfg`
+  fills it.
+- `callSiteStmtId` is the call site's identity — the same `<signature>#sN` id `buildcg` and
+  `cfg-root` use. Two calls to one callee on one line share `callSiteLine` and differ in
+  `callSiteStmtId`. Either field may be absent: unreachable statements have no id, synthetic
+  ones no line.
+- `calltree-print` draws a repeated callee's subtree once, labelled with all its call-site lines
+  (`B.bar:1639,1808,1849,1881`, long runs elided as `(+N more)`).
+- The module exposes `method_universe(cg_data)` — every method a graph knows about (`callees`
+  keys and values, `methodLines`, `seededFrom`). Scanning `callees` keys alone misses every leaf
+  method, getters included. [`jspmap`](jspmap.md) resolves EL bindings through it.
 
-## Examples
+### Root-seeded call graphs
 
-```bash
-# Forward call tree
-uv run --project python calltree \
-  --callgraph callgraph.json \
-  --from com.example.app.OrderService#processOrder \
-  --pattern 'com\.example' \
-  > calltree.json
+A graph built with `buildcg --from`/`--class` holds only what its seeds reach
+([details](buildcg.md#rooted-mode-root-seeded-cha)):
 
-# Backward trace (all callers reaching a target)
-uv run --project python calltree \
-  --callgraph callgraph.json \
-  --to com.example.app.JdbcOrderRepository#findById \
-  > backward.json
+- `--from` with a root not in `seededFrom` → refused, naming the seeds and the requested root.
+- `--to` alone → answered within the graph's scope: callers among what the seeds reach.
+  `metadata.seededFrom` is added and stderr names the roots.
+- `--from R --to X` with `R` in `seededFrom` → answered in full.
+- A method absent from the graph is reported as outside the seeds' reach, not as a typo.
 
-# Bidirectional (from entry to target)
-uv run --project python calltree \
-  --callgraph callgraph.json \
-  --from com.example.app.OrderController#handleGet \
-  --to com.example.app.JdbcOrderRepository#findById
+### Backward-sliced call graphs
 
-# Pipe to ASCII print
-uv run --project python calltree \
-  --callgraph callgraph.json \
-  --from com.example.app.OrderService#processOrder \
-  --pattern 'com\.example' \
-  | uv run --project python calltree-print
+A graph built with [`buildcg-to`](buildcg-to.md) (`seededTo`) is the mirror image:
 
-# Pipe to SVG
-uv run --project python calltree \
-  --callgraph callgraph.json \
-  --from com.example.app.OrderService#processOrder \
-  --pattern 'com\.example' \
-  | uv run --project python calltree-to-dot --svg -o calltree.svg
-```
-
-## Notes
-
-- Output feeds: [`calltree-print`](calltree-print.md), [`calltree-to-dot`](calltree-to-dot.md), [`frames-print`](frames-print.md), [`ddg-inter-cfg`](ddg-inter-cfg.md), [`ast-emit`](ast-emit.md)
-- Do not pipe `calltree` output through `xtrace-semantic` — that pipeline is for CFG-level (`cfg-root`) output
-- The module also exposes `method_universe(cg_data)`, the shared helper for "every method this
-  graph knows about". `callees` is keyed by caller, so scanning its keys misses every leaf method —
-  and getters are overwhelmingly leaves. `method_universe` unions `callees` keys, the callee lists,
-  `methodLines` and `seededFrom`. [`jspmap`](jspmap.md) resolves EL bindings through it.
-
-## Root-seeded call graphs
-
-See [`buildcg`](buildcg.md#rooted-mode-root-seeded-cha) for what `--from`/`seededFrom` mean. A
-root-seeded `callgraph.json` holds only what its seed root reached, so `calltree` refuses forward
-queries it cannot answer, and labels backward answers with their scope, rather than silently
-returning a truncated result:
-
-- **`--from`** naming a root not in `seededFrom` → refused, naming both the
-  graph's seed root(s) and the requested root.
-- **`--to`** alone (backward queries) → answered, **within the graph's scope**: the callers of
-  the target among the methods the seed roots reach. A caller the seeds never reach is absent, so
-  the output's `metadata` gains `"seededFrom": [...]` and stderr prints a note naming the roots.
-  The backward graph itself (`nodes`, `calls`) has the same shape as a whole-program answer.
-- **`--from R --to X`** (bidirectional) with `R` in `seededFrom` → answered in full, with no
-  note: every path from a seed root lies inside the seeded graph. `R` not in `seededFrom` is
-  refused, as for `--from` alone.
-- Querying a method that is not in the graph at all — the common case when the graph is
-  root-seeded and the method simply wasn't reached — is diagnosed as such (naming the seed
-  root(s)), not reported as a plain "not found" that sends you hunting for a typo.
-
-A whole-program graph (no `seededFrom` key) answers any query, exactly as before this guard
-existed.
-
-## Backward-sliced call graphs
-
-See [`buildcg`](buildcg.md#seededto--backward-slices-and-the-three-graph-states) for what
-`seededTo` means. A `seededTo` graph is the mirror image of a `seededFrom` one:
-
-- **`--to`** (backward queries) → **allowed**. The guard is presence in
-  `callees`, not presence in `seededTo` itself: a `seededTo` graph is complete for any backward
-  query rooted at a method it knows about, because every caller of a method already in the slice
-  also reaches the same target. A rendering of the result always announces itself, since
-  `seededTo`'s callees are path edges only, not any method's full callee set:
-  [`frames-print`](frames-print.md) prints `backward slice — non-path calls omitted` once in the
-  header of its output whenever any node in the graph carries the annotation.
-- **`--from`** (forward queries, including bidirectional) → refused. A
-  `seededTo` graph has no full callee sets to walk forward over.
+- `--to` → allowed for any method present in `callees`, not only the slice's targets: every caller
+  of a method in the slice reaches the same target. [`frames-print`](frames-print.md) prints
+  `backward slice — non-path calls omitted` in its header.
+- `--from`, including bidirectional → refused; there are no full callee sets to walk forward.

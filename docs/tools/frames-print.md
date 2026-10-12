@@ -1,74 +1,50 @@
-# frames-print — Pretty-Print Backward Call Chains
+# frames-print — Print backward call chains
 
-Pretty-prints the backward call chains emitted by `calltree` in backward mode.
+Who calls this method, and through what? `frames-print` prints each backward chain from
+`calltree --to` as a stack of frames, entry point first.
 
-**Invocation:** `uv run --project python frames-print [options]`
+## Quick use
+
+```bash
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+uv run --project python calltree --callgraph callgraph.json \
+  --to com.example.app.JdbcOrderRepository#findById \
+  | uv run --project python frames-print
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--input <file>` | no | `calltree` backward graph JSON (reads stdin if omitted) |
-| `--output <file>` | no | Write text output to file (writes stdout if omitted) |
+| Option | Meaning |
+|---|---|
+| `--input <file>` | Backward `calltree` JSON. Reads stdin if omitted. |
+| `--output <file>` | Write the text here instead of stdout. |
 
-## Input
+## Output
 
-`calltree` flat graph JSON in backward mode — produced with `--to`.
+From the Quick use above (first two of four chains):
 
-## Output Example
-
-Live output from `calltree --to com.example.app.JdbcOrderRepository#findById
-| frames-print` against `test-fixtures`:
-
-```
+```text
 Target: com.example.app.JdbcOrderRepository  (line ?)
-Found:  3 chains
+Found:  4 chains
 Chain 1:
   com.example.app.OrderController.handleCheck  L19-20  (2 lines)
   └─ @L19  com.example.app.OrderService.orderExists  L28-29  (2 lines)
-       └─ com.example.app.JdbcOrderRepository.findById  L7-10  (4 lines)
+       └─ @L28  com.example.app.JdbcOrderRepository.findById  L7-10  (4 lines)
 
 Chain 2:
   com.example.app.OrderController.handleGet  L15-15  (1 lines)
   └─ @L15  com.example.app.OrderService.processOrder  L17-23  (7 lines)
-       └─ com.example.app.JdbcOrderRepository.findById  L7-10  (4 lines)
-
-Chain 3:
-  com.example.app.ReachingConditionsFixture.fieldAccess  L32-32  (1 lines)
-  └─ com.example.app.JdbcOrderRepository.findById  L7-10  (4 lines)
+       └─ @L17  com.example.app.JdbcOrderRepository.findById  L7-10  (4 lines)
 ```
 
-Each chain walks from an entry point down to the target method; `@Lnn` on an intermediate arrow
-is the call-site line in the caller above it. A chain with no `@Lnn` arrow (see Chain 3) means
-the call graph didn't resolve a specific call-site line for that edge.
+- Each frame is a method with its line range; `@Lnn` is the call-site line in the frame above. An
+  arrow without `@Lnn` means the call graph had no line for that call.
+- For a graph built by [`buildcg-to`](buildcg-to.md), the header adds
+  `Note:   backward slice — non-path calls omitted`: callers' other callees were never in the
+  input.
 
-## Backward-Slice Note
+## Related tools
 
-When any node in the input carries a `note` key set to `backward slice — non-path calls omitted`
-(the marker `calltree` stamps on every node of a graph built from `buildcg-to`'s output), the
-header gains one extra line:
-
-```
-Target: com.example.app.JdbcOrderRepository  (line ?)
-Note:   backward slice — non-path calls omitted
-Found:  3 chains
-```
-
-This tells the reader the chains below are drawn from a call graph shaped entirely around
-reaching the target — a caller's other callees that don't lie on a path to it are already absent
-from the input, not filtered here. Input with no `note` on any node prints no `Note:` line.
-
-## Examples
-
-```bash
-uv run --project python frames-print --input backward.json
-
-# Write to file
-uv run --project python frames-print --input backward.json --output backward.txt
-
-# Piped from calltree backward mode
-uv run --project python calltree \
-  --callgraph callgraph.json \
-  --to com.example.app.JdbcOrderRepository#findById \
-  | uv run --project python frames-print
-```
+- [`calltree`](calltree.md) — produces the chains (`--to`, optionally with `--from`).
+- [`calltree-to-dot`](calltree-to-dot.md) — the same chains as a picture.
+- Recipe: [who calls X](../recipes.md#who-calls-x--what-does-x-reach).

@@ -1,26 +1,50 @@
-# xtrace-semantic — Build Semantic CFG Graph
+# xtrace-semantic — Turn a sliced CFG into a readable graph
 
-Merges duplicate source-line statements, assigns exception clusters, and emits a graph-friendly representation of the sliced CFG with method clusters, per-line nodes, diamond branch nodes, T/F edges, and red cross-cluster edges linking call sites to callee entries.
+Want a CFG you can actually look at? `xtrace-semantic` merges statements per source line, marks
+branches and exception regions, and nests callees under their call sites — the input for
+[`xtrace-semantic-to-dot`](xtrace-semantic-to-dot.md).
 
-**Invocation:** `uv run --project python xtrace-semantic [options]`
+## Quick use
+
+```bash
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes cfg-root --call-graph callgraph.json \
+  --from com.example.app.OrderService#processOrder --cfg-output forward.json
+uv run --project python xtrace-slice --expand-refs --input forward.json \
+  --to com.example.app.JdbcOrderRepository \
+  | uv run --project python xtrace-semantic --output semantic.json
+jq '[.. | .nodes? // empty | length] | add' semantic.json
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--input <file>` | no | Sliced CFG envelope JSON (reads stdin if omitted) |
-| `--output <file>` | no | Write semantic graph JSON to file (writes stdout if omitted) |
+| Option | Meaning |
+|---|---|
+| `--input <file>` | `xtrace-slice` envelope (usually with refs expanded). Reads stdin if omitted. |
+| `--output <file>` | Write the graph here instead of stdout. |
 
-## Input
+## Output
 
-`xtrace-slice` output — `{ trace, refIndex }` envelope (typically with refs expanded).
+A recursive tree with one object per method:
 
-## Output Schema
+- `nodes[]` — one per merged source line: `id` (`n0`, `n1`, … unique across the whole tree),
+  `lines` (a list), `kind` (`plain`, `branch`, `cycle`, `ref`, `extern`), `label` (a list).
+- `edges[]` — `from`, `to`; `branch` `T`/`F` on branch edges; `kind` `drilldown` from a call site
+  to a callee's `entryNodeId`, or `trap` into a handler.
+- `clusters[]` — try/catch regions (not per-method groups); `exceptionEdges[]` — try → handler.
+- `children[]` — callees, recursively; leaves carry `ref`, `filtered` or `cycle` instead of a body.
 
-The output is a recursive `MethodSemanticCFG` tree — one object per method in the expanded
-call tree, with non-leaf callees nested under `children`. Node IDs (`n0`, `n1`, ...) are
-globally unique across the *entire* tree, not just within one method, so drilldown edges from
-a caller's call-site node to a callee's `entryNodeId` can cross method boundaries.
+## Related tools
+
+- [`xtrace-slice`](xtrace-slice.md) — produces the input.
+- [`xtrace-semantic-to-dot`](xtrace-semantic-to-dot.md) — render it;
+  [`xtrace-validate`](xtrace-validate.md) — check it;
+  [`xtrace-source-enrich`](xtrace-source-enrich.md) — add source text.
+- Recipe: [control flow](../recipes.md#show-me-the-control-flow-from-x-to-y).
+
+## Details
+
+### Output schema
 
 ```json
 {
@@ -73,69 +97,24 @@ a caller's call-site node to a callee's `entryNodeId` can cross method boundarie
 }
 ```
 
-- `nodes[]` — one per merged source line in this method's blocks (plus placeholder nodes for
-  empty blocks, labeled `Rn`). Fields:
-  - `id` — globally unique node ID (`n0`, `n1`, ...)
-  - `lines` — a **list** of source line numbers merged into this node (usually one element)
-  - `kind` — one of `plain`, `branch`, `cycle`, `ref`, `extern` (see below; there is no `call`
-    or `assign` kind)
-  - `label` — a **list** of display strings (e.g. `["L18"]`), not a single string
-  - `className` — fully-qualified class name (there is no separate `method` or `stmt` field on
-    a node — the enclosing `MethodSemanticCFG`'s `class`/`method` supply that context)
-  - `stmtId` — optional, present when the node maps to a specific bytecode statement
-- `edges[]` — `from`/`to` node IDs, optional `branch` (`"T"`/`"F"`), optional `kind`
-  (`"drilldown"` for a call-site node → callee `entryNodeId` edge, `"trap"` for a
-  block-to-handler control edge; absent for ordinary intra-method flow)
-- `clusters[]` — exception try/catch regions, **not** per-method groupings. Each is a
-  `SemanticCluster`: `trapType` (exception class, short name), `role` (`"try"` or `"handler"`),
-  `nodeIds`, and an optional `entryNodeId` (present on `"handler"` clusters). A method with no
-  `try`/`catch` has an empty `clusters` list.
-- `exceptionEdges[]` — one per trap, from the first try-block node to the handler's entry node:
-  `from`, `to`, `trapType`, `fromCluster`/`toCluster` (indices into `clusters[]`)
-- `entryNodeId` — the method's first node ID; absent/empty on leaf children
-- `children[]` — recursive `MethodSemanticCFG` for callees. **Leaf** children (no CFG to
-  descend into) carry only identity fields plus one of:
-  - `ref: true` — a project method excluded because it would form a call cycle
-  - `filtered: true` — a callee outside the sliced scope (e.g. `java.lang.String.toUpperCase`,
-    or another project method not reachable from `refIndex`)
-  - `cycle: true` — a recursive call back to an ancestor in this same expansion
+- Empty blocks become placeholder nodes labelled `Rn`. `stmtId` is present when a node maps to
+  one bytecode statement. Nodes carry `className` but no method field; the enclosing object
+  supplies it.
+- A cluster is a `SemanticCluster`: `trapType` (short exception name), `role` (`try` or
+  `handler`), `nodeIds`, and `entryNodeId` on handlers. An exception edge has `from`, `to`,
+  `trapType`, and `fromCluster`/`toCluster` indices.
+- Leaf children: `ref: true` — a project method left out to avoid a call cycle;
+  `filtered: true` — outside the slice (library, or unreachable from `refIndex`);
+  `cycle: true` — a recursive call back to an ancestor.
 
-### Node kinds (`NodeKind`)
+### Node kinds
 
-Defined in `xtrace_types.py`; used by both `xtrace-semantic-to-dot` (rendering) and
-`xtrace-validate`:
+Defined as `NodeKind` in `xtrace_types.py` and shared by the renderer and validator:
 
 | Kind | Meaning |
-|------|---------|
-| `plain` | Ordinary statement node |
-| `branch` | Conditional node with exactly one `T` and one `F` outgoing edge |
-| `cycle` | Leaf rendering for a `cycle: true` child |
-| `ref` | Leaf rendering for a `ref: true` child |
-| `extern` | Leaf rendering for a `filtered: true` child |
-
-See [`xtrace-semantic-to-dot`](xtrace-semantic-to-dot.md) for the actual rendered colors —
-there is no `call`/`assign` distinction and no green/beige styling.
-
-## Examples
-
-```bash
-uv run --project python xtrace-semantic --input slice.json --output semantic.json
-
-# Piped
-uv run --project python xtrace-slice --expand-refs --input forward.json \
-  | uv run --project python xtrace-semantic \
-  > semantic.json
-
-# Inspect top-level keys
-jq 'keys' semantic.json
-
-# Inspect this method's own nodes/edges/clusters (excluding children)
-jq '{nodes, edges, clusters, exceptionEdges}' semantic.json
-
-# Count nodes across the whole recursive tree
-jq '[.. | .nodes? // empty | length] | add' semantic.json
-```
-
-## Notes
-
-- Required by: [`xtrace-semantic-to-dot`](xtrace-semantic-to-dot.md), [`xtrace-validate`](xtrace-validate.md), [`xtrace-source-enrich`](xtrace-source-enrich.md)
+|---|---|
+| `plain` | An ordinary statement. |
+| `branch` | A condition with exactly one `T` and one `F` outgoing edge. |
+| `cycle` | A `cycle: true` leaf. |
+| `ref` | A `ref: true` leaf. |
+| `extern` | A `filtered: true` leaf. |

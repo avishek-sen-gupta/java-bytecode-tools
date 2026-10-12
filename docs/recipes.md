@@ -2,11 +2,7 @@
 
 Find your question, run the commands, follow the links for every option. Every block runs as-is
 from the repository root against the fixture app (run `./build.sh` once first), and builds every
-file it reads. Swap in your own classpath, `--prefix` and method names for a real codebase.
-
-```bash
-CP=test-fixtures/classes
-```
+file it reads. Swap in your own classpath (`CP`), `--prefix` and method names for a real codebase.
 
 Method arguments take `pkg.Class#method`, `pkg.Class:line`, or a full signature
 `'<pkg.Class: ReturnType method(ArgTypes)>'`.
@@ -17,6 +13,7 @@ Build the call graph once, then ask it questions with `calltree`. Forward (`--fr
 entry point reaches; backward (`--to`) lists every chain that reaches a target.
 
 ```bash
+CP=test-fixtures/classes
 scripts/bytecode.sh --prefix com.example. "$CP" buildcg --output callgraph.json
 
 uv run --project python calltree --callgraph callgraph.json \
@@ -39,6 +36,7 @@ Only care about what reaches a few targets? `buildcg-to` builds just that slice 
 much faster than whole-program `buildcg`, and still answers `--to` queries:
 
 ```bash
+CP=test-fixtures/classes
 scripts/bytecode.sh --prefix com.example. "$CP" buildcg-to \
   --to '<com.example.app.JdbcOrderRepository: java.lang.String findById(int)>' \
   --output backward-cg.json
@@ -57,6 +55,7 @@ keeps only the paths to your target; `xtrace-semantic` turns it into readable bl
 rendering.
 
 ```bash
+CP=test-fixtures/classes
 scripts/bytecode.sh --prefix com.example. "$CP" buildcg --output callgraph.json
 scripts/bytecode.sh --prefix com.example. "$CP" cfg-root --call-graph callgraph.json \
   --from com.example.app.OrderService#processOrder --cfg-output forward.json
@@ -71,6 +70,7 @@ Every path between two lines of one method as a flat list of source lines, with 
 outcome at each `if`:
 
 ```bash
+CP=test-fixtures/classes
 scripts/bytecode.sh --prefix com.example. "$CP" buildcg --output callgraph.json
 scripts/bytecode.sh --prefix com.example. "$CP" cfg-root --call-graph callgraph.json \
   --from com.example.app.OrderService#processOrder --cfg-output forward.json
@@ -101,6 +101,7 @@ Build a data dependency graph over the methods an entry point reaches, then slic
 one variable. `--unbounded` adds field write → read edges across methods.
 
 ```bash
+CP=test-fixtures/classes
 scripts/bytecode.sh --prefix com.example. "$CP" buildcg --output callgraph.json
 
 uv run --project python calltree --callgraph callgraph.json \
@@ -114,9 +115,9 @@ uv run --project python calltree --callgraph callgraph.json \
 uv run --project python ddg-format --ascii --input slice.json
 ```
 
-Read the output: each line is a statement the seed depends on; the edge label says how
-(`local`, `param`, `return`, `heap`). `--local-var` takes the Java variable name; use `this` for the
-receiver.
+Read the output: one tree per origin, running down to the seed. Each line is a statement the seed
+depends on; the arrow label says how (`LOCAL`, `PARAM`, `CONST_PARAM`, `RETURN`, `HEAP`).
+`--local-var` takes the Java variable name; use `this` for the receiver.
 
 See: [ddg-inter-cfg](tools/ddg-inter-cfg.md), [ddg-slice](tools/ddg-slice.md),
 [ddg-format](tools/ddg-format.md).
@@ -127,6 +128,7 @@ Slice a CFG between two lines, then ask which branch conditions guard the end li
 to find the line numbers.
 
 ```bash
+CP=test-fixtures/classes
 scripts/bytecode.sh --prefix com.example. "$CP" dump com.example.app.ReachingConditionsFixture \
   --output fixture-lines.json
 START=$(jq -r '.methods[] | select(.method == "branchThenSink") | .lineStart' fixture-lines.json)
@@ -152,6 +154,7 @@ Build a bean registry (which name maps to which class), then map every EL expres
 pages onto the call graph. `JBT_HOME` points `jspmap` at this repository's Java tools.
 
 ```bash
+CP=test-fixtures/classes
 scripts/bytecode.sh --prefix com.example. "$CP" buildcg --output callgraph.json
 JBT_HOME="$PWD" uv run --project python jspmap \
   --jsp-dir test-fixtures/jsp --beans test-fixtures/jsp/beans.json \
@@ -225,6 +228,7 @@ Emit the CFG, data dependencies and AST of the methods an entry point reaches as
 then query them with SWI-Prolog.
 
 ```bash
+CP=test-fixtures/classes
 scripts/bytecode.sh --prefix com.example. "$CP" buildcg --output callgraph.json
 scripts/bytecode.sh --prefix com.example. "$CP" cfg-root --call-graph callgraph.json \
   --from com.example.app.OrderController#handleGet --cfg-output forward.json
@@ -261,14 +265,17 @@ same forward call tree for what those roots reach. `--from` names a method, `--c
 method of a class; both repeat:
 
 ```bash
+CP=test-fixtures/classes
 scripts/bytecode.sh --prefix com.example. "$CP" buildcg \
   --from com.example.app.OrderService#processOrder \
   --class com.example.app.OrderController --output rooted-callgraph.json
 ```
 
-A rooted graph cannot answer "who calls X": `calltree --to`, and other queries it cannot answer
-soundly, are refused rather than silently truncated. Use whole-program `buildcg`, or `buildcg-to`,
-for backward questions. Details: [buildcg](tools/buildcg.md#seededfrom--and-what-a-rooted-graph-cannot-do).
+A rooted graph only answers forward queries from its own roots; anything else is refused rather
+than silently truncated. `calltree --to` on it answers only within the roots' reach (flagged in
+`metadata.seededFrom`) — use whole-program `buildcg`, or `buildcg-to`, for complete backward
+answers. Stay whole-program when you need many unrelated roots: the cost amortises. Details:
+[buildcg](tools/buildcg.md#seededfrom--and-what-a-rooted-graph-cannot-do).
 
 **Large classpaths.** `buildcg` loads every class on the classpath, not just `--prefix` matches.
 The launchers default to `-Xss4m -Xmx8g`; for hundreds of thousands of classes, raise the heap
@@ -276,6 +283,7 @@ with `BYTECODE_JAVA_OPTS` and narrow dispatch:
 
 <!-- corpus-only -->
 ```bash
+CP=/path/to/your/classes
 BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
   scripts/bytecode.sh --prefix com.mycompany. "$CP" buildcg --dispatch-scope project \
   --output callgraph.json
@@ -284,8 +292,8 @@ BYTECODE_JAVA_OPTS="-Xss4m -Xmx32g -XX:+UseG1GC" \
 - Start at `-Xmx32g`; heap need scales with the whole classpath, JDK and dependency jars included.
 - `--dispatch-scope project` skips subtype expansion for receiver types outside `--prefix` — the
   largest and least useful sets on an app-server classpath. Try it first.
-- Progress (call counts, cache hit rate, estimated completion) is logged during CHA, so a long run
-  is visible, not hung.
+- Progress (call counts, cache hit rate, types resolved — which plateaus well below 100%) is
+  logged during CHA, so a long run is visible, not hung.
 
 See: [buildcg](tools/buildcg.md), [extra-cp](tools/extra-cp.md),
 [buildcg-corpus](tools/buildcg-corpus.md).
@@ -295,6 +303,7 @@ See: [buildcg](tools/buildcg.md), [extra-cp](tools/extra-cp.md),
 Methods and their source line ranges — use it to pick `Class:line` arguments:
 
 ```bash
+CP=test-fixtures/classes
 scripts/bytecode.sh --prefix com.example. "$CP" dump com.example.app.OrderService \
   --output order-service.json
 jq '.methods[] | {method, lineStart, lineEnd}' order-service.json
@@ -310,6 +319,7 @@ scripts/bytecode.sh symbol-types --source-root test-fixtures/src \
 How much virtual call sites collapse onto one target signature:
 
 ```bash
+CP=test-fixtures/classes
 scripts/bytecode.sh --prefix com.example. "$CP" call-target-repetition
 ```
 

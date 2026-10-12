@@ -39,7 +39,8 @@ jq '.ddg.edges | map(.edge_info.kind) | unique' ddg-artifact.json
 - **Call sites match by sub-signature** (name and parameter types, no declaring class), so two
   callees sharing one match each other's call sites. That looseness is what lets interface
   dispatch resolve.
-- **Regenerate artifacts after upgrading**; the format is versioned (v2).
+- **Regenerate artifacts after upgrading** — the format carries no version marker, so an old
+  artifact is not detected.
 
 ## Related tools
 

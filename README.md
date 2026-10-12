@@ -93,10 +93,13 @@ java/
   bytecode-analysis/    call graph, DDG, forward tracing, slicer (SootUp)
   bytecode-el/          JSF/JSP EL expression analysis
   bytecode-cli/         picocli CLI entry point
+  source-cfg/           source-level interprocedural CFG (src-xcfg)
   per-test-jacoco/      per-test JaCoCo .exec dumps
+  catch-recorder/       AspectJ aspect that logs the throw site of caught exceptions
+  bytecode-cprover/     optional CBMC/JBMC integration
 logging-agent/          ASM bytecode instrumentation agent
 python/                 post-processing, visualization, and analysis pipeline
-ui/                     interactive CFG web UI (FastAPI + Graphviz)
+prolog/                 Prolog micro-passes run by prolog-runner
 test-fixtures/          fixture application + end-to-end test suite
 scripts/                bytecode.sh (Java CLI launcher), src-xcfg.sh
 ```

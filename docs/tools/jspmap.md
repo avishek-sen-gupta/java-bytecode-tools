@@ -18,6 +18,15 @@ uv run --project python calltree-print --input jspmap.json
 
 `JBT_HOME` must point at this repository.
 
+Pipe a hand-merged registry straight in with `--beans -`:
+
+<!-- corpus-only -->
+```bash
+uv run --project python merge-beans --jsf jsf-beans.json --spring spring-beans.json \
+  | JBT_HOME="$PWD" uv run --project python jspmap --beans - --call-graph callgraph.json \
+      --classpath app.jar --jsp-dir WebContent --output jspmap.json
+```
+
 ## Options
 
 | Option | Meaning |

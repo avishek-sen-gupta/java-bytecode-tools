@@ -189,191 +189,153 @@ class TestAssembleIntraPaths:
 
 from org.mojo.tools.xtrace_src_flat_paths_assemble import assemble_inter_paths
 
+SVC = "com.example.Svc"
+REPO = "com.example.Repo"
+SVC_SIG = "<com.example.Svc: void run()>"
+REPO_SIG = "<com.example.Repo: String find()>"
+
+
+def _stmt(sig: str, n: int, line: int) -> dict:
+    return {"stmtId": f"{sig}#s{n}", "line": line}
+
+
+def _block(sig: str, *stmts: dict) -> dict:
+    return {"id": stmts[0]["stmtId"], "stmts": list(stmts)}
+
+
+def _edge(a: dict, b: dict, label: str = "") -> dict:
+    return {
+        "fromBlock": a["id"],
+        "toBlock": b["id"],
+        **({"label": label} if label else {}),
+    }
+
+
+def _branching_repo(call_stmt_id: str) -> dict:
+    """Repo.find: `if` on line 100, then line 101 (T) or line 102 (F). Two paths."""
+    c0 = _block(REPO_SIG, _stmt(REPO_SIG, 0, 100))
+    c1 = _block(REPO_SIG, _stmt(REPO_SIG, 1, 101))
+    c2 = _block(REPO_SIG, _stmt(REPO_SIG, 2, 102))
+    return {
+        "class": REPO,
+        "method": "find",
+        "methodSignature": REPO_SIG,
+        "callSiteLine": 11,
+        "callSiteStmtId": call_stmt_id,
+        "blocks": [c0, c1, c2],
+        "edges": [_edge(c0, c1, "T"), _edge(c0, c2, "F")],
+        "children": [],
+    }
+
+
+def _svc(children: list[dict]) -> dict:
+    """Svc.run: line 10, then the call on line 11 (three statements share it), then 12."""
+    b0 = _block(
+        SVC_SIG,
+        _stmt(SVC_SIG, 0, 10),
+        _stmt(SVC_SIG, 1, 11),
+        _stmt(SVC_SIG, 2, 11),
+        _stmt(SVC_SIG, 3, 11),
+    )
+    b1 = _block(SVC_SIG, _stmt(SVC_SIG, 4, 12))
+    return {
+        "class": SVC,
+        "method": "run",
+        "methodSignature": SVC_SIG,
+        "blocks": [b0, b1],
+        "edges": [_edge(b0, b1)],
+        "children": children,
+    }
+
+
+def _render(paths: list[list[dict]]) -> list[str]:
+    """Each path as one comparable string of Class:line[outcome] tokens."""
+    return [
+        " ".join(
+            f"{s['class'].split('.')[-1]}:{s['line']}"
+            + (f"[{s['branchOutcome']}]" if "branchOutcome" in s else "")
+            for s in path
+        )
+        for path in paths
+    ]
+
 
 class TestAssembleInterPaths:
-    def test_recurses_into_child_at_call_site(self):
-        cfg = {
-            "class": "com.example.Svc",
-            "method": "doWork",
-            "methodSignature": "<com.example.Svc: void doWork()>",
-            "blocks": [
-                {"id": "b0", "stmts": [{"line": 10}]},
-                {"id": "b1", "stmts": [{"line": 20}]},
-                {"id": "b2", "stmts": [{"line": 30}]},
-            ],
-            "edges": [
-                {"fromBlock": "b0", "toBlock": "b1"},
-                {"fromBlock": "b1", "toBlock": "b2"},
-            ],
-            "children": [
-                {
-                    "class": "com.example.Repo",
-                    "method": "save",
-                    "methodSignature": "<com.example.Repo: void save()>",
-                    "callSiteLine": 20,
-                    "blocks": [
-                        {"id": "c0", "stmts": [{"line": 100}]},
-                        {"id": "c1", "stmts": [{"line": 110}]},
-                    ],
-                    "edges": [{"fromBlock": "c0", "toBlock": "c1"}],
-                    "children": [],
-                }
-            ],
-        }
-        slice_params = {"fromLine": 10, "toLine": 30}
-        paths = assemble_inter_paths(cfg, slice_params, ())
-        assert len(paths) == 1
-        # Steps should include parent + child inline
-        classes = [step["class"] for step in paths[0]]
-        assert "com.example.Svc" in classes
-        assert "com.example.Repo" in classes
+    def test_sink_inside_a_callee_is_reached_through_its_call_site(self):
+        cfg = _svc([_branching_repo(f"{SVC_SIG}#s2")])
+        params = {"fromClass": SVC, "fromLine": 10, "toClass": REPO, "toLine": 101}
+        assert _render(assemble_inter_paths(cfg, params, ())) == [
+            "Svc:10 Svc:11 Repo:100[True] Repo:101"
+        ]
 
-    def test_no_children_same_as_intra(self):
-        cfg = {
-            "class": "com.example.Svc",
-            "method": "doWork",
-            "methodSignature": "<com.example.Svc: void doWork()>",
-            "blocks": [
-                {"id": "b0", "stmts": [{"line": 10}]},
-                {"id": "b1", "stmts": [{"line": 30}]},
-            ],
-            "edges": [{"fromBlock": "b0", "toBlock": "b1"}],
-            "children": [],
-        }
-        slice_params = {"fromLine": 10, "toLine": 30}
-        paths = assemble_inter_paths(cfg, slice_params, ())
-        assert len(paths) == 1
-        assert all(step["class"] == "com.example.Svc" for step in paths[0])
+    def test_each_call_inlines_one_path_through_the_callee(self):
+        """One path per callee arm; the callee entered once, at its own statement, however many
+        statements share the call line."""
+        cfg = _svc([_branching_repo(f"{SVC_SIG}#s2")])
+        params = {"fromClass": SVC, "fromLine": 10, "toClass": SVC, "toLine": 12}
+        assert sorted(_render(assemble_inter_paths(cfg, params, ()))) == [
+            "Svc:10 Svc:11 Repo:100[False] Repo:102 Svc:11 Svc:12",
+            "Svc:10 Svc:11 Repo:100[True] Repo:101 Svc:11 Svc:12",
+        ]
 
-    def test_child_with_ref_marker_skipped(self):
-        cfg = {
-            "class": "com.example.Svc",
-            "method": "doWork",
-            "methodSignature": "<com.example.Svc: void doWork()>",
-            "blocks": [
-                {"id": "b0", "stmts": [{"line": 10}]},
-                {"id": "b1", "stmts": [{"line": 20}]},
-            ],
-            "edges": [{"fromBlock": "b0", "toBlock": "b1"}],
-            "children": [
-                {
-                    "class": "com.example.Ref",
-                    "method": "refMethod",
-                    "methodSignature": "<com.example.Ref: void refMethod()>",
-                    "callSiteLine": 20,
-                    "ref": True,
-                    "blocks": [],
-                    "edges": [],
-                    "children": [],
-                }
-            ],
-        }
-        slice_params = {"fromLine": 10, "toLine": 20}
-        paths = assemble_inter_paths(cfg, slice_params, ())
-        assert len(paths) == 1
-        # Ref child should not contribute steps
-        assert all(step["class"] == "com.example.Svc" for step in paths[0])
+    def test_sink_line_ends_the_path(self):
+        """Statements after the sink line, even in the sink's own block, are not on the path."""
+        b0 = _block(
+            SVC_SIG, _stmt(SVC_SIG, 0, 10), _stmt(SVC_SIG, 1, 11), _stmt(SVC_SIG, 2, 12)
+        )
+        cfg = {"class": SVC, "blocks": [b0], "edges": [], "children": []}
+        params = {"fromClass": SVC, "fromLine": 10, "toClass": SVC, "toLine": 11}
+        assert _render(assemble_inter_paths(cfg, params, ())) == ["Svc:10 Svc:11"]
 
-    def test_does_not_mutate_input(self):
-        cfg = {
-            "class": "com.example.Svc",
-            "method": "doWork",
-            "methodSignature": "<com.example.Svc: void doWork()>",
-            "blocks": [
-                {"id": "b0", "stmts": [{"line": 10}]},
-                {"id": "b1", "stmts": [{"line": 30}]},
-            ],
-            "edges": [{"fromBlock": "b0", "toBlock": "b1"}],
-            "children": [],
+    def test_polymorphic_call_gives_a_path_per_target(self):
+        other = {
+            **_branching_repo(f"{SVC_SIG}#s2"),
+            "class": "com.example.OtherRepo",
+            "blocks": [_block("<O>", _stmt("<O>", 0, 200))],
+            "edges": [],
         }
-        import copy
+        cfg = _svc([_branching_repo(f"{SVC_SIG}#s2"), other])
+        params = {"fromClass": SVC, "fromLine": 10, "toClass": SVC, "toLine": 12}
+        rendered = _render(assemble_inter_paths(cfg, params, ()))
+        assert len(rendered) == 3
+        assert "Svc:10 Svc:11 OtherRepo:200 Svc:11 Svc:12" in rendered
 
-        original = copy.deepcopy(cfg)
-        assemble_inter_paths(cfg, {"fromLine": 10, "toLine": 30}, ())
-        assert cfg == original
+    def test_leaf_children_and_calls_without_a_statement_id_are_not_inlined(self):
+        """ref/cycle/filtered children have no body here; a call with no statement id sits in
+        unreachable code and is on no path."""
+        unreachable = {**_branching_repo(""), "callSiteStmtId": ""}
+        del unreachable["callSiteStmtId"]
+        ref = {**_branching_repo(f"{SVC_SIG}#s2"), "ref": True}
+        cfg = _svc([unreachable, ref])
+        params = {"fromClass": SVC, "fromLine": 10, "toClass": SVC, "toLine": 12}
+        assert _render(assemble_inter_paths(cfg, params, ())) == [
+            "Svc:10 Svc:11 Svc:12"
+        ]
 
     def test_branch_in_parent_has_outcome(self):
+        b0 = _block(SVC_SIG, _stmt(SVC_SIG, 0, 10))
+        b1 = _block(SVC_SIG, _stmt(SVC_SIG, 1, 20))
+        b2 = _block(SVC_SIG, _stmt(SVC_SIG, 2, 30))
         cfg = {
-            "class": "com.example.Svc",
-            "method": "doWork",
-            "methodSignature": "<com.example.Svc: void doWork()>",
-            "blocks": [
-                {"id": "b0", "stmts": [{"line": 10}]},
-                {"id": "b1", "stmts": [{"line": 20}]},
-                {"id": "b2", "stmts": [{"line": 30}]},
-            ],
-            "edges": [
-                {"fromBlock": "b0", "toBlock": "b1", "label": "T"},
-                {"fromBlock": "b0", "toBlock": "b2", "label": "F"},
-            ],
+            "class": SVC,
+            "blocks": [b0, b1, b2],
+            "edges": [_edge(b0, b1, "T"), _edge(b0, b2, "F")],
             "children": [],
         }
-        slice_params = {"fromLine": 10, "toLine": 20}
-        paths = assemble_inter_paths(cfg, slice_params, ())
-        assert len(paths) == 1
-        assert paths[0][0]["branchOutcome"] == "True"
+        params = {"fromClass": SVC, "fromLine": 10, "toClass": SVC, "toLine": 20}
+        assert _render(assemble_inter_paths(cfg, params, ())) == ["Svc:10[True] Svc:20"]
 
-    def test_branch_in_child_has_outcome(self):
-        cfg = {
-            "class": "com.example.Svc",
-            "method": "doWork",
-            "methodSignature": "<com.example.Svc: void doWork()>",
-            "blocks": [
-                {"id": "b0", "stmts": [{"line": 10}]},
-                {"id": "b1", "stmts": [{"line": 20}]},
-            ],
-            "edges": [{"fromBlock": "b0", "toBlock": "b1"}],
-            "children": [
-                {
-                    "class": "com.example.Child",
-                    "method": "check",
-                    "methodSignature": "<com.example.Child: void check()>",
-                    "callSiteLine": 20,
-                    "blocks": [
-                        {"id": "c0", "stmts": [{"line": 100}]},
-                        {"id": "c1", "stmts": [{"line": 110}]},
-                        {"id": "c2", "stmts": [{"line": 120}]},
-                    ],
-                    "edges": [
-                        {"fromBlock": "c0", "toBlock": "c1", "label": "T"},
-                        {"fromBlock": "c0", "toBlock": "c2", "label": "F"},
-                    ],
-                    "children": [],
-                }
-            ],
-        }
-        slice_params = {"fromLine": 10, "toLine": 20}
-        paths = assemble_inter_paths(cfg, slice_params, ())
-        # Children walk all blocks sequentially; consecutive pair (c0,c1) has label "T"
-        assert len(paths) == 1
-        child_steps = [
-            step for step in paths[0] if step["class"] == "com.example.Child"
-        ]
-        # c0 step (line 100) gets branchOutcome "True" from edge c0->c1
-        assert child_steps[0] == {
-            "line": 100,
-            "class": "com.example.Child",
-            "source": "",
-            "branchOutcome": "True",
-        }
-        # c1 and c2 steps have no branchOutcome
-        assert "branchOutcome" not in child_steps[1]
-        assert "branchOutcome" not in child_steps[2]
+    def test_max_paths_caps_the_enumeration(self):
+        cfg = _svc([_branching_repo(f"{SVC_SIG}#s2")])
+        params = {"fromClass": SVC, "fromLine": 10, "toClass": SVC, "toLine": 12}
+        assert len(assemble_inter_paths(cfg, params, (), max_paths=1)) == 1
 
-    def test_inter_non_branch_steps_have_no_branch_outcome(self):
-        cfg = {
-            "class": "com.example.Svc",
-            "method": "doWork",
-            "methodSignature": "<com.example.Svc: void doWork()>",
-            "blocks": [
-                {"id": "b0", "stmts": [{"line": 10}]},
-                {"id": "b1", "stmts": [{"line": 30}]},
-            ],
-            "edges": [{"fromBlock": "b0", "toBlock": "b1"}],
-            "children": [],
-        }
-        slice_params = {"fromLine": 10, "toLine": 30}
-        paths = assemble_inter_paths(cfg, slice_params, ())
-        assert len(paths) == 1
-        for step in paths[0]:
-            assert "branchOutcome" not in step
+    def test_does_not_mutate_input(self):
+        import copy
+
+        cfg = _svc([_branching_repo(f"{SVC_SIG}#s2")])
+        original = copy.deepcopy(cfg)
+        assemble_inter_paths(
+            cfg, {"fromClass": SVC, "fromLine": 10, "toClass": REPO, "toLine": 101}, ()
+        )
+        assert cfg == original

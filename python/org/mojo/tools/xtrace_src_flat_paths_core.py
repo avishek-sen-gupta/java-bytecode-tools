@@ -5,6 +5,7 @@ from source blocks to sink blocks, with block-visit-once cycle handling.
 """
 
 from dataclasses import dataclass
+from collections.abc import Iterator
 from itertools import islice
 
 from org.mojo.tools.xtrace_types import RawBlock, RawBlockEdge
@@ -67,13 +68,23 @@ def enumerate_block_paths(
     """
     source_ids = find_blocks_containing_line(blocks, source_line)
     sink_ids = find_blocks_containing_line(blocks, sink_line)
+    all_paths = block_paths_between(edges, source_ids, sink_ids)
+    return list(islice(all_paths, max_paths) if max_paths > 0 else all_paths)
+
+
+def block_paths_between(
+    edges: list[RawBlockEdge],
+    source_ids: frozenset[str],
+    sink_ids: frozenset[str],
+) -> Iterator[list[str]]:
+    """Lazily yield block-ID paths from any source block to any sink block, each block at most
+    once per path. Drilldown edges are not control flow and are not followed."""
     adj = _adjacency(edges)
-    all_paths = (
+    return (
         path
         for src in sorted(source_ids)
         for path in _dfs(src, sink_ids, adj, frozenset({src}))
     )
-    return list(islice(all_paths, max_paths) if max_paths > 0 else all_paths)
 
 
 def collect_steps(

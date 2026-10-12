@@ -213,3 +213,5 @@ fileignoreconfig:
     checksum: 56c1f517a3e182b6ade0e83f0abe3660400b8f0d9b98dc226bed9837a7e7d777
   - filename: docs/tools/prolog-emit.md
     checksum: 74b76a242c1d17f5b4e227d9cc5a8a31ebd5e54d952c66dbbf2e0d56a4460a44
+  - filename: test-fixtures/tests/test_xtrace_src_flat_paths.sh
+    checksum: 6b4e744c33920730ec0b4e94a98c2886a800a071c36376b9fdc4b77cf0db1895

@@ -94,9 +94,9 @@ def main() -> None:
     cfg = cast(MethodCFG, envelope.get("trace", {}))
 
     # Enumerate paths
-    paths = assemble_inter_paths(cfg, slice_params, source_dirs)
-    if args.max_paths:
-        paths = paths[: args.max_paths]
+    paths = assemble_inter_paths(
+        cfg, slice_params, source_dirs, max_paths=args.max_paths or 0
+    )
 
     if not paths:
         from_line = slice_params.get("fromLine", "?")

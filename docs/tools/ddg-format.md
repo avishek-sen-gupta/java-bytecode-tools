@@ -1,65 +1,59 @@
-# ddg-format — Render DDG Slice as ASCII / DOT / SVG
+# ddg-format — Render a data dependency slice
 
-Renders a data dependency slice produced by [`ddg-slice`](ddg-slice.md) as an ASCII tree, DOT graph, or SVG. SVG output uses method clusters and colored edges (LOCAL=black, PARAM=blue, RETURN=green, HEAP=orange).
+Want to read a [`ddg-slice`](ddg-slice.md) result? `ddg-format` prints it as an ASCII tree from each
+origin down to the seed, or renders DOT/SVG with one cluster per method and coloured edges.
 
-**Invocation:** `uv run --project python ddg-format [options]`
+## Quick use
+
+```bash
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+uv run --project python calltree --callgraph callgraph.json \
+  --from com.example.app.OrderController#handleGet --pattern 'com\.example' \
+  | scripts/bytecode.sh --prefix com.example. test-fixtures/classes ddg-inter-cfg --unbounded \
+  | scripts/bytecode.sh --prefix com.example. test-fixtures/classes ddg-slice \
+      --method '<com.example.app.OrderService: java.lang.String processOrder(int)>' \
+      --local-var result --output slice.json
+uv run --project python ddg-format --ascii --input slice.json
+uv run --project python ddg-format --svg --input slice.json -o slice.svg
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--input <file>` | no | `ddg-slice` JSON (reads stdin if omitted) |
-| `--ascii` | no* | Render as ASCII tree with edge-kind labels |
-| `--svg` | no* | Render as SVG with method clusters and colored edges |
-| `--dot` | no* | Render as raw DOT |
-| `-o <file>` | no | Output file (writes stdout if omitted) |
+| Option | Meaning |
+|---|---|
+| `--ascii` | ASCII tree with edge-kind labels. |
+| `--dot` | Graphviz DOT. |
+| `--svg` | SVG via Graphviz `dot`. |
+| `--input <file>` | `ddg-slice` JSON. Reads stdin if omitted. |
+| `-o`, `--output <file>` | Write here instead of stdout. |
 
-\* Exactly one of `--ascii`, `--svg`, or `--dot` is required.
+Exactly one of `--ascii`, `--dot`, `--svg` is required.
 
-## Input
+## Output
 
-`ddg-slice` output — `{seed, nodes, edges}`.
+`--ascii` on the Quick use slice (the first two of its three trees):
 
-## ASCII Output Example
-
-The tree is rooted at data-origin nodes — nodes with **no incoming edge** in the slice, i.e.
-the deepest definitions/parameters the seed variable transitively depends on — and walks
-**toward** the seed usage site, not the other way around. Edge-kind tags reflect the raw
-`edge_info.kind` string exactly as `ddg-slice` emits it (currently `LOCAL`/`PARAM`/`RETURN`,
-uppercase); the renderer does not normalize case. Below is genuine output from
-`ddg-slice --method '<...OrderController: java.lang.String handleGet(int)>' --local-var id`,
-piped through `ddg-format --ascii`, against the `calltree`→`ddg-inter-cfg`→`ddg-slice` pipeline
-on `test-fixtures`:
-
-```
-[OrderController.handleGet L15] id := @parameter0: int
-└── --PARAM--> [OrderService.processOrder L17] id := @parameter0: int
-    ├── --LOCAL--> [OrderService.processOrder L17] order = interfaceinvoke $stack4.<com.example.app.OrderRepository: java.lang.String findById(int)>(id)
-    └── --PARAM--> [JdbcOrderRepository.findById L7] id := @parameter0: int
-        └── --LOCAL--> [JdbcOrderRepository.findById L10] $stack2 = dynamicinvoke "makeConcatWithConstants" <java.lang.String (int)>(id) <java.lang.invoke.StringConcatFactory: java.lang.invoke.CallSite makeConcatWithConstants(java.lang.invoke.MethodHandles$Lookup,java.lang.String,java.lang.invoke.MethodType,java.lang.String,java.lang.Object[])>("order-")
-            └── --LOCAL--> [JdbcOrderRepository.findById L10] return $stack2
-                └── --RETURN--> [OrderService.processOrder L17] order = interfaceinvoke $stack4.<com.example.app.OrderRepository: java.lang.String findById(int)>(id)
+```text
+[JdbcOrderRepository.findById L8] return null
+└── --RETURN--> [OrderService.processOrder L17] order = interfaceinvoke $stack4.<com.example.app.OrderRepository: java.lang.String findById(int)>(id)
+    └── --LOCAL--> [OrderService.processOrder L21] result = virtualinvoke this.<com.example.app.OrderService: java.lang.String transform(java.lang.String)>(order)
+[OrderService.transform L33] $stack2 = virtualinvoke order.<java.lang.String: java.lang.String toUpperCase()>()
+└── --LOCAL--> [OrderService.transform L33] return $stack2
+    └── --RETURN--> [OrderService.processOrder L21] result = virtualinvoke this.<com.example.app.OrderService: java.lang.String transform(java.lang.String)>(order)
 ```
 
-A slice can have more than one root (one per independent origin the seed depends on) — each
-root and its subtree is printed one after another, not merged into a single tree.
+- Each tree starts at an origin — a node with no incoming edge in the slice — and walks toward
+  the seed. A slice with several origins prints one tree per origin.
+- Each line is `[Class.method Lline] <Jimple statement>`; the arrow label is the edge kind exactly
+  as `ddg-slice` emits it (`LOCAL`, `PARAM`, `RETURN`, …).
+- In SVG/DOT, edges are coloured by kind: `LOCAL` black, `PARAM` blue, `RETURN` green, `HEAP`
+  orange.
 
-## Examples
+## Known limitations
 
-```bash
-# ASCII tree
-uv run --project python ddg-format --ascii --input slice.json
+- **`--svg` needs Graphviz** (`dot` on the `PATH`).
 
-# SVG
-uv run --project python ddg-format --svg --input slice.json -o slice.svg
+## Related tools
 
-# Raw DOT
-uv run --project python ddg-format --dot --input slice.json
-
-# Piped from ddg-slice
-scripts/bytecode.sh --prefix com.example. test-fixtures/classes ddg-slice \
-  --input ddg-artifact.json \
-  --method "<com.example.app.OrderService: java.lang.String processOrder(int)>" \
-  --local-var "orderId" \
-  | uv run --project python ddg-format --ascii
-```
+- [`ddg-slice`](ddg-slice.md) — produces the input.
+- Recipe: [where does this value come from](../recipes.md#where-does-this-value-come-from).

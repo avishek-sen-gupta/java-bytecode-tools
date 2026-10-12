@@ -1,101 +1,59 @@
-# reaching-conditions — Enumerate Branch Conditions to a Sink Line
+# reaching-conditions — Branch conditions on every path to a line
 
-Enumerates every path from a slice's source to sink line and reports the branch
-conditions accumulated on each path. Useful for answering "under what conditions is
-this line reachable?".
+Under what conditions is this line reached? `reaching-conditions` enumerates every path through an
+intraprocedural slice and lists the conditions each path needs: explicit branch outcomes, and the
+implicit "this receiver is not null" behind every dereference.
 
-This is a Python tool, not a Java CLI subcommand — it consumes a `xtrace-slice` artifact
-plus the reaching-conditions IR sidecar (from [`cfg-root --ir-output`](cfg-root.md#the---ir-output-sidecar))
-instead of running against bytecode directly.
+## Quick use
 
-**Invocation:** `uv run --project python reaching-conditions --cfg <file> --ir <file> [options]`
+```bash
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes cfg-root --call-graph callgraph.json \
+  --from com.example.app.OrderService#processOrder --cfg-output forward.json --ir-output ir.json
+uv run --project python xtrace-slice --input forward.json \
+  --from com.example.app.OrderService:17 --to com.example.app.OrderService:23 --output slice.json
+uv run --project python reaching-conditions --cfg slice.json --ir ir.json --output conditions.json
+jq '.[0].conditions[] | {type, polarity, line, source}' conditions.json
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--cfg <file>` | yes | `xtrace-slice` output JSON (must contain `sliceParams`, `trace.blocks`, `trace.edges`) |
-| `--ir <file>` | yes | IR sidecar JSON from [`cfg-root --ir-output`](cfg-root.md#the---ir-output-sidecar) |
-| `--max-paths <n>` | no | Cap on paths explored (default: `0` = unlimited) |
-| `--output <file>` | no | Write JSON to file instead of stdout |
+| Option | Meaning |
+|---|---|
+| `--cfg <file>` | Required. An intraprocedural `xtrace-slice` result (with `sliceParams` from and to lines). |
+| `--ir <file>` | Required. The IR sidecar `cfg-root` writes (see Related tools). |
+| `--max-paths <n>` | Stop after this many paths. Default 0, unlimited. |
+| `--output <file>` | Write JSON here instead of stdout. |
 
-## Input
+## Output
 
-- A `xtrace-slice` artifact with `sliceParams.fromLine`/`sliceParams.toLine` and
-  `trace.blocks`/`trace.edges`
-- The `--ir-output` sidecar from `cfg-root`, keyed by `stmtId`, used to look up IR
-  (Jimple statements, ASTs) for each statement referenced by the slice
+A JSON array with one object per path, each with `path_index` and `conditions`. Each condition
+has:
 
-## Output Schema
+- `type` — `explicit` (an `if` branch; `polarity` `"true"`/`"false"`) or `implicit_null` (a
+  dereference or virtual call that needs a non-null receiver; `polarity` `"not_null"`).
+- `class`, `line` — where the condition sits.
+- `source` / `sourceName` — the variable tested; `jimple` — the condition's statement text.
 
-JSON array, one object per distinct path:
+From the Quick use above, path 0's middle condition — the `if (order == null)` on line 18 taken
+the false way:
 
 ```json
-[
-  {
-    "path_index": 0,
-    "conditions": [
-      {
-        "type": "implicit_null",
-        "jimple": "this.<com.example.app.OrderService: com.example.app.OrderRepository repo>.<com.example.app.OrderRepository: java.lang.String findById(int)>()",
-        "source": "$stack4",
-        "sourceName": "$stack4",
-        "polarity": "not_null",
-        "class": "com.example.app.OrderService",
-        "line": 17
-      },
-      {
-        "type": "explicit",
-        "jimple": "order != ",
-        "source": "order",
-        "sourceName": "order",
-        "polarity": "false",
-        "class": "com.example.app.OrderService",
-        "line": 18
-      }
-    ]
-  }
-]
+{"type": "explicit", "jimple": "order != ", "source": "order", "sourceName": "order",
+ "polarity": "false", "class": "com.example.app.OrderService", "line": 18}
 ```
 
-### Condition types
+## Known limitations
 
-| `type` | `polarity` values | Description |
-|--------|-------------------|-------------|
-| `explicit` | `"true"`, `"false"` | A `JIfStmt` branch; polarity indicates whether the branch was taken |
-| `implicit_null` | `"not_null"` | A field dereference or virtual/interface invoke that implicitly requires the receiver to be non-null |
+- **The `jimple` text is malformed.** A null comparison drops its operand (`order != ` above), and
+  a call's parameter types render as Python dicts (`findById({'name': 'int'})`). Read `type`,
+  `polarity`, `line` and `source`; do not parse `jimple`.
+- **Intraprocedural only.** The slice must start and end in one method (`--from C:N --to C:M`).
+- **Runtime exceptions other than null dereference** (bounds, casts, arithmetic) are not listed
+  as conditions.
 
-Every condition includes `class` (fully-qualified declaring class) and `line` (source
-line number).
+## Related tools
 
-## Examples
-
-```bash
-# Build the whole-program call graph, then a rooted cfg-root run that also emits
-# the IR sidecar
-scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
-scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
-  cfg-root --call-graph callgraph.json \
-  --from com.example.app.OrderService#processOrder \
-  --cfg-output forward.json --ir-output ir.json
-
-# Intraprocedural-slice from processOrder's entry (line 17) to the sink line (23) —
-# --from and --to are the same class
-uv run --project python xtrace-slice \
-  --input forward.json \
-  --from com.example.app.OrderService:17 \
-  --to com.example.app.OrderService:23 \
-  --output slice.json
-
-# Enumerate reaching conditions
-uv run --project python reaching-conditions \
-  --cfg slice.json \
-  --ir ir.json \
-  --output conditions.json
-
-# Count paths
-jq '. | length' conditions.json
-
-# See conditions on path 0
-jq '.[0].conditions' conditions.json
-```
+- [`cfg-root`](cfg-root.md) — writes the [IR sidecar](cfg-root.md#the---ir-output-sidecar);
+  [`xtrace-slice`](xtrace-slice.md) — writes the slice; [`dump`](dump.md) — find line numbers.
+- Recipe: [reaching conditions](../recipes.md#under-what-conditions-is-line-n-reached).

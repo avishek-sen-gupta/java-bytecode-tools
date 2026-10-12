@@ -1,28 +1,89 @@
-# ddg-inter-cfg — Build Interprocedural Data Dependency Graph
+# ddg-inter-cfg — Build the interprocedural data dependency graph
 
-Enriches a `calltree` flat graph with per-method data dependency graphs (DDGs) and CFG edges. Produces the artifact consumed by [`ddg-slice`](ddg-slice.md).
+Which statements feed which, across methods? `ddg-inter-cfg` builds a data dependency graph over
+the methods of a `calltree` and links them through parameters, return values and (with
+`--unbounded`) fields. Its output is what [`ddg-slice`](ddg-slice.md) slices.
 
-**Invocation:** `scripts/bytecode.sh [--prefix <pkg>]... <classpath> ddg-inter-cfg [options]`
+## Quick use
+
+```bash
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+uv run --project python calltree --callgraph callgraph.json \
+  --from com.example.app.OrderService#processOrder --pattern 'com\.example' \
+  | scripts/bytecode.sh --prefix com.example. test-fixtures/classes ddg-inter-cfg --unbounded \
+  > ddg-artifact.json
+jq '.ddg.edges | map(.edge_info.kind) | unique' ddg-artifact.json
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--input <file>` | no | `calltree` JSON (reads stdin if omitted) |
-| `--output <file>` | no | Write artifact JSON to file (writes stdout if omitted) |
-| `--unbounded` | no | Add HEAP edges for field read/write pairs (conservative may-alias), for instance and static fields alike. Without this flag, only LOCAL, PARAM, and RETURN edges are emitted |
+| Option | Meaning |
+|---|---|
+| `--input <file>` | `calltree` JSON. Reads stdin if omitted. |
+| `--output <file>` | Write the artifact here instead of stdout. |
+| `--unbounded` | Also link field writes to field reads (`HEAP` edges, conservative may-alias), instance and static fields alike. |
 
-## Input
+## Output
 
-`calltree` JSON — flat graph with `metadata.root` and `nodes`/`calls` fields. Produced by [`calltree`](calltree.md).
+- `ddg.nodes[]` — one per statement: `id` (`<signature>#sN`, unique across methods), `stmt`
+  (Jimple), `line`, `kind` (`ASSIGN`, `ASSIGN_INVOKE`, `IDENTITY`, `INVOKE`, `RETURN`).
+- `ddg.edges[]` — `from`, `to`, and `edge_info.kind`, one of the [edge kinds](#edge-kinds).
+- `calltree` — the input methods and call edges, re-serialised; `metadata.root` — the entry point.
 
-## Output Schema — ddg-inter-cfg artifact (v2)
+## Known limitations
 
-The shared Jackson `ObjectMapper` used across this project is configured for SNAKE_CASE
-property naming, so all `ddg` fields are snake_case (`stmt_id`, not `stmtId`). Note that
-`calltree.nodes[].class_name`/`method_name` are also snake_case here — this differs from the
-camelCase `class`/`method` fields `calltree` itself emits, because this artifact re-serializes
-the calltree nodes through the same ObjectMapper.
+- **Without `--unbounded` there are no field edges**: a value that passes through a field looks
+  like it comes from nowhere.
+- **`HEAP` edges over-approximate.** Any write of a field links to any read of it, whatever the
+  receiver object.
+- **Call sites match by sub-signature** (name and parameter types, no declaring class), so two
+  callees sharing one match each other's call sites. That looseness is what lets interface
+  dispatch resolve.
+- **Regenerate artifacts after upgrading**; the format is versioned (v2).
+
+## Related tools
+
+- [`calltree`](calltree.md) — produces the input.
+- [`ddg-slice`](ddg-slice.md) — slice it; [`prolog-emit`](prolog-emit.md) — turn it into facts.
+- Recipe: [where does this value come from](../recipes.md#where-does-this-value-come-from).
+
+## Details
+
+### Edge kinds
+
+| Kind | Meaning |
+|---|---|
+| `LOCAL` | Def-use on a Jimple local variable. |
+| `HEAP` | Field write → read (`--unbounded` only). A static field is one location, so its reads link to every in-scope write — usually the declaring class's `<clinit>`, which the call tree includes whenever a static field is touched. |
+| `PARAM` | Argument → parameter across a call, from each definition of the argument that reaches the call (one per branch arm when assigned on several). |
+| `CONST_PARAM` | A constant argument → parameter; carries `value`. |
+| `RETURN` | Callee return value → the caller's use. |
+
+A constant argument has no defining statement, so its `CONST_PARAM` edge starts at the call site
+and carries the literal as Jimple writes it — quotes included for strings, bare for numbers,
+booleans and `null`:
+
+```json
+{
+  "from": "<com.example.app.Caller: java.lang.String entry()>#s2",
+  "to":   "<com.example.app.Service: java.lang.String link(java.lang.String,int)>#s2",
+  "edge_info": { "kind": "CONST_PARAM", "value": "\"PGM0001\"" }
+}
+```
+
+### Edge identity
+
+An interprocedural edge (`PARAM`, `CONST_PARAM`, `RETURN`) is a fact about a `(caller, callee)`
+pair and appears once, even though `calltree` sends one call edge per invoke statement: three
+calls to one callee give three call-site edges, not nine. The `callSiteStmtId` on `calltree`'s
+edges is not used — `buildcg` and the DDG builder number statements independently, so the same
+`#sN` names different statements. `callSiteLine` and `cycle` are not read either.
+
+### Output schema
+
+All `ddg` fields are snake_case (`stmt_id`), including `calltree.nodes[].class_name` /
+`method_name` — unlike `calltree`'s own camelCase output — because the artifact re-serialises
+through the project's snake_case `ObjectMapper`.
 
 ```json
 {
@@ -41,25 +102,10 @@ the calltree nodes through the same ObjectMapper.
         "param_types": [ { "kind": "class", "fqcn": "int" } ]
       }
     ],
-    "edges": [
-      { "from": "<caller-sig>", "to": "<callee-sig>" }
-    ]
+    "edges": [ { "from": "<caller-sig>", "to": "<callee-sig>" } ]
   },
   "ddg": {
     "nodes": [
-      {
-        "id": "<sig>#s0",
-        "method": "<sig>",
-        "stmt_id": "s0",
-        "stmt": "if order != null",
-        "line": 18,
-        "kind": "ASSIGN",
-        "call": {},
-        "left_op": null,
-        "right_op": null,
-        "invoke_expr": null,
-        "return_op": null
-      },
       {
         "id": "<sig>#s5",
         "method": "<sig>",
@@ -75,26 +121,8 @@ the calltree nodes through the same ObjectMapper.
           "base": { "name": "this", "kind": "local", "type": "com.example.app.OrderService" },
           "arg0": { "name": "order", "kind": "local", "type": "java.lang.String" }
         },
-        "invoke_expr": {
-          "kind": "virtual_invoke_expr",
-          "method": "<com.example.app.OrderService: java.lang.String transform(java.lang.String)>",
-          "base": { "name": "this", "kind": "local", "type": "com.example.app.OrderService" },
-          "arg0": { "name": "order", "kind": "local", "type": "java.lang.String" }
-        },
+        "invoke_expr": { "...": "same as right_op for an invoke" },
         "return_op": null
-      },
-      {
-        "id": "<sig>#s1",
-        "method": "<sig>",
-        "stmt_id": "s1",
-        "stmt": "return result",
-        "line": 23,
-        "kind": "RETURN",
-        "call": {},
-        "left_op": null,
-        "right_op": null,
-        "invoke_expr": null,
-        "return_op": { "name": "result", "kind": "local", "type": "java.lang.String" }
       }
     ],
     "edges": [
@@ -102,10 +130,7 @@ the calltree nodes through the same ObjectMapper.
       {
         "from": "<com.example.app.FieldProvenanceService: void update(int)>#s0",
         "to": "<com.example.app.FieldProvenanceService: int read()>#s1",
-        "edge_info": {
-          "kind": "HEAP",
-          "field": "<com.example.app.FieldProvenanceService: int count>"
-        }
+        "edge_info": { "kind": "HEAP", "field": "<com.example.app.FieldProvenanceService: int count>" }
       }
     ]
   },
@@ -113,97 +138,8 @@ the calltree nodes through the same ObjectMapper.
 }
 ```
 
-- `ddg.nodes[].call` — present (possibly `{}`) on every node; populated with
-  `targetMethodSignature` for `ASSIGN_INVOKE`/`INVOKE` statements
-- `ddg.nodes[].left_op` / `right_op` — assignment operands for `ASSIGN`/`ASSIGN_INVOKE` nodes;
-  `null` otherwise
-- `ddg.nodes[].invoke_expr` — the invoke expression for `INVOKE`/`ASSIGN_INVOKE` nodes; `null`
-  otherwise
-- `ddg.nodes[].return_op` — the returned value descriptor for `RETURN` nodes; `null` otherwise
-- `ddg.nodes[].kind` — one of `ASSIGN`, `ASSIGN_INVOKE`, `IDENTITY`, `INVOKE`, `RETURN`
-- `field_types` — top-level map of field signature → type tree, populated as fields are
-  resolved during DDG construction (may be `{}` when no field-typed data flows through the
-  traced slice)
-
-### Edge kinds
-
-| Kind | Description |
-|------|-------------|
-| `LOCAL` | Def-use on a Jimple local variable |
-| `HEAP` | Field read/write via conservative may-alias (requires `--unbounded`). A static field is one storage location, so its reads link to every in-scope write of it, typically the declaring class's `<clinit>`, which the calltree includes whenever a static field is touched |
-| `PARAM` | Argument → parameter across a call boundary, from each definition of the argument that reaches the call site (one per branch arm when the argument is assigned on several) |
-| `CONST_PARAM` | Constant argument → parameter across a call boundary; carries `value` |
-| `RETURN` | Callee return value → caller use site |
-
-A constant argument has no reaching definition — it is written inline at the call site — so a
-`CONST_PARAM` edge runs from the call-site statement itself, not from a statement that defines a
-local, and carries the literal exactly as Jimple writes it:
-
-```json
-{
-  "from": "<com.example.app.Caller: java.lang.String entry()>#s2",
-  "to":   "<com.example.app.Service: java.lang.String link(java.lang.String,int)>#s2",
-  "edge_info": { "kind": "CONST_PARAM", "value": "\"PGM0001\"" }
-}
-```
-
-Quotes are part of `value` for string constants; numeric, boolean and `null` constants appear
-bare (`1300`, `true`, `null`). Emitted for every constant kind `isConstantArg` recognises, so a
-backward slice can recover both a name and a length passed to the same call.
-
-Node IDs are compound keys `"<methodSig>#<stmtId>"` (globally unique across methods).
-
-### Edge identity
-
-An inter-procedural edge — `PARAM`, `CONST_PARAM` or `RETURN` — is a fact about a
-`(caller, callee)` pair, and appears exactly once. `calltree` emits one call edge per invoke
-statement, so the same pair arrives several times; a caller that invokes one callee from three
-statements still yields three call-site edges, not nine.
-
-Call sites are matched by **sub-signature** — method name and parameter types, without the
-declaring class — because `calltree` may name a declared interface method where the DDG records
-the resolved implementation. Two callees that share a sub-signature therefore match each other's
-call sites; that looseness is what makes interface dispatch resolve.
-
-The statement identity `callSiteStmtId` that `calltree` puts on each call edge is **not** used
-here, and cannot be: `buildcg` and the DDG builder number statements independently, so the same
-`#sN` names different statements in the two tools.
-
-`callSiteLine` and `cycle` are likewise not read by these passes. The line of a call site is
-already on the DDG node for that statement, and cyclicity is a property of the call tree rather
-than of a data dependency, so neither reaches an inter-procedural edge.
-
-Existing artifacts on disk must be regenerated after upgrading.
-
-## Examples
-
-```bash
-# Piped from calltree
-uv run --project python calltree \
-  --callgraph callgraph.json \
-  --from com.example.app.OrderService#processOrder \
-  --pattern 'com\.example' \
-  | scripts/bytecode.sh --prefix com.example. test-fixtures/classes ddg-inter-cfg \
-  > ddg-artifact.json
-
-# With heap edges
-uv run --project python calltree \
-  --callgraph callgraph.json \
-  --from com.example.app.OrderService#processOrder \
-  --pattern 'com\.example' \
-  | scripts/bytecode.sh --prefix com.example. test-fixtures/classes ddg-inter-cfg --unbounded \
-  > ddg-artifact.json
-
-# File-based
-scripts/bytecode.sh --prefix com.example. test-fixtures/classes \
-  ddg-inter-cfg --input calltree.json --output ddg-artifact.json
-
-# Inspect
-jq '.metadata' ddg-artifact.json
-jq '.ddg.nodes | length' ddg-artifact.json
-jq '.ddg.edges | map(.edge_info.kind) | unique' ddg-artifact.json
-```
-
-## Notes
-
-- Required by: [`ddg-slice`](ddg-slice.md), [`prolog-emit`](prolog-emit.md)
+- `call` is on every node (`{}` unless it is an invoke, then `targetMethodSignature`).
+- `left_op`/`right_op` are set on `ASSIGN`/`ASSIGN_INVOKE`, `invoke_expr` on invokes,
+  `return_op` on `RETURN`; otherwise `null`.
+- `field_types` maps field signatures to type trees as fields are resolved; `{}` when no
+  field-typed data flows through.

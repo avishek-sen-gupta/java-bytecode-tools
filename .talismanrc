@@ -203,3 +203,7 @@ fileignoreconfig:
     checksum: a2e140dcf86f59274f15f16a4206beffee8051adbf3af80dd07517098c038a1b
   - filename: docs/tools/buildcg.md
     checksum: d09f333f320d7fb417a7a495341303a70e48214cc311af5e2baeaf5eaa72aeb0
+  - filename: docs/tools/symbol-types.md
+    checksum: 626c29a1b545b3022db55b3cc080c974dbfc08c674a3059763f652ebb05090b4
+  - filename: docs/tools/ddg-slice.md
+    checksum: f7b78ccf434a5b4633a2909dbd96fba592ded0fc6a4555c7fc292e2c9fe84800

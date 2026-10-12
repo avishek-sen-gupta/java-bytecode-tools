@@ -66,14 +66,14 @@ second Quick use command, one of the two paths (`findById` returns early in the 
 
 `branchOutcome` (`"True"`/`"False"`) appears only on branch steps.
 
+Paths are distinct: block routes that read as the same source lines are reported once, and
+statements without a source line are not steps.
+
 ## Known limitations
 
-- **Paths multiply through callees.** Every call inlines each path through its callee, so two
-  calls to a callee with 21 paths give 441. Cap the output with `--max-paths`.
-- **Identical paths are reported more than once.** javac splits one source line across several
-  bytecode blocks, and different block routes collapse to the same sequence of lines: on the
-  fixture `ExceptionService.handleException` 12 paths are 4 distinct ones.
-- **Statements with no source line appear as `"line": -1` steps** with empty `source`.
+- **Paths multiply through callees.** Every call inlines each path through its callee, so
+  `ComplexService.entryMethod`'s two calls to `handleException` give 100 paths. Cap the output with
+  `--max-paths`.
 - **Exception paths are not followed** — handlers are entered only by exceptions, which the block
   graph does not carry.
 - **Input must carry `sliceParams` with a `toLine`.** An `xtrace-slice --expand-refs` run without

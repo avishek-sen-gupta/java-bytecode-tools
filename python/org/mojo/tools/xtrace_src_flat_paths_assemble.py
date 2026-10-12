@@ -152,6 +152,22 @@ def _any_stmt(stmt: RawStmt) -> bool:
     return True
 
 
+def _has_source_line(stmt: RawStmt) -> bool:
+    """cfg-root records line -1 for a statement with no source position."""
+    return stmt["line"] > 0
+
+
+def _first_occurrences(paths: Iterator[list[Step]]) -> Iterator[list[Step]]:
+    """Drop a path identical to an earlier one. javac splits one source line across several
+    blocks, so distinct block routes often read as the same sequence of lines."""
+    seen: set[tuple[tuple[tuple[str, str | int], ...], ...]] = set()
+    for path in paths:
+        identity = tuple(tuple(sorted(step.items())) for step in path)
+        if identity not in seen:
+            seen.add(identity)
+            yield path
+
+
 def _has_body(child: MethodCFG) -> bool:
     return bool(child.get("blocks")) and not any(
         child.get(m, False) for m in _LEAF_MARKERS
@@ -203,59 +219,65 @@ def _blocks_with(cfg: MethodCFG, keep: StmtPredicate) -> frozenset[str]:
     )
 
 
-def _stmts_on(
+@dataclass(frozen=True)
+class _Visit:
+    """One statement executed on a path, with the branch outcome when it ends a block that the
+    path leaves through a labelled edge."""
+
+    stmt: RawStmt
+    outcome: str
+
+
+def _visits_on(
     cfg: MethodCFG, block_path: list[str], last_kept: StmtPredicate
-) -> list[RawStmt]:
+) -> list[_Visit]:
     """The statements a block path executes, ending at the last statement of the final block
-    that satisfies last_kept (the sink line, or the call that leads on to it)."""
+    that satisfies last_kept (the sink line, or the call that leads on to it). The outcome
+    belongs to a block's position on this path, not to its statements: one block is left
+    True on one path and False on another."""
     index = {b["id"]: b for b in cfg.get("blocks", [])}
-    head = [s for bid in block_path[:-1] for s in index[bid].get("stmts", [])]
-    final = index[block_path[-1]].get("stmts", [])
-    kept_positions = [i for i, s in enumerate(final) if last_kept(s)]
-    return head + final[: kept_positions[-1] + 1] if kept_positions else head + final
-
-
-def _outcomes(cfg: MethodCFG, block_path: list[str]) -> dict[str, str]:
-    """Branch outcome keyed by the stmtId that ends each block left through a labelled edge."""
     labels = _build_edge_label_index(cfg.get("edges", []))
-    index = {b["id"]: b for b in cfg.get("blocks", [])}
-    return {
-        index[a]["stmts"][-1].get("stmtId", ""): labels[(a, b)]
-        for a, b in zip(block_path, block_path[1:])
-        if (a, b) in labels and index[a].get("stmts")
-    }
+    leaving = [labels.get(pair, "") for pair in zip(block_path, block_path[1:])] + [""]
+    per_block = [
+        [
+            _Visit(stmt, outcome if i == len(stmts) - 1 else "")
+            for i, stmt in enumerate(stmts)
+        ]
+        for stmts, outcome in (
+            (index[bid].get("stmts", []), leaving[n])
+            for n, bid in enumerate(block_path)
+        )
+    ]
+    final = per_block[-1]
+    kept = [i for i, v in enumerate(final) if last_kept(v.stmt)]
+    head = [v for block in per_block[:-1] for v in block]
+    return head + final[: kept[-1] + 1] if kept else head + final
 
 
-def _step(
-    cfg: MethodCFG, stmt: RawStmt, outcomes: dict[str, str], src: _Sources
-) -> Step:
+def _step(cfg: MethodCFG, visit: _Visit, src: _Sources) -> Step:
     cls: str = cfg.get("class", "")
-    outcome = outcomes.get(stmt.get("stmtId", ""), "")
+    line = visit.stmt["line"]
     return {
-        "line": stmt["line"],
+        "line": line,
         "class": cls,
         "source": read_source_line(
-            src.class_file_map.get(cls, Path("")), stmt["line"], src.cache
+            src.class_file_map.get(cls, Path("")), line, src.cache
         ),
-        **({"branchOutcome": outcome} if outcome else {}),
+        **({"branchOutcome": visit.outcome} if visit.outcome else {}),
     }
 
 
 def _walk(
-    cfg: MethodCFG,
-    stmts: list[RawStmt],
-    outcomes: dict[str, str],
-    src: _Sources,
-    stop_id: str,
+    cfg: MethodCFG, visits: list[_Visit], src: _Sources, stop_id: str
 ) -> Iterator[list[Step]]:
     """Every step sequence for these statements: each call other than stop_id expands into
     each whole path through each of its callees, in turn."""
-    if not stmts:
+    if not visits:
         yield []
         return
-    stmt, rest = stmts[0], stmts[1:]
-    here = [_step(cfg, stmt, outcomes, src)]
-    stmt_id = stmt.get("stmtId", "")
+    visit, rest = visits[0], visits[1:]
+    here = [_step(cfg, visit, src)] if _has_source_line(visit.stmt) else []
+    stmt_id = visit.stmt.get("stmtId", "")
     callees = [] if stmt_id == stop_id else _callees_at(cfg, stmt_id)
     inlined = (
         (path for callee in callees for path in _whole_paths(callee, src))
@@ -263,7 +285,7 @@ def _walk(
         else iter([[]])
     )
     for inner in inlined:
-        for tail in _walk(cfg, rest, outcomes, src, stop_id):
+        for tail in _walk(cfg, rest, src, stop_id):
             yield here + inner + tail
 
 
@@ -274,8 +296,7 @@ def _whole_paths(cfg: MethodCFG, src: _Sources) -> Iterator[list[Step]]:
     ):
         yield from _walk(
             cfg,
-            _stmts_on(cfg, block_path, _any_stmt),
-            _outcomes(cfg, block_path),
+            _visits_on(cfg, block_path, _any_stmt),
             src,
             "",
         )
@@ -303,17 +324,13 @@ def _paths_to_sink(
     if _owns(cfg, sink):
         at_sink = _on_line(sink.line)
         for bp in block_paths_between(edges, start_ids, _blocks_with(cfg, at_sink)):
-            yield from _walk(
-                cfg, _stmts_on(cfg, bp, at_sink), _outcomes(cfg, bp), src, ""
-            )
+            yield from _walk(cfg, _visits_on(cfg, bp, at_sink), src, "")
     onward = [c for c in cfg.get("children", []) if _has_body(c) and _reaches(c, sink)]
     for callee in onward:
         call_id = callee.get("callSiteStmtId", "")
         at_call = _is_stmt(call_id)
         for bp in block_paths_between(edges, start_ids, _blocks_with(cfg, at_call)):
-            for prefix in _walk(
-                cfg, _stmts_on(cfg, bp, at_call), _outcomes(cfg, bp), src, call_id
-            ):
+            for prefix in _walk(cfg, _visits_on(cfg, bp, at_call), src, call_id):
                 for rest in _paths_to_sink(callee, _entry_ids(callee), sink, src):
                     yield prefix + rest
 
@@ -352,5 +369,7 @@ def assemble_inter_paths(
     from_line = int(slice_params.get("fromLine", 0))
     src = _Sources(class_file_map=build_class_file_map(source_dirs), cache={})
     start_ids = _blocks_with(cfg, _on_line(from_line))
-    paths = (_collapse_repeats(p) for p in _paths_to_sink(cfg, start_ids, sink, src))
+    paths = _first_occurrences(
+        _collapse_repeats(p) for p in _paths_to_sink(cfg, start_ids, sink, src)
+    )
     return list(islice(paths, max_paths) if max_paths > 0 else paths)

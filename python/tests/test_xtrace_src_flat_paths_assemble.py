@@ -339,3 +339,56 @@ class TestAssembleInterPaths:
             cfg, {"fromClass": SVC, "fromLine": 10, "toClass": REPO, "toLine": 101}, ()
         )
         assert cfg == original
+
+
+class TestAssembleInterPathsDistinct:
+    def _diamond(self) -> dict:
+        """Two block routes from line 10 to line 12 that both read as line 11: javac splits one
+        source line across blocks, so the routes differ only in bytecode."""
+        b0 = _block(SVC_SIG, _stmt(SVC_SIG, 0, 10))
+        b1 = _block(SVC_SIG, _stmt(SVC_SIG, 1, 11))
+        b2 = _block(SVC_SIG, _stmt(SVC_SIG, 2, 11))
+        b3 = _block(SVC_SIG, _stmt(SVC_SIG, 3, 12))
+        return {
+            "class": SVC,
+            "blocks": [b0, b1, b2, b3],
+            "edges": [_edge(b0, b1), _edge(b0, b2), _edge(b1, b3), _edge(b2, b3)],
+            "children": [],
+        }
+
+    def test_routes_that_read_the_same_are_one_path(self):
+        params = {"fromClass": SVC, "fromLine": 10, "toClass": SVC, "toLine": 12}
+        assert _render(assemble_inter_paths(self._diamond(), params, ())) == [
+            "Svc:10 Svc:11 Svc:12"
+        ]
+
+    def test_max_paths_counts_distinct_paths(self):
+        """A duplicate does not use up the cap: the second distinct path still arrives."""
+        cfg = self._diamond()
+        b4 = _block(SVC_SIG, _stmt(SVC_SIG, 4, 13))
+        cfg["blocks"] = [*cfg["blocks"], b4]
+        cfg["edges"] = [
+            *cfg["edges"],
+            _edge(cfg["blocks"][0], b4),
+            _edge(b4, cfg["blocks"][3]),
+        ]
+        params = {"fromClass": SVC, "fromLine": 10, "toClass": SVC, "toLine": 12}
+        assert sorted(_render(assemble_inter_paths(cfg, params, (), max_paths=2))) == [
+            "Svc:10 Svc:11 Svc:12",
+            "Svc:10 Svc:13 Svc:12",
+        ]
+
+    def test_statements_without_a_source_line_are_not_steps(self):
+        """cfg-root records line -1 for a statement with no source position."""
+        b0 = _block(
+            SVC_SIG, _stmt(SVC_SIG, 0, 10), _stmt(SVC_SIG, 1, -1), _stmt(SVC_SIG, 2, 10)
+        )
+        b1 = _block(SVC_SIG, _stmt(SVC_SIG, 3, 11))
+        cfg = {
+            "class": SVC,
+            "blocks": [b0, b1],
+            "edges": [_edge(b0, b1)],
+            "children": [],
+        }
+        params = {"fromClass": SVC, "fromLine": 10, "toClass": SVC, "toLine": 11}
+        assert _render(assemble_inter_paths(cfg, params, ())) == ["Svc:10 Svc:11"]

@@ -150,11 +150,22 @@ class TestFtracePathsCLI:
         assert len(output["paths"]) == 3
 
     def test_max_paths_without_flag_returns_all(self, tmp_path: Path):
+        """All eight paths, told apart by the outcome taken at each of the three branches.
+        Counting alone passed while every path carried the same outcomes."""
         envelope = self._branching_envelope(tmp_path)
         result = self._run(["--source-dir", str(tmp_path)], envelope)
         assert result.returncode == 0, result.stderr
         output = json.loads(result.stdout)
-        assert len(output["paths"]) == 8
+        outcomes = sorted(
+            tuple(s.get("branchOutcome", "") for s in p["steps"] if s["line"] < 13)
+            for p in output["paths"]
+        )
+        assert outcomes == sorted(
+            (a, b, c)
+            for a in ("True", "False")
+            for b in ("True", "False")
+            for c in ("True", "False")
+        )
 
     def test_max_paths_larger_than_total_returns_all(self, tmp_path: Path):
         envelope = self._branching_envelope(tmp_path)

@@ -72,4 +72,23 @@ else
     fail "a callee branch outcome agrees with the arm the path takes" "got ${OUTCOMES:-<no output>}"
 fi
 
+# --- every reported path is distinct, and has a source line --------------------------------------
+EXC=com.example.app.ExceptionService
+EXC_END=$(jq -r '.methods[] | select(.method == "handleException") | .lineEnd' "$OUT/dump-exc.json")
+run_cfg_root "$OUT/fp-exc-forward.json" --from "$EXC#handleException" 2>/dev/null
+$UV xtrace-slice --expand-refs --input "$OUT/fp-exc-forward.json" --from "$EXC:$EXCEPTION_LINE" --to "$EXC:$EXC_END" \
+    | $UV xtrace-src-flat-paths --source-dir "$FIXTURE/src" > "$OUT/fp-exc.json" 2>/dev/null || true
+COUNTS=$(jq -c '[(.paths | length), ([.paths[].steps] | unique | length)]' "$OUT/fp-exc.json" 2>/dev/null)
+if [ -n "$COUNTS" ] && [ "$(jq '.[0] == .[1] and .[0] > 0' <<< "$COUNTS")" = "true" ]; then
+    pass "handleException: every path reported is distinct ($COUNTS)"
+else
+    fail "handleException: every path reported is distinct" "[paths, distinct] = ${COUNTS:-<no output>}"
+fi
+NOLINE=$(jq '[.paths[].steps[] | select(.line < 1)] | length' "$OUT/fp-exc.json" 2>/dev/null)
+if [ "$NOLINE" = "0" ]; then
+    pass "no step lacks a source line"
+else
+    fail "no step lacks a source line" "${NOLINE:-<no output>} steps with line < 1"
+fi
+
 report

@@ -1,30 +1,48 @@
-# ast-emit — Extract AST Facts from Java Source
+# ast-emit — AST facts for the classes a call tree touches
 
-Extracts AST facts from Java source files for the methods in a `calltree` flat graph. Used as input to [`prolog-emit`](prolog-emit.md).
+Need the syntax trees behind a call tree — fields, methods, parameters, locals? `ast-emit` parses the
+source of every class in a [`calltree`](calltree.md) (and the types they reference) with
+tree-sitter, for [`prolog-emit`](prolog-emit.md) to turn into facts.
 
-**Invocation:** `uv run --project python ast-emit [options]`
+## Quick use
+
+```bash
+scripts/bytecode.sh --prefix com.example. test-fixtures/classes buildcg --output callgraph.json
+uv run --project python calltree --callgraph callgraph.json \
+  --from com.example.app.OrderService#processOrder --pattern 'com\.example' --output calltree.json
+uv run --project python ast-emit --source-dir test-fixtures/src --calltree calltree.json --output ast.json
+jq '.classes[] | {class_name, methods: [.declarations.methods[].name]}' ast.json
+```
 
 ## Options
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--calltree <file>` | yes | `calltree` flat graph JSON (`{nodes, calls}`) |
-| `--source-root <dir>` | no* | Walk DIR and auto-discover `src/main/java` source roots (repeatable) |
-| `--source-dir <dir>` | no* | Explicit Java source root (repeatable; multi-module projects) |
-| `--output <file>` | no | Write AST JSON to file (writes stdout if omitted) |
+| Option | Meaning |
+|---|---|
+| `--calltree <file>` | Required. A `calltree` flat graph (`{nodes, calls}`). |
+| `--source-dir <dir>` | A Java source root. Repeatable, for multi-module projects. |
+| `--source-root <dir>` | Walk this directory for `src/main/java` roots. Repeatable. |
+| `--output <file>` | Write JSON here instead of stdout. |
 
-\* At least one of `--source-root` or `--source-dir` is required.
+At least one of `--source-root` and `--source-dir` is required.
 
-## Input
+## Output
 
-- `calltree` flat graph JSON — `{nodes, calls}` from [`calltree`](calltree.md) or an expanded trace
-- Java source files
+- `classes[]` — a list, one per class: `class_name`, `source_file`, `scoped_by_calltree` (`true`
+  for classes in the call tree, `false` for ones pulled in through type references).
+- `classes[].declarations` — `fields`, `methods` (with `params`, line range, return type) and
+  `local_vars`, per class.
+- `classes[].nodes` — a flat list of tree-sitter nodes linked by `parent`/`children` ids.
+- `metadata` — `calltree_classes`, `transitive_classes`, `total_classes`.
 
-## Output Schema
+## Related tools
 
-`classes` is a LIST, not a dict keyed by FQCN — there is no `methods` grouping. Each class
-object carries a flat tree-sitter `nodes` list (with `parent`/`children` links) plus separate
-`declarations`/`imports` arrays, and a top-level `metadata` object describes the run.
+- [`calltree`](calltree.md) — produces the input.
+- [`prolog-emit`](prolog-emit.md) — consumes the output.
+- Recipe: [query the program with Prolog](../recipes.md#query-the-program-with-prolog).
+
+## Details
+
+### Output schema
 
 ```json
 {
@@ -34,29 +52,11 @@ object carries a flat tree-sitter `nodes` list (with `parent`/`children` links) 
       "source_file": "/abs/path/test-fixtures/src/com/example/app/OrderService.java",
       "scoped_by_calltree": true,
       "nodes": [
-        {
-          "id": "n0",
-          "kind": "package",
-          "parent": null,
-          "start_line": 1,
-          "end_line": 1,
-          "text": null,
-          "children": []
-        },
-        {
-          "id": "n3",
-          "kind": "field_declaration",
-          "parent": "n2",
-          "start_line": 9,
-          "end_line": 9,
-          "text": null,
-          "children": []
-        }
+        { "id": "n0", "kind": "package", "parent": null, "start_line": 1, "end_line": 1, "text": null, "children": [] },
+        { "id": "n3", "kind": "field_declaration", "parent": "n2", "start_line": 9, "end_line": 9, "text": null, "children": [] }
       ],
       "declarations": {
-        "fields": [
-          { "name": "repo", "type": "OrderRepository", "line": 9 }
-        ],
+        "fields": [ { "name": "repo", "type": "OrderRepository", "line": 9 } ],
         "methods": [
           {
             "name": "processOrder",
@@ -82,34 +82,4 @@ object carries a flat tree-sitter `nodes` list (with `parent`/`children` links) 
 }
 ```
 
-- `classes[]` — one entry per class reached, both seed classes from the `calltree` and any
-  classes pulled in transitively via type references
-- `classes[].scoped_by_calltree` — `true` for classes that were seed nodes in the input
-  `calltree`; `false` for classes pulled in only via transitive type-reference resolution
-- `classes[].nodes` — flat list of tree-sitter parse tree nodes; `parent`/`children` hold node
-  `id` references, not nested objects
-- `classes[].declarations` — `fields`/`methods`/`local_vars` extracted per class (not nested
-  under each method)
-- `metadata.calltree_classes` / `transitive_classes` / `total_classes` — counts of seed vs.
-  transitively-discovered vs. all classes in the output
-
-## Examples
-
-```bash
-# Auto-discover source roots
-uv run --project python ast-emit \
-  --source-root /path/to/project \
-  --calltree expanded.json \
-  --output ast.json
-
-# Explicit source directories (multi-module)
-uv run --project python ast-emit \
-  --source-dir src/main/java \
-  --source-dir module-b/src/main/java \
-  --calltree expanded.json \
-  --output ast.json
-```
-
-## Notes
-
-- Required by: [`prolog-emit`](prolog-emit.md)
+There is no per-method grouping: declarations are per class, and `nodes` is flat.

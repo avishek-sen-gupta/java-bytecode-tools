@@ -209,3 +209,7 @@ fileignoreconfig:
     checksum: f7b78ccf434a5b4633a2909dbd96fba592ded0fc6a4555c7fc292e2c9fe84800
   - filename: docs/tools/logging-agent.md
     checksum: e3514357dbc03ad852b38b7a26c985950a1c0f20660dd7debc9585006fcffbf4
+  - filename: docs/tools/prolog-runner.md
+    checksum: 56c1f517a3e182b6ade0e83f0abe3660400b8f0d9b98dc226bed9837a7e7d777
+  - filename: docs/tools/prolog-emit.md
+    checksum: 74b76a242c1d17f5b4e227d9cc5a8a31ebd5e54d952c66dbbf2e0d56a4460a44

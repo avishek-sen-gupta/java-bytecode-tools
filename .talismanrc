@@ -215,3 +215,5 @@ fileignoreconfig:
     checksum: 74b76a242c1d17f5b4e227d9cc5a8a31ebd5e54d952c66dbbf2e0d56a4460a44
   - filename: test-fixtures/tests/test_xtrace_src_flat_paths.sh
     checksum: 8133b978101c2e02090fd919f9dd66eb4c63a4a02f68776cdf5caafb0ea89280
+  - filename: docs/superpowers/plans/2026-10-17-logging-agent-trace-integrity.md
+    checksum: cb7b9bc010dc72d4051e76fd014e622723f0aaac483521a8e3876e83b424eca5

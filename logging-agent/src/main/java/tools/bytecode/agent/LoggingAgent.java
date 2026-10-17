@@ -789,8 +789,8 @@ public class LoggingAgent {
         guarded(() -> {
             boolean taken = opcode.equals("IF_ACMPEQ") ? (lhs == rhs) : (lhs != rhs);
             int d = DEPTH.get();
-            String lhsStr = lhs == null ? "null" : lhs.getClass().getSimpleName() + "@" + System.identityHashCode(lhs) + "=" + safeToString(lhs);
-            String rhsStr = rhs == null ? "null" : rhs.getClass().getSimpleName() + "@" + System.identityHashCode(rhs) + "=" + safeToString(rhs);
+            String lhsStr = refOperand(lhs);
+            String rhsStr = refOperand(rhs);
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_BRANCH, location, line).num(F_SITE, site).str(F_OP, opcode).str("lhs_ref", lhsStr).str("rhs_ref", rhsStr).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
             } else if (isBranchEnabled()) {
@@ -801,14 +801,21 @@ public class LoggingAgent {
         });
     }
 
-    private static String safeToString(Object o) {
+    private static String refOperand(Object o) {
         if (o == null) return "null";
-        try {
-            String s = o.toString();
-            return s.length() > 80 ? s.substring(0, 80) + "..." : s;
-        } catch (Throwable t) {
-            return "<toString threw " + t.getClass().getSimpleName() + ">";
-        }
+        String identity = o.getClass().getSimpleName() + "@" + System.identityHashCode(o);
+        String value = valueWithoutApplicationCode(o);
+        return value.isEmpty() ? identity : identity + "=" + value;
+    }
+
+    /** An application toString() can query, mutate or throw, so only JDK value types are rendered. */
+    private static String valueWithoutApplicationCode(Object o) {
+        if (o instanceof String s) return s.length() > 80 ? s.substring(0, 80) + "..." : s;
+        if (o instanceof Number n && n.getClass().getName().startsWith("java.")) return n.toString();
+        if (o instanceof Character || o instanceof Boolean) return o.toString();
+        if (o instanceof Enum<?> e) return e.name();
+        if (o instanceof Class<?> c) return c.getName();
+        return "";
     }
 
     /** Mode 3c: two-int comparison jump (IF_ICMPEQ, IF_ICMPNE, etc.). */

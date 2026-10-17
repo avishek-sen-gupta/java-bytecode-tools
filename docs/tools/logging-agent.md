@@ -141,6 +141,10 @@ Every event carries `tid`; every event except `class` and `thread` also carries 
   `targetLine` is where a taken jump goes (`0` for a synthetic target; for a switch, the default
   label's line) — a static property of the instruction, so `taken: false` means fell through,
   whatever javac's polarity. JSON only.
+- **`lhs_ref`/`rhs_ref`** on an `IF_ACMPEQ`/`IF_ACMPNE` branch are `SimpleName@identityHash`,
+  followed by `=value` only for a `String` (first 80 characters), a JDK number, `Character`,
+  `Boolean`, an enum constant's `name()` or a `Class`'s name. The agent never calls an
+  application object's `toString()`, which could query, mutate or throw.
 - **`sql`** is a legacy name: it carries the first `String` argument of any `method_patterns`
   match, not necessarily SQL.
 - `stk` (with `stack`) is an array of up to 12 frame strings.

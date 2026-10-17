@@ -34,7 +34,7 @@ uv run --project python merge-beans --jsf jsf-beans.json --spring spring-beans.j
 | `--beans <file>` | Required. The bean registry from [`bean-registry`](../j2ee-pipeline.md#bean-registry--the-short-path) or `merge-beans`; `-` for stdin. |
 | `--call-graph <file>` | Required. A whole-program call graph from [`buildcg`](buildcg.md). |
 | `--jsp-dir <dir>` | Required. The directory of pages. |
-| `--classpath <paths>` | Required. `:`-separated JARs and class directories — the classpath given to `buildcg`. Bean classes are reflected against it. No glob expansion: expand `WEB-INF/lib/*` yourself. |
+| `--classpath <paths>` | Required. `:`-separated JARs and class directories — the classpath given to `buildcg`. Bean classes are reflected against it without running their code: no static initialisers, no application `BeanInfo` classes. No glob expansion: expand `WEB-INF/lib/*` yourself. |
 | `--pattern <regex>` | Expand only Java methods matching this regex. Default `.`, everything. |
 | `--jsp-filter <path>` | Analyse only this page, relative to `--jsp-dir`. |
 | `--recurse` | With `--jsp-filter`, follow `<jsp:include>` transitively. |

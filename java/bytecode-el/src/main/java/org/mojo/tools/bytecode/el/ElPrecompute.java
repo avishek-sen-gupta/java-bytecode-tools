@@ -93,7 +93,7 @@ public class ElPrecompute implements Runnable {
         try {
           beanClasses.put(
               beanName,
-              RescuingType.of(ReflectedType.of(Class.forName(fqcn, true, beanLoader)), fromFile));
+              RescuingType.of(ReflectedType.of(Class.forName(fqcn, false, beanLoader)), fromFile));
           reflected++;
         } catch (ClassNotFoundException | LinkageError ex) {
           // The load failed. Its own class file may still be readable -- a supertype absent from

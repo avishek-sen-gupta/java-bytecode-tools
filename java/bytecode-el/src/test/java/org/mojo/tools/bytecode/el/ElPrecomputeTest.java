@@ -148,4 +148,69 @@ class ElPrecomputeTest {
     Path nested = tmp.resolve("a/b/el.json");
     assertEquals(tmp.resolve("a/b"), ElPrecompute.outputParent(nested));
   }
+
+  public static class InitialisingBean {
+    static {
+      System.setProperty("el.test.static.initialiser.ran", "true");
+    }
+
+    public String getName() {
+      return "";
+    }
+  }
+
+  public static class GuardedBean {
+    public String getLabel() {
+      return "";
+    }
+  }
+
+  public static class GuardedBeanBeanInfo extends java.beans.SimpleBeanInfo {
+    public GuardedBeanBeanInfo() {
+      System.setProperty("el.test.bean.info.ran", "true");
+      throw new IllegalStateException("application BeanInfo ran");
+    }
+  }
+
+  @Test
+  void resolving_beans_runs_none_of_their_code(@TempDir Path tmp) throws Exception {
+    String registry =
+        """
+        {"beans":{
+          "initBean":{"fqcn":"%s","scope":"request","framework":"jsf","wiring":{},
+                      "metadata":{"entry_points":[]}},
+          "guardedBean":{"fqcn":"%s","scope":"request","framework":"jsf","wiring":{},
+                         "metadata":{"entry_points":[]}}}}
+        """
+            .formatted(InitialisingBean.class.getName(), GuardedBean.class.getName());
+    Path regFile = tmp.resolve("beans.json");
+    Files.writeString(regFile, registry);
+    Path views = tmp.resolve("views");
+    Files.createDirectories(views);
+    Files.writeString(
+        views.resolve("Page.xhtml"),
+        "<h:outputText value=\"#{initBean.name}\" /><h:outputText value=\"#{guardedBean.label}\""
+            + " />");
+    Path out = tmp.resolve("el.json");
+
+    new CommandLine(new ElPrecompute())
+        .execute(
+            "--bean-registry", regFile.toString(),
+            "--jsps", views.toString(),
+            "--output", out.toString());
+
+    JsonNode root = MAPPER.readTree(out.toFile());
+    assertNull(System.getProperty("el.test.static.initialiser.ran"));
+    assertNull(System.getProperty("el.test.bean.info.ran"));
+    assertEquals(2, root.get("metadata").get("beans_reflected").asInt());
+    assertEquals(
+        InitialisingBean.class.getName() + ".getName", terminalOf(root, "#{initBean.name}"));
+    assertEquals(
+        GuardedBean.class.getName() + ".getLabel", terminalOf(root, "#{guardedBean.label}"));
+  }
+
+  private static String terminalOf(JsonNode root, String expression) {
+    JsonNode terminal = root.get("resolutions").get(expression).get("terminal");
+    return terminal.get("declaring_class").asText() + "." + terminal.get("method_name").asText();
+  }
 }

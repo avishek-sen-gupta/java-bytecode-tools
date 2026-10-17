@@ -49,7 +49,9 @@ public final class ReflectedType implements TypeModel {
 
   private Method readMethodOf(String name) {
     try {
-      for (PropertyDescriptor pd : Introspector.getBeanInfo(type).getPropertyDescriptors()) {
+      for (PropertyDescriptor pd :
+          Introspector.getBeanInfo(type, Introspector.IGNORE_ALL_BEANINFO)
+              .getPropertyDescriptors()) {
         if (pd.getName().equals(name) && pd.getReadMethod() != null) {
           return pd.getReadMethod();
         }

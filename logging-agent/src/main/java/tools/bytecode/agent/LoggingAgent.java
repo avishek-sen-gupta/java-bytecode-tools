@@ -119,7 +119,7 @@ import org.objectweb.asm.tree.TableSwitchInsnNode;
  *   [J] {"t":"class","tid":1,"cls":"com.example.MyClass","file":"MyClass.java"}
  *   Human-readable: [Class] com.example.MyClass MyClass.java T=1
  *
- * Thread event (emitted once per thread, immediately before that thread's first event; the
+ * Thread event (emitted once per thread, before that thread's first event; the
  * only event without a source location, it names the thread that "tid" identifies):
  *   [J] {"t":"thread","tid":1,"name":"main"}
  *
@@ -176,7 +176,7 @@ import org.objectweb.asm.tree.TableSwitchInsnNode;
  *
  *   [J] {"t":"hook","tid":1,"cls":"...","m":"...","l":88,"depth":2,
  *        "target":"com/example/B.foo","h":{"rows":"3","sql":"SELECT ..."}}
- *   Human-readable: [Hook] com.example.C::doWork:88 target=com/example/B.foo rows=3 sql=SELECT ...
+ *   Human-readable: [Hook] com.example.C::doWork:88 target=com/example/B.foo rows=3 sql=SELECT ... T=1
  *
  * The hook class is loaded during premain and is therefore never itself
  * instrumented; the same applies to its transitive dependencies, so keep its

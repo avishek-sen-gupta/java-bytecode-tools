@@ -59,7 +59,90 @@ A `trace-project` output. Each body item and each loop decision's `passes` — t
 The projected stream, with `signature` added to every invocation node and each decision's `passes` replaced by `runs`, `degraded` and `distinctPasses`:
 
 ```json
-{"n": "inv", "id": 42, "depth": 3, "method": {"cls": "demo.Demo", "method": "run", "desc": "(I)V"}, "file": "Demo.java", "exitKind": "normal", "signature": "0f5a2c9e17b3d004", "body": ["…"], "decisions": [{"kind": "loop:for", "line": 7, "taken": ["header", "body"], "iterations": 100, "degraded": false, "distinctPasses": 3, "items": [2, 3, 4, 7, 8, 9], "runs": [{"first": 1, "last": 37, "signature": "8752ac36638ce77a", "items": [2, 3, 4], "decisions": ["…"]}, {"first": 38, "last": 38, "signature": "ea9dc7b57d8b227a", "items": [187, 188, 189], "decisions": ["…"]}, {"first": 39, "last": 100, "signature": "8752ac36638ce77a", "items": [192, 193, 194], "decisions": ["…"]}], "children": ["…folded decisions…"]}], "sourceMissing": false}
+{
+  "n": "inv",
+  "id": 42,
+  "depth": 3,
+  "tid": 1,
+  "method": {
+    "cls": "demo.Demo",
+    "method": "run",
+    "desc": "(I)V"
+  },
+  "file": "Demo.java",
+  "exitKind": "normal",
+  "exception": "",
+  "signature": "0f5a2c9e17b3d004",
+  "body": [
+    "…"
+  ],
+  "decisions": [
+    {
+      "kind": "loop:for",
+      "line": 7,
+      "taken": [
+        "header",
+        "body"
+      ],
+      "iterations": 100,
+      "degraded": false,
+      "distinctPasses": 3,
+      "items": [
+        2,
+        3,
+        4,
+        7,
+        8,
+        9
+      ],
+      "runs": [
+        {
+          "first": 1,
+          "last": 37,
+          "signature": "8752ac36638ce77a",
+          "items": [
+            2,
+            3,
+            4
+          ],
+          "decisions": [
+            "…"
+          ]
+        },
+        {
+          "first": 38,
+          "last": 38,
+          "signature": "ea9dc7b57d8b227a",
+          "items": [
+            187,
+            188,
+            189
+          ],
+          "decisions": [
+            "…"
+          ]
+        },
+        {
+          "first": 39,
+          "last": 100,
+          "signature": "8752ac36638ce77a",
+          "items": [
+            192,
+            193,
+            194
+          ],
+          "decisions": [
+            "…"
+          ]
+        }
+      ],
+      "children": [
+        "…folded decisions…"
+      ]
+    }
+  ],
+  "sourceMissing": false
+}
 ```
 
 - `signature` — a 16-hex-character digest of the invocation's whole execution shape.

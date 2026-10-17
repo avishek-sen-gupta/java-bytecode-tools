@@ -67,7 +67,50 @@ them.
 The same stream, with two fields added to every invocation node:
 
 ```json
-{"n": "inv", "id": 42, "depth": 3, "method": {"cls": "demo.Demo", "method": "run", "desc": "(I)V"}, "file": "Demo.java", "exitKind": "normal", "body": ["…unchanged…"], "sourceMissing": false, "decisions": [{"kind": "loop:for", "line": 7, "text": "i < limit", "ran": true, "taken": ["then", "skip"], "evaluations": 101, "iterations": 100, "children": [], "passes": [{"decisions": ["…"], "items": [3, 4]}]}]}
+{
+  "n": "inv",
+  "id": 42,
+  "depth": 3,
+  "tid": 1,
+  "method": {
+    "cls": "demo.Demo",
+    "method": "run",
+    "desc": "(I)V"
+  },
+  "file": "Demo.java",
+  "exitKind": "normal",
+  "exception": "",
+  "body": [
+    "…unchanged…"
+  ],
+  "sourceMissing": false,
+  "decisions": [
+    {
+      "kind": "loop:for",
+      "line": 7,
+      "text": "i < limit",
+      "ran": true,
+      "taken": [
+        "then",
+        "skip"
+      ],
+      "evaluations": 101,
+      "iterations": 100,
+      "children": [],
+      "passes": [
+        {
+          "decisions": [
+            "…"
+          ],
+          "items": [
+            3,
+            4
+          ]
+        }
+      ]
+    }
+  ]
+}
 ```
 
 The record shape changed (node lines, not nested trees), but the semantics are unchanged.

@@ -66,7 +66,7 @@ Always add `-Xbootclasspath/a:<agent jar>`: it is harmless, and required wheneve
 | `output` + `json` | file | `{"t":"branch",...}` — bare NDJSON, `jq` reads it directly |
 
 Event types (`t`): `thread`, `class`, `enter`, `exit`, `trace`, `call`, `branch`, `sql`, `throw`, `hook`.
-Every event carries `tid` and `depth`. The fields are under [Event reference](#event-reference).
+Every event carries `tid`; every event except `class` and `thread` also carries `depth`. The fields are under [Event reference](#event-reference).
 
 ## Known limitations
 
@@ -82,6 +82,12 @@ Every event carries `tid` and `depth`. The fields are under [Event reference](#e
   `java.sql.Connection`.
 - **A call probe sees the declared owner.** A method inherited from an uninstrumented class looks
   instrumented; exclude that owner explicitly.
+- **Lines before `super(...)` or `this(...)` in a constructor belong to the caller's frame.** An
+  exception thrown while evaluating the `super(...)` arguments produces neither an enter nor an
+  exit for that constructor.
+- **A `StackOverflowError` (or other `Error`) raised inside the agent's own exit or unwind probe**
+  can leave an enter without its exit, or produce a second exit for the same frame. Every later exit
+  on that thread then closes the wrong frame, as when tracing runaway recursion.
 - **Branch events are not joined to the static CFG** — nothing downstream links them to
   `cfg-root`'s `T`/`F` edges.
 
@@ -113,7 +119,7 @@ Every event carries `tid` and `depth`. The fields are under [Event reference](#e
 [J] {"t":"throw","tid":1,"cls":"com.example.MyClass","m":"myMethod","l":123,"desc":"(I)Ljava/lang/String;","depth":1}
 ```
 
-- **`thread`** is emitted once per thread, immediately before that thread's first event, naming
+- **`thread`** is emitted once per thread, before that thread's first event, naming
   the thread `tid` identifies. It has no `depth`. Text mode has no such line.
 - **`tid`** is `Thread.threadId()`, unique for the JVM's lifetime and never reused.
 - **`class`** is emitted once per instrumented class at transform time, naming its source file.

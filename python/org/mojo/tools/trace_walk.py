@@ -106,6 +106,12 @@ def _outcome_of(raw: dict) -> Outcome:
     return Outcome(raw["outcome"])
 
 
+def _tid_of(raw: dict) -> int:
+    if raw.get("t", "") not in _BY_VALUE:
+        return 0
+    return raw["tid"]
+
+
 def _event_of(raw: dict) -> Event:
     return Event(
         kind=_BY_VALUE.get(raw.get("t", ""), EventKind.OTHER),
@@ -124,7 +130,7 @@ def _event_of(raw: dict) -> Event:
         target_name=raw.get("target", ""),
         outcome=_outcome_of(raw),
         exception=raw.get("exc", ""),
-        tid=raw["tid"],
+        tid=_tid_of(raw),
         name=raw.get("name", ""),
     )
 

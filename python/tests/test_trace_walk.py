@@ -137,9 +137,18 @@ class TestReadEvents:
 
     def test_unknown_event_types_become_other_rather_than_failing(self):
         (event,) = read_events(
-            _ndjson({"t": "unheard-of", "tid": 1, "cls": "com.example.C", "m": "work"})
+            _ndjson({"t": "unheard-of", "cls": "com.example.C", "m": "work"})
         )
         assert event.kind == EventKind.OTHER
+
+    def test_a_foreign_json_line_between_agent_events_becomes_other(self):
+        lines = _ndjson(_enter(), {"level": "INFO", "msg": "x"}, _exit())
+        events = tuple(read_events(lines))
+        assert tuple((e.kind, e.tid) for e in events) == (
+            (EventKind.ENTER, 1),
+            (EventKind.OTHER, 0),
+            (EventKind.EXIT, 1),
+        )
 
     def test_blank_lines_and_stderr_framing_are_skipped(self):
         lines = ["", "[LoggingAgent] loaded", "   ", json.dumps(_enter())]

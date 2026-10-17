@@ -1498,3 +1498,49 @@ def test_render_markdown_heads_each_thread_when_there_are_several(
         "Thread worker (7)",
         "  CALL Flow.inner",
     ]
+
+
+def test_a_foreign_json_line_between_agent_events_is_unknown(tmp_path: Path) -> None:
+    ndjson_file = tmp_path / "run.ndjson"
+    _write_ndjson(
+        ndjson_file,
+        [_enter(), {"level": "INFO", "msg": "x"}, _exit()],
+    )
+
+    events = read_events(ndjson_file)
+
+    assert [(e.event_type, e.tid) for e in events] == [
+        (EventType.ENTER, MAIN_TID),
+        (EventType.UNKNOWN, 0),
+        (EventType.EXIT, MAIN_TID),
+    ]
+
+
+def test_main_groups_a_two_thread_trace_under_thread_headers(tmp_path: Path) -> None:
+    ndjson_file = tmp_path / "run.ndjson"
+    output_md = tmp_path / "out.md"
+    _write_ndjson(
+        ndjson_file,
+        [
+            _thread(1, "main"),
+            _enter("outer", tid=1),
+            _thread(7, "worker"),
+            _enter("inner", tid=7),
+            _trace(4, "outer", tid=1),
+            _trace(20, "inner", tid=7),
+            _exit("outer", tid=1),
+            _exit("inner", tid=7),
+        ],
+    )
+
+    assert main([str(ndjson_file), "--output-md", str(output_md)]) == 0
+
+    body = output_md.read_text(encoding="utf-8").split("```")[1].strip("\n")
+    assert body.splitlines() == [
+        "Thread main (1)",
+        "  CALL Flow.outer",
+        "    CODE Flow.outer:4 (1 line)",
+        "Thread worker (7)",
+        "  CALL Flow.inner",
+        "    CODE Flow.inner:20 (1 line)",
+    ]

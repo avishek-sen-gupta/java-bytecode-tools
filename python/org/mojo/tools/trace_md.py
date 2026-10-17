@@ -237,16 +237,23 @@ def _as_event_type(value: Any) -> EventType:
         return EventType.UNKNOWN
 
 
+def _tid_of(raw: Mapping[str, Any], event_type: EventType) -> int:
+    if event_type == EventType.UNKNOWN:
+        return 0
+    return int(raw["tid"])
+
+
 def _to_event(raw: Mapping[str, Any]) -> Event:
+    event_type = _as_event_type(raw.get("t", raw.get("type", "")))
     return Event(
-        event_type=_as_event_type(raw.get("t", raw.get("type", ""))),
+        event_type=event_type,
         cls=str(raw.get("cls", raw.get("class", ""))),
         method=str(raw.get("m", raw.get("method", ""))),
         line=_as_int(raw.get("l", raw.get("line", NO_LINE))),
         taken=bool(raw.get("taken", False)),
         operator=str(raw.get("op", "")),
         sql=str(raw.get("sql", "")),
-        tid=int(raw["tid"]),
+        tid=_tid_of(raw, event_type),
         name=str(raw.get("name", "")),
     )
 

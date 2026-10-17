@@ -19,11 +19,7 @@ import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
-/**
- * Methods javac rarely produces but real code does: line numbers past a signed short, and more
- * local slots than the agent's old fixed scratch area left free. Both are generated with ASM,
- * because no fixture source file is that long or declares that many locals.
- */
+/** Weaving of generated methods past the limits of the agent's old fixed encodings. */
 class WeavingLimitsTest {
 
   private static final int LOCALS = 700;
@@ -70,11 +66,7 @@ class WeavingLimitsTest {
     assertEquals(SUM_OF_SLOTS_500_TO_699, generated.getMethod("run").invoke(null));
   }
 
-  // -------------------------------------------------------------------------
-  // Generated classes
-  // -------------------------------------------------------------------------
-
-  /** pick(x): line 40000 tests x, jumping to line 40001 when it is zero. */
+  /** Line 40000 is above the 32767 ceiling of SIPUSH. */
   private static byte[] largeLines() {
     ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
     cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "gen/LargeLines", null, "java/lang/Object", null);
@@ -100,10 +92,7 @@ class WeavingLimitsTest {
     return cw.toByteArray();
   }
 
-  /**
-   * run(): stores i into local slot i for 700 slots, calls a hooked method and a multi-argument
-   * Mode 1 method, then sums slots 500..699. Slots 500+ and 600+ were the agent's old scratch area.
-   */
+  /** 700 locals run past the old fixed scratch slots at 500 and 600. */
   private static byte[] manyLocals() {
     ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
     cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "gen/ManyLocals", null, "java/lang/Object", null);
@@ -146,7 +135,6 @@ class WeavingLimitsTest {
     mv.visitEnd();
   }
 
-  /** A hook that captures arguments at call sites to one method name and reports nothing. */
   private record InterestedIn(String method) implements CallHookBinding {
     @Override
     public boolean interestedIn(String owner, String name, String descriptor) {
@@ -159,10 +147,6 @@ class WeavingLimitsTest {
       return Map.of();
     }
   }
-
-  // -------------------------------------------------------------------------
-  // Harness
-  // -------------------------------------------------------------------------
 
   private Class<?> load(String name, byte[] bytes, Set<String> methods, CallHookBinding hook)
       throws ClassNotFoundException {

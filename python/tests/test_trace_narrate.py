@@ -20,6 +20,7 @@ def _node(node_id, method, body, sig, depth=0, file="C.java", cfg_missing=False)
             "method": method,
             "file": file,
             "exitKind": "normal",
+            "exception": "",
             "body": body,
             "decisions": [],
             "sourceMissing": False,
@@ -264,6 +265,7 @@ class TestNarrate:
                 "method": {"cls": "demo.Demo", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "threw",
+                "exception": "java.lang.IllegalStateException",
                 "body": [],
                 "decisions": [],
                 "sourceMissing": False,
@@ -272,7 +274,10 @@ class TestNarrate:
             },
         )
         folded = _write(tmp_path, inv)
-        assert narrate_file(folded) == "demo.Demo.m()V [threw]"
+        assert (
+            narrate_file(folded)
+            == "demo.Demo.m()V [threw java.lang.IllegalStateException]"
+        )
 
     def test_an_unterminated_invocation_is_marked(self, tmp_path):
         inv = node_line(

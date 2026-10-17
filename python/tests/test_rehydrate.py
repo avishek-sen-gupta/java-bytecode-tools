@@ -23,6 +23,7 @@ def _inv(node_id, method, body, depth=0, file="C.java"):
             "method": method,
             "file": file,
             "exitKind": "normal",
+            "exception": "",
             "body": body,
         },
     )
@@ -40,12 +41,18 @@ def test_nests_a_callee_at_the_call_item_its_edge_names():
             {
                 "method": METHOD,
                 "exitKind": "normal",
+                "exception": "",
                 "body": [
                     STEP_ITEM,
                     {
                         **CALL_ITEM,
                         "callees": [
-                            {"method": CALLEE, "exitKind": "normal", "body": []}
+                            {
+                                "method": CALLEE,
+                                "exitKind": "normal",
+                                "exception": "",
+                                "body": [],
+                            }
                         ],
                     },
                 ],

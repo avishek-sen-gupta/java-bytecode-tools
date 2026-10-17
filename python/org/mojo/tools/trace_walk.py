@@ -1,8 +1,10 @@
 """Turn the logging-agent's NDJSON trace into invocation node and edge lines.
 
 The agent emits a flat, ordered event stream. This reconstructs the call structure that produced
-it: one node per invocation, carrying its ordered body of line steps, call sites and branch
-outcomes, plus a `call` edge from each caller to each callee naming the body slot it hangs from.
+it: one node per invocation, carrying its ordered body of line steps, call sites, branch outcomes
+and throws, plus a `call` edge from each caller to each callee naming the body slot it hangs from.
+A throw marks where an exception was raised and does not end the invocation; its `exit` does, and
+records whether the invocation returned or was left by an exception, and which one.
 
 Reading is deliberately tolerant of the stderr stream's framing -- the agent's own banner lines and
 the "[J] " prefix it uses when events share stderr with the traced application.
@@ -41,6 +43,12 @@ class EventKind(Enum):
     OTHER = ""
 
 
+class Outcome(Enum):
+    RETURN = "return"
+    THROW = "throw"
+    NONE = ""
+
+
 _BY_VALUE = {k.value: k for k in EventKind if k is not EventKind.OTHER}
 
 
@@ -71,6 +79,8 @@ class Event:
     sql: str = ""
     payload: dict = field(default_factory=dict)
     target_name: str = ""
+    outcome: Outcome = Outcome.NONE
+    exception: str = ""
 
 
 def _method_of(raw: dict) -> MethodId:
@@ -83,6 +93,12 @@ def _target_of(raw: dict) -> MethodId:
     return MethodId(
         raw.get("targetOwner", ""), raw.get("targetName", ""), raw.get("targetDesc", "")
     )
+
+
+def _outcome_of(raw: dict) -> Outcome:
+    if raw.get("t", "") != EventKind.EXIT.value:
+        return Outcome.NONE
+    return Outcome(raw["outcome"])
 
 
 def _event_of(raw: dict) -> Event:
@@ -101,6 +117,8 @@ def _event_of(raw: dict) -> Event:
         sql=raw.get("sql", ""),
         payload=raw.get("h", {}),
         target_name=raw.get("target", ""),
+        outcome=_outcome_of(raw),
+        exception=raw.get("exc", ""),
     )
 
 
@@ -122,6 +140,9 @@ class ExitKind(Enum):
     NORMAL = "normal"
     THREW = "threw"
     UNTERMINATED = "unterminated"
+
+
+_EXIT_KIND = {Outcome.RETURN: ExitKind.NORMAL, Outcome.THROW: ExitKind.THREW}
 
 
 @dataclass(frozen=True)
@@ -251,12 +272,13 @@ def walk_lines(events: Iterable[Event]) -> Iterator[str]:
                 },
                 {"what": "hook", "line": event.line},
             )
-        elif event.kind in (EventKind.EXIT, EventKind.THROW) and stack:
-            kind = ExitKind.THREW if event.kind is EventKind.THROW else ExitKind.NORMAL
-            yield from _emit(stack, kind, files)
+        elif event.kind is EventKind.THROW and stack:
+            stack[-1].body.append({"what": "throw", "line": event.line})
+        elif event.kind is EventKind.EXIT and stack:
+            yield from _emit(stack, _EXIT_KIND[event.outcome], event.exception, files)
 
     while stack:
-        yield from _emit(stack, ExitKind.UNTERMINATED, files)
+        yield from _emit(stack, ExitKind.UNTERMINATED, "", files)
 
 
 def _payload_node(
@@ -284,7 +306,7 @@ def _open_call(frame: _Frame, event: Event) -> None:
 
 
 def _emit(
-    stack: list[_Frame], exit_kind: ExitKind, files: dict[str, str]
+    stack: list[_Frame], exit_kind: ExitKind, exception: str, files: dict[str, str]
 ) -> Iterator[str]:
     frame = stack.pop()
     yield node_line(
@@ -295,6 +317,7 @@ def _emit(
             "method": _method_json(frame.method),
             "file": files.get(frame.method.cls, ""),
             "exitKind": exit_kind.value,
+            "exception": exception,
             "body": frame.body,
         },
     )

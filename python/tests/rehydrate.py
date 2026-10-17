@@ -38,6 +38,7 @@ def _nest(node: dict, nodes: dict, edges: dict) -> dict:
     return {
         "method": node["method"],
         "exitKind": node["exitKind"],
+        "exception": node["exception"],
         "body": [
             _item(item, index, by_slot, nodes, edges)
             for index, item in enumerate(node["body"])

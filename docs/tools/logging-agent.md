@@ -107,7 +107,8 @@ Every event carries `depth`. The fields are under [Event reference](#event-refer
 [J] {"t":"branch","cls":"...","m":"...","l":72,"site":3,"op":"TABLESWITCH","key":2,"arm":1,"targetLine":86,"depth":1}
 [J] {"t":"branch","cls":"...","m":"...","l":81,"site":3,"op":"LOOKUPSWITCH","key":22,"arm":-1,"targetLine":95,"depth":1}
 [J] {"t":"sql","method":"prepareStatement","sql":"SELECT ...","depth":1}
-[J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
+[J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1,"outcome":"return"}
+[J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1,"outcome":"throw","exc":"java.lang.IllegalStateException"}
 [J] {"t":"throw","cls":"com.example.MyClass","m":"myMethod","l":123,"desc":"(I)Ljava/lang/String;","depth":1}
 ```
 
@@ -116,6 +117,9 @@ Every event carries `depth`. The fields are under [Event reference](#event-refer
   `[Class] com.example.MyClass MyClass.java`.
 - **`desc`** on `enter`, `exit` and `throw` is the JVM descriptor, telling overloads, lambdas and
   synthetic methods apart.
+- **`exit`** closes every `enter` exactly once. `outcome` is `return` or `throw`; `exc` is the
+  fully qualified exception class, present only for `throw`. A `throw` event marks where an
+  exception was raised and does not end the method; the exit does.
 - **`site`** on `trace` and `call` is a per-method probe ordinal from 0, shared by both, in bytecode
   order (a for-loop's condition comes after its body). It separates several probes on one line —
   each operand of a short-circuit condition, or `g` and `f` in `f(g(x))`, emitted inner first. It
@@ -141,6 +145,7 @@ Text-mode lines:
 [Branch] com.example.MyClass::myMethod:72 TABLESWITCH key=2 → ARM 1 @D=1
 [SQL] com.example.MyClass::myMethod:89 prepareStatement → SELECT ... @D=1
 [Exit] com.example.MyClass::myMethod @D=1
+[Exit] com.example.MyClass::myMethod threw java.lang.IllegalStateException @D=1
 ```
 
 ### Switch events are bytecode-level

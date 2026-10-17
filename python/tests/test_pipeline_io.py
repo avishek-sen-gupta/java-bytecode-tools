@@ -216,8 +216,8 @@ class TestStdinStdout:
                 '[J] {"t": "branch", "l": 4, "site": 0, "taken": false, "targetLine": 7, "depth": 0}',
                 '[J] {"t": "call", "l": 5, "site": 0, "targetOwner": "demo.C", "targetName": "a", "targetDesc": "()V", "depth": 0}',
                 '[J] {"t": "enter", "cls": "demo.C", "m": "a", "desc": "()V", "depth": 1}',
-                '[J] {"t": "exit", "depth": 1}',
-                '[J] {"t": "exit", "depth": 0}',
+                '[J] {"t": "exit", "depth": 1, "outcome": "return"}',
+                '[J] {"t": "exit", "depth": 0, "outcome": "return"}',
             ]
         )
 

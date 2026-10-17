@@ -91,7 +91,7 @@ def _exit_marker(inv: dict) -> str:
         return ""
     if kind == UNTERMINATED_EXIT:
         return f" [{UNTERMINATED_EXIT}]"
-    return " [threw]"
+    return f" [threw {inv['exception']}]"
 
 
 def _method_line(inv: dict) -> str:

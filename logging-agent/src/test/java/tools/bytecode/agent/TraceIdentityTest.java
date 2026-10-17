@@ -68,7 +68,7 @@ class TraceIdentityTest {
                 + FIXTURE
                 + "\",\"m\":\"viaBaseType\",\"desc\":\""
                 + SIG
-                + "\",\"depth\":1}"),
+                + "\",\"depth\":1,\"outcome\":\"return\"}"),
         eventsOfMethod("viaBaseType", "enter", "exit"));
   }
 

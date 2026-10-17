@@ -91,7 +91,7 @@ demo.Demo.main([Ljava/lang/String;)V
 | `call cls.method desc` | A call, named by the invocation that **answered** it — the runtime class, which is what the signature covers, not the call site's static type. |
 | `sql @line method text...` | An SQL emission, shown at its body item's position. Line is where the call happened, method is the JDBC method (`prepareStatement`, `executeQuery`, etc), and text is the SQL (truncated if long). |
 | `hook @line target payload` | A hook invocation, shown at its body item's position. Line is where the hook fired, target is the hook method, and payload is the hook's data (e.g. `map=Screen001`). |
-| `… [threw]` | The invocation ended by throwing. |
+| `… [threw <exception class>]` | The invocation ended by an exception leaving it. |
 | `… [unterminated]` | The trace ran out while the frame was still open — a fact about the capture, not the program. |
 | `… [no source]` | `sourceMissing`: the source could not be read, so calls are shown but no constructs. |
 | `… [uninstrumented]` | The call had no traced callee. The static target is named instead. |

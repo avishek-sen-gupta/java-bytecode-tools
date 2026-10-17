@@ -30,9 +30,10 @@ jq -c 'select(.n == "inv") | {id, depth, method: .method.method, exitKind}' walk
 NDJSON in **post-order** — a callee's node and the edge naming it come before its caller — so
 consumers process it in one pass. Each line starts with its discriminator, `n` (node) or `e` (edge).
 
-- `{"n": "inv", "id", "depth", "method": {"cls", "method", "desc"}, "file", "exitKind", "body"}` —
-  one invocation. `exitKind` is `normal`, `threw` or `unterminated`; `body` lists its steps,
-  branches and calls in order.
+- `{"n": "inv", "id", "depth", "method": {"cls", "method", "desc"}, "file", "exitKind", "exception", "body"}` —
+  one invocation. `exitKind` is `normal`, `threw` or `unterminated`; `exception` is the exception
+  class when `threw`, else `""`. `body` lists its steps, branches, calls and throws in order; a
+  throw is `{"what": "throw", "line"}` and does not end the invocation.
 - `{"n": "sql" | "hook", ...}` — SQL and hook events, attributed to the innermost open frame.
 - `{"e": "call" | "emits" | "hooks", "from", "to", "slot"}` — `slot` indexes the caller's `body`;
   `to` is 0 for an uninstrumented callee.
@@ -80,14 +81,14 @@ Three kinds: `inv` (invocation), `sql` (SQL emission), `hook` (hook invocation).
 
 **Invocation:**
 ```json
-{"n": "inv", "id": 42, "depth": 3, "method": {"cls": "demo.Demo", "method": "run", "desc": "(I)V"}, "file": "Demo.java", "exitKind": "normal", "body": [...]}
+{"n": "inv", "id": 42, "depth": 3, "method": {"cls": "demo.Demo", "method": "run", "desc": "(I)V"}, "file": "Demo.java", "exitKind": "normal", "exception": "", "body": [...]}
 ```
 
 - `id` — unique node id, from 1. Zero is reserved as NO_ID.
 - `depth` — call stack depth (0 for roots).
 - `method.cls` — **runtime class** (dotted), the class actually dispatched to.
 - `file` — source file, one per node. The old `sources` map dissolved into per-node `file` fields; it is reconstructable by collecting `(cls, file)` pairs. Safe in one pass because the agent emits a `class` event when it transforms the class, which necessarily precedes any invocation of that class.
-- `exitKind` — one of `normal`, `threw`, or `unterminated`. An `unterminated` invocation is a frame still open when the stream ended: a hard kill loses the trace's buffered tail, and such frames are kept rather than dropped, because discarding them would hide exactly the execution being investigated.
+- `exitKind` — one of `normal`, `threw`, or `unterminated`. `threw` means an exception left the method; `exception` names its class (`""` otherwise). An `unterminated` invocation is a frame still open when the stream ended: a hard kill loses the trace's buffered tail, and such frames are kept rather than dropped, because discarding them would hide exactly the execution being investigated.
 - `body` — ordered list of steps, branches, calls. `body` keeps its call items but **drops `callees`**; the `call` edge carries that linkage instead.
 
 **SQL:**

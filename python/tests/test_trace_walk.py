@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from org.mojo.tools.trace_stream import is_node, read_records
 from org.mojo.tools.trace_walk import (
     Event,
@@ -27,7 +29,22 @@ def _enter(cls="com.example.C", m="work", desc="(I)V", depth=1):
 
 
 def _exit(cls="com.example.C", m="work", desc="(I)V", depth=1):
-    return {"t": "exit", "cls": cls, "m": m, "desc": desc, "depth": depth}
+    return {
+        "t": "exit",
+        "cls": cls,
+        "m": m,
+        "desc": desc,
+        "depth": depth,
+        "outcome": "return",
+    }
+
+
+def _unwind(exc, cls="com.example.C", m="work", desc="(I)V", depth=1):
+    return {**_exit(cls, m, desc, depth), "outcome": "throw", "exc": exc}
+
+
+def _throw(line, cls="com.example.C", m="work", desc="(I)V", depth=1):
+    return {"t": "throw", "cls": cls, "m": m, "desc": desc, "l": line, "depth": depth}
 
 
 def _step(line, site, cls="com.example.C", m="work", depth=1):
@@ -202,21 +219,45 @@ class TestWalk:
         assert call["target"]["cls"] == "java/util/List"
         assert call["callees"][0]["method"]["cls"] == "java.util.ArrayList"
 
-    def test_a_throwing_invocation_is_marked_as_such(self):
+    def test_a_throw_is_a_body_item_and_does_not_close_the_frame(self):
+        (inv,) = _walk(_enter(), _step(14, 0), _throw(15), _step(16, 1), _exit())[
+            "roots"
+        ]
+        assert inv["exitKind"] == "normal"
+        assert inv["exception"] == ""
+        assert inv["body"] == [
+            {"what": "step", "line": 14, "site": 0},
+            {"what": "throw", "line": 15},
+            {"what": "step", "line": 16, "site": 1},
+        ]
+
+    def test_an_unwinding_exit_marks_the_frame_threw_and_names_the_exception(self):
         (inv,) = _walk(
             _enter(),
-            _step(14, 0),
-            {
-                "t": "throw",
-                "cls": "com.example.C",
-                "m": "work",
-                "desc": "(I)V",
-                "l": 14,
-                "depth": 1,
-            },
+            _call(15, 1),
+            _enter(cls="com.example.B", m="record", depth=2),
+            _throw(20, cls="com.example.B", m="record", depth=2),
+            _unwind(
+                "java.lang.IllegalStateException",
+                cls="com.example.B",
+                m="record",
+                depth=2,
+            ),
+            _exit(),
         )["roots"]
-        assert inv["exitKind"] == "threw"
-        assert inv["body"] == [{"what": "step", "line": 14, "site": 0}]
+        assert (inv["exitKind"], inv["exception"]) == ("normal", "")
+        (callee,) = inv["body"][0]["callees"]
+        assert callee == {
+            "method": {"cls": "com.example.B", "method": "record", "desc": "(I)V"},
+            "exitKind": "threw",
+            "exception": "java.lang.IllegalStateException",
+            "body": [{"what": "throw", "line": 20}],
+        }
+
+    def test_an_exit_without_an_outcome_is_not_accepted(self):
+        bare = {"t": "exit", "cls": "com.example.C", "m": "work", "depth": 1}
+        with pytest.raises(KeyError):
+            tuple(read_events(_ndjson(_enter(), bare)))
 
     def test_a_frame_still_open_at_end_of_stream_is_kept_and_marked_unterminated(self):
         # A hard kill loses the buffered tail. Dropping the frame would under-report exactly the
@@ -331,6 +372,7 @@ class TestWalkLines:
                             "desc": "(I)V",
                         },
                         "exitKind": "normal",
+                        "exception": "",
                         "body": [],
                     }
                 ],
@@ -484,6 +526,7 @@ class TestOutput:
                         "desc": "(I)V",
                     },
                     "exitKind": "normal",
+                    "exception": "",
                     "body": [
                         {"what": "step", "line": 14, "site": 0},
                         {
@@ -503,6 +546,7 @@ class TestOutput:
                                         "desc": "(I)V",
                                     },
                                     "exitKind": "normal",
+                                    "exception": "",
                                     "body": [],
                                 }
                             ],

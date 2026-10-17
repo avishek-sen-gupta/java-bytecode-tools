@@ -52,6 +52,12 @@ jq '[.callsites | to_entries[] | .value | to_entries[]
   implementation** (framework callbacks). Seed those classes with `--class` instead.
 - **`--prefix` does not shrink the classpath load.** Every class on the classpath is resolved into
   the type hierarchy before filtering; drop irrelevant jars from the classpath argument instead.
+- **Lambdas and method references have no incoming edges.** `invokedynamic` call sites are
+  dropped, so nothing points to a lambda body (`lambda$make$0`) or a method-reference target: not
+  the method that creates it, nor the call that eventually runs it. In whole-program mode such a
+  body is still a node, because every project method is an entry point; in a rooted graph it is
+  absent unless something else calls it. SootUp 2.0.0's pointer analysis skips `invokedynamic`
+  too, so it offers no workaround.
 - **Rebuild whenever compiled classes change** — the graph is a snapshot.
 
 ## Related tools

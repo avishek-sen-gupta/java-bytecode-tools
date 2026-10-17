@@ -44,6 +44,9 @@ The same fields as [`buildcg`](buildcg.md#output-schema) — `callees`, `callsit
 - **Gains are modest on small codebases.** On this repo's 135 project classes over a ~13,500-class
   classpath, median wall time fell 23–25% (2.68s → 2.00–2.07s); the call-site index alone was a
   third of that. The win grows with project size.
+- **Lambdas and method references are invisible.** `invokedynamic` call sites are dropped, so
+  a slice to a lambda body or a method-reference target finds no callers through it. See
+  [`buildcg` Known limitations](buildcg.md#known-limitations).
 - **A `<clinit>` that writes its own static field shows a self-edge** `C.<clinit> -> C.<clinit>`.
   Not a bug: writing the field touches the class. Whole-program `buildcg` shows it too.
 

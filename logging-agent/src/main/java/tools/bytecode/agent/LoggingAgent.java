@@ -1174,6 +1174,7 @@ public class LoggingAgent {
         private final boolean doEnterExit;
         private final CallHookBinding hook;
         private final Label bodyStart = new Label();
+        private boolean enterWoven = false;
         private int currentLine = 0;
 
         /**
@@ -1224,12 +1225,13 @@ public class LoggingAgent {
             mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logEnter",
                     LOG_ENTER_EXIT_DESC, false);
             mv.visitLabel(bodyStart);
+            enterWoven = true;
         }
 
         /** Appended after the method's own handlers, so it sees only what the method does not catch. */
         @Override
         public void visitMaxs(int maxStack, int maxLocals) {
-            if (doEnterExit) {
+            if (enterWoven) {
                 Label handler = new Label();
                 mv.visitTryCatchBlock(bodyStart, handler, handler, null);
                 mv.visitLabel(handler);

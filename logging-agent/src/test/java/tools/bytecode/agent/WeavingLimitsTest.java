@@ -66,6 +66,44 @@ class WeavingLimitsTest {
     assertEquals(SUM_OF_SLOTS_500_TO_699, generated.getMethod("run").invoke(null));
   }
 
+  @Test
+  void a_constructor_that_never_reaches_super_does_not_stop_the_class_being_woven()
+      throws Exception {
+    System.setProperty("logging.agent.json", "true");
+    Class<?> generated = load("gen.NoSuper", noSuperConstructor(), Set.of(), new NoCallHook());
+
+    generated.getMethod("answer").invoke(null);
+
+    assertEquals(
+        List.of("enter answer", "exit answer"),
+        events("enter", "exit").stream()
+            .map(e -> text(e, "t") + " " + text(e, "m"))
+            .toList());
+  }
+
+  private static byte[] noSuperConstructor() {
+    ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
+    cw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "gen/NoSuper", null, "java/lang/Object", null);
+    MethodVisitor init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+    init.visitCode();
+    init.visitTypeInsn(Opcodes.NEW, "java/lang/IllegalStateException");
+    init.visitInsn(Opcodes.DUP);
+    init.visitMethodInsn(
+        Opcodes.INVOKESPECIAL, "java/lang/IllegalStateException", "<init>", "()V", false);
+    init.visitInsn(Opcodes.ATHROW);
+    init.visitMaxs(0, 0);
+    init.visitEnd();
+    MethodVisitor answer =
+        cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "answer", "()I", null, null);
+    answer.visitCode();
+    answer.visitIntInsn(Opcodes.BIPUSH, 42);
+    answer.visitInsn(Opcodes.IRETURN);
+    answer.visitMaxs(0, 0);
+    answer.visitEnd();
+    cw.visitEnd();
+    return cw.toByteArray();
+  }
+
   /** Line 40000 is above the 32767 ceiling of SIPUSH. */
   private static byte[] largeLines() {
     ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES);

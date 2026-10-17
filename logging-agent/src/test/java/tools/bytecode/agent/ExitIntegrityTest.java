@@ -168,6 +168,27 @@ class ExitIntegrityTest {
     assertEquals(0, LoggingAgent.DEPTH.get());
   }
 
+  @Test
+  void text_mode_marks_an_unwinding_exit_with_the_exception_and_the_thread() throws Exception {
+    System.clearProperty("logging.agent.json");
+    System.setProperty("logging.agent.trace", "true");
+    Object fixture = newUnwindFixture();
+    captured.reset();
+
+    assertThrows(
+        InvocationTargetException.class,
+        () -> fixture.getClass().getMethod("escapes").invoke(fixture));
+
+    long tid = Thread.currentThread().threadId();
+    assertEquals(
+        List.of(
+            "[Exit] " + UNWIND + "::bottom threw " + ISE + " @D=2 T=" + tid,
+            "[Exit] " + UNWIND + "::escapes threw " + ISE + " @D=1 T=" + tid),
+        Arrays.stream(captured.toString(StandardCharsets.UTF_8).split("\\R"))
+            .filter(l -> l.startsWith("[Exit]"))
+            .toList());
+  }
+
   private Object newUnwindFixture() throws Exception {
     return instrumented(UNWIND).getDeclaredConstructor().newInstance();
   }

@@ -16,11 +16,14 @@ import org.junit.jupiter.api.Test;
 /** The dispatcher in isolation: the hook's map in, an agent-framed event out. */
 class CallHookEmissionTest {
 
+  private static final String TID = ",\"tid\":" + Thread.currentThread().threadId();
+
   private PrintStream realErr;
   private ByteArrayOutputStream captured;
 
   @BeforeEach
   void setUp() {
+    LoggingAgent.ANNOUNCED.set(true);
     LoggingAgent.DEPTH.set(2);
     realErr = System.err;
     captured = new ByteArrayOutputStream();
@@ -44,7 +47,7 @@ class CallHookEmissionTest {
 
     assertEquals(
         List.of(
-            "[J] {\"t\":\"hook\",\"cls\":\"com.example.C\",\"m\":\"doWork\",\"l\":88,"
+            "[J] {\"t\":\"hook\"" + TID + ",\"cls\":\"com.example.C\",\"m\":\"doWork\",\"l\":88,"
                 + "\"depth\":2,\"target\":\"com/example/B.foo\","
                 + "\"h\":{\"rows\":\"3\",\"sql\":\"SELECT \\\"x\\\"\"}}"),
         stderrLines());
@@ -57,7 +60,7 @@ class CallHookEmissionTest {
     LoggingAgent.onCallHook("com/example/B", "foo", "()V", new Object[0], "com.example.C::doWork", 88);
 
     assertEquals(
-        List.of("[Hook] com.example.C::doWork:88 target=com/example/B.foo rows=3 sql=SELECT \"x\""),
+        List.of("[Hook] com.example.C::doWork:88 target=com/example/B.foo rows=3 sql=SELECT \"x\" T=" + Thread.currentThread().threadId()),
         stderrLines());
   }
 

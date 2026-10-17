@@ -24,8 +24,12 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class FileSinkTest {
 
+  private static final String TID = ",\"tid\":" + Thread.currentThread().threadId();
+
   @TempDir Path tmp;
 
+  private static final String THREAD =
+      "{\"t\":\"thread\"" + TID + ",\"name\":\"" + Thread.currentThread().getName() + "\"}";
   private static final String LOCATION = "com.example.MyClass::myMethod";
   private static final String DESC = "(I)Ljava/lang/String;";
 
@@ -35,6 +39,7 @@ class FileSinkTest {
   @BeforeEach
   void setUp() {
     LoggingAgent.DEPTH.set(0);
+    LoggingAgent.ANNOUNCED.set(false);
     realErr = System.err;
     captured = new ByteArrayOutputStream();
     System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
@@ -64,7 +69,8 @@ class FileSinkTest {
 
     assertEquals(
         List.of(
-            "{\"t\":\"branch\",\"cls\":\"com.example.MyClass\",\"m\":\"myMethod\",\"l\":58,\"site\":0,"
+            THREAD,
+            "{\"t\":\"branch\"" + TID + ",\"cls\":\"com.example.MyClass\",\"m\":\"myMethod\",\"l\":58,\"site\":0,"
                 + "\"op\":\"IFEQ\",\"val\":0,\"taken\":true,\"targetLine\":60,\"depth\":0}"),
         Files.readAllLines(out));
   }
@@ -82,7 +88,7 @@ class FileSinkTest {
     LoggingAgent.closeSink();
 
     List<String> lines = Files.readAllLines(out);
-    assertEquals(3, lines.size());
+    assertEquals(4, lines.size());
     lines.forEach(
         l -> {
           assertTrue(l.startsWith("{") && l.endsWith("}"), "not a bare JSON object: " + l);
@@ -102,7 +108,7 @@ class FileSinkTest {
     LoggingAgent.closeSink();
 
     assertEquals(
-        List.of("[Branch] " + LOCATION + ":72 TABLESWITCH key=2 → ARM 1 @D=0"),
+        List.of("[Branch] " + LOCATION + ":72 TABLESWITCH key=2 → ARM 1 @D=0 T=" + Thread.currentThread().threadId()),
         Files.readAllLines(out));
   }
 
@@ -115,7 +121,7 @@ class FileSinkTest {
     LoggingAgent.logLine(LOCATION, 42, 0);
     LoggingAgent.closeSink();
 
-    assertEquals(List.of("[Trace] " + LOCATION + ":42 @D=0"), Files.readAllLines(out));
+    assertEquals(List.of("[Trace] " + LOCATION + ":42 @D=0 T=" + Thread.currentThread().threadId()), Files.readAllLines(out));
   }
 
   // --- the sink is exclusive ---
@@ -133,7 +139,7 @@ class FileSinkTest {
     LoggingAgent.closeSink();
 
     assertEquals("", captured.toString(StandardCharsets.UTF_8));
-    assertEquals(3, Files.readAllLines(out).size());
+    assertEquals(4, Files.readAllLines(out).size());
   }
 
   @Test
@@ -162,7 +168,7 @@ class FileSinkTest {
     assertEquals(List.of(), Files.readAllLines(out), "expected the write to still be buffered");
 
     LoggingAgent.closeSink();
-    assertEquals(1, Files.readAllLines(out).size());
+    assertEquals(2, Files.readAllLines(out).size());
   }
 
   // --- no defensive handling: a bad path fails loudly ---
@@ -184,7 +190,8 @@ class FileSinkTest {
 
     assertEquals(
         List.of(
-            "[J] {\"t\":\"branch\",\"cls\":\"com.example.MyClass\",\"m\":\"myMethod\",\"l\":58,\"site\":0,"
+            "[J] " + THREAD,
+            "[J] {\"t\":\"branch\"" + TID + ",\"cls\":\"com.example.MyClass\",\"m\":\"myMethod\",\"l\":58,\"site\":0,"
                 + "\"op\":\"IFEQ\",\"val\":0,\"taken\":true,\"targetLine\":60,\"depth\":0}"),
         stderrLines());
   }
@@ -196,7 +203,7 @@ class FileSinkTest {
     LoggingAgent.logTableSwitch(2, LOCATION, 72, 1, 3, 78, 0);
 
     assertEquals(
-        List.of("[Branch] " + LOCATION + ":72 TABLESWITCH key=2 → ARM 1 @D=0"), stderrLines());
+        List.of("[Branch] " + LOCATION + ":72 TABLESWITCH key=2 → ARM 1 @D=0 T=" + Thread.currentThread().threadId()), stderrLines());
   }
 
   @Test
@@ -208,7 +215,7 @@ class FileSinkTest {
 
     LoggingAgent.logBranch(0, LOCATION, 58, "IFEQ", 60, 0);
 
-    assertEquals(1, stderrLines().size());
+    assertEquals(2, stderrLines().size());
     assertTrue(stderrLines().get(0).startsWith("[J] {"), stderrLines().toString());
   }
 

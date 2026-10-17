@@ -28,6 +28,8 @@ import org.objectweb.asm.Opcodes;
  */
 class SwitchInstrumentationTest {
 
+  private static final String TID = ",\"tid\":" + Thread.currentThread().threadId();
+
   private static final String FIXTURE = "tools.bytecode.agent.fixtures.SwitchFixture";
   private static final String FIXTURE_RESOURCE = FIXTURE.replace('.', '/') + ".class";
 
@@ -46,6 +48,7 @@ class SwitchInstrumentationTest {
 
   @BeforeEach
   void setUp() {
+    LoggingAgent.ANNOUNCED.set(true);
     LoggingAgent.DEPTH.set(0);
     realErr = System.err;
     captured = new ByteArrayOutputStream();
@@ -83,7 +86,7 @@ class SwitchInstrumentationTest {
 
     assertEquals(
         List.of(
-            "{\"t\":\"branch\",\"cls\":\""
+            "{\"t\":\"branch\"" + TID + ",\"cls\":\""
                 + FIXTURE
                 + "\",\"m\":\"dense\",\"l\":"
                 + DENSE_SWITCH_LINE
@@ -102,7 +105,7 @@ class SwitchInstrumentationTest {
 
     assertEquals(
         List.of(
-            "{\"t\":\"branch\",\"cls\":\""
+            "{\"t\":\"branch\"" + TID + ",\"cls\":\""
                 + FIXTURE
                 + "\",\"m\":\"dense\",\"l\":"
                 + DENSE_SWITCH_LINE
@@ -135,7 +138,7 @@ class SwitchInstrumentationTest {
 
     assertEquals(
         List.of(
-            "{\"t\":\"branch\",\"cls\":\""
+            "{\"t\":\"branch\"" + TID + ",\"cls\":\""
                 + FIXTURE
                 + "\",\"m\":\"sparse\",\"l\":"
                 + SPARSE_SWITCH_LINE
@@ -194,7 +197,7 @@ class SwitchInstrumentationTest {
     invokeFixture("dense", 3);
 
     assertEquals(
-        List.of("[Branch] " + FIXTURE + "::dense:" + DENSE_SWITCH_LINE + " TABLESWITCH key=3 → ARM 2 @D=1"),
+        List.of("[Branch] " + FIXTURE + "::dense:" + DENSE_SWITCH_LINE + " TABLESWITCH key=3 → ARM 2 @D=1 T=" + Thread.currentThread().threadId()),
         linesStartingWith("[Branch]"));
   }
 
@@ -210,7 +213,7 @@ class SwitchInstrumentationTest {
                 + FIXTURE
                 + "::sparse:"
                 + SPARSE_SWITCH_LINE
-                + " LOOKUPSWITCH key=7 → DEFAULT @D=1"),
+                + " LOOKUPSWITCH key=7 → DEFAULT @D=1 T=" + Thread.currentThread().threadId()),
         linesStartingWith("[Branch]"));
   }
 

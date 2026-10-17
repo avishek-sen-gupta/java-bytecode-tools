@@ -28,6 +28,7 @@ from org.mojo.tools.trace_md import (
     QueryGroup,
     Repeat,
     Throw,
+    ThreadGroup,
     clip,
     one_line,
     simple_name,
@@ -142,6 +143,8 @@ def _weight_of(item: OutlineItem) -> int:
             return sum(map(_weight_of, item.items))
         case Repeat():
             return item.count * sum(map(_weight_of, item.items))
+        case ThreadGroup():
+            return sum(map(_weight_of, item.items))
         case _:
             return 1
 
@@ -158,6 +161,8 @@ def _leads_to_entry(item: OutlineItem) -> bool:
         case Frame():
             return item.program_entry or any(map(_leads_to_entry, item.items))
         case Repeat():
+            return any(map(_leads_to_entry, item.items))
+        case ThreadGroup():
             return any(map(_leads_to_entry, item.items))
         case _:
             return False
@@ -221,6 +226,13 @@ def _render_items(outline: Outline, style: _Style, depth: int) -> list[str]:
 
 def _render_item(item: OutlineItem, style: _Style, depth: int) -> list[str]:
     match item:
+        case ThreadGroup():
+            return [
+                '<details class="thread" open>',
+                f'<summary>{_kind("THREAD")} {_escape(item.name)} ({item.tid})</summary>',
+                *_render_items(item.items, style, depth),
+                "</details>",
+            ]
         case CodeBlock():
             where = f"{simple_name(item.cls)}.{item.method}:{_span_of(item)}"
             label = f'{_kind("CODE")} {_escape(where)} {_events(item.event_count)}'

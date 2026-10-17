@@ -331,15 +331,42 @@ def _invocation_lines(
     )
 
 
+def _thread_of(root: dict) -> tuple[int, str]:
+    return root["thread"]["tid"], root["thread"]["name"]
+
+
+def _load(handle: BinaryIO, index: Index, node_id: int) -> dict:
+    handle.seek(index.offsets[node_id])
+    return json.loads(handle.readline())
+
+
 def _narrate(path: Path, index: Index) -> str:
-    """Render roots by seeking, given a prebuilt index."""
+    """Render roots by seeking, given a prebuilt index, grouped by thread when there are several.
+
+    Roots are read twice -- once for their thread, once to render -- rather than held in memory,
+    because a root's body is as large as the run it records.
+    """
     with path.open("rb") as handle:
-        blocks = []
-        for root_id in index.roots:
-            handle.seek(index.offsets[root_id])
-            root = json.loads(handle.readline())
-            blocks.append(_invocation_lines(root, 0, index, handle))
-        return "\n".join(_collapse(blocks))
+        threads = {
+            root_id: _thread_of(_load(handle, index, root_id))
+            for root_id in index.roots
+        }
+        order = tuple(dict.fromkeys(threads.values()))
+        depth = 0 if len(order) <= 1 else 1
+        groups = [
+            ([] if depth == 0 else [f"Thread {name} ({tid})"])
+            + _collapse(
+                [
+                    _invocation_lines(
+                        _load(handle, index, root_id), depth, index, handle
+                    )
+                    for root_id in index.roots
+                    if threads[root_id] == (tid, name)
+                ]
+            )
+            for tid, name in order
+        ]
+        return "\n".join(line for group in groups for line in group)
 
 
 def narrate_file(path: Path) -> str:

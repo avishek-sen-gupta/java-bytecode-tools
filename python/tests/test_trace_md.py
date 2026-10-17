@@ -10,6 +10,7 @@ from org.mojo.tools.trace_md import (
     DEFAULT_MAX_SQL_CHARS,
     EventType,
     build_outline,
+    build_thread_outlines,
     collapse_repeats,
     fold_straight_line,
     group_loose_queries,
@@ -18,10 +19,12 @@ from org.mojo.tools.trace_md import (
     read_events,
     render_markdown,
     select_events,
+    thread_view,
 )
 
 FRAMEWORK = "com.acme.runtime.Session"
 PROGRAM = "com.example.Flow"
+MAIN_TID = 1
 
 LONG_SQL = (
     "select "
@@ -59,21 +62,42 @@ def _write_java_file(root: Path) -> None:
     )
 
 
-def _enter(method: str = "run") -> dict[str, object]:
-    return {"t": "enter", "cls": PROGRAM, "m": method, "depth": 1}
+def _thread(tid: int, name: str) -> dict[str, object]:
+    return {"t": "thread", "tid": tid, "name": name}
 
 
-def _exit(method: str = "run") -> dict[str, object]:
-    return {"t": "exit", "cls": PROGRAM, "m": method, "depth": 1}
+def _enter(method: str = "run", tid: int = MAIN_TID) -> dict[str, object]:
+    return {"t": "enter", "tid": tid, "cls": PROGRAM, "m": method, "depth": 1}
 
 
-def _trace(line: int, method: str = "run") -> dict[str, object]:
-    return {"t": "trace", "cls": PROGRAM, "m": method, "l": line, "depth": 1}
+def _exit(method: str = "run", tid: int = MAIN_TID) -> dict[str, object]:
+    return {
+        "t": "exit",
+        "tid": tid,
+        "cls": PROGRAM,
+        "m": method,
+        "depth": 1,
+        "outcome": "return",
+    }
 
 
-def _branch(line: int, taken: bool, method: str = "run") -> dict[str, object]:
+def _trace(line: int, method: str = "run", tid: int = MAIN_TID) -> dict[str, object]:
+    return {
+        "t": "trace",
+        "tid": tid,
+        "cls": PROGRAM,
+        "m": method,
+        "l": line,
+        "depth": 1,
+    }
+
+
+def _branch(
+    line: int, taken: bool, method: str = "run", tid: int = MAIN_TID
+) -> dict[str, object]:
     return {
         "t": "branch",
+        "tid": tid,
         "cls": PROGRAM,
         "m": method,
         "l": line,
@@ -83,9 +107,12 @@ def _branch(line: int, taken: bool, method: str = "run") -> dict[str, object]:
     }
 
 
-def _sql(statement: str, cls: str = FRAMEWORK) -> dict[str, object]:
+def _sql(
+    statement: str, cls: str = FRAMEWORK, tid: int = MAIN_TID
+) -> dict[str, object]:
     return {
         "t": "sql",
+        "tid": tid,
         "cls": cls,
         "m": "prepareStatement",
         "l": 363,
@@ -103,7 +130,7 @@ def _sql(statement: str, cls: str = FRAMEWORK) -> dict[str, object]:
 def test_read_events_strips_the_agent_json_prefix(tmp_path: Path) -> None:
     ndjson_file = tmp_path / "run.ndjson"
     ndjson_file.write_text(
-        '[J] {"t":"trace","cls":"com.example.Flow","m":"run","l":4,"depth":1}\n',
+        '[J] {"t":"trace","tid":1,"cls":"com.example.Flow","m":"run","l":4,"depth":1}\n',
         encoding="utf-8",
     )
 
@@ -153,10 +180,24 @@ def test_select_events_keeps_only_sql_from_a_sql_only_class(tmp_path: Path) -> N
     _write_ndjson(
         ndjson_file,
         [
-            {"t": "trace", "cls": FRAMEWORK, "m": "prepare", "l": 101, "depth": 1},
-            {"t": "enter", "cls": FRAMEWORK, "m": "prepareStatement", "depth": 1},
+            {
+                "t": "trace",
+                "tid": MAIN_TID,
+                "cls": FRAMEWORK,
+                "m": "prepare",
+                "l": 101,
+                "depth": 1,
+            },
+            {
+                "t": "enter",
+                "tid": MAIN_TID,
+                "cls": FRAMEWORK,
+                "m": "prepareStatement",
+                "depth": 1,
+            },
             {
                 "t": "branch",
+                "tid": MAIN_TID,
                 "cls": FRAMEWORK,
                 "m": "prepareStatement",
                 "l": 103,
@@ -180,7 +221,14 @@ def test_select_events_matches_a_sql_only_class_as_a_regex(tmp_path: Path) -> No
     _write_ndjson(
         ndjson_file,
         [
-            {"t": "trace", "cls": FRAMEWORK, "m": "prepare", "l": 101, "depth": 1},
+            {
+                "t": "trace",
+                "tid": MAIN_TID,
+                "cls": FRAMEWORK,
+                "m": "prepare",
+                "l": 101,
+                "depth": 1,
+            },
             _sql("select 1 from t_thing"),
         ],
     )
@@ -1204,7 +1252,14 @@ def test_main_writes_the_report_and_applies_the_filters(tmp_path: Path) -> None:
     _write_ndjson(
         ndjson_file,
         [
-            {"t": "trace", "cls": FRAMEWORK, "m": "prepare", "l": 101, "depth": 1},
+            {
+                "t": "trace",
+                "tid": MAIN_TID,
+                "cls": FRAMEWORK,
+                "m": "prepare",
+                "l": 101,
+                "depth": 1,
+            },
             _sql("select 1 from t_thing"),
             _enter("run"),
         ]
@@ -1381,3 +1436,65 @@ def test_main_groups_the_queries_that_ran_before_any_traced_code(
     body = output_md.read_text(encoding="utf-8").split("## Queries")[0]
     assert "SQL BEFORE ANY TRACED CODE (2 queries)" in body
     assert "CODE Flow.run:4 (1 line, 1 query)" in body
+
+
+def test_build_thread_outlines_gives_each_thread_its_own_tree(tmp_path: Path) -> None:
+    ndjson_file = tmp_path / "run.ndjson"
+    _write_ndjson(
+        ndjson_file,
+        [
+            _thread(1, "main"),
+            _enter("outer", tid=1),
+            _thread(7, "worker"),
+            _enter("inner", tid=7),
+            _trace(4, "outer", tid=1),
+            _trace(20, "inner", tid=7),
+            _exit("outer", tid=1),
+            _exit("inner", tid=7),
+        ],
+    )
+
+    groups = build_thread_outlines(read_events(ndjson_file))
+
+    assert [(g.tid, g.name) for g in groups] == [(1, "main"), (7, "worker")]
+    assert [[(f.method, f.items[0].start_line) for f in g.items] for g in groups] == [
+        [("outer", 4)],
+        [("inner", 20)],
+    ]
+
+
+def test_thread_view_is_the_bare_outline_for_a_single_thread(tmp_path: Path) -> None:
+    ndjson_file = tmp_path / "run.ndjson"
+    _write_ndjson(ndjson_file, [_thread(1, "main"), _enter(), _trace(4), _exit()])
+
+    view = thread_view(build_thread_outlines(read_events(ndjson_file)))
+
+    assert [type(item).__name__ for item in view] == ["Frame"]
+
+
+def test_render_markdown_heads_each_thread_when_there_are_several(
+    tmp_path: Path,
+) -> None:
+    ndjson_file = tmp_path / "run.ndjson"
+    _write_ndjson(
+        ndjson_file,
+        [
+            _thread(1, "main"),
+            _enter("outer", tid=1),
+            _thread(7, "worker"),
+            _enter("inner", tid=7),
+            _exit("outer", tid=1),
+            _exit("inner", tid=7),
+        ],
+    )
+    outline = thread_view(build_thread_outlines(read_events(ndjson_file)))
+
+    report = render_markdown(ndjson_file, outline, events_read=6, events_kept=6)
+
+    body = report.split("```")[1].strip("\n").splitlines()
+    assert body == [
+        "Thread main (1)",
+        "  CALL Flow.outer",
+        "Thread worker (7)",
+        "  CALL Flow.inner",
+    ]

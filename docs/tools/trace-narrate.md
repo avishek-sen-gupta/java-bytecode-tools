@@ -87,6 +87,7 @@ demo.Demo.main([Ljava/lang/String;)V
 
 | Line | Meaning |
 |---|---|
+| `Thread <name> (<tid>)` | Heads each thread's roots when the run used more than one thread; the roots are indented under it. |
 | `cls.method desc` | An invocation. Roots sit at the left margin. |
 | `call cls.method desc` | A call, named by the invocation that **answered** it — the runtime class, which is what the signature covers, not the call site's static type. |
 | `sql @line method text...` | An SQL emission, shown at its body item's position. Line is where the call happened, method is the JDBC method (`prepareStatement`, `executeQuery`, etc), and text is the SQL (truncated if long). |

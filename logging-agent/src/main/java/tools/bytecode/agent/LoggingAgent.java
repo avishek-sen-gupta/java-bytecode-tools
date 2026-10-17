@@ -55,7 +55,7 @@ import org.objectweb.asm.tree.TableSwitchInsnNode;
  * Skipped line numbers reveal the branch not taken.
  *
  * Output format:
- *   [Trace] com.example.MyClass::myMethod:89 @D=1
+ *   [Trace] com.example.MyClass::myMethod:89 @D=1 T=1
  *
  * --- Mode 3: Branch decision trace (-Dlogging.agent.branch=true, implied by trace) ---
  *
@@ -65,9 +65,9 @@ import org.objectweb.asm.tree.TableSwitchInsnNode;
  * captured and the selected arm resolved (-1 means the default label was taken).
  *
  * Output format:
- *   [Branch] com.example.MyClass::myMethod:111 IFEQ val=1 → NOT TAKEN @D=1
- *   [Branch] com.example.MyClass::myMethod:72 TABLESWITCH key=2 → ARM 1 @D=1
- *   [Branch] com.example.MyClass::myMethod:81 LOOKUPSWITCH key=22 → DEFAULT @D=1
+ *   [Branch] com.example.MyClass::myMethod:111 IFEQ val=1 → NOT TAKEN @D=1 T=1
+ *   [Branch] com.example.MyClass::myMethod:72 TABLESWITCH key=2 → ARM 1 @D=1 T=1
+ *   [Branch] com.example.MyClass::myMethod:81 LOOKUPSWITCH key=22 → DEFAULT @D=1 T=1
  *
  * --- Mode 4: JSON output (-Dlogging.agent.json=true) ---
  *
@@ -80,30 +80,30 @@ import org.objectweb.asm.tree.TableSwitchInsnNode;
  *
  * Trace event ("site" is a per-method probe ordinal in bytecode order, not a bytecode offset;
  * it tells apart several probes reporting one source line):
- *   [J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":89,"site":3,"depth":1,"stk":["..."]}
+ *   [J] {"t":"trace","tid":1,"cls":"com.example.MyClass","m":"myMethod","l":89,"site":3,"depth":1,"stk":["..."]}
  *
  * Call event (emitted before every INVOKE* in an instrumented method; gated on trace mode, and
  * sharing the per-method "site" counter with trace events). The target triple is the call site's
  * *static* type, so it names the instruction rather than the method dispatched to; the callee's own
  * enter event carries the runtime class. Distinct from the Mode 1 "sql" event, which logs a String
  * argument of selected methods rather than a call identity:
- *   [J] {"t":"call","cls":"...","m":"...","l":88,"site":4,
+ *   [J] {"t":"call","tid":1,"cls":"...","m":"...","l":88,"site":4,
  *        "targetOwner":"com/example/B","targetName":"record",
  *        "targetDesc":"(ILjava/lang/String;J)Ljava/lang/String;","depth":2}
- *   Human-readable: [Call] com.example.C::doWork:88 → com/example/B.record @D=2
+ *   Human-readable: [Call] com.example.C::doWork:88 → com/example/B.record @D=2 T=1
  *
  * Branch event (single-int):
- *   [J] {"t":"branch","cls":"...","m":"...","l":111,"op":"IFEQ","val":1,"taken":false,"targetLine":118,"depth":1}
+ *   [J] {"t":"branch","tid":1,"cls":"...","m":"...","l":111,"op":"IFEQ","val":1,"taken":false,"targetLine":118,"depth":1}
  *
  * Branch event (two-int comparison):
- *   [J] {"t":"branch","cls":"...","m":"...","l":58,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"targetLine":63,"depth":1}
+ *   [J] {"t":"branch","tid":1,"cls":"...","m":"...","l":58,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"targetLine":63,"depth":1}
  *
  * Branch event (null check):
- *   [J] {"t":"branch","cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"targetLine":104,"depth":1}
+ *   [J] {"t":"branch","tid":1,"cls":"...","m":"...","l":96,"op":"IFNONNULL","ref_null":false,"taken":true,"targetLine":104,"depth":1}
  *
  * Branch event (switch — "arm" is the index into the bytecode label array, -1 for default):
- *   [J] {"t":"branch","cls":"...","m":"...","l":72,"op":"TABLESWITCH","key":2,"arm":1,"targetLine":86,"depth":1}
- *   [J] {"t":"branch","cls":"...","m":"...","l":81,"op":"LOOKUPSWITCH","key":22,"arm":-1,"targetLine":95,"depth":1}
+ *   [J] {"t":"branch","tid":1,"cls":"...","m":"...","l":72,"op":"TABLESWITCH","key":2,"arm":1,"targetLine":86,"depth":1}
+ *   [J] {"t":"branch","tid":1,"cls":"...","m":"...","l":81,"op":"LOOKUPSWITCH","key":22,"arm":-1,"targetLine":95,"depth":1}
  *
  * "targetLine" is the source line control reaches when the jump is taken, or 0 when the target
  * carries no line information; for a switch it is the "default" label's line, the arms being
@@ -116,25 +116,32 @@ import org.objectweb.asm.tree.TableSwitchInsnNode;
  * Class event (emitted once per instrumented class, at transform time — not woven into any method,
  * so it appears once however often the class is used; a class compiled without debug info has no
  * SourceFile attribute and produces none):
- *   [J] {"t":"class","cls":"com.example.MyClass","file":"MyClass.java"}
- *   Human-readable: [Class] com.example.MyClass MyClass.java
+ *   [J] {"t":"class","tid":1,"cls":"com.example.MyClass","file":"MyClass.java"}
+ *   Human-readable: [Class] com.example.MyClass MyClass.java T=1
+ *
+ * Thread event (emitted once per thread, immediately before that thread's first event; the
+ * only event without a source location, it names the thread that "tid" identifies):
+ *   [J] {"t":"thread","tid":1,"name":"main"}
+ *
+ * Every JSON event carries "tid" right after "t": Thread.threadId(), unique for the JVM's lifetime
+ * and never reused. Every text line ends " T=<tid>"; text mode has no thread line.
  *
  * Enter event:
- *   [J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
+ *   [J] {"t":"enter","tid":1,"cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
  *
  * Exit event:
- *   [J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1,"outcome":"return"}
- *   [J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1,"outcome":"throw","exc":"java.lang.IllegalStateException"}
+ *   [J] {"t":"exit","tid":1,"cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1,"outcome":"return"}
+ *   [J] {"t":"exit","tid":1,"cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1,"outcome":"throw","exc":"java.lang.IllegalStateException"}
  *   Every enter is matched by exactly one exit; an exception leaving the method produces the
  *   "throw" outcome.
  *
  * Throw event (emitted before every ATHROW — identifies the throw site; does not end the method,
  * the exit does):
- *   [J] {"t":"throw","cls":"com.example.MyClass","m":"myMethod","l":123,"desc":"(I)Ljava/lang/String;","depth":1}
- *   Human-readable: [Throw] com.example.MyClass::myMethod:123 @D=1
+ *   [J] {"t":"throw","tid":1,"cls":"com.example.MyClass","m":"myMethod","l":123,"desc":"(I)Ljava/lang/String;","depth":1}
+ *   Human-readable: [Throw] com.example.MyClass::myMethod:123 @D=1 T=1
  *
  * SQL event:
- *   [J] {"t":"sql","method":"prepareStatement","sql":"SELECT ..."}
+ *   [J] {"t":"sql","tid":1,"method":"prepareStatement","sql":"SELECT ..."}
  *
  * --- Mode 6: File sink (-Dlogging.agent.output=<path>) ---
  *
@@ -142,9 +149,9 @@ import org.objectweb.asm.tree.TableSwitchInsnNode;
  * two are orthogonal:
  *
  *   (neither)          → stderr, [Branch] ... text
- *   json               → stderr, [J] {"t":"branch",...}
+ *   json               → stderr, [J] {"t":"branch","tid":1,...}
  *   output             → file,   [Branch] ... text
- *   output + json      → file,   {"t":"branch",...}      ← valid NDJSON
+ *   output + json      → file,   {"t":"branch","tid":1,...}      ← valid NDJSON
  *
  * The "[J] " prefix is a property of the stderr sink, not of the event: stderr
  * is shared with the banner, instrumentation warnings and the traced app's own
@@ -167,7 +174,7 @@ import org.objectweb.asm.tree.TableSwitchInsnNode;
  * only at the sites it accepted. args holds the resolved arguments, boxed, in
  * descriptor order — the receiver is excluded. An empty map emits nothing.
  *
- *   [J] {"t":"hook","cls":"...","m":"...","l":88,"depth":2,
+ *   [J] {"t":"hook","tid":1,"cls":"...","m":"...","l":88,"depth":2,
  *        "target":"com/example/B.foo","h":{"rows":"3","sql":"SELECT ..."}}
  *   Human-readable: [Hook] com.example.C::doWork:88 target=com/example/B.foo rows=3 sql=SELECT ...
  *
@@ -224,6 +231,7 @@ public class LoggingAgent {
     private static final String T_HOOK   = "hook";
     private static final String T_CLASS  = "class";
     private static final String T_CALL   = "call";
+    private static final String T_THREAD = "thread";
 
     // JSON field names
     private static final String F_CLS      = "cls";
@@ -247,6 +255,8 @@ public class LoggingAgent {
     private static final String F_H        = "h";
     private static final String F_FILE     = "file";
     private static final String F_SITE     = "site";
+    private static final String F_TID      = "tid";
+    private static final String F_NAME     = "name";
     private static final String F_OUTCOME  = "outcome";
     private static final String F_EXC      = "exc";
     private static final String OUTCOME_RETURN = "return";
@@ -258,6 +268,18 @@ public class LoggingAgent {
 
     /** Per-thread call depth counter: incremented on method entry, decremented on exit. */
     static final ThreadLocal<Integer> DEPTH = ThreadLocal.withInitial(() -> 0);
+
+    /** Per-thread flag: whether this thread's "thread" event has been written. */
+    static final ThreadLocal<Boolean> ANNOUNCED = ThreadLocal.withInitial(() -> false);
+
+    private static long tid() {
+        return Thread.currentThread().threadId();
+    }
+
+    /** One text-mode event line, tagged with the emitting thread. */
+    private static void text(String line) {
+        out().println(line + " T=" + tid());
+    }
 
     /**
      * The active call hook. Replaced in premain when -Dlogging.agent.hook is set; otherwise inert.
@@ -558,7 +580,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_SQL, location, line).str(F_METHOD, method).str(F_SQL, arg).num(F_DEPTH, d).stack().emit();
             } else if (Boolean.getBoolean(PROP_ENABLED)) {
-                out().println("[SQL] " + location + ":" + line + " " + method + " \u2192 " + arg + " @D=" + d);
+                text("[SQL] " + location + ":" + line + " " + method + " \u2192 " + arg + " @D=" + d);
             }
         });
     }
@@ -584,7 +606,7 @@ public class LoggingAgent {
                         .obj(F_H, fields)
                         .emit();
             } else {
-                out().println("[Hook] " + location + ":" + line + " target=" + target
+                text("[Hook] " + location + ":" + line + " target=" + target
                         + " " + flatten(fields));
             }
         });
@@ -607,7 +629,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 new JsonEvent(T_CLASS).str(F_CLS, cls).str(F_FILE, file).emit();
             } else if (isTraceOrBranchEnabled()) {
-                out().println("[Class] " + cls + " " + file);
+                text("[Class] " + cls + " " + file);
             }
         });
     }
@@ -632,7 +654,7 @@ public class LoggingAgent {
                 }
                 ev.emit();
             } else if (isTraceOrBranchEnabled()) {
-                out().println("[Enter] " + location + " @D=" + d);
+                text("[Enter] " + location + " @D=" + d);
             }
         });
     }
@@ -644,7 +666,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_THROW, location, line).str(F_DESC, desc).num(F_DEPTH, d).stack().emit();
             } else if (isTraceOrBranchEnabled()) {
-                out().println("[Throw] " + location + ":" + line + " @D=" + d);
+                text("[Throw] " + location + ":" + line + " @D=" + d);
             }
         });
     }
@@ -656,7 +678,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 exitEvent(location, desc, d).str(F_OUTCOME, OUTCOME_RETURN).emit();
             } else if (isTraceOrBranchEnabled()) {
-                out().println("[Exit] " + location + " @D=" + d);
+                text("[Exit] " + location + " @D=" + d);
             }
         });
         DEPTH.set(Math.max(0, d - 1));
@@ -670,7 +692,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 exitEvent(location, desc, d).str(F_OUTCOME, OUTCOME_THROW).str(F_EXC, exc).emit();
             } else if (isTraceOrBranchEnabled()) {
-                out().println("[Exit] " + location + " threw " + exc + " @D=" + d);
+                text("[Exit] " + location + " threw " + exc + " @D=" + d);
             }
         });
         DEPTH.set(Math.max(0, d - 1));
@@ -695,7 +717,7 @@ public class LoggingAgent {
                         .num(F_SITE, site)
                         .num(F_DEPTH, d).stack().emit();
             } else if (Boolean.getBoolean(PROP_TRACE)) {
-                out().println("[Trace] " + location + ":" + line + " @D=" + d);
+                text("[Trace] " + location + ":" + line + " @D=" + d);
             }
         });
     }
@@ -723,7 +745,7 @@ public class LoggingAgent {
                         .str(F_TARGET_DESC, targetDesc)
                         .num(F_DEPTH, d).emit();
             } else if (Boolean.getBoolean(PROP_TRACE)) {
-                out().println("[Call] " + location + ":" + line + " → "
+                text("[Call] " + location + ":" + line + " → "
                         + targetOwner + "." + targetName + " @D=" + d);
             }
         });
@@ -738,7 +760,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_BRANCH, location, line).num(F_SITE, site).str(F_OP, opcode).num(F_VAL, val).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
             } else if (isBranchEnabled()) {
-                out().println("[Branch] " + location + ":" + line
+                text("[Branch] " + location + ":" + line
                         + " " + opcode + " val=" + val + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
             }
         });
@@ -754,7 +776,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_BRANCH, location, line).num(F_SITE, site).str(F_OP, opcode).bool(F_REF_NULL, isNull).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
             } else if (isBranchEnabled()) {
-                out().println("[Branch] " + location + ":" + line
+                text("[Branch] " + location + ":" + line
                         + " " + opcode + " ref=" + (isNull ? "null" : "non-null")
                         + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
             }
@@ -772,7 +794,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_BRANCH, location, line).num(F_SITE, site).str(F_OP, opcode).str("lhs_ref", lhsStr).str("rhs_ref", rhsStr).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
             } else if (isBranchEnabled()) {
-                out().println("[Branch] " + location + ":" + line
+                text("[Branch] " + location + ":" + line
                         + " " + opcode + " lhs=" + lhsStr + " rhs=" + rhsStr
                         + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
             }
@@ -798,7 +820,7 @@ public class LoggingAgent {
             if (Boolean.getBoolean(PROP_JSON)) {
                 jsonEvent(T_BRANCH, location, line).num(F_SITE, site).str(F_OP, opcode).num(F_LHS, lhs).num(F_RHS, rhs).bool(F_TAKEN, taken).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
             } else if (isBranchEnabled()) {
-                out().println("[Branch] " + location + ":" + line
+                text("[Branch] " + location + ":" + line
                         + " " + opcode + " lhs=" + lhs + " rhs=" + rhs
                         + " \u2192 " + (taken ? "TAKEN" : "NOT TAKEN") + " @D=" + d);
             }
@@ -845,7 +867,7 @@ public class LoggingAgent {
         if (Boolean.getBoolean(PROP_JSON)) {
             jsonEvent(T_BRANCH, location, line).num(F_SITE, site).str(F_OP, opcode).num(F_KEY, key).num(F_ARM, arm).num(F_TARGET_LINE, targetLine).num(F_DEPTH, d).stack().emit();
         } else if (isBranchEnabled()) {
-            out().println("[Branch] " + location + ":" + line
+            text("[Branch] " + location + ":" + line
                     + " " + opcode + " key=" + key
                     + " → " + (arm < 0 ? "DEFAULT" : "ARM " + arm) + " @D=" + d);
         }
@@ -921,7 +943,8 @@ public class LoggingAgent {
         private final StringBuilder sb;
 
         JsonEvent(String type) {
-            sb = new StringBuilder("{\"t\":").append(jsonStr(type));
+            sb = new StringBuilder("{\"t\":").append(jsonStr(type))
+                    .append(",").append(jsonStr(F_TID)).append(":").append(tid());
         }
 
         JsonEvent str(String key, String value) {
@@ -973,7 +996,18 @@ public class LoggingAgent {
 
         /** Bare NDJSON to a file sink; "[J] "-framed on the shared stderr stream. */
         void emit() {
-            String json = sb + "}";
+            announceThread();
+            write(sb + "}");
+        }
+
+        /** The first event a thread emits is preceded by its "thread" event, written from that thread. */
+        private static void announceThread() {
+            if (ANNOUNCED.get()) return;
+            ANNOUNCED.set(true);
+            write(new JsonEvent(T_THREAD).str(F_NAME, Thread.currentThread().getName()).sb + "}");
+        }
+
+        private static void write(String json) {
             out().println(FILE_SINK ? json : "[J] " + json);
         }
 

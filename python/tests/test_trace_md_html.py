@@ -11,6 +11,7 @@ from org.mojo.tools.trace_md import (
     Query,
     QueryGroup,
     Repeat,
+    ThreadGroup,
     Throw,
 )
 from org.mojo.tools.trace_md_html import render_html
@@ -461,3 +462,10 @@ def test_render_html_is_a_complete_document() -> None:
     assert page.startswith("<!DOCTYPE html>")
     assert page.rstrip().endswith("</html>")
     assert page.count("<details") == page.count("</details>")
+
+
+def test_a_thread_group_renders_as_an_open_disclosure_headed_by_the_thread() -> None:
+    page = _render(ThreadGroup(tid=7, name="worker", items=(_code(),)))
+
+    assert '<details class="thread" open>' in page
+    assert '<summary><span class="kind">THREAD</span> worker (7)</summary>' in page

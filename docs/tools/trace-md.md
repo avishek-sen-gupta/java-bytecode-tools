@@ -38,7 +38,7 @@ At least one of `--output-md` and `--output-html` is required.
 
 ## Output
 
-An outline of `CALL`, `CODE`, branch and SQL lines, with straight-line runs folded into blocks, loop iterations collapsed, and every frame annotated with the events below it — which is how the expensive branch of a run is found without reading the cheap ones.
+An outline of `CALL`, `CODE`, branch and SQL lines, with straight-line runs folded into blocks, loop iterations collapsed, and every frame annotated with the events below it — which is how the expensive branch of a run is found without reading the cheap ones. A run with several threads shows one `Thread <name> (<tid>)` group per thread; a single-thread run looks as before.
 
 ## Known limitations
 

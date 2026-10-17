@@ -23,6 +23,8 @@ WALK_LINES = (
                 1,
                 {
                     "depth": 0,
+                    "tid": 1,
+                    "thread": {"tid": 1, "name": "main"},
                     "method": {"cls": "demo.C", "method": "m", "desc": "(I)V"},
                     "file": "C.java",
                     "exitKind": "normal",
@@ -60,6 +62,8 @@ WALK_LINES_WITH_SQL = (
                 1,
                 {
                     "depth": 0,
+                    "tid": 1,
+                    "thread": {"tid": 1, "name": "main"},
                     "method": {"cls": "demo.C", "method": "query", "desc": "()V"},
                     "file": "C.java",
                     "exitKind": "normal",
@@ -89,6 +93,8 @@ WALK_LINES_WITH_HOOK = (
                 1,
                 {
                     "depth": 0,
+                    "tid": 1,
+                    "thread": {"tid": 1, "name": "main"},
                     "method": {
                         "cls": "com.example.App",
                         "method": "start",
@@ -211,13 +217,14 @@ class TestStdinStdout:
         """All stages pipe together: agent events → walk → project → fold → narrate."""
         agent_events = "\n".join(
             [
-                '[J] {"t": "class", "cls": "demo.C", "file": "C.java"}',
-                '[J] {"t": "enter", "cls": "demo.C", "m": "m", "desc": "(I)V", "depth": 0}',
-                '[J] {"t": "branch", "l": 4, "site": 0, "taken": false, "targetLine": 7, "depth": 0}',
-                '[J] {"t": "call", "l": 5, "site": 0, "targetOwner": "demo.C", "targetName": "a", "targetDesc": "()V", "depth": 0}',
-                '[J] {"t": "enter", "cls": "demo.C", "m": "a", "desc": "()V", "depth": 1}',
-                '[J] {"t": "exit", "depth": 1, "outcome": "return"}',
-                '[J] {"t": "exit", "depth": 0, "outcome": "return"}',
+                '[J] {"t": "thread", "tid": 1, "name": "main"}',
+                '[J] {"t": "class", "tid": 1, "cls": "demo.C", "file": "C.java"}',
+                '[J] {"t": "enter", "tid": 1, "cls": "demo.C", "m": "m", "desc": "(I)V", "depth": 0}',
+                '[J] {"t": "branch", "tid": 1, "l": 4, "site": 0, "taken": false, "targetLine": 7, "depth": 0}',
+                '[J] {"t": "call", "tid": 1, "l": 5, "site": 0, "targetOwner": "demo.C", "targetName": "a", "targetDesc": "()V", "depth": 0}',
+                '[J] {"t": "enter", "tid": 1, "cls": "demo.C", "m": "a", "desc": "()V", "depth": 1}',
+                '[J] {"t": "exit", "tid": 1, "depth": 1, "outcome": "return"}',
+                '[J] {"t": "exit", "tid": 1, "depth": 0, "outcome": "return"}',
             ]
         )
 

@@ -208,7 +208,7 @@ fileignoreconfig:
   - filename: docs/tools/ddg-slice.md
     checksum: f7b78ccf434a5b4633a2909dbd96fba592ded0fc6a4555c7fc292e2c9fe84800
   - filename: docs/tools/logging-agent.md
-    checksum: e3514357dbc03ad852b38b7a26c985950a1c0f20660dd7debc9585006fcffbf4
+    checksum: c3b6d087e6e7628158db26193061fa9451cb199ed98cca3457009d70c2f857fe
   - filename: docs/tools/prolog-runner.md
     checksum: 56c1f517a3e182b6ade0e83f0abe3660400b8f0d9b98dc226bed9837a7e7d777
   - filename: docs/tools/prolog-emit.md
@@ -217,3 +217,9 @@ fileignoreconfig:
     checksum: 8133b978101c2e02090fd919f9dd66eb4c63a4a02f68776cdf5caafb0ea89280
   - filename: docs/superpowers/plans/2026-10-17-logging-agent-trace-integrity.md
     checksum: cb7b9bc010dc72d4051e76fd014e622723f0aaac483521a8e3876e83b424eca5
+  - filename: logging-agent/src/main/java/tools/bytecode/agent/LoggingAgent.java
+    checksum: 351fc44214e10788a5ebb02c7cef3ad435ab540a19239b7c7930dc8c5cdcd69f
+  - filename: logging-agent/src/test/java/tools/bytecode/agent/SwitchInstrumentationTest.java
+    checksum: 0b7e8ac46b383611bfb1da3700c619d7aa8eed2a4bfdc401e02b0d835ea15dd9
+  - filename: logging-agent/src/test/java/tools/bytecode/agent/FileSinkTest.java
+    checksum: 9a24e10875b8fd57b9a466c9c7a926a846e77f757d9bf15ac11687b3745c6f0d

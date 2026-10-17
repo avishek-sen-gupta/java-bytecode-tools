@@ -30,8 +30,8 @@ jq -c 'select(.n == "inv") | {id, depth, method: .method.method, exitKind}' walk
 NDJSON in **post-order** — a callee's node and the edge naming it come before its caller — so
 consumers process it in one pass. Each line starts with its discriminator, `n` (node) or `e` (edge).
 
-- `{"n": "inv", "id", "depth", "method": {"cls", "method", "desc"}, "file", "exitKind", "exception", "body"}` —
-  one invocation. `exitKind` is `normal`, `threw` or `unterminated`; `exception` is the exception
+- `{"n": "inv", "id", "depth", "tid", "thread": {"tid", "name"}, "method": {"cls", "method", "desc"}, "file", "exitKind", "exception", "body"}` —
+  one invocation. `thread` appears on roots only; its `name` is `""` if the `thread` event was cut off. `exitKind` is `normal`, `threw` or `unterminated`; `exception` is the exception
   class when `threw`, else `""`. `body` lists its steps, branches, calls and throws in order; a
   throw is `{"what": "throw", "line"}` and does not end the invocation.
 - `{"n": "sql" | "hook", ...}` — SQL and hook events, attributed to the innermost open frame.
@@ -40,10 +40,11 @@ consumers process it in one pass. Each line starts with its discriminator, `n` (
 
 ## Known limitations
 
+- **One call stack per thread**, grouped by `tid`: interleaved threads give separate root trees.
 - **An unfinished trace keeps its open frames** as `exitKind: "unterminated"` rather than dropping
   them — expect these after a hard kill.
 - **Branch items need the trace captured with branch (or trace) mode**; without it bodies hold
-  steps and calls only.
+  steps, calls and throws only.
 - **`target.cls` and `method.cls` differ under virtual dispatch** — the static owner versus the
   runtime class. Not a mismatch; see Details.
 
@@ -67,7 +68,7 @@ java -javaagent:logging-agent/target/logging-agent-1.0.jar=class_patterns=patter
      -cp classes demo.Demo 2> trace.ndjson
 ```
 
-The walk needs `enter`/`exit`/`throw` events for the frame structure, `trace` events for line steps, `call` events for call sites, `class` events for the source-file mapping, and — when branch mode was on — `branch` events for conditional-jump outcomes. The agent writes these to stderr interleaved with its own banner lines and a `[J] ` prefix; both are stripped on read, so the raw stderr capture can be passed straight in.
+The walk needs `enter`/`exit` events for the frame structure, `thread` events for thread names, `trace` events for line steps, `call` events for call sites, `class` events for the source-file mapping, and — when branch mode was on — `branch` events for conditional-jump outcomes. The agent writes these to stderr interleaved with its own banner lines and a `[J] ` prefix; both are stripped on read, so the raw stderr capture can be passed straight in.
 
 ### Output Schema
 
@@ -81,7 +82,7 @@ Three kinds: `inv` (invocation), `sql` (SQL emission), `hook` (hook invocation).
 
 **Invocation:**
 ```json
-{"n": "inv", "id": 42, "depth": 3, "method": {"cls": "demo.Demo", "method": "run", "desc": "(I)V"}, "file": "Demo.java", "exitKind": "normal", "exception": "", "body": [...]}
+{"n": "inv", "id": 42, "depth": 3, "tid": 1, "method": {"cls": "demo.Demo", "method": "run", "desc": "(I)V"}, "file": "Demo.java", "exitKind": "normal", "exception": "", "body": [...]}
 ```
 
 - `id` — unique node id, from 1. Zero is reserved as NO_ID.
@@ -89,7 +90,9 @@ Three kinds: `inv` (invocation), `sql` (SQL emission), `hook` (hook invocation).
 - `method.cls` — **runtime class** (dotted), the class actually dispatched to.
 - `file` — source file, one per node. The old `sources` map dissolved into per-node `file` fields; it is reconstructable by collecting `(cls, file)` pairs. Safe in one pass because the agent emits a `class` event when it transforms the class, which necessarily precedes any invocation of that class.
 - `exitKind` — one of `normal`, `threw`, or `unterminated`. `threw` means an exception left the method; `exception` names its class (`""` otherwise). An `unterminated` invocation is a frame still open when the stream ended: a hard kill loses the trace's buffered tail, and such frames are kept rather than dropped, because discarding them would hide exactly the execution being investigated.
-- `body` — ordered list of steps, branches, calls. `body` keeps its call items but **drops `callees`**; the `call` edge carries that linkage instead.
+- `tid` — the `Thread.threadId()` of the thread that ran the invocation.
+- `thread` — roots only: `{"tid", "name"}`. Frames are grouped by `tid`, so interleaved threads build separate trees.
+- `body` — ordered list of steps, branches, calls, throws. `body` keeps its call items but **drops `callees`**; the `call` edge carries that linkage instead.
 
 **SQL:**
 ```json
@@ -126,7 +129,7 @@ Three kinds: `call` (call site to callee), `emits` (frame to SQL), `hooks` (fram
 
 Same structure as `call`. An empty `to` (0) means the edge could not be linked.
 
-A `branch` body item records one conditional jump: `taken` is that execution's outcome, and `targetLine` is the source line control reaches when the jump is taken (`0` when the target carries no line information). `targetLine` is a static property of the instruction — only `taken` varies between executions. Branch items appear **only** when the trace was captured with `-Dlogging.agent.branch=true`; without that flag the body contains steps and calls alone.
+A `branch` body item records one conditional jump: `taken` is that execution's outcome, and `targetLine` is the source line control reaches when the jump is taken (`0` when the target carries no line information). `targetLine` is a static property of the instruction — only `taken` varies between executions. Branch items appear **only** when the trace was captured with `-Dlogging.agent.branch=true`; without that flag the body contains steps, calls and throws alone.
 
 #### Post-order is a guarantee
 

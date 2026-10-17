@@ -26,6 +26,8 @@ import org.objectweb.asm.ClassWriter;
  */
 class TraceIdentityTest {
 
+  private static final String TID = ",\"tid\":" + Thread.currentThread().threadId();
+
   private static final String FIXTURE = "tools.bytecode.agent.fixtures.HookFixture";
   private static final String FIXTURE_RESOURCE = FIXTURE.replace('.', '/') + ".class";
   private static final String SIG = "(ILjava/lang/String;J)Ljava/lang/String;";
@@ -35,6 +37,7 @@ class TraceIdentityTest {
 
   @BeforeEach
   void setUp() {
+    LoggingAgent.ANNOUNCED.set(true);
     LoggingAgent.DEPTH.set(0);
     realErr = System.err;
     captured = new ByteArrayOutputStream();
@@ -59,12 +62,12 @@ class TraceIdentityTest {
 
     assertEquals(
         List.of(
-            "{\"t\":\"enter\",\"cls\":\""
+            "{\"t\":\"enter\"" + TID + ",\"cls\":\""
                 + FIXTURE
                 + "\",\"m\":\"viaBaseType\",\"desc\":\""
                 + SIG
                 + "\",\"depth\":1}",
-            "{\"t\":\"exit\",\"cls\":\""
+            "{\"t\":\"exit\"" + TID + ",\"cls\":\""
                 + FIXTURE
                 + "\",\"m\":\"viaBaseType\",\"desc\":\""
                 + SIG
@@ -91,7 +94,7 @@ class TraceIdentityTest {
     instrumentedFixture();
 
     assertEquals(
-        List.of("{\"t\":\"class\",\"cls\":\"" + FIXTURE + "\",\"file\":\"HookFixture.java\"}"),
+        List.of("{\"t\":\"class\"" + TID + ",\"cls\":\"" + FIXTURE + "\",\"file\":\"HookFixture.java\"}"),
         eventsOfTypes("class"));
   }
 

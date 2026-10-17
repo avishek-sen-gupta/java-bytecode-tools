@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Test;
  */
 class CallHookInstrumentationTest {
 
+  private static final String TID = ",\"tid\":" + Thread.currentThread().threadId();
+
   private static final String FIXTURE = "tools.bytecode.agent.fixtures.HookFixture";
   private static final String FIXTURE_RESOURCE = FIXTURE.replace('.', '/') + ".class";
   private static final String BASE = "tools/bytecode/agent/fixtures/HookBase";
@@ -34,6 +36,7 @@ class CallHookInstrumentationTest {
 
   @BeforeEach
   void setUp() {
+    LoggingAgent.ANNOUNCED.set(true);
     LoggingAgent.DEPTH.set(0);
     realErr = System.err;
     captured = new ByteArrayOutputStream();
@@ -69,7 +72,7 @@ class CallHookInstrumentationTest {
 
     assertEquals(
         List.of(
-            "{\"t\":\"hook\",\"cls\":\""
+            "{\"t\":\"hook\"" + TID + ",\"cls\":\""
                 + FIXTURE
                 + "\",\"m\":\"viaBaseType\",\"l\":"
                 + VIA_BASE_TYPE_LINE

@@ -20,6 +20,7 @@ def _inv(node_id, method, body, depth=0, file="C.java"):
         node_id,
         {
             "depth": depth,
+            "tid": 1,
             "method": method,
             "file": file,
             "exitKind": "normal",
@@ -40,6 +41,7 @@ def test_nests_a_callee_at_the_call_item_its_edge_names():
         "roots": [
             {
                 "method": METHOD,
+                "tid": 1,
                 "exitKind": "normal",
                 "exception": "",
                 "body": [
@@ -49,6 +51,7 @@ def test_nests_a_callee_at_the_call_item_its_edge_names():
                         "callees": [
                             {
                                 "method": CALLEE,
+                                "tid": 1,
                                 "exitKind": "normal",
                                 "exception": "",
                                 "body": [],

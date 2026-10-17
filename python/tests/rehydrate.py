@@ -37,6 +37,8 @@ def _nest(node: dict, nodes: dict, edges: dict) -> dict:
     }
     return {
         "method": node["method"],
+        "tid": node["tid"],
+        **({"thread": node["thread"]} if "thread" in node else {}),
         "exitKind": node["exitKind"],
         "exception": node["exception"],
         "body": [

@@ -24,13 +24,14 @@ def _ndjson(*events: dict) -> list[str]:
     return [json.dumps(e) for e in events]
 
 
-def _enter(cls="com.example.C", m="work", desc="(I)V", depth=1):
-    return {"t": "enter", "cls": cls, "m": m, "desc": desc, "depth": depth}
+def _enter(cls="com.example.C", m="work", desc="(I)V", depth=1, tid=1):
+    return {"t": "enter", "tid": tid, "cls": cls, "m": m, "desc": desc, "depth": depth}
 
 
-def _exit(cls="com.example.C", m="work", desc="(I)V", depth=1):
+def _exit(cls="com.example.C", m="work", desc="(I)V", depth=1, tid=1):
     return {
         "t": "exit",
+        "tid": tid,
         "cls": cls,
         "m": m,
         "desc": desc,
@@ -39,16 +40,32 @@ def _exit(cls="com.example.C", m="work", desc="(I)V", depth=1):
     }
 
 
-def _unwind(exc, cls="com.example.C", m="work", desc="(I)V", depth=1):
-    return {**_exit(cls, m, desc, depth), "outcome": "throw", "exc": exc}
+def _unwind(exc, cls="com.example.C", m="work", desc="(I)V", depth=1, tid=1):
+    return {**_exit(cls, m, desc, depth, tid), "outcome": "throw", "exc": exc}
 
 
-def _throw(line, cls="com.example.C", m="work", desc="(I)V", depth=1):
-    return {"t": "throw", "cls": cls, "m": m, "desc": desc, "l": line, "depth": depth}
+def _throw(line, cls="com.example.C", m="work", desc="(I)V", depth=1, tid=1):
+    return {
+        "t": "throw",
+        "tid": tid,
+        "cls": cls,
+        "m": m,
+        "desc": desc,
+        "l": line,
+        "depth": depth,
+    }
 
 
-def _step(line, site, cls="com.example.C", m="work", depth=1):
-    return {"t": "trace", "cls": cls, "m": m, "l": line, "site": site, "depth": depth}
+def _step(line, site, cls="com.example.C", m="work", depth=1, tid=1):
+    return {
+        "t": "trace",
+        "tid": tid,
+        "cls": cls,
+        "m": m,
+        "l": line,
+        "site": site,
+        "depth": depth,
+    }
 
 
 def _call(
@@ -60,9 +77,11 @@ def _call(
     cls="com.example.C",
     m="work",
     depth=1,
+    tid=1,
 ):
     return {
         "t": "call",
+        "tid": tid,
         "cls": cls,
         "m": m,
         "l": line,
@@ -72,6 +91,10 @@ def _call(
         "targetDesc": desc,
         "depth": depth,
     }
+
+
+def _thread(tid, name):
+    return {"t": "thread", "tid": tid, "name": name}
 
 
 def _walk(*raw: dict) -> dict:
@@ -93,6 +116,7 @@ class TestReadEvents:
                 depth=1,
                 target=NO_METHOD,
                 file="",
+                tid=1,
             ),
         )
 
@@ -105,7 +129,7 @@ class TestReadEvents:
 
     def test_reads_a_class_event_as_a_file_binding(self):
         (event,) = read_events(
-            _ndjson({"t": "class", "cls": "com.example.C", "file": "C.java"})
+            _ndjson({"t": "class", "tid": 1, "cls": "com.example.C", "file": "C.java"})
         )
         assert event.kind == EventKind.CLASS
         assert event.method == MethodId("com.example.C", "", "")
@@ -113,7 +137,7 @@ class TestReadEvents:
 
     def test_unknown_event_types_become_other_rather_than_failing(self):
         (event,) = read_events(
-            _ndjson({"t": "unheard-of", "cls": "com.example.C", "m": "work"})
+            _ndjson({"t": "unheard-of", "tid": 1, "cls": "com.example.C", "m": "work"})
         )
         assert event.kind == EventKind.OTHER
 
@@ -249,13 +273,14 @@ class TestWalk:
         (callee,) = inv["body"][0]["callees"]
         assert callee == {
             "method": {"cls": "com.example.B", "method": "record", "desc": "(I)V"},
+            "tid": 1,
             "exitKind": "threw",
             "exception": "java.lang.IllegalStateException",
             "body": [{"what": "throw", "line": 20}],
         }
 
     def test_an_exit_without_an_outcome_is_not_accepted(self):
-        bare = {"t": "exit", "cls": "com.example.C", "m": "work", "depth": 1}
+        bare = {"t": "exit", "tid": 1, "cls": "com.example.C", "m": "work", "depth": 1}
         with pytest.raises(KeyError):
             tuple(read_events(_ndjson(_enter(), bare)))
 
@@ -371,6 +396,7 @@ class TestWalkLines:
                             "method": "inner",
                             "desc": "(I)V",
                         },
+                        "tid": 1,
                         "exitKind": "normal",
                         "exception": "",
                         "body": [],
@@ -432,7 +458,7 @@ class TestWalkLines:
     def test_the_class_event_becomes_the_records_file(self):
         events = read_events(
             _ndjson(
-                {"t": "class", "cls": "com.example.C", "file": "C.java"},
+                {"t": "class", "tid": 1, "cls": "com.example.C", "file": "C.java"},
                 _enter(depth=1),
                 _exit(depth=1),
             )
@@ -490,8 +516,8 @@ class TestOutput:
         # The binding now rides on each invocation node, so a class contributes a source only once
         # something in it has been invoked.
         walk = _walk(
-            {"t": "class", "cls": "com.example.C", "file": "C.java"},
-            {"t": "class", "cls": "com.example.B", "file": "B.java"},
+            {"t": "class", "tid": 1, "cls": "com.example.C", "file": "C.java"},
+            {"t": "class", "tid": 1, "cls": "com.example.B", "file": "B.java"},
             _enter(),
             _enter(cls="com.example.B", m="record", depth=2),
             _exit(cls="com.example.B", m="record", depth=2),
@@ -507,7 +533,7 @@ class TestOutput:
 
     def test_json_round_trips_the_whole_shape(self):
         out = _walk(
-            {"t": "class", "cls": "com.example.C", "file": "C.java"},
+            {"t": "class", "tid": 1, "cls": "com.example.C", "file": "C.java"},
             _enter(),
             _step(14, 0),
             _call(15, 1),
@@ -525,6 +551,8 @@ class TestOutput:
                         "method": "work",
                         "desc": "(I)V",
                     },
+                    "tid": 1,
+                    "thread": {"tid": 1, "name": ""},
                     "exitKind": "normal",
                     "exception": "",
                     "body": [
@@ -545,6 +573,7 @@ class TestOutput:
                                         "method": "record",
                                         "desc": "(I)V",
                                     },
+                                    "tid": 1,
                                     "exitKind": "normal",
                                     "exception": "",
                                     "body": [],
@@ -597,6 +626,7 @@ class TestCli:
 def _branch(line, taken, target_line, cls="com.example.C", m="work", depth=1):
     return {
         "t": "branch",
+        "tid": 1,
         "cls": cls,
         "m": m,
         "l": line,
@@ -636,6 +666,7 @@ class TestBranchSite:
         # here makes every downstream construct claim every branch.
         raw = {
             "t": "branch",
+            "tid": 1,
             "cls": "com.example.C",
             "m": "work",
             "l": 14,
@@ -656,6 +687,7 @@ class TestSwitchBranch:
         # The key names the source case; without it every switch reads as taking the default.
         raw = {
             "t": "branch",
+            "tid": 1,
             "cls": "com.example.C",
             "m": "work",
             "l": 14,
@@ -683,6 +715,7 @@ class TestSwitchBranch:
         # absent rather than present with a sentinel.
         raw = {
             "t": "branch",
+            "tid": 1,
             "cls": "com.example.C",
             "m": "work",
             "l": 14,
@@ -709,6 +742,7 @@ class TestPayloadNodes:
                 _step(4, 0),
                 {
                     "t": "sql",
+                    "tid": 1,
                     "cls": "com.example.C",
                     "m": "prepareStatement",
                     "l": 30,
@@ -738,6 +772,7 @@ class TestPayloadNodes:
                 _enter(depth=1),
                 {
                     "t": "hook",
+                    "tid": 1,
                     "cls": "com.example.C",
                     "m": "work",
                     "l": 12,
@@ -761,7 +796,7 @@ class TestPayloadNodes:
 
     def test_a_payload_event_outside_any_frame_is_dropped(self):
         events = read_events(
-            _ndjson({"t": "sql", "l": 30, "method": "q", "sql": "select 1"})
+            _ndjson({"t": "sql", "tid": 1, "l": 30, "method": "q", "sql": "select 1"})
         )
         assert list(walk_lines(events)) == []
 
@@ -775,6 +810,7 @@ class TestPayloadNodes:
                 _call(line=5, site=1, owner="java/io/PrintStream", name="println"),
                 {
                     "t": "sql",
+                    "tid": 1,
                     "cls": "com.example.C",
                     "m": "outer",
                     "l": 6,
@@ -820,3 +856,67 @@ class TestWalkLinesLaziness:
         stream = walk_lines(read_events(event_stream()))
         next(stream)
         assert pulled == ["enter", "trace", "exit"]
+
+
+class TestThreads:
+    def test_interleaved_threads_build_separate_trees_tagged_with_their_thread(self):
+        doc = _walk(
+            _thread(1, "main"),
+            _enter(m="a", tid=1),
+            _thread(7, "worker"),
+            _enter(m="b", tid=7),
+            _step(14, 0, m="a", tid=1),
+            _step(30, 0, m="b", tid=7),
+            _exit(m="a", tid=1),
+            _exit(m="b", tid=7),
+        )
+        assert [
+            (r["method"]["method"], r["tid"], r["thread"], r["body"])
+            for r in doc["roots"]
+        ] == [
+            (
+                "a",
+                1,
+                {"tid": 1, "name": "main"},
+                [{"what": "step", "line": 14, "site": 0}],
+            ),
+            (
+                "b",
+                7,
+                {"tid": 7, "name": "worker"},
+                [{"what": "step", "line": 30, "site": 0}],
+            ),
+        ]
+
+    def test_a_callee_carries_its_tid_and_only_the_root_carries_the_thread(self):
+        (root,) = _walk(
+            _thread(3, "pool-1"),
+            _enter(tid=3),
+            _call(15, 1, tid=3),
+            _enter(cls="com.example.B", m="record", depth=2, tid=3),
+            _exit(cls="com.example.B", m="record", depth=2, tid=3),
+            _exit(tid=3),
+        )["roots"]
+        (callee,) = root["body"][0]["callees"]
+        assert (root["tid"], root["thread"]) == (3, {"tid": 3, "name": "pool-1"})
+        assert callee["tid"] == 3
+        assert "thread" not in callee
+
+    def test_a_thread_whose_announcement_was_cut_off_keeps_its_tid_with_no_name(self):
+        (root,) = _walk(_enter(tid=9), _exit(tid=9))["roots"]
+        assert root["thread"] == {"tid": 9, "name": ""}
+
+    def test_frames_left_open_are_closed_unterminated_per_thread(self):
+        doc = _walk(
+            _enter(m="a", tid=1),
+            _enter(m="b", tid=2),
+            _exit(m="a", tid=1),
+        )
+        assert [(r["method"]["method"], r["exitKind"]) for r in doc["roots"]] == [
+            ("a", "normal"),
+            ("b", "unterminated"),
+        ]
+
+    def test_an_event_without_a_tid_is_not_accepted(self):
+        with pytest.raises(KeyError):
+            tuple(read_events(_ndjson({"t": "enter", "cls": "C", "m": "m"})))

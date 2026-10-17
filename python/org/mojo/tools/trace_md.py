@@ -80,6 +80,7 @@ class EventType(Enum):
     ENTER = "enter"
     EXIT = "exit"
     THROW = "throw"
+    THREAD = "thread"
     UNKNOWN = "unknown"
 
 
@@ -94,6 +95,8 @@ class Event:
     taken: bool
     operator: str
     sql: str
+    tid: int
+    name: str
 
 
 @dataclass(frozen=True)
@@ -187,7 +190,18 @@ class Repeat:
     count: int
 
 
-OutlineItem = CodeBlock | Branch | Query | QueryGroup | Throw | Frame | Repeat
+@dataclass(frozen=True)
+class ThreadGroup:
+    """One thread's share of the outline, shown under its own heading when a run used several."""
+
+    tid: int
+    name: str
+    items: tuple[OutlineItem, ...]
+
+
+OutlineItem = (
+    CodeBlock | Branch | Query | QueryGroup | Throw | Frame | Repeat | ThreadGroup
+)
 Outline = Sequence[OutlineItem]
 
 
@@ -232,6 +246,8 @@ def _to_event(raw: Mapping[str, Any]) -> Event:
         taken=bool(raw.get("taken", False)),
         operator=str(raw.get("op", "")),
         sql=str(raw.get("sql", "")),
+        tid=int(raw["tid"]),
+        name=str(raw.get("name", "")),
     )
 
 
@@ -368,6 +384,32 @@ def build_outline(events: Iterable[Event]) -> tuple[OutlineItem, ...]:
         stack[-1].items.append(_to_leaf(event))
 
     return _freeze(root).items
+
+
+def build_thread_outlines(events: Sequence[Event]) -> tuple[ThreadGroup, ...]:
+    """One call tree per thread, in the order threads first emitted an event.
+
+    Frames nest only within a thread, so a single stack across threads would hang one thread's
+    calls inside another's.
+    """
+    names = {e.tid: e.name for e in events if e.event_type == EventType.THREAD}
+    activity = tuple(e for e in events if e.event_type != EventType.THREAD)
+    tids = tuple(dict.fromkeys(e.tid for e in activity))
+    return tuple(
+        ThreadGroup(
+            tid=tid,
+            name=names.get(tid, ""),
+            items=build_outline(e for e in activity if e.tid == tid),
+        )
+        for tid in tids
+    )
+
+
+def thread_view(groups: Sequence[ThreadGroup]) -> tuple[OutlineItem, ...]:
+    """The outline to render: a single thread's tree bare, several threads each under a heading."""
+    if len(groups) == 1:
+        return groups[0].items
+    return tuple(groups)
 
 
 def _merge(blocks: Sequence[CodeBlock]) -> CodeBlock:
@@ -545,6 +587,8 @@ def _signature(item: OutlineItem) -> tuple[Any, ...]:
             )
         case Repeat():
             return ("repeat", item.count, tuple(map(_signature, item.items)))
+        case ThreadGroup():
+            return ("thread", item.tid, tuple(map(_signature, item.items)))
 
 
 def _period_run_length(
@@ -651,6 +695,8 @@ def _walk(outline: Outline, multiplier: int = 1) -> Iterable[tuple[OutlineItem, 
             yield from _walk(item.items, multiplier)
         elif isinstance(item, Repeat):
             yield from _walk(item.items, multiplier * item.count)
+        elif isinstance(item, ThreadGroup):
+            yield from _walk(item.items, multiplier)
         elif isinstance(item, (CodeBlock, QueryGroup)):
             # A query absorbed into a block, or gathered into a group, is still a
             # query that ran — the summary sections must see it.
@@ -696,6 +742,11 @@ def _render_items(outline: Outline, style: _Style, depth: int) -> list[str]:
 def _render_item(item: OutlineItem, style: _Style, depth: int) -> list[str]:
     pad = INDENT * depth
     match item:
+        case ThreadGroup():
+            return [
+                f"{pad}Thread {item.name} ({item.tid})",
+                *_render_items(item.items, style, depth + 1),
+            ]
         case CodeBlock():
             span = (
                 f"{item.start_line}"
@@ -961,13 +1012,20 @@ def main(argv: Sequence[str] = NO_ARGS) -> int:
         excluded_classes=tuple(args.exclude_class),
         excluded_methods=tuple(args.exclude_method),
     )
-    outline = collapse_repeats(
-        mark_program_entries(
-            group_loose_queries(fold_straight_line(build_outline(kept))),
-            entry_patterns=tuple(args.program_entry),
-        ),
-        max_period=max(1, args.max_period),
+    groups = tuple(
+        replace(
+            group,
+            items=collapse_repeats(
+                mark_program_entries(
+                    group_loose_queries(fold_straight_line(group.items)),
+                    entry_patterns=tuple(args.program_entry),
+                ),
+                max_period=max(1, args.max_period),
+            ),
+        )
+        for group in build_thread_outlines(kept)
     )
+    outline = thread_view(groups)
     render = {"md": render_markdown, "html": render_html}
     requested = (("md", args.output_md), ("html", args.output_html))
     written = tuple(

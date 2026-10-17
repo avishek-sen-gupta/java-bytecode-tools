@@ -11,12 +11,24 @@ from org.mojo.tools.trace_narrate import build_index, main, narrate_file
 from org.mojo.tools.trace_stream import EdgeKind, NodeKind, edge_line, node_line
 
 
-def _node(node_id, method, body, sig, depth=0, file="C.java", cfg_missing=False):
+def _node(
+    node_id,
+    method,
+    body,
+    sig,
+    depth=0,
+    file="C.java",
+    cfg_missing=False,
+    tid=1,
+    thread_name="main",
+):
     return node_line(
         NodeKind.INVOCATION,
         node_id,
         {
             "depth": depth,
+            "tid": tid,
+            "thread": {"tid": tid, "name": thread_name},
             "method": method,
             "file": file,
             "exitKind": "normal",
@@ -119,6 +131,8 @@ class TestNarrate:
             3,
             {
                 "depth": 2,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": run_method,
                 "file": "C.java",
                 "exitKind": "normal",
@@ -220,6 +234,8 @@ class TestNarrate:
             3,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": run_method,
                 "file": "C.java",
                 "exitKind": "normal",
@@ -262,6 +278,8 @@ class TestNarrate:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "demo.Demo", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "threw",
@@ -285,6 +303,8 @@ class TestNarrate:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "demo.Demo", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "unterminated",
@@ -304,6 +324,8 @@ class TestNarrate:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "demo.Demo", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -326,6 +348,8 @@ class TestNarrate:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "demo.Demo", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -373,6 +397,8 @@ class TestNarrate:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "demo.Demo", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -395,6 +421,8 @@ class TestNarrate:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "demo.Demo", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -413,6 +441,46 @@ class TestNarrate:
               if @8 → else
                 if @9 → then""")
         assert narrate_file(folded) == expected
+
+    def test_roots_on_different_threads_are_grouped_under_thread_headers(
+        self, tmp_path
+    ):
+        folded = tmp_path / "fold.jsonl"
+        folded.write_text(
+            "\n".join(
+                [
+                    _node(
+                        1, {"cls": "demo.Demo", "method": "a", "desc": "()V"}, [], "s1"
+                    ),
+                    _node(
+                        2,
+                        {"cls": "demo.Demo", "method": "b", "desc": "()V"},
+                        [],
+                        "s2",
+                        tid=7,
+                        thread_name="worker",
+                    ),
+                    _node(
+                        3, {"cls": "demo.Demo", "method": "c", "desc": "()V"}, [], "s3"
+                    ),
+                ]
+            )
+            + "\n"
+        )
+        assert narrate_file(folded) == dedent("""\
+            Thread main (1)
+              demo.Demo.a()V
+              demo.Demo.c()V
+            Thread worker (7)
+              demo.Demo.b()V""")
+
+    def test_a_single_thread_gets_no_header(self, tmp_path):
+        folded = tmp_path / "fold.jsonl"
+        folded.write_text(
+            _node(1, {"cls": "demo.Demo", "method": "a", "desc": "()V"}, [], "s1")
+            + "\n"
+        )
+        assert narrate_file(folded) == "demo.Demo.a()V"
 
 
 class TestCli:
@@ -530,6 +598,8 @@ class TestConditionText:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "C", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -562,6 +632,8 @@ class TestConditionText:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "C", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -594,6 +666,8 @@ class TestConditionText:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "C", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -635,6 +709,8 @@ class TestUnclaimedArms:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "C", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -667,6 +743,8 @@ class TestUnclaimedArms:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "C", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -703,6 +781,8 @@ class TestNeverRan:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "C", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -735,6 +815,8 @@ class TestNeverRan:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "C", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -771,6 +853,8 @@ class TestUnconditionalConstructs:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "C", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -803,6 +887,8 @@ class TestUnconditionalConstructs:
             1,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "C", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -1013,6 +1099,8 @@ class TestNarrateFile:
             2,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "demo.C", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",
@@ -1057,6 +1145,8 @@ class TestNarrateFile:
             2,
             {
                 "depth": 0,
+                "tid": 1,
+                "thread": {"tid": 1, "name": "main"},
                 "method": {"cls": "demo.C", "method": "m", "desc": "()V"},
                 "file": "C.java",
                 "exitKind": "normal",

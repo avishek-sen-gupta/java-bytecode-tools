@@ -60,13 +60,13 @@ Always add `-Xbootclasspath/a:<agent jar>`: it is harmless, and required wheneve
 
 | Properties | Goes to | Looks like |
 |---|---|---|
-| (text) | stderr | `[Branch] com.example.MyClass::myMethod:58 IFEQ val=0 → TAKEN @D=1` |
+| (text) | stderr | `[Branch] com.example.MyClass::myMethod:58 IFEQ val=0 → TAKEN @D=1 T=1` |
 | `json` | stderr | `[J] {"t":"branch",...}` |
 | `output` | file | the text form |
 | `output` + `json` | file | `{"t":"branch",...}` — bare NDJSON, `jq` reads it directly |
 
-Event types (`t`): `class`, `enter`, `exit`, `trace`, `call`, `branch`, `sql`, `throw`, `hook`.
-Every event carries `depth`. The fields are under [Event reference](#event-reference).
+Event types (`t`): `thread`, `class`, `enter`, `exit`, `trace`, `call`, `branch`, `sql`, `throw`, `hook`.
+Every event carries `tid` and `depth`. The fields are under [Event reference](#event-reference).
 
 ## Known limitations
 
@@ -97,24 +97,28 @@ Every event carries `depth`. The fields are under [Event reference](#event-refer
 ### Event reference
 
 ```text
-[J] {"t":"class","cls":"com.example.MyClass","file":"MyClass.java"}
-[J] {"t":"enter","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
-[J] {"t":"trace","cls":"com.example.MyClass","m":"myMethod","l":42,"site":3,"depth":1}
-[J] {"t":"call","cls":"com.example.MyClass","m":"myMethod","l":88,"site":4,"targetOwner":"com/example/B","targetName":"record","targetDesc":"(ILjava/lang/String;J)Ljava/lang/String;","depth":2}
-[J] {"t":"branch","cls":"...","m":"...","l":58,"site":3,"op":"IFEQ","val":0,"taken":true,"targetLine":63,"depth":1}
-[J] {"t":"branch","cls":"...","m":"...","l":96,"site":3,"op":"IFNONNULL","ref_null":false,"taken":true,"targetLine":104,"depth":1}
-[J] {"t":"branch","cls":"...","m":"...","l":111,"site":3,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"targetLine":118,"depth":1}
-[J] {"t":"branch","cls":"...","m":"...","l":72,"site":3,"op":"TABLESWITCH","key":2,"arm":1,"targetLine":86,"depth":1}
-[J] {"t":"branch","cls":"...","m":"...","l":81,"site":3,"op":"LOOKUPSWITCH","key":22,"arm":-1,"targetLine":95,"depth":1}
-[J] {"t":"sql","method":"prepareStatement","sql":"SELECT ...","depth":1}
-[J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1,"outcome":"return"}
-[J] {"t":"exit","cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1,"outcome":"throw","exc":"java.lang.IllegalStateException"}
-[J] {"t":"throw","cls":"com.example.MyClass","m":"myMethod","l":123,"desc":"(I)Ljava/lang/String;","depth":1}
+[J] {"t":"thread","tid":1,"name":"main"}
+[J] {"t":"class","tid":1,"cls":"com.example.MyClass","file":"MyClass.java"}
+[J] {"t":"enter","tid":1,"cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1}
+[J] {"t":"trace","tid":1,"cls":"com.example.MyClass","m":"myMethod","l":42,"site":3,"depth":1}
+[J] {"t":"call","tid":1,"cls":"com.example.MyClass","m":"myMethod","l":88,"site":4,"targetOwner":"com/example/B","targetName":"record","targetDesc":"(ILjava/lang/String;J)Ljava/lang/String;","depth":2}
+[J] {"t":"branch","tid":1,"cls":"...","m":"...","l":58,"site":3,"op":"IFEQ","val":0,"taken":true,"targetLine":63,"depth":1}
+[J] {"t":"branch","tid":1,"cls":"...","m":"...","l":96,"site":3,"op":"IFNONNULL","ref_null":false,"taken":true,"targetLine":104,"depth":1}
+[J] {"t":"branch","tid":1,"cls":"...","m":"...","l":111,"site":3,"op":"IF_ICMPNE","lhs":10,"rhs":6,"taken":true,"targetLine":118,"depth":1}
+[J] {"t":"branch","tid":1,"cls":"...","m":"...","l":72,"site":3,"op":"TABLESWITCH","key":2,"arm":1,"targetLine":86,"depth":1}
+[J] {"t":"branch","tid":1,"cls":"...","m":"...","l":81,"site":3,"op":"LOOKUPSWITCH","key":22,"arm":-1,"targetLine":95,"depth":1}
+[J] {"t":"sql","tid":1,"method":"prepareStatement","sql":"SELECT ...","depth":1}
+[J] {"t":"exit","tid":1,"cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1,"outcome":"return"}
+[J] {"t":"exit","tid":1,"cls":"com.example.MyClass","m":"myMethod","desc":"(I)Ljava/lang/String;","depth":1,"outcome":"throw","exc":"java.lang.IllegalStateException"}
+[J] {"t":"throw","tid":1,"cls":"com.example.MyClass","m":"myMethod","l":123,"desc":"(I)Ljava/lang/String;","depth":1}
 ```
 
+- **`thread`** is emitted once per thread, immediately before that thread's first event, naming
+  the thread `tid` identifies. It has no `depth`. Text mode has no such line.
+- **`tid`** is `Thread.threadId()`, unique for the JVM's lifetime and never reused.
 - **`class`** is emitted once per instrumented class at transform time, naming its source file.
   Classes compiled without debug info have no `SourceFile` and get no `class` event. Text form:
-  `[Class] com.example.MyClass MyClass.java`.
+  `[Class] com.example.MyClass MyClass.java T=1`.
 - **`desc`** on `enter`, `exit` and `throw` is the JVM descriptor, telling overloads, lambdas and
   synthetic methods apart.
 - **`exit`** closes every `enter` exactly once. `outcome` is `return` or `throw`; `exc` is the
@@ -138,15 +142,21 @@ Every event carries `depth`. The fields are under [Event reference](#event-refer
 Text-mode lines:
 
 ```text
-[Enter] com.example.MyClass::myMethod @D=1
-[Trace] com.example.MyClass::myMethod:42 @D=1
-[Call] com.example.MyClass::myMethod:88 → com/example/B.record @D=2
-[Branch] com.example.MyClass::myMethod:58 IFEQ val=0 → TAKEN @D=1
-[Branch] com.example.MyClass::myMethod:72 TABLESWITCH key=2 → ARM 1 @D=1
-[SQL] com.example.MyClass::myMethod:89 prepareStatement → SELECT ... @D=1
-[Exit] com.example.MyClass::myMethod @D=1
-[Exit] com.example.MyClass::myMethod threw java.lang.IllegalStateException @D=1
+[Enter] com.example.MyClass::myMethod @D=1 T=1
+[Trace] com.example.MyClass::myMethod:42 @D=1 T=1
+[Call] com.example.MyClass::myMethod:88 → com/example/B.record @D=2 T=1
+[Branch] com.example.MyClass::myMethod:58 IFEQ val=0 → TAKEN @D=1 T=1
+[Branch] com.example.MyClass::myMethod:72 TABLESWITCH key=2 → ARM 1 @D=1 T=1
+[SQL] com.example.MyClass::myMethod:89 prepareStatement → SELECT ... @D=1 T=1
+[Exit] com.example.MyClass::myMethod @D=1 T=1
+[Exit] com.example.MyClass::myMethod threw java.lang.IllegalStateException @D=1 T=1
 ```
+
+### Threads
+
+Every event names its thread by `tid`, even in a filtered trace; the `thread` event supplies the
+name. Each event is one `println`, so lines from different threads never interleave mid-line.
+Text lines end ` T=<tid>`.
 
 ### Switch events are bytecode-level
 
@@ -208,8 +218,8 @@ With `-Dlogging.agent.json=true -Dlogging.agent.hook=demo.DemoHook`, stderr show
 `[LoggingAgent] call hook → demo.DemoHook`, then per accepted call:
 
 ```text
-[J] {"t":"hook","cls":"demo.Child","m":"work","l":5,"depth":2,"target":"demo/Base.record","h":{"id":"7","label":"abc"}}
-[Hook] demo.Child::work:5 target=demo/Base.record id=7 label=abc
+[J] {"t":"hook","tid":1,"cls":"demo.Child","m":"work","l":5,"depth":2,"target":"demo/Base.record","h":{"id":"7","label":"abc"}}
+[Hook] demo.Child::work:5 target=demo/Base.record id=7 label=abc T=1
 ```
 
 `target` is the call instruction's static owner and name. The site is woven in the *calling*

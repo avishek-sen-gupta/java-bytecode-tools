@@ -6,6 +6,8 @@ and throws, plus a `call` edge from each caller to each callee naming the body s
 A throw marks where an exception was raised and does not end the invocation; its `exit` does, and
 records whether the invocation returned or was left by an exception, and which one.
 
+Events are grouped into one call stack per `tid`, so interleaved threads build separate trees.
+
 Reading is deliberately tolerant of the stderr stream's framing -- the agent's own banner lines and
 the "[J] " prefix it uses when events share stderr with the traced application.
 """
@@ -31,6 +33,7 @@ _JSON_PREFIX = "[J] "
 
 
 class EventKind(Enum):
+    THREAD = "thread"
     CLASS = "class"
     ENTER = "enter"
     EXIT = "exit"
@@ -81,6 +84,8 @@ class Event:
     target_name: str = ""
     outcome: Outcome = Outcome.NONE
     exception: str = ""
+    tid: int = 0
+    name: str = ""
 
 
 def _method_of(raw: dict) -> MethodId:
@@ -119,6 +124,8 @@ def _event_of(raw: dict) -> Event:
         target_name=raw.get("target", ""),
         outcome=_outcome_of(raw),
         exception=raw.get("exc", ""),
+        tid=raw["tid"],
+        name=raw.get("name", ""),
     )
 
 
@@ -188,6 +195,7 @@ class _Frame:
     """
 
     id: int
+    tid: int
     method: MethodId
     body: list
     open_call: int = NO_SLOT
@@ -236,14 +244,18 @@ def walk_lines(events: Iterable[Event]) -> Iterator[str]:
     investigated.
     """
     ids = Ids()
-    stack: list[_Frame] = []
+    stacks: dict[int, list[_Frame]] = {}
+    names: dict[int, str] = {}
     files: dict[str, str] = {}
 
     for event in events:
-        if event.kind is EventKind.CLASS and event.file:
+        stack = stacks.setdefault(event.tid, [])
+        if event.kind is EventKind.THREAD:
+            names[event.tid] = event.name
+        elif event.kind is EventKind.CLASS and event.file:
             files[event.method.cls] = event.file
         elif event.kind is EventKind.ENTER:
-            stack.append(_Frame(ids.next(), event.method, []))
+            stack.append(_Frame(ids.next(), event.tid, event.method, []))
         elif event.kind is EventKind.TRACE and stack:
             stack[-1].body.append(_item_json(Step(event.line, event.site)))
         elif event.kind is EventKind.CALL and stack:
@@ -275,10 +287,13 @@ def walk_lines(events: Iterable[Event]) -> Iterator[str]:
         elif event.kind is EventKind.THROW and stack:
             stack[-1].body.append({"what": "throw", "line": event.line})
         elif event.kind is EventKind.EXIT and stack:
-            yield from _emit(stack, _EXIT_KIND[event.outcome], event.exception, files)
+            yield from _emit(
+                stack, _EXIT_KIND[event.outcome], event.exception, files, names
+            )
 
-    while stack:
-        yield from _emit(stack, ExitKind.UNTERMINATED, "", files)
+    for stack in stacks.values():
+        while stack:
+            yield from _emit(stack, ExitKind.UNTERMINATED, "", files, names)
 
 
 def _payload_node(
@@ -306,14 +321,25 @@ def _open_call(frame: _Frame, event: Event) -> None:
 
 
 def _emit(
-    stack: list[_Frame], exit_kind: ExitKind, exception: str, files: dict[str, str]
+    stack: list[_Frame],
+    exit_kind: ExitKind,
+    exception: str,
+    files: dict[str, str],
+    names: dict[int, str],
 ) -> Iterator[str]:
     frame = stack.pop()
+    thread = (
+        {}
+        if stack
+        else {"thread": {"tid": frame.tid, "name": names.get(frame.tid, "")}}
+    )
     yield node_line(
         NodeKind.INVOCATION,
         frame.id,
         {
             "depth": len(stack),
+            "tid": frame.tid,
+            **thread,
             "method": _method_json(frame.method),
             "file": files.get(frame.method.cls, ""),
             "exitKind": exit_kind.value,

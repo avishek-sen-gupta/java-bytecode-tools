@@ -26,6 +26,7 @@ import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
+import org.objectweb.asm.commons.AdviceAdapter;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.JumpInsnNode;
@@ -1085,12 +1086,12 @@ public class LoggingAgent {
             boolean doEnterExit = !name.equals("<clinit>")
                     && (access & (Opcodes.ACC_SYNTHETIC | Opcodes.ACC_BRIDGE)) == 0;
             return new LoggingMethodVisitor(
-                    mv, targetMethods, className, name, descriptor, doEnterExit, hook,
+                    mv, access, targetMethods, className, name, descriptor, doEnterExit, hook,
                     jumpTargets.getOrDefault(name + descriptor, List.of()), opaque);
         }
     }
 
-    static class LoggingMethodVisitor extends MethodVisitor {
+    static class LoggingMethodVisitor extends AdviceAdapter {
         private static final String AGENT_CLASS            = "tools/bytecode/agent/LoggingAgent";
         private static final String LOG_CALL_DESC          = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V";
         private static final String LOG_LINE_DESC          = "(Ljava/lang/String;II)V";
@@ -1108,12 +1109,8 @@ public class LoggingAgent {
         private static final String HOOK_CALL_DESC =
                 "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;Ljava/lang/String;I)V";
 
-        /** Scratch locals for the hook capture. Base 500 belongs to the multi-arg Mode 1 path. */
-        private static final int HOOK_TEMP_BASE = 600;
-
         private final Set<String> targetMethods;
         private final String locationLabel;
-        private final String methodDesc;
         private final boolean doEnterExit;
         private final CallHookBinding hook;
         private int currentLine = 0;
@@ -1132,23 +1129,14 @@ public class LoggingAgent {
 
         private final java.util.function.Predicate<String> opaque;
 
-        LoggingMethodVisitor(MethodVisitor mv, Set<String> targetMethods,
-                             String className, String methodName, String methodDesc,
-                             boolean doEnterExit, CallHookBinding hook,
-                             List<Integer> jumpTargets) {
-            this(mv, targetMethods, className, methodName, methodDesc, doEnterExit, hook,
-                    jumpTargets, owner -> true);
-        }
-
-        LoggingMethodVisitor(MethodVisitor mv, Set<String> targetMethods,
+        LoggingMethodVisitor(MethodVisitor mv, int access, Set<String> targetMethods,
                              String className, String methodName, String methodDesc,
                              boolean doEnterExit, CallHookBinding hook,
                              List<Integer> jumpTargets,
                              java.util.function.Predicate<String> opaque) {
-            super(Opcodes.ASM9, mv);
+            super(Opcodes.ASM9, mv, access, methodName, methodDesc);
             this.targetMethods = targetMethods;
             this.locationLabel = className + "::" + methodName;
-            this.methodDesc    = methodDesc;
             this.doEnterExit   = doEnterExit;
             this.hook          = hook;
             this.jumpTargets   = jumpTargets;
@@ -1196,7 +1184,7 @@ public class LoggingAgent {
                         break;
                     case Opcodes.ATHROW:
                         mv.visitLdcInsn(locationLabel);
-                        mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                        push(currentLine);
                         mv.visitLdcInsn(methodDesc);
                         mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logThrow",
                                 LOG_THROW_DESC, false);
@@ -1212,8 +1200,8 @@ public class LoggingAgent {
         public void visitLineNumber(int line, Label start) {
             currentLine = line;
             mv.visitLdcInsn(locationLabel);
-            mv.visitIntInsn(Opcodes.SIPUSH, line);
-            mv.visitIntInsn(Opcodes.SIPUSH, nextSite++);
+            push(line);
+            push(nextSite++);
             mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logLine", LOG_LINE_DESC, false);
             super.visitLineNumber(line, start);
         }
@@ -1228,10 +1216,10 @@ public class LoggingAgent {
                 case Opcodes.IFGT: case Opcodes.IFLE:
                     mv.visitInsn(Opcodes.DUP);
                     mv.visitLdcInsn(locationLabel);
-                    mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                    push(currentLine);
                     mv.visitLdcInsn(opcodeName(opcode));
-                    mv.visitIntInsn(Opcodes.SIPUSH, targetLine);
-                    mv.visitIntInsn(Opcodes.SIPUSH, site);
+                    push(targetLine);
+                    push(site);
                     mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logBranch",
                             LOG_BRANCH_DESC, false);
                     break;
@@ -1239,10 +1227,10 @@ public class LoggingAgent {
                 case Opcodes.IFNULL: case Opcodes.IFNONNULL:
                     mv.visitInsn(Opcodes.DUP);
                     mv.visitLdcInsn(locationLabel);
-                    mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                    push(currentLine);
                     mv.visitLdcInsn(opcodeName(opcode));
-                    mv.visitIntInsn(Opcodes.SIPUSH, targetLine);
-                    mv.visitIntInsn(Opcodes.SIPUSH, site);
+                    push(targetLine);
+                    push(site);
                     mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logNullBranch",
                             LOG_NULL_BRANCH_DESC, false);
                     break;
@@ -1252,10 +1240,10 @@ public class LoggingAgent {
                 case Opcodes.IF_ICMPGT: case Opcodes.IF_ICMPLE:
                     mv.visitInsn(Opcodes.DUP2);
                     mv.visitLdcInsn(locationLabel);
-                    mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                    push(currentLine);
                     mv.visitLdcInsn(opcodeName(opcode));
-                    mv.visitIntInsn(Opcodes.SIPUSH, targetLine);
-                    mv.visitIntInsn(Opcodes.SIPUSH, site);
+                    push(targetLine);
+                    push(site);
                     mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logCmpBranch",
                             LOG_CMP_BRANCH_DESC, false);
                     break;
@@ -1263,10 +1251,10 @@ public class LoggingAgent {
                 case Opcodes.IF_ACMPEQ: case Opcodes.IF_ACMPNE:
                     mv.visitInsn(Opcodes.DUP2);
                     mv.visitLdcInsn(locationLabel);
-                    mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                    push(currentLine);
                     mv.visitLdcInsn(opcodeName(opcode));
-                    mv.visitIntInsn(Opcodes.SIPUSH, targetLine);
-                    mv.visitIntInsn(Opcodes.SIPUSH, site);
+                    push(targetLine);
+                    push(site);
                     mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logRefCmpBranch",
                             LOG_REF_CMP_BRANCH_DESC, false);
                     break;
@@ -1285,12 +1273,11 @@ public class LoggingAgent {
         public void visitTableSwitchInsn(int min, int max, Label dflt, Label... labels) {
             mv.visitInsn(Opcodes.DUP);
             mv.visitLdcInsn(locationLabel);
-            mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
-            // LDC, not SIPUSH: switch bounds are arbitrary ints, not shorts.
-            mv.visitLdcInsn(min);
-            mv.visitLdcInsn(max);
-            mv.visitIntInsn(Opcodes.SIPUSH, takeJumpTarget());
-            mv.visitIntInsn(Opcodes.SIPUSH, nextSite++);
+            push(currentLine);
+            push(min);
+            push(max);
+            push(takeJumpTarget());
+            push(nextSite++);
             mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logTableSwitch",
                     LOG_TABLE_SWITCH_DESC, false);
             super.visitTableSwitchInsn(min, max, dflt, labels);
@@ -1301,10 +1288,10 @@ public class LoggingAgent {
         public void visitLookupSwitchInsn(Label dflt, int[] keys, Label[] labels) {
             mv.visitInsn(Opcodes.DUP);
             mv.visitLdcInsn(locationLabel);
-            mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+            push(currentLine);
             mv.visitLdcInsn(joinKeys(keys));
-            mv.visitIntInsn(Opcodes.SIPUSH, takeJumpTarget());
-            mv.visitIntInsn(Opcodes.SIPUSH, nextSite++);
+            push(takeJumpTarget());
+            push(nextSite++);
             mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logLookupSwitch",
                     LOG_LOOKUP_SWITCH_DESC, false);
             super.visitLookupSwitchInsn(dflt, keys, labels);
@@ -1328,8 +1315,8 @@ public class LoggingAgent {
             // the 64K bytecode limit.
             if (opaque.test(owner)) {
                 mv.visitLdcInsn(locationLabel);
-                mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
-                mv.visitIntInsn(Opcodes.SIPUSH, nextSite++);
+                push(currentLine);
+                push(nextSite++);
                 mv.visitLdcInsn(owner);
                 mv.visitLdcInsn(name);
                 mv.visitLdcInsn(descriptor);
@@ -1342,32 +1329,25 @@ public class LoggingAgent {
                     mv.visitLdcInsn(name);
                     mv.visitInsn(Opcodes.SWAP);
                     mv.visitLdcInsn(locationLabel);
-                    mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                    push(currentLine);
                     mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logCallSite",
                             LOG_CALL_DESC, false);
                 } else {
-                    // Multi-arg overload, e.g. prepareStatement(String, int, int).
-                    // Save extra args to high-numbered temp locals (slot 500+), DUP the sql,
-                    // emit logCallSite, then restore extra args.
                     Type[] argTypes = Type.getArgumentTypes(descriptor);
-                    final int TEMP_BASE = 500;
-                    int slotOffset = 0;
+                    int[] extras = new int[argTypes.length];
                     for (int i = argTypes.length - 1; i >= 1; i--) {
-                        mv.visitVarInsn(argTypes[i].getOpcode(Opcodes.ISTORE), TEMP_BASE + slotOffset);
-                        slotOffset += argTypes[i].getSize();
+                        extras[i] = newLocal(argTypes[i]);
+                        storeLocal(extras[i]);
                     }
-                    int totalExtraSize = slotOffset;
                     mv.visitInsn(Opcodes.DUP);
                     mv.visitLdcInsn(name);
                     mv.visitInsn(Opcodes.SWAP);
                     mv.visitLdcInsn(locationLabel);
-                    mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+                    push(currentLine);
                     mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "logCallSite",
                             LOG_CALL_DESC, false);
-                    slotOffset = totalExtraSize;
                     for (int i = 1; i < argTypes.length; i++) {
-                        slotOffset -= argTypes[i].getSize();
-                        mv.visitVarInsn(argTypes[i].getOpcode(Opcodes.ILOAD), TEMP_BASE + slotOffset);
+                        loadLocal(extras[i]);
                     }
                 }
             }
@@ -1383,52 +1363,31 @@ public class LoggingAgent {
             Type[] argTypes = Type.getArgumentTypes(descriptor);
             int[] slots = new int[argTypes.length];
 
-            int offset = 0;
             for (int i = argTypes.length - 1; i >= 0; i--) {
-                slots[i] = HOOK_TEMP_BASE + offset;
-                mv.visitVarInsn(argTypes[i].getOpcode(Opcodes.ISTORE), slots[i]);
-                offset += argTypes[i].getSize();
+                slots[i] = newLocal(argTypes[i]);
+                storeLocal(slots[i]);
             }
 
             mv.visitLdcInsn(owner);
             mv.visitLdcInsn(name);
             mv.visitLdcInsn(descriptor);
-            mv.visitIntInsn(Opcodes.SIPUSH, argTypes.length);
+            push(argTypes.length);
             mv.visitTypeInsn(Opcodes.ANEWARRAY, "java/lang/Object");
             for (int i = 0; i < argTypes.length; i++) {
                 mv.visitInsn(Opcodes.DUP);
-                mv.visitIntInsn(Opcodes.SIPUSH, i);
-                mv.visitVarInsn(argTypes[i].getOpcode(Opcodes.ILOAD), slots[i]);
-                box(argTypes[i]);
+                push(i);
+                loadLocal(slots[i]);
+                valueOf(argTypes[i]);
                 mv.visitInsn(Opcodes.AASTORE);
             }
             mv.visitLdcInsn(locationLabel);
-            mv.visitIntInsn(Opcodes.SIPUSH, currentLine);
+            push(currentLine);
             mv.visitMethodInsn(Opcodes.INVOKESTATIC, AGENT_CLASS, "onCallHook",
                     HOOK_CALL_DESC, false);
 
             for (int i = 0; i < argTypes.length; i++) {
-                mv.visitVarInsn(argTypes[i].getOpcode(Opcodes.ILOAD), slots[i]);
+                loadLocal(slots[i]);
             }
-        }
-
-        /** Wraps a primitive on the stack in its box type; reference types are left alone. */
-        private void box(Type type) {
-            switch (type.getSort()) {
-                case Type.BOOLEAN: valueOf("java/lang/Boolean",   "(Z)Ljava/lang/Boolean;");   break;
-                case Type.BYTE:    valueOf("java/lang/Byte",      "(B)Ljava/lang/Byte;");      break;
-                case Type.CHAR:    valueOf("java/lang/Character", "(C)Ljava/lang/Character;"); break;
-                case Type.SHORT:   valueOf("java/lang/Short",     "(S)Ljava/lang/Short;");     break;
-                case Type.INT:     valueOf("java/lang/Integer",   "(I)Ljava/lang/Integer;");   break;
-                case Type.LONG:    valueOf("java/lang/Long",      "(J)Ljava/lang/Long;");      break;
-                case Type.FLOAT:   valueOf("java/lang/Float",     "(F)Ljava/lang/Float;");     break;
-                case Type.DOUBLE:  valueOf("java/lang/Double",    "(D)Ljava/lang/Double;");    break;
-                default: break;
-            }
-        }
-
-        private void valueOf(String boxType, String descriptor) {
-            mv.visitMethodInsn(Opcodes.INVOKESTATIC, boxType, "valueOf", descriptor, false);
         }
 
         private static String opcodeName(int opcode) {

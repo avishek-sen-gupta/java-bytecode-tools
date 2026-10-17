@@ -21,11 +21,11 @@ else
   FAILED=1
 fi
 
-section "logging-agent unit tests"
-if (cd "$ROOT/logging-agent" && mvn test -q); then
-  echo "  ✓ logging-agent unit tests passed"
+section "logging-agent tests and jar"
+if (cd "$ROOT/logging-agent" && mvn package -q); then
+  echo "  ✓ logging-agent tests and jar passed"
 else
-  echo "  ✗ logging-agent unit tests failed"
+  echo "  ✗ logging-agent tests and jar failed"
   FAILED=1
 fi
 

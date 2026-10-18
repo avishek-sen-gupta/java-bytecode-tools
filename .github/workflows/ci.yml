@@ -21,7 +21,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
 
       - name: Install system dependencies
-        run: sudo apt-get install -y swi-prolog parallel
+        run: sudo apt-get install -y swi-prolog parallel graphviz
 
       - name: Build Java
         run: cd java && mvn -q package -DskipTests

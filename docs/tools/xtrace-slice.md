@@ -35,6 +35,8 @@ Steps run in this order: expand refs, navigate to `--from`, slice to `--to`. Spe
 ## Output
 
 The same `{trace, refIndex}` envelope, with `refIndex` reduced to signatures still referenced.
+An expanded `ref` keeps the call-site fields of the `ref` node it replaces — `callSiteLine` and
+`callSiteStmtId`, which tells apart two calls on one line — never those of the callee's own entry.
 With `--from` or `--to`, a `sliceParams` key records each supplied spec's class and, for `C:line`
 specs, its line:
 

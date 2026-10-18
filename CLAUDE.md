@@ -209,6 +209,10 @@ repository** — not in code, tests, fixtures, docs, or commit messages.
   licence to paste and let the hook decide. Both hook types must be installed:
   `pre-commit install && pre-commit install --hook-type commit-msg` — the commit-message guard is a
   separate hook type and does nothing if only the default is installed.
+- The hooks read `~/.config/git/terminology.toml`, not the blocklist. After editing
+  `blocklist.txt`, regenerate it: `precommit-scripts/blocklist-to-toml > ~/.config/git/terminology.toml`.
+  A line starting with `!` is an allow pattern: a finding on a line matching it is dropped. Patterns
+  run on Go's RE2, so lookarounds are rejected.
 - If the guard fires, **stop and prompt** rather than rewording until it passes.
 
 ## Talisman (Secret Detection)

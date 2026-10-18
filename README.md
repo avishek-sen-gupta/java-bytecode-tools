@@ -19,7 +19,8 @@ analysis paths:
 ## Setup
 
 Requirements: Java 21+, Maven, Python 3.13+, `uv`, `jq`. Graphviz and SWI-Prolog for rendering and
-Prolog queries.
+Prolog queries. `python/.python-version` pins the dev environment to 3.13, because `mutmut`'s
+`libcst` dependency has no wheels for newer interpreters; `uv` fetches 3.13 if it is missing.
 
 <!-- not-run -->
 ```bash
@@ -29,15 +30,20 @@ Prolog queries.
 `build.sh` builds the Java modules and the logging agent, creates `python/.venv`, and compiles the
 fixture app into `test-fixtures/classes`. Nothing is installed to `~/.m2`.
 
-Contributors also install both hook types (the commit-message guard is a separate type):
+## What do you want to do?
 
-<!-- not-run -->
-```bash
-pre-commit install
-pre-commit install --hook-type commit-msg
-```
-
-CBMC/JBMC integration: [docs/cprover-setup.md](docs/cprover-setup.md).
+| Question | Recipe |
+|---|---|
+| Who calls X, or what does X reach? | [Call graphs](docs/recipes.md#who-calls-x--what-does-x-reach) |
+| What is the control flow from X to Y? | [Control flow](docs/recipes.md#show-me-the-control-flow-from-x-to-y) |
+| Where does this value come from? | [Data flow](docs/recipes.md#where-does-this-value-come-from) |
+| Under what conditions is line N reached? | [Reaching conditions](docs/recipes.md#under-what-conditions-is-line-n-reached) |
+| Which Java code does this JSP/JSF page call? | [J2EE](docs/recipes.md#which-java-code-does-this-jspjsf-page-call) |
+| What actually ran at runtime? | [Runtime traces](docs/recipes.md#what-actually-ran-at-runtime) |
+| Can I query the program with Prolog? | [Prolog](docs/recipes.md#query-the-program-with-prolog) |
+| How do I run this on a large, real codebase? | [Real codebases](docs/recipes.md#running-on-a-real-codebase) |
+| Line ranges, symbol types, dispatch diagnostics | [Diagnostics](docs/recipes.md#diagnostics) |
+| Every tool, in pipeline order | [Tool index](docs/tool-order.md) |
 
 ## Command shape
 
@@ -70,21 +76,6 @@ uv run --project python xtrace-slice --expand-refs \
   | uv run --project python xtrace-semantic-to-dot --output trace.svg
 ```
 
-## What do you want to do?
-
-| Question | Recipe |
-|---|---|
-| Who calls X, or what does X reach? | [Call graphs](docs/recipes.md#who-calls-x--what-does-x-reach) |
-| What is the control flow from X to Y? | [Control flow](docs/recipes.md#show-me-the-control-flow-from-x-to-y) |
-| Where does this value come from? | [Data flow](docs/recipes.md#where-does-this-value-come-from) |
-| Under what conditions is line N reached? | [Reaching conditions](docs/recipes.md#under-what-conditions-is-line-n-reached) |
-| Which Java code does this JSP/JSF page call? | [J2EE](docs/recipes.md#which-java-code-does-this-jspjsf-page-call) |
-| What actually ran at runtime? | [Runtime traces](docs/recipes.md#what-actually-ran-at-runtime) |
-| Can I query the program with Prolog? | [Prolog](docs/recipes.md#query-the-program-with-prolog) |
-| How do I run this on a large, real codebase? | [Real codebases](docs/recipes.md#running-on-a-real-codebase) |
-| Line ranges, symbol types, dispatch diagnostics | [Diagnostics](docs/recipes.md#diagnostics) |
-| Every tool, in pipeline order | [Tool index](docs/tool-order.md) |
-
 ## Repo layout
 
 ```text
@@ -115,8 +106,28 @@ It runs, in order:
 
 <!-- not-run -->
 ```bash
+javac --release 21 -g -d test-fixtures/classes test-fixtures/src/com/example/app/*.java
 (cd java && mvn test -q)
-(cd logging-agent && mvn test -q)
+(cd logging-agent && mvn package -q)   # tests, then the jar the e2e scripts load
 (cd python && uv run pytest tests/ j2ee/tests/ j2ee/jspmap/tests/ -q)
 bash test-fixtures/run-e2e.sh
 ```
+
+CBMC/JBMC integration: [docs/cprover-setup.md](docs/cprover-setup.md).
+
+Contributors also install both hook types (the commit-message guard is a separate type):
+
+<!-- not-run -->
+```bash
+pre-commit install
+pre-commit install --hook-type commit-msg
+```
+
+The terminology guard reads `~/.config/git/terminology.toml`. Regenerate it after editing
+`~/.config/git/blocklist.txt` (lines starting with `!` are allow patterns):
+
+<!-- not-run -->
+```bash
+precommit-scripts/blocklist-to-toml > ~/.config/git/terminology.toml
+```
+

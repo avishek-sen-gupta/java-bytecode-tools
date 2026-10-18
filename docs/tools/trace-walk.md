@@ -41,6 +41,8 @@ consumers process it in one pass. Each line starts with its discriminator, `n` (
 ## Known limitations
 
 - **One call stack per thread**, grouped by `tid`: interleaved threads give separate root trees.
+- **Traces from an agent older than thread tagging are rejected** — every agent event must carry a
+  `tid`, and one without it fails with `KeyError: 'tid'`. Re-capture with the current agent.
 - **An unfinished trace keeps its open frames** as `exitKind: "unterminated"` rather than dropping
   them — expect these after a hard kill.
 - **Branch items need the trace captured with branch (or trace) mode**; without it bodies hold

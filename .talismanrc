@@ -60,7 +60,7 @@ fileignoreconfig:
   - filename: python/tests/test_trace_project.py
     checksum: beb129809e7d8e12f3d2c551dbe776b2f7a91c1a415aa500b0ae477f02ffe440
   - filename: docs/tools/trace-walk.md
-    checksum: c9bdeafee6aadbf994fe59a2cb2fd9930a899f15b0a3ca3f41d50e26b97cc977
+    checksum: 36da6553210028942f7c7951a0bf7048f21b74d585fa5e94fae1a93d0faf7717
   - filename: python/tests/test_pipeline_io.py
     checksum: 0192b5edc9f6a3a34b841682539b8b4cf389151ba87ec9f6fa410aad37a565df
   - filename: docs/tools/trace-fold.md
@@ -223,3 +223,5 @@ fileignoreconfig:
     checksum: 0b7e8ac46b383611bfb1da3700c619d7aa8eed2a4bfdc401e02b0d835ea15dd9
   - filename: logging-agent/src/test/java/tools/bytecode/agent/FileSinkTest.java
     checksum: 9a24e10875b8fd57b9a466c9c7a926a846e77f757d9bf15ac11687b3745c6f0d
+  - filename: docs/tools/trace-md.md
+    checksum: f30eab1ce545d515a11b48a8ac4001507dbe9dd6f7d82c3a492874178b164792

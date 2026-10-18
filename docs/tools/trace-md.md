@@ -43,6 +43,8 @@ An outline of `CALL`, `CODE`, branch and SQL lines, with straight-line runs fold
 ## Known limitations
 
 - **Branch polarity reads inverted from the source** — see Details.
+- **Traces from an agent older than thread tagging are rejected** — every agent event must carry a
+  `tid`, and one without it fails with `KeyError: 'tid'`. Re-capture with the current agent.
 - **No folding by signature** — for loop runs and pseudocode, use the [walk/project/fold/narrate pipeline](trace-narrate.md).
 
 ## Related tools

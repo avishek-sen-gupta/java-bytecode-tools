@@ -6,7 +6,7 @@ optional ~/.config/git/blocklist-exclude.txt (git pathspec globs), and prints a
 betterleaks TOML config to stdout:
 
   - one [[rules]] entry matching any blocklist term, case-insensitively
-  - one global [[allowlists]] entry for the blocklist's '!' lines: a finding is
+  - a global filter expression for the blocklist's '!' lines: a finding is
     dropped when its line matches any of them (write '\\!' for a term that
     starts with a literal '!')
   - a global prefilter that skips paths matching the exclude globs
@@ -101,18 +101,19 @@ def main() -> None:
         quoted = ", ".join(f"`{rx}`" for rx in exclude_regexes)
         out += [
             "prefilter = '''",
-            f'filter.matchesAny(attributes["path"], [{quoted}])',
+            f'matchesAny(attributes["path"], [{quoted}])',
             "'''",
             "",
         ]
     if allows:
+        # betterleaks 2.x replaced [[allowlists]] with a filter expression; true drops the finding.
+        if any("`" in a for a in allows):
+            fail("allow pattern contains a backtick")
+        quoted = ", ".join(f"`(?i){a}`" for a in allows)
         out += [
-            "[[allowlists]]",
-            'description = "Allowed terminology (! lines) from blocklist.txt"',
-            'regexTarget = "line"',
-            "regexes = [",
-            *(f"  '''(?i){a}'''," for a in allows),
-            "]",
+            "filter = '''",
+            f'matchesAny(finding["line"], [{quoted}])',
+            "'''",
             "",
         ]
     # One alternation, not a rule per term: betterleaks runs each rule's regex

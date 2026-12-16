@@ -17,7 +17,7 @@ fi
 
 bl_require_binary || exit 1
 
-if ! betterleaks stdin --no-banner -v -c "$RULES" < "$MSG_FILE"; then
+if ! betterleaks stdin --no-banner -c "$RULES" < "$MSG_FILE"; then
   bl_blocked
   exit 1
 fi
